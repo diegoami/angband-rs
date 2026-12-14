@@ -18,7 +18,7 @@ borg-reborn-rs is organised:
   divergences, the `Ui` seam, the Borg as a consumer, the gates.
 - [docs/ARCHITECTURE.md](../ARCHITECTURE.md): the direction (layers kept,
   one C file to one module, no globals, arenas and indices, upstream's own
-  seams) and ten questions left for the M1 review.
+  seams) and seven questions left for the M1 review.
 - [PLAN.md](../../PLAN.md): thirteen milestones with one exit criterion each
   (M0 to M12), the gates G1 to G4, the method (a review only at a
   milestone's end), how sessions share the work (the frame first, ownership,
