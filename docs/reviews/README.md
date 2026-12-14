@@ -12,4 +12,4 @@
 
 | Milestone | Report | Review | Accepted |
 | --- | --- | --- | --- |
-| M0. Foundation | this repository's first PR | | pending |
+| M0. Foundation | #1 (the PR is its own report; the note `handover/2026-12-14-T0-foundation.md`) | | pending |
