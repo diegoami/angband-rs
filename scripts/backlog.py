@@ -252,13 +252,13 @@ def check(items, errors, engine_root):
         waves(items)
     except ValueError as e:
         errors.append("needs form a cycle: %s" % e)
-    # ownership inside a milestone: two open tasks never share a path
-    # unless one needs the other
+    # ownership inside a milestone: two open items (tasks or packages) never
+    # share a path unless one needs the other
     by_m = {}
     for tid, d in items.items():
         by_m.setdefault(d["milestone"], []).append(d)
     for m, group in sorted(by_m.items(), key=lambda kv: mnum(kv[0])):
-        live = [d for d in group if d["kind"] == "task" and d["status"] not in ("merged", "dropped")]
+        live = [d for d in group if d["status"] not in ("merged", "dropped", "broken")]
         for i, a in enumerate(live):
             for b in live[i + 1:]:
                 shared = [p for p in a["owns"] for q in b["owns"]

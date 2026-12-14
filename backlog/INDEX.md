@@ -44,7 +44,7 @@ Open: 25 items, about 37 lane-days.
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T2.0 | task | 0 | process | 1d | — | open | Source refresh |
+| T2.0 | task | 0 | process | 1d | — | open | The sources refresher and the first refresh |
 | T2.1 | task | 0 | base | 2d | T1.6, T1.13 | open | Port z-rand.c: the generators and every draw |
 | T2.2 | task | 0 | base | 2d | T1.13 | open | Port the base: z-util, z-type, h-basic and the error seam |
 | T2.3 | task | 1 | base | 1d | T2.1 | open | Port z-expression.c |
