@@ -1,0 +1,190 @@
+# Rules
+
+These hold for every session working on this repository, local or cloud,
+whatever the model. They adapt the rules of borg-reborn-rs (docs/PROVENANCE.md)
+to a port of the game.
+
+## Owner and scope
+
+**Early alpha** (as in the family). Move fast and accept breaking changes when
+they simplify the port or help us learn faster. There is no user base to
+maintain. Keep the reference corpora reproducible and use the owner review
+gate at each milestone.
+
+1. **Reviews happen at milestones.** A session works inside the milestone
+   PLAN.md marks *in progress*: one task per branch and PR, merged into `main`
+   when CI is green and the owner says so (rule 1a). When the milestone's last
+   task is merged, its exit task opens the pinned review PR `main` →
+   `reviewed` (rule 6). `reviewed` is a long-lived branch at the last reviewed
+   state of `main`, so the review PR's diff is exactly the milestone's work.
+   The owner merges it, or tells a session to, and an annotated tag `mN` is
+   recorded on the merge. The findings become issues of the next milestone.
+   The next milestone starts only after that merge. CI is a gate, not a
+   review.
+1a. **No merge before the owner says so** (after borg-reborn-rs #496 was
+   merged while under review). Every PR waits for the owner to say "merge
+   it" (or that its review is done). Green CI, an earlier "set it in a PR"
+   or a choice of values are not that. When CI is green, the session says so
+   and asks; it does not merge. **Merging once the owner has said so:**
+   1. merge `main` into the PR branch (never a rebase or a force-push);
+   2. run CI's checks on the result and **commit only the intended changes**;
+   3. wait for every check on that head;
+   4. merge with a merge commit pinned to the head
+      (`gh api -X PUT repos/diegoami/angband-rs/pulls/<n>/merge -f
+      merge_method=merge -f sha=<head>`); a refusal for a reason other than a
+      moved base is diagnosed, not retried;
+   5. close the task issue with the PR, remove the worktree (rule 5a) and
+      unsubscribe from the PR.
+   A base merge that conflicts is reported to the owner, not resolved by
+   guessing.
+1b. **A pinned review PR is never updated.** Its head is the reviewed commit;
+   a finding is fixed through task PRs into `main`, and a new exact pin is
+   recorded for the re-review.
+2. Scope comes from [docs/GOALS.md](docs/GOALS.md), [PLAN.md](PLAN.md) and the
+   task issues of the current milestone. **Work only inside the current
+   milestone.** Work outside it waits for the owner. A session that finds a
+   goal, a decision or a task wrong says so in its PR or handover note (rule
+   5b) and goes on with the rest.
+3. The owner's decisions (GOALS.md, *Owner decisions*, once confirmed) are
+   not reopened by a session. A session may report evidence against one.
+
+## Git and GitHub
+
+4. No AI attribution trailers in commits or PR bodies: no `Co-Authored-By`
+   lines for a model and no "Generated with" footers.
+5. One task issue per PR, on a branch named `task/T<n>.<m>-short-name` (the
+   task's id); the PR says `Closes #N`. A branch may start from an unmerged
+   one; the PR then says "stacked on #n". Mark the issue `in progress` and
+   comment with the branch name when you start, so two sessions never take
+   the same task. Never amend published commits, force-push `main` or
+   `reviewed`, or move tags.
+5a. **Every task works in its own git worktree.** Several sessions run in
+   this repository at once, so the main checkout is shared: use it only to
+   read and to fetch. Start a task with `git worktree add
+   .worktrees/<name> -b task/<id>-<short-name> origin/main`; do every edit,
+   build, commit and push there. Before each commit check
+   `git branch --show-current`, and push with an explicit refspec
+   (`git push origin HEAD:refs/heads/<branch>`), never a bare `git push`.
+   Never switch branches, merge, reset or stash in a checkout another session
+   may be using. Remove the worktree once its PR is merged.
+5b. **Handover notes go in [docs/handover/](docs/handover/README.md), one
+   file per task**: `docs/handover/YYYY-MM-DD-<id>-<short-name>.md`, the day
+   the PR opens. Later commits of the same PR change only that file. Never
+   edit another task's note. A note says what was done, what was found, what
+   is left (each item an issue) and anything the owner has to decide.
+6. **The owner chooses the reviewer.** The exit task writes the review
+   prompt, pinned to an exact commit, and posts it on the review PR. The
+   owner names the reviewer: a milestone review is done by the owner or by a
+   model of a **different family** from the one that wrote most of the
+   milestone; the review PR names both. A session does not pick one, and it
+   does not review its own work in its own context. It may launch the
+   reviewer the owner named, with the prompt as posted and nothing else from
+   its context, or hand the prompt to the owner to run. **The reviewer posts
+   its review on the PR itself**, as a conversation comment, never a GitHub
+   review body, *approve* or *request changes* (`gh pr comment <number>
+   --repo diegoami/angband-rs --body-file <file>`), headed with the reviewer
+   the owner named (model and tool), the pinned commit and the head at review
+   time. Findings returned only in chat are not a delivered review. Posting a
+   review is not the owner's acceptance (rule 1a). Every review prompt says
+   this in its first lines with the exact command, and repeats it at its end
+   ([docs/templates/review-prompt.md](docs/templates/review-prompt.md)).
+7. Other repositories (angband/angband, borg-reborn-rs, borg-rs, borg-zoo,
+   Neo Angband, the cemeteries, the recorder) are **read only**, at pinned
+   commits ([pins.json](pins.json)). Nothing is pushed or merged there. A
+   session may open **issues** on the owner's repositories when this one
+   needs a change there (M10's zoo adapter), following that repository's
+   conventions and linking the issue in its handover. Anything else needed
+   there is described in the handover for the owner to route.
+8. No posts to angband/angband or any other upstream project or forum.
+
+## The port and the evidence
+
+9. **The engine tree is not changed.** `engine/angband/` is upstream at the
+   pin, byte for byte (a test checks it). Our only changes are the declared
+   patch series of `engine/patches/`, applied to a copy at build time, each
+   shown not to change the game with its guard off (SPEC.md §2). The oracle
+   never builds the C Borg.
+10. **Determinism.** Seed, build and key stream reproduce a game's
+    observation lines. Wall time never affects play. Decisions never iterate
+    over unordered containers; where the C's result depends on a hash or a
+    probe, the C's hash and probe are ported.
+11. **The C decides.** A formula, a table, a message, a prompt or an order of
+    operations is taken from `engine/angband/src/` or `lib/gamedata/` at the
+    pin. Nothing is designed from memory, and nothing is improved in the
+    port's PR.
+12. **Every reference case is reproduced, or the difference is declared.** A
+    check runs every case of its suite. A case that differs is a bug, or a
+    divergence listed in `docs/DIVERGENCES.md` with its reason, its switch
+    and its test. Never remove a case, narrow a seed list, shorten a turn cap
+    or relax an assertion to get a green result.
+13. **Every run counts.** Stalls, timeouts, crashes and harness failures are
+    reported, never dropped and never relabelled.
+14. **No claim of parity beyond the checks that ran.** A claim names the
+    command and its result (`parity check --transcript smoke: 4/4`). A number
+    given for direction says so.
+15. **The order of the draws is the game.** Every draw happens where the C
+    draws it, with the same bound. The C leaves the order of a call's
+    arguments to the compiler; the reference is GCC on x86-64, right to
+    left, so an argument list with several draws is ported as statements in
+    that order, with a comment naming the C line.
+    `scripts/check-draw-order.py` lists the sites.
+16. **Knowledge is cited.** A ported function carries `file:function:lines`
+    at the pin in its doc comment. Code copied from another project is
+    recorded once in docs/PROVENANCE.md and is ours from then on.
+17. Heavy local runs (builds of the oracle, suites, the level matrix) take
+    the shared lock: `flock /tmp/angband-validation.lock <command>`. Watch
+    and log long runs, and never kill another session's job.
+
+## Files and machines
+
+18. Build output, saves, raw run directories and large logs are not
+    committed. The references are: they are the oracle's outputs that every
+    check replays, small and recorded once per change (`harness/reference/`,
+    `parity/reference/`), each with a `REFERENCE` naming the build it was
+    recorded on.
+19. No secrets in the repository or in run records.
+20. Long suites run in CI's container or under the lock. Comparisons over
+    many starts are borg-zoo's and the owner's, never a local batch.
+
+## Moving sources
+
+21. **Every source moves**: upstream Angband, the Borgs, the zoo, the
+    recorder, Neo Angband. Each milestone starts with a source refresh
+    (`python3 scripts/refresh-sources.py --update`, in its own PR): the pins
+    of the related repositories move, and the report says what moved
+    upstream since our pin. **The engine pin moves only on the owner's word**
+    (GOALS D2), and a move re-records every reference, re-runs every level of
+    evidence, and claims every file the new pin adds (rule 24) before any
+    other work. Pin moves are their own PRs, never mixed with other work.
+
+## Sharing the work
+
+22. **One writer per path.** A task edits only the paths its backlog entry
+   owns (`owns:`), its own handover note, and the shared registries anyone
+   may append to (`docs/PROVENANCE.md`, `pins.json`, `backlog/INDEX.md`,
+   `docs/MODULES.md`, `reference/`). CI's `scope` check fails a PR that
+   changes anything else. Two tasks of one milestone never own the same path
+    unless one needs the other (`scripts/backlog.py check` enforces it).
+23. **Types and signatures change in a PR of their own**, merged before the
+   tasks that need the change. A port task that finds a stub's signature
+   wrong changes it in a small PR that says why, not inside its port.
+24. **Every upstream file is accounted for.** A port task claims the C files
+   it ports (`ports:`); a file no task or package claims, and that is not in
+   `backlog/not-ported.txt` with its reason, fails `scripts/backlog.py
+   coverage` in CI. The backlog is the parity map: when the pin moves, the
+   new files are unclaimed until a task claims them.
+25. **A task found during work is an issue.** It is filed in the current
+   milestone only if the milestone cannot pass its exit without it; otherwise
+   it goes in a later milestone and the handover says so.
+26. **No new real numbers; the C's three kept.** The port adds no
+    floating-point computation. The engine computes in integers; the C's
+    three uses of reals are ported as they are and named in their module's
+    doc comment: the formatter's real conversions (`z-form.c`), the burden on
+    the character sheet (`ui-player.c:720`, the one real number the game
+    shows) and the statistics generator (`wiz-stats.c`, which is not play).
+    None of them feeds a random draw.
+27. **A divergence is declared before it is code.** A difference from the C
+    is an issue first, with its reason and its switch; the switch's default
+    keeps the C's behaviour until the owner turns it on; the divergence is
+    listed in `docs/DIVERGENCES.md`; and it never lands in the PR that ports
+    the module it differs from.

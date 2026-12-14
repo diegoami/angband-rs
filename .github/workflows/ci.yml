@@ -1,0 +1,43 @@
+name: ci
+
+on:
+  push:
+    branches: [main, reviewed]
+  pull_request:
+
+# A new push to a pull request cancels that PR's still-running older run
+# (runner slots are shared with the owner's other repositories). Every push to
+# main or reviewed gets a group of its own, so none is cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.pull_request.number) || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# M0: the crate and the backlog. M1 (T1.22) adds the jobs that build the
+# oracle in the CI container, replay its references, run the Rust checks that
+# exist, and refuse a task PR that edits a path its task does not own.
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml names the one Rust every build uses.
+      - run: rustup show
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  backlog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/backlog.py check
+      - run: python3 scripts/backlog.py pins
+      - name: the index and the module map are current
+        run: |
+          python3 scripts/backlog.py index | diff - backlog/INDEX.md
+          python3 scripts/backlog.py modules | diff - docs/MODULES.md

@@ -1,0 +1,172 @@
+# Plan
+
+*The milestones, their exit criteria and the method. The goals and the owner's
+decisions are in [docs/GOALS.md](docs/GOALS.md); where this plan and the goals
+differ, the goals win: say so in your PR and propose a fix to whichever is
+wrong. The tasks are in [backlog/](backlog/README.md), filed as issues; this
+file keeps the milestones, the gates and the method, and does not list tasks
+([backlog/INDEX.md](backlog/INDEX.md) does, generated).*
+
+## Milestones, and when we stop for a review
+
+We work in spurts. A **milestone** is a named set of tasks with one exit
+criterion: a gate every task feeds. Inside a milestone several sessions work
+at once, each on one task: a branch and a PR per task, merged into `main`
+when CI is green and the owner says so ([RULES 1a](RULES.md)). **A review is
+requested only at a milestone's end.** There is no per-task review.
+
+**When the milestone's last task is merged, its exit task stops and opens the
+review PR:**
+
+```sh
+gh pr create --base reviewed --head main --title "Milestone N review: <what it delivers>"
+```
+
+`reviewed` is a long-lived branch at the last reviewed state of `main`, so
+the review PR's diff is exactly the milestone's work. Its body lists the
+tasks, what each verified, what was not checked and the open questions, and
+carries the review prompt, pinned to an exact commit, posted on the PR. The
+owner names the reviewer ([RULES 6](RULES.md): the owner, or a model of
+another family from the one that wrote most of the milestone); the session may
+launch that reviewer, which posts its findings on the PR itself. The **owner
+merges** the review PR (or tells a session to), which advances `reviewed`,
+and an annotated tag `mN` is recorded on the merge. The findings become
+issues of the next milestone. **The next milestone starts only after that
+merge.**
+
+M0 is the exception: there is no `reviewed` yet, so its review is the PR that
+brings the foundation into `main` (whose first commit is a bootstrap);
+`reviewed` starts at that merge.
+
+## How the work is shared
+
+The structure exists so that several sessions work in parallel:
+
+- **The frame comes first (M1).** Before any port, M1 lays down the Rust
+  skeleton: every module file, every type of the pin, every function the C
+  declares as a stub with its signature, and the module map. A port task then
+  fills files that exist and calls functions whose signatures exist. It never
+  adds a file to another domain, and it never waits for another session to
+  write an interface.
+- **A task owns its paths.** Each task's `owns` in the backlog is the only
+  paths its PR changes (RULES 22); CI's `scope` check enforces it. Types and
+  signatures change in a PR of their own (RULES 23).
+- **Waves.** Inside a milestone, tasks are grouped by their *Needs* into
+  waves ([backlog/INDEX.md](backlog/INDEX.md), column *Wave*): the tasks of
+  one wave do not need each other and own disjoint paths, so one session can
+  take each at the same time. A wave says what can be *finished and
+  verified*; with the skeleton's stubs, a task can be *written* against the
+  stubs of its needs and tested when they land.
+- **Lanes.** A lane is an ownership domain (`oracle`, `base`, `data`,
+  `world`, `object`, `monster`, `player`, `rules`, `game`, `save`, `ui`,
+  `frontend`, `borg`, `parity`, `types`, `ci`, `process`), a label on the
+  issues. A session may take tasks of any lane, one at a time.
+- **Each task verifies itself.** Every task names its oracle evidence
+  (`verified_by`: upstream's own tests, a vector, a dump, a level matrix, a
+  transcript, a save, a frame) so it can be *done* without waiting for the
+  whole engine.
+- **Packages become tasks at the milestone before.** M1 to M4 are tasks now;
+  M5 to M12 are packages (work units of C files with one owner domain). Each
+  exit task breaks the next milestone's packages into tasks, so the review
+  reads them and the breakdown benefits from what the milestone taught
+  (backlog/README.md, *Breaking a package down*).
+
+## The milestones
+
+| Milestone | What it delivers | Exit (all must hold) | State |
+| --- | --- | --- | --- |
+| **M0. Foundation** | Research and sources, goals, the spec, the architecture's direction, the rules, this plan, the backlog and its tool, CI on a crate that builds | The owner confirms or amends D1–D15 in [GOALS.md](docs/GOALS.md) | **in review**: this PR, 2026-12-14 |
+| **M1. The frame and the yardstick** | The oracle: the tree at the pin, the patch series and the trace contract, the headless driver, the harness, the CI container, the reference suites; the Rust frame: the lists and every type, the workspace with every module and every signature as stubs, the module map, the test support; the parity crate; the coverage check | The skeleton builds with CI green; the oracle builds in the container and its self-diff is identical on every suite; every reference is recorded twice, identical; the z-layer vectors and the data dumps are captured; `backlog.py check` and `coverage` pass; the owner accepts the architecture record (T1.9) at the review | not started |
+| **M2. The Z layer** | `base/`: the random generators, dice, expressions, bit flags, colours, strings, the format macros, quarks, queues, text blocks, files, the error seam | Upstream's z suites ported and green; every z vector identical; the C's real-number sites confirmed (the formatter, the burden, the statistics generator) and none on the path of a draw | not started |
+| **M3. Reading the game** | `data/`: the parser, the data files' driver, every one of the 45 data files' loaders, the options, the graphics modes, `GameData` and `init_angband` | The data dump, the options dump and the graphics dump are identical to the oracle's for several seeds; upstream's 37 parse suites ported and green | not started |
+| **M4. The dungeon generates** | `cave/`, `gen/`, the path finder: chunks, squares, sight, the map, the generators, which monsters a level gets, how objects and monsters are made, trap placement, `generate_level` | **The level matrix is identical**: the town; depths 1 to 10, 20, 50 and 100; 20 seeds; grid by grid with every object, monster and trap. Upstream's `cave/find`, `cave/scatter`, `player/pathfind`, `object/pile`, `object/util` and `monster/monster` suites ported | not started |
+| **M5. Objects** | `obj/`: descriptions, what an object is known to do, the gear, the info text, value and power, the random artifacts, ignoring and the lists, curses | The object spoilers (`obj-info`, the artifacts, the flavors) are byte-identical; the description, flags, power, randart and curse vectors are identical; upstream's `object/slays`, `object/info` and `artifact/name` suites ported. The M6 tasks are filed | not started (packages) |
+| **M6. Monsters and the character** | `mon/` (the utilities, predicates, descriptions, groups, lore, timed effects, the list) and `player/` (birth, race and class, properties, the character's numbers, timed effects, hit points and experience, the history, the quests) | Every race and class at five seeds is born identical to the oracle (`dump-player`); the lore spoiler is byte-identical; the description and state vectors are identical; upstream's `monster/desc`, `player/birth`, `playerstat`, `digging`, `calc-inventory`, `combine-pack`, `inven-carry-num`, `inven-wield`, `history`, `timed`, `util` and `game/status` suites ported | not started (packages) |
+| **M7. Rules** | `rules/` and the rest of `mon/` and `player/`: the effect interpreter and its handlers, the projections, the melee of both sides, the monster's turn, the spells and the summons, the shops, trap triggering, chest opening, the targeting | The effect-info and the spell info are identical; upstream's `effects/*`, `monster/attack`, `object/attack` and `game/mage` suites ported; the rules scenarios replay identically at the engine level | not started (packages) |
+| **M8. The game** | `game/`: the command queue and the commands, the loop, the events, the messages, the `Ui` trait, the wizard and spoiler commands, saves, scores, startup; the headless driver | **G1** (below) | not started (packages) |
+| **M9. The terminal** | `ui/`: the virtual terminal and every screen; the terminal frontend | **G2** (below) | not started (packages) |
+| **M10. The Borg and the zoo** | The key hook, the read seam, borg-core on the Rust engine, the zoo adapter | **G3** (below) | not started (packages); the owner may defer it |
+| **M11. Graphics and sound** | The SDL2 frontend and sound; X11 and Windows as the owner opens them | The SDL2 build plays the `smoke` suite; its frames are compared and the differences the owner accepts are listed | optional (packages) |
+| **M12. Release** | Packaging, the user guide, the performance gate, the first prerelease (`v0.1.0-alpha.1`) | **G4** (below) | not started (packages) |
+
+GitHub milestones are created with the labels (`scripts/backlog.py labels
+--apply`); each task issue is filed in its milestone as well.
+
+## The gates
+
+| Gate | Holds when | Milestone |
+| --- | --- | --- |
+| **G1. Plays the same game** | every case of `upstream`, `scenarios`, `scenarios-rules`, `smoke` and `full` replays key for key with identical observation lines; every save the oracle wrote at a scenario's checkpoints loads in Rust and continues identically, and the reverse | M8 |
+| **G2. Shows the same screens** | every frame of `upstream`, `scenarios` and `smoke` is identical in the terminal build; the differences the owner accepts are listed in `docs/DIVERGENCES.md`; the owner has played it | M9 |
+| **G3. The Borg plays it** | the Rust Borg's `smoke` and `full` games on the Rust engine equal borg-reborn-rs's references at the pin | M10 |
+| **G4. It ships** | the package, unpacked on a clean machine, starts and passes the workflow's headless check; `smoke` on the release commit matches the reference; the `full` suite runs in no more than twice the oracle's wall time | M12 |
+
+## Estimates
+
+Rough, in lane-days (one session's day), from the C's sizes and what the
+Borg ports of the family cost; to be redone at each milestone's exit from
+what the milestone actually cost.
+
+| Milestone | Lane-days | Parallel lanes it takes | Calendar, at those lanes |
+| --- | --- | --- | --- |
+| M1 | 37 | 4 (oracle, types, process, parity) | about 2 weeks (the oracle chain is serial) |
+| M2 | 16 | 5 | about 4 days |
+| M3 | 27 | 6 | about a week |
+| M4 | 51 | 7 | about 2 weeks |
+| M5 | 28 | 7 | about a week |
+| M6 | 31 | 6 | about a week |
+| M7 | 47 | 8 | about 2 weeks |
+| M8 | 44 | 5 | about 2 weeks |
+| M9 | 50 | 8 | about 2 weeks |
+| M10 | 17 | 3 | about a week |
+| M11 | 26 | 3 | about 2 weeks (optional) |
+| M12 | 6 | 2 | a few days |
+| **All** | **380** | | **about three months** at eight lanes, reviews included |
+
+M1 to M4 are counted from their tasks; M5 to M12 from their packages and are
+the less certain half.
+
+## How every milestone starts
+
+1. **The source refresh** (`T<n>.0`, in its own PR): the pins move, the
+   report says what moved upstream, and the engine pin stays unless the owner
+   moves it (RULES 21).
+2. **The tasks of wave 0**: those with no need inside the milestone. A
+   session takes the open task of the lowest wave whose needs are merged and
+   that has no `in progress` label, marks it and names its branch
+   (AGENTS.md, *Choosing the work*).
+
+## How every milestone is judged
+
+- **By its exit criterion**, on the reference corpora recorded by the oracle,
+   in CI's container (SPEC.md §3 to §5).
+- **By upstream's own tests**, ported as each module is: 88 files, named
+  `angband/tests/upstream/<suite>_<name>.rs`, run by `cargo test`.
+- **By the backlog itself**: `scripts/backlog.py check` (every need exists,
+   no two tasks of a wave share a path, every milestone has its exit task)
+   and `coverage` (every upstream file is ported by a task or declared not
+   ported).
+- **By the report of its exit task** (`docs/reviews/M<n>-report.md`): what
+   was verified and by which command, what was not checked, the open
+   questions, the re-estimate of what remains.
+
+## The tasks
+
+**Tasks are GitHub issues**: one issue per task, labelled `task`, with its
+milestone and lane labels, in the GitHub milestone of its PLAN milestone, with
+a **Needs** line linking the issues it depends on. The issue body is the
+task's specification, generated from its backlog file; the file is the source
+(backlog/README.md). A finding of a milestone review becomes an issue in the
+next milestone. A new task found during work is an issue (RULES 25).
+
+M0's tasks were done in this file's first version and in its PR: T0.1 the
+research and the sources, T0.2 the goals and the spec, T0.3 the
+architecture's direction, T0.4 the plan, the backlog and its tool, T0.5 the
+rules, the conventions and the crate that builds.
+
+## After M12 (not planned yet)
+
+- Following upstream's master as it moves (the pin's cadence).
+- A "fair-play" information profile for the Borg, measured by the zoo.
+- Optional frontends (X11, Windows) if the owner opens them.
+- What the review of M12 finds.

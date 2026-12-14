@@ -1,0 +1,77 @@
+# What is not ported, and why (RULES 24)
+#
+# Every file of the engine tree (engine/angband/) is either ported by a task or
+# a package (its `ports:` in backlog/tasks/ or backlog/packages/) or listed
+# here. `scripts/backlog.py coverage --engine-root engine/angband` checks it.
+# A line is `path — reason`; a path ending in `/` covers the directory.
+# A file added by a later engine pin is unclaimed until a task claims it.
+
+# The C Borg: the Rust Borg (borg-core, borg-reborn-rs) plays the Rust game
+# through the read seam (P10.1, P10.2); the C Borg's recorded key streams drive
+# the tests as input (GOALS D12).
+src/borg/ — the C Borg is not ported
+
+# Memory and debug macros: ownership, Vec and String replace them.
+# (string_append is ported in angband/src/base/util.rs, T2.2.)
+src/z-virt.c — the allocators and string_make/string_free: replaced by ownership
+src/z-debug.h — DUMP and the debug macros: replaced by debug assertions and the draw log
+
+# Frontends out of scope (GOALS D11).
+src/main-ibm.c — the IBM PC frontend: a platform out of scope
+src/Makefile.ibm — its build
+src/main-nds.c — the Nintendo DS frontend: a platform out of scope
+src/main-nds-arm7.c — the Nintendo DS frontend: a platform out of scope
+src/nds/ — the Nintendo DS support code
+src/Makefile.nds — its build
+src/Makefile.nds.arm7 — its build
+src/Makefile.nds.arm9 — its build
+src/Makefile.blocksds — its build
+src/Makefile.blocksds.arm7 — its build
+src/Makefile.blocksds.arm9 — its build
+src/Makefile.3ds — its build
+src/main-sdl.c — the SDL 1.2 frontend: replaced by the SDL2 frontend (P11.1)
+src/main-cocoa.m — the macOS native frontend: out of scope (the terminal frontend builds on macOS)
+src/cocoa/ — the macOS native frontend's support code
+src/main-xxx.c — the template for a new frontend
+
+# Upstream's build systems: the oracle builds with engine/CMakeLists.txt and
+# the Rust game with Cargo.
+CMakeLists.txt — upstream's CMake build
+Makefile — upstream's autotools build
+configure.ac — upstream's autotools build
+autogen.sh — upstream's autotools build
+acinclude.m4 — upstream's autotools build
+m4/ — upstream's autotools build
+mk/ — upstream's autotools build
+config.guess — upstream's autotools build
+config.sub — upstream's autotools build
+install-sh — upstream's autotools build
+toolchains/ — upstream's cross-compilation toolchains
+run-tests — upstream's wrapper around src/tests/run-tests
+src/Makefile — upstream's Make build
+src/Makefile.src — upstream's Make build
+src/Makefile.std — upstream's Make build
+src/Makefile.inc — upstream's Make build
+src/Makefile.osx — upstream's Make build
+src/Makefile.nmake — upstream's Make build
+src/cmake/ — upstream's CMake modules
+src/gen-coverage — upstream's coverage driver
+src/.splintrc — upstream's static-analysis configuration
+src/tests/Makefile — upstream's test build (the oracle keeps it)
+src/tests/Makefile.inc — upstream's test build (the oracle keeps it)
+
+# Upstream's own infrastructure.
+.github/ — upstream's CI workflows
+.travis.yml — upstream's CI
+.readthedocs.yaml — upstream's manual publication
+.gitignore — upstream's ignore file
+README.md — upstream's readme
+CONTRIBUTING.md — upstream's contribution guide
+changes.txt — upstream's change log
+screenshots/ — upstream's screenshots
+utils/codestats — upstream's statistics script
+src/HEADER — the copyright header of every C file: kept as the crate's notice instead (docs/PROVENANCE.md)
+src/doc/ — upstream's developer notes: reading material (monster-ai.md is P7.8's guide)
+docs/ — the official manual: read as it is and shipped as upstream's (P12.1); a guide for this port is M12's
+tests/README — upstream's description of its end-to-end tests
+tests/run-test — upstream's end-to-end test runner (the oracle runs it; the Rust side replays through the headless driver, P8.11)

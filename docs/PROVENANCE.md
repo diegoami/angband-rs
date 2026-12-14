@@ -1,0 +1,37 @@
+# Provenance
+
+*What was copied from where, once: copied code is ours from then on (GOALS
+D5, RULES 16). A task that copies records it here in its own PR; this file is
+append-only. A pin of a source is in [pins.json](../pins.json).*
+
+## At M0 (2026-12-14)
+
+| What | From | Licence | Notes |
+| --- | --- | --- | --- |
+| `LICENSE` | borg-reborn-rs `LICENSE` (diegoami/borg-reborn-rs at `5adfae905`), itself GPLv2 | GPLv2 | The family's licence (GOALS D14) |
+| The repository conventions: `AGENTS.md`, `RULES.md`, `PLAN.md`, the handover notes (one file per task), the review prompt, the milestone review PR `main` → `reviewed`, the rules' numbering | borg-reborn-rs `AGENTS.md`, `RULES.md`, `PLAN.md`, `docs/handover/README.md` | GPLv2 | Rewritten for this repository; the method and several sentences are theirs |
+| `RULES.md` 17 (the shared lock), the models policy | borg-reborn-rs `RULES.md`; the owner's `~/.config/opencode/AGENTS.md` | — | The owner's machine conventions |
+| The structure of `pins.json` and `scripts/setup.sh`'s contract | borg-reborn-rs `pins.json`, `scripts/setup.sh` | GPLv2 | |
+| `docs/GOALS.md`'s shape (the question, the recommendation, the principles, the owner decisions) | borg-reborn-rs `docs/GOALS.md` | GPLv2 | |
+
+## Planned copies (the task records the commit it copied)
+
+| What | From | Task |
+| --- | --- | --- |
+| `engine/angband/`: upstream Angband at the pin, byte for byte | angband/angband `c14fa18b` (GPLv2 or the Angband licence; Ben Harrison, James E. Wilson, Robert A. Koeneke and the Angband contributors) | T1.1 |
+| The patch series 01 to 07 (frontend registration, turn callback, seeding, fixed date, message log, key log, command boundary) | borg-reborn-rs `engine/patches/` | T1.2 |
+| The headless frontend | borg-reborn-rs `engine/frontend/main-borgh.c` | T1.3 |
+| The harness scripts (`build.sh`, `run.sh`, `suite.sh`, `identity.sh`, `arg-order.sh`) | borg-reborn-rs `harness/` | T1.4 |
+| The CI container (`ci/Dockerfile`, `check-toolchain.sh`, `run.sh`, `gha-shell.sh`, the `ci-container` action) | borg-reborn-rs `ci/`, `.github/actions/` | T1.5 |
+| The constructed worlds and their maker | borg-reborn-rs `harness/worlds/`, `scripts/make-world.py` | T1.8 |
+| The sources refresher | borg-reborn-rs `scripts/refresh-sources.py` | T2.0 |
+| `borg-core/`, borg-rs's decision core vendored at a pin, and its vendor script | diegoami/borg-rs through borg-reborn-rs `borg-core/`, `scripts/borg-core-vendor.py` | P10.2 |
+
+## Copyright
+
+Angband is the work of Ben Harrison, James E. Wilson, Robert A. Koeneke and
+the Angband contributors, under the GNU General Public License version 2 or
+the Angband licence. Every file of `engine/angband/` keeps its header. The
+Rust port is a derivative work under the same terms; the crate's root
+(`angband/src/lib.rs`) carries the notice, and each module cites the C file it
+ports.
