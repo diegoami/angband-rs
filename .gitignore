@@ -1,0 +1,20 @@
+# Build output and local state
+/target/
+/build/
+/.worktrees/
+/vendor/
+/.angband-rs/
+__pycache__/
+*.pyc
+
+# The oracle's build of a copy of the tree
+/engine/build/
+
+# Run directories, saves and large logs are never committed (RULES 18);
+# the references under harness/reference/ and parity/reference/ are.
+/harness/out/
+*.log
+!harness/reference/**/*.log
+!parity/reference/**/*.log
+
+.claude/settings.local.json
