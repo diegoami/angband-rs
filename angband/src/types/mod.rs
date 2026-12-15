@@ -1,5 +1,15 @@
 //! Cross-domain C records and integer/container types.
 //!
-//! T1.10 owns this root and adds `cave`, `cmd`, `event`, `option`, `target`,
-//! `trap`, `store`, `score`, `savefile` and `misc` with their implementations.
-//! No C type is defined in T1.28.
+//! Each child cites its pinned C header. Fields retain C declaration order;
+//! integer widths, fixed byte capacities and flag-set sizes are normative.
+
+pub mod cave;
+pub mod cmd;
+pub mod event;
+pub mod misc;
+pub mod option;
+pub mod savefile;
+pub mod score;
+pub mod store;
+pub mod target;
+pub mod trap;

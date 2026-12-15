@@ -1,0 +1,138 @@
+//! Cave records (`cave.h` at the pin).
+
+use super::misc::{
+    Bitflag, ConnectorId, FeatureId, Loc, MonsterGroupId, MonsterId, ObjectId, ObjectKindId,
+    TrapId, Wchar,
+};
+use crate::list::square_flags::SQUARE_COUNT;
+use crate::list::terrain::FEAT_COUNT;
+use crate::list::terrain_flags::TF_COUNT;
+
+pub const DIR_UNKNOWN: i32 = 0;
+pub const DIR_NW: i32 = 7;
+pub const DIR_N: i32 = 8;
+pub const DIR_NE: i32 = 9;
+pub const DIR_W: i32 = 4;
+pub const DIR_TARGET: i32 = 5;
+pub const DIR_NONE: i32 = 5;
+pub const DIR_E: i32 = 6;
+pub const DIR_SW: i32 = 1;
+pub const DIR_S: i32 = 2;
+pub const DIR_SE: i32 = 3;
+
+pub const SQUARE_MAX: usize = SQUARE_COUNT;
+pub const SQUARE_SIZE: usize = SQUARE_MAX.div_ceil(8);
+pub const TF_MAX: usize = TF_COUNT;
+pub const TF_SIZE: usize = TF_MAX.div_ceil(8);
+pub const FEAT_MAX: usize = FEAT_COUNT;
+
+/// `enum grid_light_level` (`cave.h:137-144`). C spellings are retained.
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum GridLightLevel {
+    LIGHTING_LOS = 0,
+    LIGHTING_TORCH = 1,
+    LIGHTING_LIT = 2,
+    LIGHTING_DARK = 3,
+    LIGHTING_MAX = 4,
+}
+pub use GridLightLevel::*;
+
+/// `struct feature` (`cave.h:109-133`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Feature {
+    pub name: Option<String>,
+    pub desc: Option<String>,
+    pub fidx: i32,
+    pub mimic: Option<FeatureId>,
+    pub priority: u8,
+    pub shopnum: u8,
+    pub dig: u8,
+    pub flags: [Bitflag; TF_SIZE],
+    pub d_attr: u8,
+    pub d_char: Wchar,
+    pub walk_msg: Option<String>,
+    pub run_msg: Option<String>,
+    pub hurt_msg: Option<String>,
+    pub die_msg: Option<String>,
+    pub confused_msg: Option<String>,
+    pub look_prefix: Option<String>,
+    pub look_in_preposition: Option<String>,
+    pub resist_flag: i32,
+}
+
+/// `struct grid_data` (`cave.h:146-159`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GridData {
+    pub m_idx: u32,
+    pub f_idx: u32,
+    pub first_kind: Option<ObjectKindId>,
+    pub trap: Option<TrapId>,
+    pub multiple_objects: bool,
+    pub unseen_object: bool,
+    pub unseen_money: bool,
+    pub lighting: GridLightLevel,
+    pub in_view: bool,
+    pub is_player: bool,
+    pub hallucinate: bool,
+}
+
+/// `struct square` (`cave.h:161-168`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Square {
+    pub feat: u8,
+    pub info: [Bitflag; SQUARE_SIZE],
+    pub light: i32,
+    pub mon: i16,
+    pub obj: Option<ObjectId>,
+    pub trap: Option<TrapId>,
+}
+
+/// `struct heatmap` (`cave.h:170-172`): row-major `height × width` `u16` grids.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Heatmap {
+    pub grids: Vec<Vec<u16>>,
+}
+
+/// `struct connector` (`cave.h:174-179`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connector {
+    pub grid: Loc,
+    pub feat: u8,
+    pub info: [Bitflag; SQUARE_SIZE],
+    pub next: Option<ConnectorId>,
+}
+
+/// `struct chunk` (`cave.h:181-214`).
+///
+/// Only the two arena value types are generic. With no parameters, the M1 frame
+/// uses typed IDs; the signature generator uses `Chunk<Object, Monster>` after
+/// T1.11. No C field is added, removed or reordered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chunk<O = ObjectId, M = MonsterId> {
+    pub name: Option<String>,
+    pub turn: i32,
+    pub depth: i32,
+    pub feeling: u8,
+    pub obj_rating: u32,
+    pub mon_rating: u32,
+    pub good_item: bool,
+    pub height: i32,
+    pub width: i32,
+    pub feeling_squares: u16,
+    pub feat_count: Vec<i32>,
+    pub squares: Vec<Vec<Square>>,
+    pub noise: Heatmap,
+    pub scent: Heatmap,
+    pub decoy: Loc,
+    pub objects: Vec<Option<O>>,
+    pub obj_max: u16,
+    pub monsters: Vec<Option<M>>,
+    pub mon_max: u16,
+    pub mon_cnt: u16,
+    pub mon_current: i32,
+    pub num_repro: i32,
+    pub monster_groups: Vec<Option<MonsterGroupId>>,
+    pub join: Option<ConnectorId>,
+}
