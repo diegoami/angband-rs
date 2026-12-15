@@ -32,6 +32,7 @@ append-only. A pin of a source is in [pins.json](../pins.json).*
 | What | From | Licence | Notes |
 | --- | --- | --- | --- |
 | `engine/UPSTREAM`, `engine/apply-patches.sh`, `engine/CMakeLists.txt`, `engine/sources.cmake`, `engine/tests/test_engine.py`, `scripts/setup.sh` | borg-reborn-rs at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 | T1.1: adapted to a Borg-free oracle and this repository's pins; the engine itself came from `git archive` of the upstream pin |
+| `engine/patches/01-frontend-registration.patch` through `07-command-boundary.patch` | borg-reborn-rs at `5adfae90569b0194e9d7deb7383441fabf2bef6a`; their headers identify the borg-rs origins | GPLv2 or the Angband licence, as upstream | T1.2: exact byte copies, verified by SHA-256 |
 
 ## Copyright
 
