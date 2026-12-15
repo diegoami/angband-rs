@@ -47,13 +47,13 @@ pub mod data;
 pub mod game;
 pub mod gen;
 pub mod headless;
+pub mod list;
 pub mod mon;
 pub mod obj;
 pub mod player;
 pub mod rules;
+pub mod types;
 pub mod ui;
-
-// #150 wires list/ and types/ without giving two same-wave tasks one path.
 
 /// The upstream Angband commit this port reproduces, and the oracle's tree
 /// (`engine/angband/`) is that commit's tree byte for byte. It is the `pin`
