@@ -750,6 +750,21 @@ def issue_body(d, items):
     owns = ", ".join("`%s`" % p for p in d["owns"]) or "—"
     kind = "Package" if d["kind"] == "package" else "Task"
     w = waves(items)[d["id"]]
+    if d["kind"] == "package":
+        tail = ("**A package is not taken.** The exit task of the milestone before breaks it into "
+                "task issues (backlog/README.md, *Breaking a package down*); its `ports` and `owns` "
+                "partition into theirs, and this issue is then closed with a comment that lists them.")
+    else:
+        tail = (
+            "## Taking the task (AGENTS.md, *Choosing the work*)\n\n"
+            "```sh\n"
+            "git fetch origin\n"
+            "git worktree add .worktrees/<short-name> -b task/%s-<short-name> origin/main\n"
+            "```\n\n"
+            "`<short-name>` is yours (short, lowercase, hyphens). Then add the label `in progress` "
+            "and comment with the branch name. A PR has this issue alone and says `Closes #%s`; it "
+            "changes only the owned paths and adds its handover note "
+            "(`docs/handover/YYYY-MM-DD-%s-<short-name>.md`)." % (d["id"], d["issue"] or "N", d["id"]))
     return """<!-- angband-rs backlog: {id}. The source of this issue is `{path}`; edit that file, not the text below. -->
 
 # {id} — {title}
@@ -765,18 +780,11 @@ def issue_body(d, items):
 
 {body}
 
-## Taking the task (AGENTS.md, *Choosing the work*)
-
-```sh
-git fetch origin
-git worktree add .worktrees/<short-name> -b task/{id}-<short-name> origin/main
-```
-
-`<short-name>` is yours (short, lowercase, hyphens). Then add the label `in progress` and comment with the branch name. A PR has this issue alone and says `Closes #{issue}`; it changes only the owned paths and adds its handover note (`docs/handover/YYYY-MM-DD-{id}-<short-name>.md`).
+{tail}
 """.format(id=d["id"], title=d["title"], path=d["path"], kind=kind, m=d["milestone"],
            mtitle=MILESTONES[d["milestone"]], lane=d["lane"], wave=w, est=d["estimate"],
            needs=", ".join(needs) or "—", ports=ports, owns=owns, verified=", ".join(d["verified_by"]),
-           body=d["body"].strip(), issue=d["issue"] or "N")
+           body=d["body"].strip(), tail=tail)
 
 
 def cmd_labels(args):

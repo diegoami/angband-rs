@@ -11,9 +11,10 @@
       "read_on": "2026-12-14"
     },
     "borg-reborn-rs": {
-      "repository": "diegoami/borg-reborn-rs",
+      "repository": "diegoami/Parametrized-Borg",
+      "formerly": "diegoami/borg-reborn-rs",
       "commit": "5adfae90569b0194e9d7deb7383441fabf2bef6a",
-      "role": "The engine integration this repository copies (patches, headless frontend, harness, CI container), the reference suites at the same engine pin, borg-core and docs/ENGINE-READS.md for M10 (SOURCES S2).",
+      "role": "The engine integration this repository copies (patches, headless frontend, harness, CI container), the reference suites at the same engine pin, borg-core and docs/ENGINE-READS.md for M11 (SOURCES S2).",
       "read_on": "2026-12-14",
       "issues": true
     },

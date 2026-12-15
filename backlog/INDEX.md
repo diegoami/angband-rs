@@ -19,27 +19,28 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.2 | task | 1 | oracle | 2d | T1.1 | open | The patch series and the trace contract |
 | T1.5 | task | 1 | ci | 1d | T1.1 | open | The CI container and the one toolchain |
 | T1.11 | task | 2 | types | 2d | T1.10 | open | The object and monster types |
-| T1.14 | task | 2 | data | 1d | T1.10, T1.13 | open | Signature stubs: the data layer |
-| T1.15 | task | 2 | world | 1d | T1.10, T1.13 | open | Signature stubs: the cave and the generators |
-| T1.19 | task | 2 | rules | 1d | T1.10, T1.13 | open | Signature stubs: the rules |
-| T1.20 | task | 2 | game | 1d | T1.10, T1.13 | open | Signature stubs: the game |
-| T1.21 | task | 2 | ui | 1d | T1.13 | open | Signature stubs: the interface |
 | T1.24 | task | 2 | process | 1d | T1.1, T1.13 | open | The coverage check and the parity map |
 | T1.3 | task | 2 | oracle | 3d | T1.2 | open | The oracle's headless driver |
 | T1.12 | task | 3 | types | 1d | T1.11 | open | The player types |
-| T1.16 | task | 3 | object | 1d | T1.11, T1.13 | open | Signature stubs: objects |
-| T1.17 | task | 3 | monster | 1d | T1.11, T1.13 | open | Signature stubs: monsters |
 | T1.4 | task | 3 | oracle | 2d | T1.3 | open | The harness |
 | T1.6 | task | 3 | parity | 2d | T1.3 | open | The Z-layer vectors from the oracle |
 | T1.7 | task | 3 | parity | 1d | T1.3 | open | The data dump from the oracle |
-| T1.18 | task | 4 | player | 1d | T1.12, T1.13 | open | Signature stubs: the player |
 | T1.22 | task | 4 | parity | 2d | T1.6, T1.10, T1.13 | open | The parity crate |
 | T1.23 | task | 4 | ci | 1d | T1.4, T1.5, T1.13 | open | The CI workflow |
 | T1.25 | task | 4 | parity | 2d | T1.12, T1.13 | open | The test support: the unit-test framework and the test data |
+| T1.27 | task | 4 | process | 3d | T1.12, T1.13 | open | The signature generator |
 | T1.8 | task | 4 | oracle | 3d | T1.4, T1.5 | open | The reference suites |
-| T1.26 | task | 5 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25 | open | M1 exit: the milestone report and the review |
+| T1.14 | task | 5 | data | 1d | T1.10, T1.13, T1.27 | open | Signature stubs: the data layer |
+| T1.15 | task | 5 | world | 1d | T1.10, T1.13, T1.27 | open | Signature stubs: the cave and the generators |
+| T1.16 | task | 5 | object | 1d | T1.11, T1.13, T1.27 | open | Signature stubs: objects |
+| T1.17 | task | 5 | monster | 1d | T1.11, T1.13, T1.27 | open | Signature stubs: monsters |
+| T1.18 | task | 5 | player | 1d | T1.12, T1.13, T1.27 | open | Signature stubs: the player |
+| T1.19 | task | 5 | rules | 1d | T1.10, T1.13, T1.27 | open | Signature stubs: the rules |
+| T1.20 | task | 5 | game | 1d | T1.10, T1.13, T1.27 | open | Signature stubs: the game |
+| T1.21 | task | 5 | ui | 1d | T1.13, T1.27 | open | Signature stubs: the interface |
+| T1.26 | task | 6 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27 | open | M1 exit: the milestone report and the review |
 
-Open: 26 items, about 38 lane-days.
+Open: 27 items, about 41 lane-days.
 
 ## M2. The base and the buses
 
@@ -240,4 +241,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 393 lane-days.
+All open work: about 396 lane-days.

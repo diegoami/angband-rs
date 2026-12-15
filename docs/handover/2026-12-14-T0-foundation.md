@@ -22,8 +22,8 @@ borg-reborn-rs is organised:
 - [PLAN.md](../../PLAN.md): fourteen milestones with one exit criterion each
   (M0 to M13), the gates G1 to G4, the method (a review only at a
   milestone's end), the path rule, how sessions share the work (the frame
-  first, ownership, waves, lanes), the estimates (about 393 lane-days).
-- [backlog/](../../backlog/README.md): **71 tasks** (M1 to M4 and M7,
+  first, ownership, waves, lanes), the estimates (about 396 lane-days).
+- [backlog/](../../backlog/README.md): **72 tasks** (M1 to M4 and M7,
   every one with its C files, the paths only it edits, its needs and its
   oracle evidence) and **70 packages** (M5, M6 and M8 to M13, to be broken
   into tasks by the milestone before). The upstream tree is accounted for
@@ -65,7 +65,7 @@ borg-reborn-rs is organised:
 
 - `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`,
   `cargo fmt --check`: pass on the workspace.
-- `python3 scripts/backlog.py check --engine-root <the pin's tree>`: 71
+- `python3 scripts/backlog.py check --engine-root <the pin's tree>`: 72
   tasks and 70 packages in 13 milestones, OK (needs exist and are acyclic;
   no two items of a wave share a path; each milestone has its exit task
   needing everything else; every claimed file exists).
@@ -103,7 +103,7 @@ borg-reborn-rs is organised:
    gh pr create --repo diegoami/angband-rs --base main --head task/T0.1-foundation \
        --title "M0. Foundation" --body-file docs/handover/2026-12-14-T0-foundation.md
    python3 scripts/backlog.py labels --apply          # the labels and the GitHub milestones
-   python3 scripts/backlog.py file --dry-run          # then without --dry-run: 141 issues (71 tasks, 70 packages)
+   python3 scripts/backlog.py file --dry-run          # then without --dry-run: 142 issues (72 tasks, 70 packages)
    ```
    Filing all of them at once lets sessions pick from every wave as needs close;
    `file -m M1` files one milestone at a time if you prefer.

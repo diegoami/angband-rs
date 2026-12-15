@@ -63,8 +63,8 @@ The structure exists so that several sessions work in parallel:
 
 - **The frame comes first (M1).** Before any port, M1 lays down the Rust
   skeleton: every module file, every type of the pin, every function the C
-  declares as a stub with its signature, the interface's included, and the
-  module map. A port task then fills files that exist and calls functions
+  declares as a stub with its signature (generated from the headers by T1.27,
+  reviewed by eight tasks), the interface's included, and the module map. A port task then fills files that exist and calls functions
   whose signatures exist. It never adds a file to another domain's directory,
   and it never waits for another session to write an interface.
 - **A task owns its paths.** Each task's `owns` in the backlog is the only
@@ -96,7 +96,7 @@ The structure exists so that several sessions work in parallel:
 | Milestone | What it delivers | Exit (all must hold) | State |
 | --- | --- | --- | --- |
 | **M0. Foundation** | Research and sources, goals, the spec, the architecture's direction, the rules, this plan, the backlog and its tool, CI on a crate that builds | The owner confirms or amends D1–D15 in [GOALS.md](docs/GOALS.md) | **in review**: #1; reviewed by MiniMax-M4 on 2026-12-14 (23 findings), processed on 2026-12-15 ([the record](docs/reviews/README.md)) |
-| **M1. The frame and the yardstick** | The oracle: the tree at the pin, the patch series and the trace contract, the headless driver, the harness, the CI container, the reference suites; the Rust frame: the lists and every type, the workspace with every module and every signature as stubs (the interface's included), the module map, the test support; the parity crate; the coverage and name checks | The skeleton builds with CI green; the oracle builds in the container; with the trace on and off it replays the eight smoke games to the reference's whole `state.log`; every reference is recorded twice, identical; the z-layer vectors and the two data dumps are captured; `backlog.py check`, `coverage` and `cnames` pass; the owner has accepted the architecture record (T1.9) before the stub waves merge | not started |
+| **M1. The frame and the yardstick** | The oracle: the tree at the pin, the patch series and the trace contract, the headless driver, the harness, the CI container, the reference suites; the Rust frame: the lists and every type, the workspace with every module, every signature as a stub generated from the headers (the interface's included; eight tasks review the generator's output), the module map, the test support; the parity crate; the coverage and name checks | The skeleton builds with CI green; the oracle builds in the container; with the trace on and off it replays the eight smoke games to the reference's whole `state.log`; every reference is recorded twice, identical; the z-layer vectors and the two data dumps are captured; `backlog.py check`, `coverage` and `cnames` pass; the owner has accepted the architecture record (T1.9) before the stub waves merge | not started |
 | **M2. The base and the buses** | `base/`: the random generators, dice, expressions, bit flags, colours, strings, the format macros, quarks, queues, text blocks, files, the error seam; and the two buses: the message buffer and the event bus | Upstream's z suites and its message suite ported and green (of `z-virt`, the `string_append` cases alone); every z vector identical; the C's real-number sites confirmed (the formatter, the burden, the statistics generator, and the two upstream suites that use them) | not started |
 | **M3. Reading the game** | `data/`: the parser, the data files' driver, the 39 data files of the game's tables with their loaders and the lookups they call, the options, the graphics modes, `GameData` and `init_angband` | The first data dump (taken before the initialisation modules run) is identical to the oracle's for the tables of those 39 files; the options and graphics dumps are identical; 37 of upstream's 38 parse suites ported and green (`ui_knowledge.c` is M10's) | not started |
 | **M4. The cave** | `cave/` and the path finder: the chunk, the square and its 152 functions, sight and the map | The cave vectors are identical: every predicate of a constructed chunk, the light, the view and the seen flags along a scripted walk, `map_info` on every grid, the paths between named grids; upstream's `cave/scatter.c` and `player/pathfind.c` ported | not started |
@@ -130,7 +130,7 @@ milestone actually cost.
 
 | Milestone | Lane-days | Waves | Parallel lanes it takes | Calendar, at those lanes |
 | --- | --- | --- | --- | --- |
-| M1 | 38 | 6 | 4 (oracle, types, parity, process) | about 2 weeks (the oracle chain is serial) |
+| M1 | 41 | 7 | 5 (oracle, types, parity, process, the stub reviews) | about 2 weeks and a half (the oracle chain is serial) |
 | M2 | 19 | 4 | 5 | about 4 days |
 | M3 | 30 | 6 | 6 | about a week |
 | M4 | 18 | 5 | 4 | about a week |
@@ -143,12 +143,12 @@ milestone actually cost.
 | M11 | 17 | 3 | 3 | about a week |
 | M12 | 26 | 2 | 3 | about 2 weeks (optional) |
 | M13 | 6 | 2 | 2 | a few days |
-| **All** | **393** | | | **about three months and a half** at eight lanes, reviews included |
+| **All** | **396** | | | **about three months and a half** at eight lanes, reviews included |
 
 M1 to M4 and M7 are counted from their tasks; M5, M6 and M8 to M13 from their
-packages and are the less certain half. The stub tasks of M1 (about 1,900
-signatures in seven lane-days) are optimistic unless the signatures are
-generated from the headers (the M0 review, question 3).
+packages and are the less certain half. The signature stubs of M1 (about
+1,900) are generated from the headers (T1.27), as the owner chose after the
+M0 review; the eight stub tasks review the generator's output.
 
 ## How every milestone starts
 

@@ -180,7 +180,8 @@ gate at each milestone.
    lives in), adds it to its own *Needs*, and the fix merges first; `scope`
    accepts the fix because the task owns the path. When the signature is in a
    file the port task itself owns, the fix is that task's first PR, stacked
-   (rule 5).
+   (rule 5). In M1 a stub is never edited by hand: the generator (T1.27) is
+   its only writer, and a wrong stub is a fix to the generator.
 24. **Every upstream file is accounted for.** A port task claims the C files
    it ports (`ports:`); a file no task or package claims, and that is not in
    `backlog/not-ported.txt` with its reason, fails `scripts/backlog.py

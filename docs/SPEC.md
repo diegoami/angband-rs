@@ -121,7 +121,7 @@ under `harness/reference/<suite>/<case>/` with a `REFERENCE` naming the
 | `levels` | the level matrix's dumps | M7 |
 | `scenarios-rules` | constructed worlds in which the scripts fight, cast, summon, aim, open and trigger | M8, G1 |
 | `smoke` | borg-reborn-rs's smoke key streams replayed: `smoke-borg-rs` and `smoke-borg-rs-defaults`, four cases each, recorded at the pin `c14fa18b` with the borg-rs core (three games of 20,000 turns and a built scenario, under two configurations) | G1, G2, G3 |
-| `full` | borg-reborn-rs's 45-game suite, **when the owner has recorded it at the pin with the borg-rs core** (its `full-rust` reference was recorded at `42cd156ac` with the reborn core and is not a game of the pin) | G1, G3, once it exists |
+| `full` | borg-reborn-rs's 45-game suite, **when the owner has recorded it at the pin with the borg-rs core** (its `full-rust` reference was recorded at `42cd156ac` with the reborn core and is not a game of the pin). Asked of that repository on the owner's word: diegoami/Parametrized-Borg#1792 | G1, G3, once it exists |
 
 The key streams of a recording made by the C Borg or the Rust Borg are input
 like any other: the oracle replays them without a Borg. Every case a check

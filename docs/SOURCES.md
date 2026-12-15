@@ -30,8 +30,13 @@ borg-reborn-rs's copy (`engine/angband/`, byte for byte).
 
 ## S2. borg-reborn-rs — the engine integration we copy, and the Borg that will play
 
-<https://github.com/diegoami/borg-reborn-rs> at `5adfae90569b0194e9d7deb7383441fabf2bef6a`
-(read 2026-12-14, the `track-p` checkout).
+<https://github.com/diegoami/Parametrized-Borg> (the repository of
+borg-reborn-rs, renamed on GitHub; the address diegoami/borg-reborn-rs
+redirects, and the local checkouts and these texts keep the old name) at
+`5adfae90569b0194e9d7deb7383441fabf2bef6a` (read 2026-12-14, the `track-p`
+checkout). Our one request there is
+[Parametrized-Borg#1792](https://github.com/diegoami/Parametrized-Borg/issues/1792):
+the `full` suite recorded at the pin.
 
 - **Copied once, then ours** (docs/PROVENANCE.md): the engine integration
   (`engine/UPSTREAM`, `apply-patches.sh`, the patch series 01 to 07:

@@ -194,7 +194,8 @@ The structure exists so that sessions work in parallel without stepping on
 each other (PLAN.md, *How the work is shared*):
 
 - **M1 lays the frame**: every module file, every type, every signature, as
-  stubs, the interface's included. A port task then fills in files that
+  stubs generated from the headers (T1.27) and reviewed by eight tasks, the
+  interface's included. A port task then fills in files that
   exist, calls functions whose signatures exist, and adds nothing to another
   domain's directory.
 - **One writer per path** (RULES 22): each task's `owns` in the backlog is

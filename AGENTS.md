@@ -159,7 +159,7 @@ posts its review on the PR itself, as a conversation comment.
 | `engine/` | The oracle: `angband/` (upstream, byte for byte, never edited), `UPSTREAM`, `patches/`, `frontend/` (the headless driver), the build and its tests |
 | `harness/` | `build.sh`, `run.sh`, `suite.sh`, `diff`, `identity.sh`, the suites and the references |
 | `ci/`, `rust-toolchain.toml` | The CI container and the one toolchain every build and every reference uses |
-| `scripts/` | `backlog.py`, `setup.sh`, `check-types.py`, `count-stubs.py`, `check-draw-order.py`, `refresh-sources.py`, `run-upstream-tests.sh` |
+| `scripts/` | `backlog.py`, `setup.sh`, `check-types.py`, `gen-stubs.py`, `count-stubs.py`, `check-draw-order.py`, `refresh-sources.py`, `run-upstream-tests.sh` |
 
 ## Local machine notes
 
