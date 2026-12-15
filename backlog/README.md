@@ -63,9 +63,14 @@ and how to run it at the task's own merge).
 function the milestone has ported: it must be defined at the pin and claimed
 by a task or package of the citing item's milestone or an earlier one. `` `file.c:function` ``
 adds that the function is defined in that file. `` `file.c` `` must exist. A
-name declared in a header and defined nowhere passes only when the body says
-so, and a later milestone's function only when the body says it is not on the
-path. `python3 scripts/backlog.py cnames --engine-root engine/angband` checks
+name declared in a header and defined nowhere passes only when its line says
+so, and a later milestone's function only when **the line that cites it** says
+it is not on the path: one of the phrases the tool lists (`does not reach`,
+`stays a stub`, `declared empty`, ...), `is M5's` or `` `x`, M5's `` after the
+citation, or `` `x` (P5.4, ...) ``, the item that ports it. An excuse on one
+line does not cover the rest of the body (the third pass, RR4). For a
+signature-stub task, a function declared in a header the task claims is
+claimed: its stubs come from those headers. `python3 scripts/backlog.py cnames --engine-root engine/angband` checks
 it (CI runs it from T1.23 on, with the engine tree in the repository).
 `python3 scripts/backlog.py check --engine-root engine/angband` also requires
 every `file:function` claim to be a function of that file.
@@ -109,8 +114,10 @@ note, and the shared registries (`docs/PROVENANCE.md`, `docs/DEFECTS.md`,
 `docs/DIVERGENCES.md`, `backlog/not-ported.txt` appended to;
 `backlog/INDEX.md` and `docs/MODULES.md` regenerated); CI's `scope` check
 fails it otherwise, judging a stacked PR against its own base. `scope` also
-passes what the rules ask for: a new backlog file no item claims yet (a
-signature-fix task, a task found during work), an exit task's bookkeeping
+passes what the rules ask for: a backlog file the PR's base does not have
+yet (a signature-fix task, a task found during work; it is judged against
+the base, not against the tree, where a committed file is always known), an
+exit task's bookkeeping
 (`backlog/`, `PLAN.md`, `docs/reviews/`), the generator for M1's stub
 reviews, and the crate's pin in the source refresh tasks. It adds its
 handover note (`docs/handover/YYYY-MM-DD-<id>-<short-name>.md`) and sets
@@ -206,7 +213,11 @@ An exit task also turns the next milestone's packages into tasks:
 A task found while another is being done is an issue (RULES 25): write its
 file (`kind: task`, the current milestone if the milestone cannot pass its
 exit without it, otherwise a later one), run `backlog.py check`, and file it
-alone (`backlog.py file` files only tasks without an issue).
+alone (`backlog.py file` files only tasks without an issue). `issue:` and
+`pr:` may be left out; `file` writes the first. `check` requires that the
+milestone's exit task needs the new task, directly or through another, so
+add it to the needs of the task that found it (a signature-fix task goes
+into its port task's).
 
 ## The tool
 
@@ -222,9 +233,11 @@ backlog.py modules [--write]           docs/MODULES.md: module -> C files -> own
 backlog.py coverage --engine-root DIR [--through M3]
                                        every upstream file ported, partially ported, or declared not ported
 backlog.py cnames --engine-root DIR    every C name a port task cites: defined at the pin, claimed in time
+                                       (an excuse holds for its own line)
 backlog.py path --milestone M3 --engine-root DIR
                                        the path rule: every function reachable from a milestone's
-                                       entry points is claimed by then (a static call graph; a lower bound)
+                                       entry points is claimed by then (a static call graph, the
+                                       parsers of a list like init.c's pl[] included; a lower bound)
 backlog.py scope --task T2.3 [--base origin/<branch>]
                                        the paths a PR changes outside what the task owns (CI)
 backlog.py labels [--apply]            the labels and milestones on GitHub

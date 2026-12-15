@@ -152,6 +152,12 @@ def _normalize(data):
     for field in ("needs", "ports", "owns", "verified_by", "modules"):
         if isinstance(data[field], str):
             data[field] = [data[field]]
+    for field in ("issue", "pr"):
+        # a file written by hand leaves these out, or writes `pr: ""`; the
+        # parser reads an empty value as [], and render() writes "" back as an
+        # empty line, which reads as [] again: the round trip of "" fails (check)
+        if data[field] == "":
+            data[field] = []
     return data
 
 
@@ -735,22 +741,45 @@ def claimed_files(d):
 
 # Words a body puts in backticks that are not C names: the front matter's fields.
 NOT_NAMES = set("owns ports modules needs status lane issue pr kind milestone estimate verified_by".split())
-# A body that says one of these names a later milestone's function it cites as
-# deliberately not on its path (RULES 28).
+# A line that says one of these names a later milestone's function it cites as
+# deliberately not on its path (RULES 28). The excuse holds for the names cited
+# on its own line, not for the whole body (the third pass, RR4).
 NOT_REACHED = ("does not reach", "do not reach", "not reach them", "stay stubs", "stays a stub",
                "declared empty", "does not run", "it skips", "skips ui_visuals", "bodies from M",
                "not on this")
-NOT_REACHED_RE = re.compile(r"\b(?:is|are) M\d+(?:'s|\b)")  # "is M10's": a later milestone's
+NOT_REACHED_RE = re.compile(r"\b(?:is|are)\s+M\d+(?:'s|\b)|,\s*M\d+'s")  # "is M10's", "`x`, M6's": a later milestone's
+NOT_REACHED_AFTER = re.compile(r"`\s*\(\s*[PT]\d+\.\d+\b")     # "`x` (P6.9, ...)": the item that ports it
+
+
+def excused_lines(body):
+    """The lines (0-based) whose citations the body excuses as not on the path,
+    and those that say a name it cites is defined nowhere."""
+    lines = body.split("\n")
+    not_reached, nowhere = set(), set()
+    for i, line in enumerate(lines):
+        if (any(x in line for x in NOT_REACHED) or NOT_REACHED_RE.search(line)
+                or NOT_REACHED_AFTER.search(line)):
+            not_reached.add(i)
+        if "defined nowhere" in line:
+            nowhere.add(i)
+    return not_reached, nowhere
+
+
+def cited_lines(body, start):
+    """The 0-based line of an offset in the body."""
+    return body.count("\n", 0, start)
 
 
 def cmd_cnames(args):
     """Every C name a port task's body cites in backticks: a function name, a
     `file.c` or a `file.c:function`. Each must exist at the pin; a function
     must be claimed by a task or package of the citing item's milestone or an
-    earlier one, unless the body says it is deliberately not on the path. A
-    name declared in a header and defined nowhere passes only when the body
-    says so. Single words the tree does not know are not C names and are
-    skipped; a word with an underscore that the tree does not know is flagged."""
+    earlier one, unless the line that cites it says it is deliberately not on
+    the path. A name declared in a header and defined nowhere passes only when
+    its line says so; for a signature-stub task, a function declared in a
+    header the task claims is claimed (its stubs come from those headers).
+    Single words the tree does not know are not C names and are skipped; a
+    word with an underscore that the tree does not know is flagged."""
     items, errors = load_all()
     if not args.engine_root:
         print("backlog: cnames needs --engine-root DIR")
@@ -789,27 +818,37 @@ def cmd_cnames(args):
         if d["lane"] not in port_lanes:
             continue  # an oracle, parity, types or process task cites the C; it ports none
         body = d["body"]
-        says_nowhere = "defined nowhere" in body
-        not_reached = any(x in body for x in NOT_REACHED) or bool(NOT_REACHED_RE.search(body))
+        not_reached, says_nowhere = excused_lines(body)
         tests = test_files(args.engine_root)
         whole, funcs = cum_whole[d["milestone"]], cum_funcs[d["milestone"]]
+        # a signature-stub task's stubs come from the headers it claims
+        stub_headers = ({p for p in d["ports"] if p.endswith(".h")}
+                        if d["title"].startswith("Signature stubs") else set())
 
         def is_claimed(fpath, name):
             return (fpath in whole or any(fpath.startswith(w) for w in whole if w.endswith("/"))
                     or name in funcs.get(fpath, ())
-                    or any(h in whole for h in declared.get(name, ())))  # a header's declaration
+                    or any(h in stub_headers for h in declared.get(name, ())))
+
+        def excused(m):
+            return cited_lines(body, m.start()) in not_reached
 
         # `file.c:function` citations: the pin defines the function in that file
-        for fname, func in sorted(set(re.findall(r"`([\w./-]+\.[ch]):([A-Za-z_][A-Za-z_0-9]*)`", body))):
+        seen_citations = set()
+        for m in re.finditer(r"`([\w./-]+\.[ch]):([A-Za-z_][A-Za-z_0-9]*)`", body):
+            if m.group(0) in seen_citations:
+                continue
+            seen_citations.add(m.group(0))
+            fname, func = m.group(1), m.group(2)
             files = defined.get(func)
             fpath = fname if "/" in fname else "src/" + fname
             if not files:
                 flagged(d, func, "cited as %s:%s: defined nowhere at the pin" % (fname, func))
             elif fpath not in files:
                 flagged(d, func, "cited in %s, defined in %s" % (fname, ", ".join(sorted(files))))
-            elif not is_claimed(fpath, func) and not not_reached:
+            elif not is_claimed(fpath, func) and not excused(m):
                 flagged(d, func, "cited as %s:%s: claimed by no task or package up to %s "
-                                 "(say that it is not on the path, or claim it)" % (fname, func, d["milestone"]))
+                                 "(say on that line that it is not on the path, or claim it)" % (fname, func, d["milestone"]))
         # `file.c` citations: the file exists at the pin
         for fname in sorted(set(re.findall(r"`([\w./-]+\.(?:c|h))`", body))):
             if "*" in fname or "..." in fname:
@@ -817,22 +856,26 @@ def cmd_cnames(args):
             fpath = fname if "/" in fname else "src/" + fname
             if not os.path.exists(os.path.join(args.engine_root, fpath)) and fname not in tests:
                 flagged(d, fname, "no such file at the pin")
-        # function names
-        for current in sorted(set(re.findall(r"`([A-Za-z_][A-Za-z_0-9]*)`", body))):
+        # function names: excused when any line that cites the name says so
+        citations = {}
+        for m in re.finditer(r"`([A-Za-z_][A-Za-z_0-9]*)`", body):
+            citations.setdefault(m.group(1), []).append(cited_lines(body, m.start()))
+        for current in sorted(citations):
             if current in NOT_NAMES or current in NOT_C_NAMES or current.endswith("_"):
                 continue
+            lines_ = citations[current]
             files = defined.get(current)
             if files is None:
                 if current not in others and "_" in current and ("no `%s` at the pin" % current) not in body:
                     flagged(d, current, "not defined at the pin")
                 continue  # an unknown single word is a word, not a C name
             if not files:
-                if not says_nowhere:
-                    flagged(d, current, "declared in a header, defined nowhere: the body must say so")
+                if not any(i in says_nowhere for i in lines_):
+                    flagged(d, current, "declared in a header, defined nowhere: the line that cites it must say so")
                 continue
-            if not is_claimed(next(iter(files)), current) and not not_reached:
+            if not is_claimed(next(iter(files)), current) and not any(i in not_reached for i in lines_):
                 flagged(d, current, "defined in %s: claimed by no task or package up to %s "
-                                    "(say that it is not on the path, or claim it)" % (", ".join(sorted(files)), d["milestone"]))
+                                    "(say on that line that it is not on the path, or claim it)" % (", ".join(sorted(files)), d["milestone"]))
     print("backlog: cnames: %d names cited are absent at the pin or not claimed in time" % problems)
     return 1 if (problems or errors) else 0
 
@@ -963,7 +1006,13 @@ PATH_SKIP = {
     "handle_stuff": 7,             # player_set_timed returns at "no change" before it: no timed effect changes
     "get_string": 8,               # choose_profile asks for a name only when the profile name is invalid
     "init_parse_ui_entry": 9,      # the two UI parsers init_arrays runs: M10
+    "run_parse_ui_entry": 9,
+    "finish_parse_ui_entry": 9,
+    "cleanup_parse_ui_entry": 9,
     "init_parse_ui_entry_renderer": 9,
+    "run_parse_ui_entry_renderer": 9,
+    "finish_parse_ui_entry_renderer": 9,
+    "cleanup_parse_ui_entry_renderer": 9,
     "bind_player_ability_to_ui_entry_by_name": 9,  # declared empty until M10
     "bind_object_property_to_ui_entry_by_name": 9,
     "visuals_cycler_set_cycle_for_race": 9,
@@ -986,12 +1035,14 @@ def strip_comments(text):
 def call_graph(engine_root):
     """A static call graph of the top-level sources: every function as
     ('src/x.c', name); an edge for a direct call, for a function-like macro's
-    body (one level), for a parser hook registered by parser_reg, and from a
-    run_parser(&table) call to the table's functions. Function pointers held
-    in other tables are not resolved: the result is a lower bound."""
+    body (one level), for a parser hook registered by parser_reg, from a
+    run_parser(&table) call to the table's functions, and from a
+    run_parser(list[i].member) call to every table in that list (init_arrays
+    runs the parsers of init.c's pl[] that way). Function pointers held in
+    other tables are not resolved: the result is a lower bound."""
     src = os.path.join(engine_root, "src")
     defined, others, declared = c_index(engine_root)
-    bodies, macros, fparsers, modules = {}, {}, {}, {"init": [], "cleanup": []}
+    bodies, macros, fparsers, flists, modules = {}, {}, {}, {}, {"init": [], "cleanup": []}
     for fn in sorted(os.listdir(src)):
         path = os.path.join(src, fn)
         if not fn.endswith((".c", ".h")) or not os.path.isfile(path):
@@ -1007,6 +1058,21 @@ def call_graph(engine_root):
         while i < len(lines):
             m = FUNC.match(lines[i])
             if m and not KEYWORDS.match(lines[i]) and m.group(1) not in NOT_C_NAMES:
+                # a prototype at the left margin ends with `;` before any `{`
+                # (it may run over several lines): it is no definition
+                k, proto = i, False
+                while k < len(lines):
+                    bare = strip_comments(lines[k])
+                    semi, brace = bare.find(";"), bare.find("{")
+                    if semi != -1 and (brace == -1 or semi < brace):
+                        proto = True
+                        break
+                    if brace != -1:
+                        break
+                    k += 1
+                if proto:
+                    i += 1
+                    continue
                 j = i
                 while j < len(lines) and lines[j] != "}":
                     j += 1
@@ -1015,9 +1081,16 @@ def call_graph(engine_root):
             else:
                 i += 1
         for mm in re.finditer(r"struct\s+file_parser\s+(\w+)\s*=\s*\{([^}]*)\}", text):
-            names = [x for x in re.findall(r"\b([a-z_][a-z_0-9]*)\b", mm.group(2)) if x in defined]
+            # without the name string: `"chest_trap"` is not the function chest_trap
+            names = [x for x in re.findall(r"\b([a-z_][a-z_0-9]*)\b", strip_comments(mm.group(2)))
+                     if x in defined]
             if names:
                 fparsers[mm.group(1)] = names
+        # a list of file parsers: a struct with a `struct file_parser *` member,
+        # closed as `} name[] = { { "x", &x_parser }, ... };`
+        for mm in re.finditer(r"struct\s+file_parser\s*\*\s*\w+\s*;[^{}]*\}\s*(\w+)\s*\[\s*\]\s*=\s*\{(.*?)\n\};",
+                              text, re.S):
+            flists[mm.group(1)] = re.findall(r"&\s*([a-z_][a-z_0-9]*)", mm.group(2))
         for mm in re.finditer(r"struct\s+init_module\s+(?:\w+)\s*=\s*\{([^}]*)\}", text):
             for key in ("init", "cleanup"):
                 fns = re.findall(r"\.%s\s*=\s*([a-z_][a-z_0-9]*)" % key, mm.group(1))
@@ -1048,7 +1121,11 @@ def call_graph(engine_root):
                 files = [node[0]]
             for f in files:
                 out.add((f, h))
-        for t in re.findall(r"(?:run_parser|parse_file|cleanup_parser)\s*\(\s*&\s*(\w+)", body):
+        run = r"(?:run_parser|parse_file|cleanup_parser)\s*\(\s*"
+        tables = re.findall(run + r"&\s*(\w+)", body)
+        for t in re.findall(r"(?:run_parser|cleanup_parser)\s*\(\s*(\w+)\s*\[", body):
+            tables += flists.get(t, [])  # run_parser(pl[i].parser): a list of file parsers
+        for t in tables:
             for fn_ in fparsers.get(t, ()):
                 for f in (defined.get(fn_) or ()):
                     out.add((f, fn_))
@@ -1145,15 +1222,21 @@ def cmd_scope(args):
     bad = []
     whole, funcs = claimed_files(d)
     is_refresh = "pins.json" in d["owns"]  # only a source refresh moves a pin (RULES 21)
-    all_items, _ = load_all()
-    known_files = {it["path"] for it in all_items.values()}
     is_exit = d["kind"] == "task" and " exit" in d["title"]
     is_stub = d["title"].startswith("Signature stubs")
+
+    def in_base(path):
+        """True when the base commit already has the path."""
+        return git("cat-file", "-e", "%s:%s" % (base, path)).returncode == 0
+
     for path in diff.stdout.split():
         own = is_shared(path) or path == d["path"] or any(overlaps(path, p) for p in d["owns"])
-        # a task found during work, or a signature-fix task: a new backlog file nobody claims (RULES 23, 25)
+        # a task found during work, or a signature-fix task: a backlog file the
+        # base does not have yet (RULES 23, 25). It is judged against the base,
+        # not against the tree: the file is loaded from the head, so there it is
+        # always known (the third pass, RR1).
         if not own and path.startswith(("backlog/tasks/", "backlog/packages/")) and path.endswith(".md") \
-                and path not in known_files:
+                and not in_base(path):
             own = True
         # the exit task's bookkeeping: sync, the breakdown of the next milestone, PLAN's state column
         if not own and is_exit and (path.startswith("backlog/") or path == "PLAN.md"

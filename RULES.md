@@ -170,7 +170,7 @@ gate at each milestone.
    `docs/DIVERGENCES.md`, `backlog/not-ported.txt`) or regenerate
    (`backlog/INDEX.md`, `docs/MODULES.md`). CI's `scope` check fails a PR that
    changes anything else, with what the rules ask a session to do allowed:
-   a new backlog file that no item claims yet (rules 23 and 25); for a
+   a backlog file the PR's base does not have yet (rules 23 and 25); for a
    milestone's exit task, `backlog/`, `PLAN.md` and `docs/reviews/`; for M1's
    stub reviews, the generator and `docs/STUBS.md` (rule 23); and a stacked
    PR is judged against its own base. `pins.json` and the crate's pin
