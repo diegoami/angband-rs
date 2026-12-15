@@ -166,13 +166,20 @@ gate at each milestone.
 
 22. **One writer per path.** A task edits only the paths its backlog entry
    owns (`owns:`), its own backlog file, its own handover note, and the shared
-   registries anyone may append to (`docs/PROVENANCE.md`) or regenerate
+   registries anyone may append to (`docs/PROVENANCE.md`, `docs/DEFECTS.md`,
+   `docs/DIVERGENCES.md`, `backlog/not-ported.txt`) or regenerate
    (`backlog/INDEX.md`, `docs/MODULES.md`). CI's `scope` check fails a PR that
-   changes anything else, judging a stacked PR against its own base.
-   `pins.json` is the source refresh tasks' own: `scope` refuses a change to
-   the engine's pin in any other task (RULES 21). Two tasks or packages of one
-   milestone never own the same path unless one needs the other
-   (`scripts/backlog.py check` enforces it).
+   changes anything else, with what the rules ask a session to do allowed:
+   a new backlog file that no item claims yet (rules 23 and 25); for a
+   milestone's exit task, `backlog/`, `PLAN.md` and `docs/reviews/`; for M1's
+   stub reviews, the generator and `docs/STUBS.md` (rule 23); and a stacked
+   PR is judged against its own base. `pins.json` and the crate's pin
+   (`angband/src/lib.rs`) are the source refresh tasks' own: `scope` refuses a
+   change to the engine's pin in any other task (RULES 21). Two tasks or
+   packages of one milestone never own the same path, and never claim the same
+   C file whole, unless one needs the other (`scripts/backlog.py check`
+   enforces both: which of two tasks ports which function of a file is never
+   left to the body text).
 23. **Types and signatures change in a task of their own**, merged before the
    tasks that need the change. A port task that finds a stub's signature
    wrong does not fix it inside its port: it files a **signature-fix task**
@@ -214,9 +221,21 @@ gate at each milestone.
     function on that path is ported by the time the milestone ends, from the
     milestone's own files or by a `file:function` claim on a file whose
     milestone comes later (that milestone completes the file). What the path
-    does not reach stays a stub. A task that finds its path reaching a stub
-    claims that function; `scripts/backlog.py cnames` keeps every C name a
-    port task cites inside the files it claims.
+    does not reach stays a stub, and the task says so.
+    **The check.** `python3 scripts/backlog.py path --milestone M<n>
+    --engine-root engine/angband` traces a static call graph of the tree from
+    the milestone's entry points (the functions its capture task records or
+    its driver runs, declared in the tool) and names every function of the
+    path that no task or package of that milestone or an earlier one claims.
+    A milestone's exit task runs it, and a breakdown runs it for the milestone
+    it breaks down. A branch the check does not take (an option off in the
+    matrix, a module not yet ported) is a declared skip in the tool, with its
+    reason and the milestone that ends it, never a silent one.
+    **Two tasks of one milestone whose paths reach the same later file**: the
+    functions become one task of the milestone that owns that module file and
+    that both need (P5.13 for the chest functions), or the second adds a need
+    on the first. `scripts/backlog.py cnames` keeps every C name a port task
+    cites inside what is claimed in time.
 29. **Every "not ported" says which of four things it is.** An entry of
     `backlog/not-ported.txt` names its kind with its evidence: *replaced* (by
     what), *out of scope* (the owner's decision), *kept* (shipped or read as

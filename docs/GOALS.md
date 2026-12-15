@@ -68,8 +68,8 @@ The staged gates:
 | --- | --- | --- |
 | **G1** | **Plays the same game.** Every reference transcript replays key for key, with its option set, to identical observations; saves cross-load both ways | M9 |
 | **G2** | **Shows the same screens.** Every frame of the scripted tests and the smoke suite is identical in the terminal build; a person plays it | M10 |
-| **G3** | **The Borg plays it.** The Rust Borg's games on the Rust engine equal borg-reborn-rs's references at the pin | M11 |
-| **G4** | **It ships.** A package plays from a clean machine; the `full` suite runs in no more than twice the C's wall time | M13 |
+| **G3** | **The Borg plays it.** The Rust Borg's `smoke` games on the Rust engine equal borg-reborn-rs's references at the pin, and its `full` games when that reference exists | M11 |
+| **G4** | **It ships.** A package plays from a clean machine; the `smoke` suite (and `full`, when its reference exists) runs in no more than twice the C's wall time | M13 |
 
 The margins of G4 are proposals; the owner fixes them before the milestone.
 
@@ -109,7 +109,10 @@ Each cites the evidence behind it.
    snake_case, a struct keeps its fields in the C's order. A transcript
    difference names a digest; the digest names a module; the module is the C
    file. A redesign of names would put a translation table between every
-   finding and every fix.
+   finding and every fix. *One exception, proposed by the M0 re-review (R14)
+   for the owner to declare (D5): a data file's parser lives in `data/`, one
+   module per data file, whatever C file holds it; that file's own module
+   gets the rest.*
 6. **No globals, but the same state.** The C's globals become fields: the
    static tables are one `GameData` the game owns; the running game (the
    character, the level, the turn, the messages, the command queue, the
@@ -170,7 +173,7 @@ owner may amend them.
 | D2 | The engine pin | **Upstream Angband at `c14fa18b`** (4.2.6 plus master, 297 commits after the tag), the engine borg-reborn-rs plays: at this pin its `smoke-borg-rs` and `smoke-borg-rs-defaults` references exist (eight games), and its `full` reference does not (it was recorded at `42cd156ac`, 27 commits earlier; recording `full` at the pin is asked of that repository in diegoami/Parametrized-Borg#1792, for T1.8). `engine/angband/` is the tree byte for byte, our changes only as the declared patch series of observation hooks. The alternative is the `4.2.6` tag (`e473720`), the release Neo Angband targets, which would bring borg-runner's recordings and lose the smoke reference. The pin moves only on the owner's word, and a move re-records every reference (RULES 21) |
 | D3 | Parity | **Transcript parity**: the same seed, data, options and key stream give the same observation line at every command boundary (SPEC.md §3), on the six levels of evidence above. **Defects are reproduced, then declared** (principle 9) |
 | D4 | The oracle's build identity | **Linux x86-64, GCC 13.3.0 in the pinned CI container, glibc**: the C draws random numbers inside argument lists and leaves their order to the compiler, and GCC on x86-64 evaluates them right to left. Every reference is recorded in that container; another compiler plays other games from the same seed, which the harness refuses unless `ALLOW_OTHER_GAMES=1`. (The engine computes in integers, so the libm is not part of the identity; the one formatted real follows glibc's `printf`.) |
-| D5 | The code follows the C | **One C file to one module, the C's names in snake_case, the C's field order and widths, `strnfmt` kept** (principles 3 to 5) |
+| D5 | The code follows the C | **One C file to one module, the C's names in snake_case, the C's field order and widths, `strnfmt` kept** (principles 3 to 5). *Proposed exception (the M0 re-review, R14), for the owner to confirm: a data file's parser lives in `data/`, one module per data file, whatever C file holds it (`init.c`, `obj-init.c`, `mon-init.c`, `generate.c`, `store.c`, `player-quest.c`, `obj-chest.c`, `player-timed.c`, `mon-summon.c`); each of those files' own module gets the rest* |
 | D6 | The state model | **No globals: `GameData` and one game state; arenas and indices for objects and monsters; ownership for memory** (principle 6). The details are M1's architecture decision record (T1.9), accepted at the M1 review |
 | D7 | Dependencies | **The engine crate uses the standard library only;** frontends choose their own, each in its PR |
 | D8 | The data | **Upstream's `lib/` read as it is** (principle 11) |

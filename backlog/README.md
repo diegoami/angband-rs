@@ -12,6 +12,7 @@ method; this page says how the backlog works. Revised after the M0 review of
 backlog/
   tasks/M1/T1.1-the-oracle-tree.md         a task: one PR, one issue, one session (M1 to M4, M7)
   packages/M5/P5.1-the-object-vectors-...  a package: a work unit of M5, M6, M8 to M13, broken into tasks later
+                                         (file issues, like tasks: 71 tasks and 72 packages, #2 to #145)
   not-ported.txt                           what is not ported, and which of four things it is
   INDEX.md                                 generated: every item by milestone and wave
 ```
@@ -56,10 +57,18 @@ modules: ["angband/src/data/parser.rs <- src/parser.c, src/parser.h"]
 Then the body, the specification: **Port** (what it takes from the C, by
 `file:function` where it matters), **Expose** (what it gives the other
 tasks), **Keep** (the parity rules that bind it), **Checks** (the evidence,
-and how to run it at the task's own merge). Every C function a port task
-cites in backticks must be defined at the pin and in a file the task claims:
-`python3 scripts/backlog.py cnames --engine-root engine/angband` checks it
-and CI runs it.
+and how to run it at the task's own merge).
+
+**The citations of a port task are checked.** `` `function` `` cites a
+function the milestone has ported: it must be defined at the pin and claimed
+by a task or package of the citing item's milestone or an earlier one. `` `file.c:function` ``
+adds that the function is defined in that file. `` `file.c` `` must exist. A
+name declared in a header and defined nowhere passes only when the body says
+so, and a later milestone's function only when the body says it is not on the
+path. `python3 scripts/backlog.py cnames --engine-root engine/angband` checks
+it (CI runs it from T1.23 on, with the engine tree in the repository).
+`python3 scripts/backlog.py check --engine-root engine/angband` also requires
+every `file:function` claim to be a function of that file.
 
 ## Waves: what can run at the same time
 
@@ -96,9 +105,14 @@ git worktree add .worktrees/<short-name> -b task/T3.10-<short-name> origin/main
 
 A PR has one task issue and says `Closes #N`; it changes only the task's
 `owns`, its own backlog file (its `status`, `issue`, `pr`), its handover
-note, and the shared registries (`docs/PROVENANCE.md` appended to,
+note, and the shared registries (`docs/PROVENANCE.md`, `docs/DEFECTS.md`,
+`docs/DIVERGENCES.md`, `backlog/not-ported.txt` appended to;
 `backlog/INDEX.md` and `docs/MODULES.md` regenerated); CI's `scope` check
-fails it otherwise, judging a stacked PR against its own base. It adds its
+fails it otherwise, judging a stacked PR against its own base. `scope` also
+passes what the rules ask for: a new backlog file no item claims yet (a
+signature-fix task, a task found during work), an exit task's bookkeeping
+(`backlog/`, `PLAN.md`, `docs/reviews/`), the generator for M1's stub
+reviews, and the crate's pin in the source refresh tasks. It adds its
 handover note (`docs/handover/YYYY-MM-DD-<id>-<short-name>.md`) and sets
 `pr:` in its task file. It is merged when CI is green and the owner says so
 (RULES 1a). Nobody reviews it: the review is the milestone's (RULES 6).
@@ -111,6 +125,15 @@ the task owns the path.
 **A stub the path reaches**: the port task claims that function
 (`file:function` in `ports`, the module file in `owns`) and ports it; the
 milestone that owns the file completes it (RULES 28).
+`python3 scripts/backlog.py path --milestone M<n> --engine-root engine/angband`
+traces a static call graph of the C from the milestone's entry points (its
+capture task's vectors, its driver's module list: declared in the tool) and
+names every function of the path that nobody claims; a branch the check does
+not take is a declared skip in the tool, with its reason. **Two tasks of one
+milestone whose paths reach the same later file**: the functions become one
+task of the milestone that owns that module file and that both need (P5.13),
+or the second needs the first; `check` refuses two items claiming one C file
+whole.
 
 ## The shared files
 
@@ -165,7 +188,12 @@ An exit task also turns the next milestone's packages into tasks:
    path rule: a function of a later milestone's file that a task's checks
    reach is claimed by `file:function` and ported there.
 3. Each task's `owns` partitions the package's `owns` (a directory claim
-   becomes the files), and two tasks of one wave never share a path.
+   becomes the files), and two tasks of one wave never share a path or claim
+   a C file whole. Give the tasks `modules:` pairs when a task owns several
+   modules or ports several files.
+3b. Run `backlog.py path --milestone M<n> --engine-root engine/angband` with
+   the capture task's entries added to the tool, and claim what it names
+   (RULES 28); a branch the check will not take becomes a declared skip.
 4. Each task keeps the package's `verified_by` evidence in its *Checks*, and
    names the vector or dump it needs (which the capture task records).
 5. Add the exit task, needing every other task of the milestone.
@@ -184,14 +212,19 @@ alone (`backlog.py file` files only tasks without an issue).
 
 ```
 backlog.py check [--engine-root DIR]   schema, ids, needs (existing, acyclic, no later milestone),
-                                       ownership inside a milestone (tasks and packages), one exit task per milestone
+                                       ownership and whole-file claims inside a milestone (tasks and packages),
+                                       one exit task per milestone, a front matter that survives save(),
+                                       and with the tree: every claim names a function of its file
 backlog.py list [-m M2] [--wave N]     the items
 backlog.py waves [-m M2]               the parallel groups with their lane-days
 backlog.py index [--write]             INDEX.md
 backlog.py modules [--write]           docs/MODULES.md: module -> C files -> owner
 backlog.py coverage --engine-root DIR [--through M3]
                                        every upstream file ported, partially ported, or declared not ported
-backlog.py cnames --engine-root DIR    every C name a port task cites: defined at the pin, in a claimed file
+backlog.py cnames --engine-root DIR    every C name a port task cites: defined at the pin, claimed in time
+backlog.py path --milestone M3 --engine-root DIR
+                                       the path rule: every function reachable from a milestone's
+                                       entry points is claimed by then (a static call graph; a lower bound)
 backlog.py scope --task T2.3 [--base origin/<branch>]
                                        the paths a PR changes outside what the task owns (CI)
 backlog.py labels [--apply]            the labels and milestones on GitHub

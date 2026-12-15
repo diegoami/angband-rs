@@ -13,7 +13,7 @@
 
 | Milestone | Report | Review | Accepted |
 | --- | --- | --- | --- |
-| M0. Foundation | the PR #1 body and `handover/2026-12-14-T0-foundation.md` | [MiniMax-M4, 2026-12-14](M0-REVIEW-MiniMax-M4.md), on `aec04cd`: 23 findings, processed 2026-12-15 ([the record](#m0-the-findings-and-what-was-done)) | pending |
+| M0. Foundation | the PR #1 body and `handover/2026-12-14-T0-foundation.md` | [MiniMax-M4, 2026-12-14](M0-REVIEW-MiniMax-M4.md), on `aec04cd`: 23 findings, processed 2026-12-15 ([the record](#m0-the-findings-and-what-was-done)); [MiniMax-M4 again, 2026-12-15](M0-REREVIEW-MiniMax-M4.md), on `0232b58`: 16 findings, 14 of the 23 closed, 9 partly; processed the same day ([the record](#m0-the-re-review)) | pending |
 
 ## M0: the findings and what was done
 
@@ -29,7 +29,7 @@ the tree at the pin before it was acted on; all held.
 | F4. About 25 cited functions did not exist at the pin, a dozen were in another file | `scripts/backlog.py cnames` indexes the tree's definitions and fails on a port task that cites a function outside the files it claims; every body was rewritten from the index: 0 problems. The ownership the bodies claimed (T4.2, old T4.15) now matches `owns` |
 | F5. `scope` flagged the shared registries, let a task edit another's file, failed stacked PRs | Fixed: shared registries pass, only the task's own backlog file passes, a stacked PR is judged against its own base (CI passes `--base origin/<base>`), and a change to the engine's pin outside a source refresh is refused |
 | F6. `file` crashed in a worktree | The issue body is written to a temporary file outside `.git` |
-| F7. `check --engine-root` failed on three claims | The packaging scripts are claimed as the files they are; `check --engine-root` passes and is in CI's `backlog` job |
+| F7. `check --engine-root` failed on three claims | The packaging scripts are claimed as the files they are; `check --engine-root` passes. It enters CI's `backlog` job with T1.23, when the engine tree is in the repository (the re-review, R16) |
 | F8. The module map left out packages and paired files at random | Packages are included; a `modules:` pair in the front matter is the truth, and the map falls back to the old pairing only without one |
 | F9. The observation line omitted state that changes play | SPEC §4: a digest covers every field the savefile writes plus the running state a later turn reads; T1.2 lists the `wr_*` writers and checks the contract against them |
 | F10. The option set was not an input of a replay | SPEC §2; a case names its key script and its option set; the driver applies it before the first key; the set is hashed into the `REFERENCE` (T1.3, T1.4, T1.8) |
@@ -53,3 +53,33 @@ taken (SOURCES S4); the corpus question became F1. Left for the owner:
 whether to record `full` at the pin; whether M10 and M11 run in parallel if
 the reborn core, which does not read the terminal, is the consumer; whether
 a re-review is wanted.
+
+## M0: the re-review
+
+The same reviewer, on `0232b58`, launched by the owner with the re-review
+prompt. It judged 14 of the 23 findings closed and 9 partly, and found 16
+more; every one held and was processed the same day.
+
+| Finding | What was done |
+| --- | --- |
+| R1. M3's exit reached about 90 functions nobody claimed: the parsers' line handlers | Every function of the six shared files that loads a data file is claimed by function, generated from the tree's own index (the 25 handlers of `generate.c`, the 20 of `player-timed.c`, the 10 of `obj-chest.c`, the 9 of `store.c`, the 8 of `mon-summon.c`, the 4 of `player-quest.c`), and so are the callees of the lookups (T3.10: 11 more) and the two list initialisers. **A new command keeps it so**: `backlog.py path` traces a static call graph from a milestone's entry points; M3 now reaches 152 functions and names none unclaimed |
+| R2. M7's exit reached five more functions | T7.8 claims `level_by_depth`, `target_set_monster`, `target_get_monster` and three functions of the command queue; P5.13 takes the chest functions M5's object maker reaches; P5.11 takes `effect_lookup`; the functions only the `birth_levels_persist` branch reaches are declared stubs. `path --milestone M7`: 746 reached, none unclaimed |
+| R3. M4's exit reached `trap.c` and `obj-knowledge.c` | T4.4 claims the six functions of `trap.c` the walk reaches; T4.1's chunks carry no objects, no monsters and no feeling mark, and set their traps directly. **The path finder left M4 for M6** (P6.12): `find_path` weighs rubble by the character's best digger, the gear and a local `calc_bonuses`. `path --milestone M4`: 190 reached, none unclaimed |
+| R4. The first data dump's point did not exist | The point is after `store_init`, the last module that reads a data file; T1.7, T3.4, T3.11 and PLAN say so, and T3.11 lists the modules the Rust runs in the C's order and those it skips |
+| R5. `scope` left six things the rules ask for failing | `scope` accepts a new backlog file nobody claims, the exit task's bookkeeping (`backlog/`, `PLAN.md`, `docs/reviews/`), the three registries, the generator for M1's stub reviews, and the crate's pin in the source refresh tasks (which now own `angband/src/lib.rs`) |
+| R6. `cnames` checked less than its row said | `check --engine-root` requires every `file:function` claim's function to be defined in that file; `cnames` reads `file.c:function` and `file.c` citations, checks the functions of headers declared nowhere, and holds a port task to what is claimed by its own milestone |
+| R7. `save()` corrupted a `modules:` entry with a comma | Lists split on commas outside quotes; `check` round-trips every file through `save()`; the four files were regenerated |
+| R8. The module map listed the stub tasks, paired files at random; `coverage --through M1` counted stubs as ports | The stub tasks are left out of the map and their `.c` claims out of coverage; the fallback refuses an item with several modules and several C files (it asks for `modules:` pairs, which the M1 and M3 tasks now have) |
+| R9. `check` compared `owns` but not `ports` | `check` refuses two live items of one milestone claiming the same C file whole unless one needs the other; `init.c` and `obj-init.c` are claimed by function in M3; RULES 28 says what two tasks reaching one later file do (one task owning the module file, which both need: P5.13) |
+| R10. Five of the named options do not exist at the pin | SPEC §2 and T1.3: the set is the reference's own (`game_options` of its `summary.json`, those that differ from the defaults), not a list of ours |
+| R11. The corpus statement was imprecise | SPEC §5's `smoke` row gives the depth and player turns of the eight games; G1 is called what it is: a regression check of birth, the town and the first two dungeon levels, plus the scenarios T1.8 and P8.13 record |
+| R12. `full` stayed in three gate rows | SPEC §10's G3 and G4 and GOALS's G3 and G4 carry the condition |
+| R13. Two checks could not run in their milestone; one vector had no recorder | T2.12 and T3.11 name checks that run at their merge; T1.6 records `vec-message`; T7.1 records `vec-trap` |
+| R14. D5's "one file to one module" had no declared exception | Proposed in GOALS D5, principle 5 and ARCHITECTURE §1 for the owner to declare: a data file's parser lives in `data/`, one module per data file |
+| R15. Stale milestone and package numbers | Each corrected (SPEC §11, SOURCES, `pins.json`, ARCHITECTURE, P8.10, T2.12, T3.6) |
+| R16. Smaller claims | The F7 row above; T1.24 says four kinds; T1.9's body lists the survey of other Rust ports |
+
+The tool gained `path` (the path rule as a check), with each milestone's
+entry points and declared skips; the count of items is now 71 tasks and 72
+packages (P5.13 and P6.12 added, T4.5 become P6.12: #144, #145 filed, #61
+closed).

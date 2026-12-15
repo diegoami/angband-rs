@@ -55,7 +55,7 @@ the `full` suite recorded at the pin.
   review, finding F1).
 - **The future consumer**: `borg-core/`, borg-rs's decision core vendored at a
   pin, and `docs/ENGINE-READS.md`, the list of engine symbols a Borg reads:
-  the contract of M10's read seam.
+  the contract of M11's read seam.
 - **Lessons it paid for**: the compiler decides the game (argument order);
   one worktree per task after #539; one handover file per task after #580;
   a review is posted on the PR by the named reviewer (RULES 6); a fix ships
@@ -110,7 +110,7 @@ upstream's unit tests ported as `*.upstream.test.ts`.
 
 - **borg-zoo** <https://github.com/diegoami/borg-zoo> at
   `a8cf8bc55fabf5a6d46526f710116a4b601a8ca4`: the yardstick of the Borgs
-  (suites, specimens, outcome vocabulary, the adapters). M10's adapter makes
+  (suites, specimens, outcome vocabulary, the adapters). M11's adapter makes
   this engine a zoo specimen. Population runs are its and the owner's.
 - **borg-cemetery** <https://github.com/diegoami/borg-cemetery> at
   `e6ad554fb94e9b6b8df663543a351f06ef536a87` and the player cemetery: every
@@ -119,7 +119,7 @@ upstream's unit tests ported as `*.upstream.test.ts`.
   source refresh lists which are at `c14fa18b`).
 - **angband-recorder** <https://github.com/diegoami/angband-recorder> at
   `5146ba6ff5187ec2320b9fd310dea466820db160`: records a game's frames, keys
-  and saves. Its frames are the oracle's of M9's frame check.
+  and saves. Its frames are the oracle's of M10's frame check.
 - **patched-borg-c** (better-borg-c) <https://github.com/diegoami/patched-borg-c>
   at `d0aefd9f0e82703af121eb6d0b2aa07cded760fe`: the C Borg with verified
   fixes and its death dossiers; a control of the zoo.

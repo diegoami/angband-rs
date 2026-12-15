@@ -51,7 +51,17 @@ generating a level, replaying a game. **Every function on that path is ported
 by the time the milestone ends**: from the milestone's own files, or by a
 `file:function` claim on a file whose milestone comes later (that milestone
 then completes the file). What the path does not reach stays a stub until its
-own milestone. The M0 review showed why (findings F2 and F3): generating a
+own milestone, and the task says so.
+
+A tool keeps the rule honest (RULES 28):
+`python3 scripts/backlog.py path --milestone M<n> --engine-root engine/angband`
+traces a static call graph of the C from the milestone's entry points and
+names every function of the path that no task or package claims. M3, M4 and
+M7 are clean (152, 190 and 746 functions reached); the branches their checks
+do not take are declared in the tool with their reasons. M5 and M6 are traced
+when they are broken down.
+
+The M0 review showed why (findings F2 and F3): generating a
 level reaches object, monster, character and game code; loading the data
 files reaches lookups of a dozen modules. So the milestones follow the call
 graph, not the file names, and two small modules come early because
@@ -87,7 +97,8 @@ The structure exists so that several sessions work in parallel:
   waits for the end of the milestone to be checked.
 - **Packages become tasks at the milestone before.** M1 to M4 and M7 are
   tasks now; M5, M6 and M8 to M13 are packages (work units of C files with
-  one owner domain). Each exit task breaks the next milestone's packages into
+  one owner domain), filed as issues like the tasks and closed when they are
+  broken down. Each exit task breaks the next milestone's packages into
   tasks, so the review reads them and the breakdown benefits from what the
   milestone taught (backlog/README.md, *Breaking a package down*).
 
@@ -95,13 +106,13 @@ The structure exists so that several sessions work in parallel:
 
 | Milestone | What it delivers | Exit (all must hold) | State |
 | --- | --- | --- | --- |
-| **M0. Foundation** | Research and sources, goals, the spec, the architecture's direction, the rules, this plan, the backlog and its tool, CI on a crate that builds | The owner confirms or amends D1–D15 in [GOALS.md](docs/GOALS.md) | **in review**: #1; reviewed by MiniMax-M4 on 2026-12-14 (23 findings), processed on 2026-12-15 ([the record](docs/reviews/README.md)) |
+| **M0. Foundation** | Research and sources, goals, the spec, the architecture's direction, the rules, this plan, the backlog and its tool, CI on a crate that builds | The owner confirms or amends D1–D15 in [GOALS.md](docs/GOALS.md) | **in review**: #1; reviewed twice by MiniMax-M4 (23 findings on 2026-12-14, 16 on 2026-12-15), both processed ([the record](docs/reviews/README.md)) |
 | **M1. The frame and the yardstick** | The oracle: the tree at the pin, the patch series and the trace contract, the headless driver, the harness, the CI container, the reference suites; the Rust frame: the lists and every type, the workspace with every module, every signature as a stub generated from the headers (the interface's included; eight tasks review the generator's output), the module map, the test support; the parity crate; the coverage and name checks | The skeleton builds with CI green; the oracle builds in the container; with the trace on and off it replays the eight smoke games to the reference's whole `state.log`; every reference is recorded twice, identical; the z-layer vectors and the two data dumps are captured; `backlog.py check`, `coverage` and `cnames` pass; the owner has accepted the architecture record (T1.9) before the stub waves merge | not started |
 | **M2. The base and the buses** | `base/`: the random generators, dice, expressions, bit flags, colours, strings, the format macros, quarks, queues, text blocks, files, the error seam; and the two buses: the message buffer and the event bus | Upstream's z suites and its message suite ported and green (of `z-virt`, the `string_append` cases alone); every z vector identical; the C's real-number sites confirmed (the formatter, the burden, the statistics generator, and the two upstream suites that use them) | not started |
-| **M3. Reading the game** | `data/`: the parser, the data files' driver, the 39 data files of the game's tables with their loaders and the lookups they call, the options, the graphics modes, `GameData` and `init_angband` | The first data dump (taken before the initialisation modules run) is identical to the oracle's for the tables of those 39 files; the options and graphics dumps are identical; 37 of upstream's 38 parse suites ported and green (`ui_knowledge.c` is M10's) | not started |
-| **M4. The cave** | `cave/` and the path finder: the chunk, the square and its 152 functions, sight and the map | The cave vectors are identical: every predicate of a constructed chunk, the light, the view and the seen flags along a scripted walk, `map_info` on every grid, the paths between named grids; upstream's `cave/scatter.c` and `player/pathfind.c` ported | not started |
+| **M3. Reading the game** | `data/`: the parser, the data files' driver, the 39 data files of the game's tables with every function that loads them (the parsers' hooks and line handlers, whatever C file they live in) and the lookups they call, the options, the graphics modes, `GameData` and `init_angband` | The data dump taken after `store_init` (the last module that reads a data file) is identical to the oracle's for the tables of those 39 files; the options and graphics dumps are identical; 37 of upstream's 38 parse suites ported and green (`ui_knowledge.c` is M10's); `backlog.py path --milestone M3` names nothing unclaimed | not started |
+| **M4. The cave** | `cave/`: the chunk, the square and its 152 functions, sight and the map | The cave vectors are identical: every predicate of a constructed chunk, the light, the view and the seen flags along a scripted walk, `map_info` on every grid; upstream's `cave/scatter.c` ported; `backlog.py path --milestone M4` names nothing unclaimed | not started |
 | **M5. Objects** | `obj/`: piles, predicates, lookups, flavours; how objects are made; descriptions; what an object is known to do; the gear; the info text; value and power; the random artifacts; ignoring and the lists; curses | The object spoilers (`obj-info`, the artifacts, the egos, the flavors) are byte-identical; the make, description, flags, power, randart and curse vectors are identical; upstream's `object/pile`, `util`, `alloc`, `slays`, `info` and `artifact/name` suites ported; the second data dump's tables after the object modules run are identical | not started (packages) |
-| **M6. Monsters and the character** | `mon/` (the utilities, predicates, descriptions, groups, lore, timed effects, the list, and how monsters are made) and `player/` (birth, race and class, the character's numbers, timed effects, hit points and experience, the history, the quests) | Every race and class at five seeds is born identical to the oracle (`dump-player`); the lore spoiler is byte-identical; the description, state and monster-making vectors are identical; upstream's `monster/monster`, `monster/desc`, `player/birth`, `playerstat`, `calc-inventory`, `combine-pack`, `inven-carry-num`, `inven-wield`, `digging`, `history`, `timed`, `util` and `game/status` suites ported. The M7 tasks are filed | not started (packages) |
+| **M6. Monsters and the character** | `mon/` (the utilities, predicates, descriptions, groups, lore, timed effects, the list, and how monsters are made), `player/` (birth, race and class, the character's numbers, timed effects, hit points and experience, the history, the quests) and the path finder, which weighs rubble by the character's digger and bonuses | Every race and class at five seeds is born identical to the oracle (`dump-player`); the lore spoiler is byte-identical; the description, state, monster-making and path vectors are identical; upstream's `monster/monster`, `monster/desc`, `player/birth`, `player/pathfind`, `playerstat`, `calc-inventory`, `combine-pack`, `inven-carry-num`, `inven-wield`, `digging`, `history`, `timed`, `util` and `game/status` suites ported. The M7 tasks are filed | not started (packages) |
 | **M7. The dungeon generates** | `gen/`: the helpers, the room framework, the built-in rooms, the cave generators, which monsters a level gets, the traps' placement, and from one level to the next | **The level matrix is identical**: the town; depths 1 to 10, 20, 50 and 100; 20 seeds; grid by grid with every object, monster and trap; upstream's `cave/find.c` ported. The M8 tasks are filed | not started |
 | **M8. Rules** | `rules/` and the rest of `mon/` and `player/`: the effect interpreter and its handlers, the projections, the melee of both sides, the monster's turn (with the scent and noise it reads), the spells and the summons, the shops, trap triggering, chest opening, the targeting | The effect-info and the spell info are identical; upstream's `effects/*`, `monster/attack`, `object/attack` and `game/mage` suites ported; the rules scenarios replay identically at the engine level | not started (packages) |
 | **M9. The game** | `game/`: the `Ui` trait, the command queue and the commands, the loop, the wizard and spoiler commands, saves, scores, startup; the headless driver | **G1** (below) | not started (packages) |
@@ -132,10 +143,10 @@ milestone actually cost.
 | --- | --- | --- | --- | --- |
 | M1 | 41 | 7 | 5 (oracle, types, parity, process, the stub reviews) | about 2 weeks and a half (the oracle chain is serial) |
 | M2 | 19 | 4 | 5 | about 4 days |
-| M3 | 30 | 6 | 6 | about a week |
-| M4 | 18 | 5 | 4 | about a week |
-| M5 | 37 | 5 | 7 | about a week |
-| M6 | 35 | 3 | 6 | about a week |
+| M3 | 30 | 7 | 6 | about a week |
+| M4 | 15 | 5 | 4 | about 4 days |
+| M5 | 38 | 5 | 7 | about a week |
+| M6 | 39 | 3 | 6 | about a week |
 | M7 | 27 | 7 | 4 | about 2 weeks (the rooms chain is serial) |
 | M8 | 47 | 4 | 8 | about 2 weeks |
 | M9 | 43 | 7 | 5 | about 2 weeks |
@@ -143,7 +154,7 @@ milestone actually cost.
 | M11 | 17 | 3 | 3 | about a week |
 | M12 | 26 | 2 | 3 | about 2 weeks (optional) |
 | M13 | 6 | 2 | 2 | a few days |
-| **All** | **396** | | | **about three months and a half** at eight lanes, reviews included |
+| **All** | **398** | | | **about three months and a half** at eight lanes, reviews included |
 
 M1 to M4 and M7 are counted from their tasks; M5, M6 and M8 to M13 from their
 packages and are the less certain half. The signature stubs of M1 (about
@@ -169,11 +180,12 @@ M0 review; the eight stub tasks review the generator's output.
 - **By upstream's own tests**, ported as each module is: 88 files, named
   `angband/tests/upstream/<suite>_<name>.rs`, run by `cargo test`.
 - **By the backlog itself**: `scripts/backlog.py check` (every need exists,
-  no two tasks of a wave share a path, every milestone has its exit task),
-  `cnames` (every C function a port task cites is defined at the pin and in a
-  file the task claims) and `coverage` (every upstream file is ported by a
-  task or declared not ported, over the whole plan or `--through` a
-  milestone).
+  no two tasks of a wave share a path or claim a C file whole, every
+  milestone has its exit task), `cnames` (every C function a port task cites
+  is defined at the pin and claimed in time), `coverage` (every upstream file
+  is ported by a task or declared not ported, over the whole plan or
+  `--through` a milestone) and `path` (the path rule: nothing on a
+  milestone's exit path is unclaimed).
 - **By the report of its exit task** (`docs/reviews/M<n>-report.md`): what
   was verified and by which command, what was not checked, the open
   questions, the re-estimate of what remains.

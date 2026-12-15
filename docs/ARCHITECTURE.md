@@ -14,7 +14,7 @@ not depend on the layer above it.
 | --- | --- | --- | --- |
 | **Base** | the Z layer (`z-*.c`): randomness, dice, expressions, bit flags, colours, strings, formatting, files, quarks, queues, text blocks; and the two buses everything uses: `message.c`, `game-event.c` | `angband/src/base/`, `angband/src/game/message.rs`, `angband/src/game/event.rs` | M2 |
 | **Data** | the parser, `datafile.c`, `init.c` and every data file's loader; the lookups the loaders call; the options | `angband/src/data/` | M3 |
-| **World** | `cave*.c` and the path finder (M4); the generators (`gen-*.c`, `generate.c`) and the traps' placement (M7) | `angband/src/cave/`, `angband/src/gen/`, `angband/src/player/path.rs` | M4, M7 |
+| **World** | `cave*.c` (M4); the path finder (M6: it weighs rubble by the character's digger and bonuses); the generators (`gen-*.c`, `generate.c`) and the traps (M7) | `angband/src/cave/`, `angband/src/player/path.rs`, `angband/src/gen/` | M4, M6, M7 |
 | **Entities** | objects (`obj-*.c`, M5); monsters (`mon-*.c`) and the character (`player*.c`) (M6) | `angband/src/obj/`, `angband/src/mon/`, `angband/src/player/` | M5, M6 |
 | **Rules** | the effect interpreter and its handlers, the projections, the monster's turn and attacks, the spells, the shops, the targeting | `angband/src/rules/` and the rest of `mon/`, `player/` | M8 |
 | **Game** | the `Ui` trait (`game-input.c`), the command queue and the commands, the game loop, saves, scores, the wizard commands, startup | `angband/src/game/` | M9 |
@@ -29,10 +29,15 @@ loop.
 The engine crate is one crate, `angband`, because the C's domains depend on
 each other in cycles (effects reach objects, monsters, the character and the
 level; monster AI picks up objects; the character wears objects). Within it,
-one C file maps to one module, named after it: `obj-make.c` is
+one C file maps to one module, named after it (`obj-make.c` is
 `obj/make.rs`, `cave-square.c` is `cave/square.rs`. The cross-domain structs
 live in `types/` and each domain's `types.rs`; the flag lists of `list-*.h`
-in `list/`.
+in `list/`. **One exception, proposed by the M0 re-review (R14) for the owner
+to declare in GOALS D5:** a data file's parser lives in `data/`, one module
+per data file, whatever C file holds it (`init.c`, `obj-init.c`,
+`mon-init.c`, `generate.c`, `store.c`, `player-quest.c`, `obj-chest.c`,
+`player-timed.c`, `mon-summon.c`); each of those files' own module gets the
+rest.
 
 ## 2. The workspace
 
@@ -173,11 +178,11 @@ pin for `double` and `float` outside comments finds three uses:
 - one line of play: the burden on the character sheet (`ui-player.c:720`,
   `"%.1f lb"` with `total_weight / 10.0F`);
 - the statistics generator (`wiz-stats.c`, `src/stats/`, `main-stats.c`),
-  which is not play (P8.6).
+  which is not play (P9.6).
 
 The port adds no floating point (RULES 26). The first is ported as the same
 conversions on `f64` (T2.7); the second keeps its one division and its
-conversion (P9.7); the third is ported only if the owner wants the generator.
+conversion (P10.7); the third is ported only if the owner wants the generator.
 None of the three feeds a draw, so the oracle's identity is the compiler's
 argument order (GOALS D4), not its libm.
 

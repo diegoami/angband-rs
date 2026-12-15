@@ -40,20 +40,20 @@
     "borg-zoo": {
       "repository": "diegoami/borg-zoo",
       "commit": "a8cf8bc55fabf5a6d46526f710116a4b601a8ca4",
-      "role": "The measurement: the adapter of M10 makes this engine a specimen (SOURCES S5).",
+      "role": "The measurement: the adapter of M11 makes this engine a specimen (SOURCES S5).",
       "read_on": "2026-12-14",
       "issues": true
     },
     "borg-cemetery": {
       "repository": "diegoami/borg-cemetery",
       "commit": "e6ad554fb94e9b6b8df663543a351f06ef536a87",
-      "role": "Recorded games with their key streams and saves: transcripts for M8 (SOURCES S5).",
+      "role": "Recorded games with their key streams and saves: transcripts for M9 (SOURCES S5).",
       "read_on": "2026-12-14"
     },
     "angband-recorder": {
       "repository": "diegoami/angband-recorder",
       "commit": "5146ba6ff5187ec2320b9fd310dea466820db160",
-      "role": "Recorded frames, keys and saves: the frames of M9's check (SOURCES S5).",
+      "role": "Recorded frames, keys and saves: the frames of M10's check (SOURCES S5).",
       "read_on": "2026-12-14"
     },
     "patched-borg-c": {

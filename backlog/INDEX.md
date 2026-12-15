@@ -92,28 +92,28 @@ Open: 13 items, about 30 lane-days.
 | T4.2 | task | 1 | world | 3d | T1.15, T2.13, T4.1 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.3 | task | 2 | world | 4d | T4.2 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
 | T4.4 | task | 3 | world | 4d | T4.3 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
-| T4.5 | task | 3 | world | 3d | T4.3 | open | [#61](https://github.com/diegoami/angband-rs/issues/61) Port player-path.c: the path finder |
-| T4.6 | task | 4 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.5 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.6 | task | 4 | process | 1d | T4.0, T4.2, T4.3, T4.4 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 7 items, about 18 lane-days.
+Open: 6 items, about 15 lane-days.
 
 ## M5. Objects
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | P5.1 | package | 0 | parity | 2d | T4.6 | open | [#63](https://github.com/diegoami/angband-rs/issues/63) The object vectors and the object spoilers |
+| P5.13 | package | 0 | object | 1d | T4.6 | open | [#144](https://github.com/diegoami/angband-rs/issues/144) Port the chest functions the object paths reach |
 | P5.11 | package | 1 | object | 2d | T4.6, P5.1 | open | [#64](https://github.com/diegoami/angband-rs/issues/64) Port obj-curse.c |
 | P5.2 | package | 1 | object | 5d | T4.6, P5.1 | open | [#65](https://github.com/diegoami/angband-rs/issues/65) Port obj-pile.c, obj-util.c and source.c: piles, predicates, lookups |
-| P5.4 | package | 1 | object | 3d | T4.6, P5.1 | open | [#66](https://github.com/diegoami/angband-rs/issues/66) Port obj-desc.c: object names and descriptions |
+| P5.4 | package | 1 | object | 3d | T4.6, P5.1, P5.13 | open | [#66](https://github.com/diegoami/angband-rs/issues/66) Port obj-desc.c: object names and descriptions |
 | P5.10 | package | 2 | object | 2d | T4.6, P5.2 | open | [#67](https://github.com/diegoami/angband-rs/issues/67) Port obj-ignore.c and obj-list.c |
-| P5.3 | package | 2 | object | 4d | P5.2, T3.12, P5.1 | open | [#68](https://github.com/diegoami/angband-rs/issues/68) Port obj-make.c: how objects are made |
+| P5.3 | package | 2 | object | 4d | P5.2, T3.12, P5.1, P5.13 | open | [#68](https://github.com/diegoami/angband-rs/issues/68) Port obj-make.c: how objects are made |
 | P5.5 | package | 2 | object | 4d | T4.6, P5.2, P5.1 | open | [#69](https://github.com/diegoami/angband-rs/issues/69) Port obj-knowledge.c, obj-properties.c, obj-slays.c and obj-tval.c |
 | P5.6 | package | 3 | object | 4d | T4.6, P5.2, P5.5 | open | [#70](https://github.com/diegoami/angband-rs/issues/70) Port obj-gear.c: inventory, equipment and quiver |
 | P5.7 | package | 3 | object | 3d | T4.6, P5.4, P5.5, P5.1 | open | [#71](https://github.com/diegoami/angband-rs/issues/71) Port obj-info.c: the object info text |
 | P5.8 | package | 3 | object | 3d | T4.6, P5.5, P5.1 | open | [#72](https://github.com/diegoami/angband-rs/issues/72) Port obj-power.c: value and power |
 | P5.9 | package | 4 | object | 5d | T4.6, P5.3, P5.8, P5.11 | open | [#73](https://github.com/diegoami/angband-rs/issues/73) Port obj-randart.c: the random artifacts |
 
-Open: 11 items, about 37 lane-days.
+Open: 12 items, about 38 lane-days.
 
 ## M6. Monsters and the character
 
@@ -129,9 +129,10 @@ Open: 11 items, about 37 lane-days.
 | P6.7 | package | 1 | player | 4d | P5.6, P5.9, T3.12, P6.1 | open | [#81](https://github.com/diegoami/angband-rs/issues/81) Port player-birth.c: birth |
 | P6.9 | package | 1 | player | 5d | P5.5, P5.6, P6.5, P6.1 | open | [#82](https://github.com/diegoami/angband-rs/issues/82) Port player-calcs.c: the character's numbers |
 | P6.11 | package | 2 | player | 2d | P6.7, T3.12 | open | [#83](https://github.com/diegoami/angband-rs/issues/83) Port player-history.c and player-quest.c |
+| P6.12 | package | 2 | player | 4d | T4.6, P5.6, P6.9 | open | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | P5.3, P6.2, P6.3, P6.4, T3.12, P6.1 | open | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 11 items, about 35 lane-days.
+Open: 12 items, about 39 lane-days.
 
 ## M7. The dungeon generates
 
@@ -241,4 +242,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 396 lane-days.
+All open work: about 398 lane-days.

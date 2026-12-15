@@ -54,7 +54,14 @@ the Borg and the frontend set through `option_set` (at least eleven for
 borg-core; three around the synthetic start for the frontend), and no key
 stream carries them. A case file therefore names its key script and its
 option set; the driver applies the set before the first key; and the set is
-hashed into the case's `REFERENCE` (the M0 review, finding F10).
+hashed into the case's `REFERENCE` (the M0 review, finding F10). **The set is
+the reference's own, not a list of ours** (the re-review, R10): each recorded
+case's `summary.json` carries its `game_options`, and the case file copies the
+options that differ from the defaults of `list-options.h`; at the pin
+`option_set` returns false for options the game no longer has, which some of
+the Borgs still set. In the eight smoke references the differences are
+`pickup_always` in all eight and `birth_force_descend` and `birth_no_recall`
+in the synthetic case.
 
 ## 3. Parity and its evidence
 
@@ -65,7 +72,7 @@ and Rust check (`parity check <level>`):
 | Level | The oracle gives | The Rust engine must | Checked from |
 | --- | --- | --- | --- |
 | **vector** | a function's outputs on fixed inputs (`parity/reference/<domain>/*.json`) | agree on every case | every port task |
-| **data** | every static table, dumped twice: after the data files are read and after the initialisation modules run; the options; the graphics modes | produce the same dump | M3 (the first dump, for its 39 files), M5 and M6 (the second) |
+| **data** | every static table, dumped twice: after `store_init`, the last initialisation module that reads a data file, and after `init_angband` completes; the options; the graphics modes | produce the same dump | M3 (the first dump, for its 39 files), M5 and M6 (the second) |
 | **cave** | every predicate of constructed chunks, the light, the view, the map, the paths | agree on every grid and step | M4 |
 | **levels** | every level of the matrix (the town; depths 1 to 10, 20, 50 and 100; 20 seeds), grid by grid with its objects, monsters and traps | generate the same levels | M7 |
 | **transcript** | the observation line at every command boundary of every reference game (§4) | replay every game key for key, with its option set, to identical lines | M9, G1 |
@@ -120,7 +127,7 @@ under `harness/reference/<suite>/<case>/` with a `REFERENCE` naming the
 | `cave` | the constructed chunks and their vectors | M4 |
 | `levels` | the level matrix's dumps | M7 |
 | `scenarios-rules` | constructed worlds in which the scripts fight, cast, summon, aim, open and trigger | M8, G1 |
-| `smoke` | borg-reborn-rs's smoke key streams replayed: `smoke-borg-rs` and `smoke-borg-rs-defaults`, four cases each, recorded at the pin `c14fa18b` with the borg-rs core (three games of 20,000 turns and a built scenario, under two configurations) | G1, G2, G3 |
+| `smoke` | borg-reborn-rs's smoke key streams replayed: `smoke-borg-rs` and `smoke-borg-rs-defaults`, four cases each, recorded at the pin `c14fa18b` with the borg-rs core: per configuration, three games of 20,000 game turns (2,000 to 3,400 player turns) that reach maximum depth 1 at character level 3 (depth 2 with the defaults), and a synthetic start at depth 2 that dies within 2,600 turns (36 with the defaults). A regression check of birth, the town and the first two dungeon levels, no more | G1, G2, G3 |
 | `full` | borg-reborn-rs's 45-game suite, **when the owner has recorded it at the pin with the borg-rs core** (its `full-rust` reference was recorded at `42cd156ac` with the reborn core and is not a game of the pin). Asked of that repository on the owner's word: diegoami/Parametrized-Borg#1792 | G1, G3, once it exists |
 
 The key streams of a recording made by the C Borg or the Rust Borg are input
@@ -189,8 +196,8 @@ input of the engine.
 | --- | --- |
 | **G1** | every case of `upstream`, `scenarios`, `scenarios-rules` and `smoke` replays, with its option set, to identical observation lines, and saves cross-load both ways and continue identically; `full` joins when its reference at the pin exists |
 | **G2** | every frame of `upstream`, `scenarios` and `smoke` is identical in the terminal build, and the owner has played it |
-| **G3** | the Rust Borg's `smoke` and `full` games on the Rust engine equal borg-reborn-rs's references at the pin (key streams and observation lines) |
-| **G4** | the package, unpacked on a clean machine, starts and passes the workflow's headless check; `smoke` on the release commit matches the reference; the `full` suite runs in no more than twice the oracle's wall time |
+| **G3** | the Rust Borg's `smoke` games on the Rust engine equal borg-reborn-rs's references at the pin (key streams and observation lines), and its `full` games too when that reference exists at the pin (Parametrized-Borg#1792) |
+| **G4** | the package, unpacked on a clean machine, starts and passes the workflow's headless check; `smoke` on the release commit matches the reference; the `smoke` suite (and `full`, when its reference exists) runs in no more than twice the oracle's wall time |
 
 A gate is claimed in a milestone report with the command that was run and its
 result; it is accepted at the milestone review.
@@ -199,5 +206,5 @@ result; it is accepted at the milestone review.
 
 - The module and state design (ARCHITECTURE.md; the M1 review accepts it).
 - The task boundaries (PLAN.md and the backlog).
-- Which optional frontends are built (M11) and when a release is made (M12):
+- Which optional frontends are built (M12) and when a release is made (M13):
   the owner opens them.
