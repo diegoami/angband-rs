@@ -1,0 +1,14 @@
+[package]
+name = "angband-parity"
+version = "0.0.0"
+edition = "2021"
+description = "Reference loaders and parity checks for angband-rs"
+license = "GPL-2.0-only"
+repository = "https://github.com/diegoami/angband-rs"
+publish = false
+
+[lib]
+name = "angband_parity"
+path = "src/lib.rs"
+
+[dependencies]
