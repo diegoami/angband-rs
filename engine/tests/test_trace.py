@@ -168,7 +168,11 @@ class PatchSeriesTest(unittest.TestCase):
 
     def test_every_patch_declares_its_guard(self):
         patches = sorted(PATCHES.glob("*.patch"))
-        self.assertEqual(len(patches), 9)
+        expected = set(INHERITED_HASHES) | {
+            "08-trace.patch", "09-rng-trace.patch",
+            "10-oracle-registration.patch", "11-synthetic-start.patch",
+        }
+        self.assertEqual({patch.name for patch in patches}, expected)
         for patch in patches:
             header = patch.read_text().split("--- a/", 1)[0]
             self.assertIn("Guarded by", header, patch.name)

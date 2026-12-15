@@ -1,0 +1,100 @@
+Register the no-display oracle frontend as `oracle`, expose its scripted
+inkey_hack input path without selecting ALLOW_BORG, and report the store_init
+boundary.  Guarded by USE_ORACLE throughout; USE_TEST remains independent.
+Apply after the inherited patches with patch -p1.
+
+--- a/src/main.c
++++ b/src/main.c
+@@ -83,6 +83,10 @@
+ #ifdef USE_BORGH
+ 	{ "borgh", help_borgh, init_borgh, false, true },
+ #endif /* USE_BORGH */
++#ifdef USE_ORACLE
++	{ "oracle", help_oracle, init_oracle, false, true },
++#endif /* USE_ORACLE */
++
+ #ifdef USE_TEST
+ 	{ "test", help_test, init_test, false, true },
+ #endif /* !USE_TEST */
+--- a/src/main.h
++++ b/src/main.h
+@@ -39,6 +39,9 @@
+ extern errr init_sdl(int argc, char **argv);
+ extern errr init_sdl2(int argc, char **argv);
+ extern errr init_test(int argc, char **argv);
++#ifdef USE_ORACLE
++extern errr init_oracle(int argc, char **argv);
++#endif /* USE_ORACLE */
+ #ifdef USE_BORGH
+ extern errr init_borgh(int argc, char **argv);
+ #endif /* USE_BORGH */
+@@ -62,6 +65,9 @@
+ extern const char help_sdl[];
+ extern const char help_sdl2[];
+ extern const char help_test[];
++#ifdef USE_ORACLE
++extern const char help_oracle[];
++#endif /* USE_ORACLE */
+ #ifdef USE_BORGH
+ extern const char help_borgh[];
+ #endif /* USE_BORGH */
+--- a/src/ui-input.c
++++ b/src/ui-input.c
+@@ -119,7 +119,7 @@
+  */
+ static bool keymap_auto_more;
+ 
+-#ifdef ALLOW_BORG
++#if defined(ALLOW_BORG) || defined(USE_ORACLE)
+ 
+ /*
+  * Mega-Hack -- special "inkey_hack" hook.  XXX XXX XXX
+@@ -129,7 +129,7 @@
+  */
+ struct keypress(*inkey_hack)(int flush_first) = NULL;
+ 
+-#endif /* ALLOW_BORG */
++#endif /* ALLOW_BORG || USE_ORACLE */
+ 
+ #ifdef BORG_HARNESS
+ /* borg-rs harness: observer for every key returned by inkey_hack */
+@@ -225,7 +225,7 @@
+ 	/* Forget pointer */
+ 	inkey_next = NULL;
+ 
+-#ifdef ALLOW_BORG
++#if defined(ALLOW_BORG) || defined(USE_ORACLE)
+ 	/* Mega-Hack -- Use the special hook */
+ 	if (inkey_hack)
+ 	{
+@@ -245,7 +245,7 @@
+ 			return (ke);
+ 		}
+ 	}
+-#endif /* ALLOW_BORG */
++#endif /* ALLOW_BORG || USE_ORACLE */
+ 
+ 	/* Get the cursor state */
+ 	(void)Term_get_cursor(&cursor_state);
+--- a/src/store.c
++++ b/src/store.c
+@@ -41,6 +41,9 @@
+ #include "player-spell.h"
+ #include "store.h"
+ #include "target.h"
++#ifdef USE_ORACLE
++#include "main-oracle.h"
++#endif
+ #include "debug.h"
+ 
+ 
+@@ -335,6 +338,9 @@
+ {
+ 	event_signal_message(EVENT_INITSTATUS, 0, "Initializing stores...");
+ 	if (run_parser(&store_parser)) quit("Can't initialize stores");
++#ifdef USE_ORACLE
++	oracle_after_store_init();
++#endif
+ }
+ 
+ void store_reset(void) {
