@@ -95,7 +95,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/mon/predicate.rs` | `src/mon-predicate.c` (P6.2); `src/mon-predicate.h` (P6.2) |
 | `angband/src/mon/spell.rs` | `src/mon-spell.c` (T3.10) |
 | `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.10) |
-| `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
+| `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-group.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
 | `angband/src/mon/util.rs` | `src/mon-util.c` (T3.10, P6.2); `src/mon-util.h` (P6.2) |
 | `angband/src/obj/chest.rs` | `src/obj-chest.c` (P5.13, P8.11) |
 | `angband/src/obj/curse.rs` | `src/obj-curse.c` (P5.11); `src/obj-curse.h` (P5.11) |
