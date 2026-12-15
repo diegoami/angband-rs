@@ -1,0 +1,27 @@
+[package]
+name = "angband"
+version = "0.0.0"
+edition = "2021"
+description = "Angband in Rust: a parity port of upstream Angband, checked against the C engine at the pin"
+license = "GPL-2.0-only"
+repository = "https://github.com/diegoami/angband-rs"
+publish = false
+
+[lib]
+name = "angband"
+path = "src/lib.rs"
+
+# The engine uses the standard library only (GOALS D7).
+[dependencies]
+
+# The port's features (ARCHITECTURE §8), empty until M1 wires them (T1.13).
+# The default is none: a build without a feature is the game as the C plays it.
+[features]
+default = []
+# The headless driver: scripted keys and policy answers, for tests and the
+# headless binary. Never a measured or shipped build.
+headless = []
+# The log of every random draw (debug builds; SPEC.md §4).
+rng-trace = []
+# The debug commands, as upstream's ALLOW_WIZARD.
+wizard = []

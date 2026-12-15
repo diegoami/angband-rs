@@ -1,0 +1,110 @@
+# What is not ported, and why (RULES 24)
+#
+# Every file of the engine tree (engine/angband/) is ported or shipped by a
+# task or a package (its `ports:` in backlog/tasks/ or backlog/packages/), or
+# listed here. `scripts/backlog.py coverage --engine-root engine/angband`
+# checks it. A line is `path — kind: reason`; a path ending in `/` covers the
+# directory, and `file:function` covers functions of a file that is otherwise
+# ported (the file then shows as ported, with its exclusions).
+#
+# The ledger's rule, taken from Neo Angband (docs/SOURCES.md S4): every entry
+# says which of four things it is, with its evidence, and an entry that says
+# none of them is open work:
+#   replaced      this repository has something else in its place (named)
+#   out of scope  a frontend or a platform the owner left out (GOALS D11, D12)
+#   kept          upstream's file is shipped or read as it is (by whom)
+#   unreachable   no path of the C at the pin reaches it (the file:line)
+# A file added by a later engine pin is unclaimed until a task claims it.
+
+# The C Borg: the Rust Borg (borg-core, borg-reborn-rs) plays the Rust game
+# through the read seam (P11.1, P11.2); the C Borg's recorded key streams drive
+# the tests as input (GOALS D12). borg-rs's keypress parity with the C Borg is
+# the evidence that the Borg's effect on the engine is keys alone.
+src/borg/ — out of scope: the C Borg is not ported (D12)
+
+# Memory and debug macros: ownership, Vec and String replace them.
+# string_append, the one function of z-virt.c the game uses, is ported by T2.2.
+src/z-virt.c — replaced: the allocators and string_make/string_free: ownership, Vec and String
+src/z-virt.h — replaced: their declarations
+src/alloc.h — replaced: the allocators' declarations
+src/z-debug.h — replaced: DUMP and the debug macros: debug assertions and the draw log (feature rng-trace)
+src/z-file.c:safe_setuid_grab — out of scope: the setuid installation mode (a shared scores directory); this game installs per user (T2.10; the M2 review confirms)
+src/z-file.c:safe_setuid_drop — out of scope: the setuid installation mode (with safe_setuid_grab)
+
+# Frontends out of scope (GOALS D11).
+src/main-ibm.c — out of scope: the IBM PC frontend
+src/Makefile.ibm — out of scope: its build
+src/main-nds.c — out of scope: the Nintendo DS frontend
+src/main-nds-arm7.c — out of scope: the Nintendo DS frontend
+src/nds/ — out of scope: the Nintendo DS support code
+src/Makefile.nds — out of scope: its build
+src/Makefile.nds.arm7 — out of scope: its build
+src/Makefile.nds.arm9 — out of scope: its build
+src/Makefile.blocksds — out of scope: its build
+src/Makefile.blocksds.arm7 — out of scope: its build
+src/Makefile.blocksds.arm9 — out of scope: its build
+src/Makefile.3ds — out of scope: its build
+src/main-sdl.c — out of scope: the SDL 1.2 frontend; the SDL2 frontend is ported instead (P12.1)
+src/main-cocoa.m — out of scope: the macOS native frontend (the terminal frontend builds on macOS)
+src/cocoa/ — out of scope: the macOS native frontend's support code
+src/main-xxx.c — out of scope: the template for a new frontend
+
+# Upstream's build systems: the oracle builds with engine/CMakeLists.txt and
+# the Rust game with Cargo.
+CMakeLists.txt — replaced: upstream's CMake build (engine/CMakeLists.txt for the oracle; Cargo for the game)
+Makefile — replaced: upstream's Make build
+configure.ac — replaced: upstream's autotools build
+autogen.sh — replaced: upstream's autotools build
+acinclude.m4 — replaced: upstream's autotools build
+m4/ — replaced: upstream's autotools build
+mk/ — replaced: upstream's autotools build
+config.guess — replaced: upstream's autotools build
+config.sub — replaced: upstream's autotools build
+install-sh — replaced: upstream's autotools build
+toolchains/ — replaced: upstream's cross-compilation toolchains
+run-tests — replaced: upstream's wrapper around src/tests/run-tests (scripts/run-upstream-tests.sh)
+src/Makefile — replaced: upstream's Make build
+src/Makefile.src — replaced: upstream's Make build
+src/Makefile.std — replaced: upstream's Make build
+src/Makefile.inc — replaced: upstream's Make build
+src/Makefile.osx — replaced: upstream's Make build
+src/Makefile.nmake — replaced: upstream's Make build
+src/cmake/ — replaced: upstream's CMake modules
+src/gen-coverage — replaced: upstream's coverage driver
+src/.splintrc — replaced: upstream's static-analysis configuration
+src/tests/Makefile — kept: upstream's test build; the oracle keeps it and runs it (scripts/run-upstream-tests.sh, T1.25)
+src/tests/Makefile.inc — kept: upstream's test build (the oracle's)
+src/tests/run-tests — kept: upstream's unit-test runner (the oracle runs it through scripts/run-upstream-tests.sh)
+src/tests/README — kept: upstream's description of its unit tests (angband/tests/upstream/README.md is this port's)
+src/tests/artifact/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/cave/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/command/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/effects/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/game/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/message/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/monster/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/object/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/parse/suite.mk — kept: upstream's test build (the oracle's)
+src/tests/player/suite.mk — kept: upstream's test build (the oracle's)
+lib/Makefile — replaced: the installation of the data; the package ships lib/ as it is (P13.1)
+lib/gamedata/Makefile — replaced: the installation of the data files (P13.1)
+scripts/pkg_deb — replaced: upstream's Debian packaging (scripts/release/, P13.1)
+scripts/pkg_src — replaced: upstream's source packaging (P13.1)
+scripts/pkg_win — replaced: upstream's Windows packaging (P13.1)
+
+# Upstream's own infrastructure, kept in the oracle tree and never ported.
+.github/ — kept: upstream's CI workflows (the oracle tree carries them; nothing runs them)
+.travis.yml — kept: upstream's CI (the oracle tree)
+.readthedocs.yaml — kept: upstream's manual publication (the oracle tree)
+.gitignore — kept: upstream's ignore file (the oracle tree)
+README.md — kept: upstream's readme (the oracle tree)
+CONTRIBUTING.md — kept: upstream's contribution guide (the oracle tree)
+changes.txt — kept: upstream's change log (the oracle tree)
+screenshots/ — kept: upstream's screenshots (the oracle tree)
+utils/codestats — kept: upstream's statistics script (the oracle tree)
+src/HEADER — kept: the copyright header of every C file; kept as the crate's notice (angband/src/lib.rs, docs/PROVENANCE.md)
+src/doc/ — kept: upstream's developer notes: reading material in the oracle tree (monster-ai.md is P8.8's guide)
+docs/ — kept: the official manual, read and shipped as upstream's (P13.1); a guide for this port is M13's
+tests/README — kept: upstream's description of its end-to-end tests (T1.8 replays them)
+tests/run-test — kept: upstream's end-to-end test runner (the oracle runs it; the Rust side replays through the headless driver, P9.11)
+lib/gamedata/old_class.txt — unreachable: shipped and never parsed (init.c registers no parser for it at the pin; Neo Angband's DEFERRALS records the same)
