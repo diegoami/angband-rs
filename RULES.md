@@ -37,9 +37,13 @@ gate at each milestone.
       unsubscribe from the PR.
    A base merge that conflicts is reported to the owner, not resolved by
    guessing.
-1b. **A pinned review PR is never updated.** Its head is the reviewed commit;
-   a finding is fixed through task PRs into `main`, and a new exact pin is
-   recorded for the re-review.
+1b. **Nothing merges while a review is being written.** The review PR's head
+   is `main`, so the pin holds only while nothing merges: from the moment the
+   prompt is posted until the reviewer has posted, no task PR merges into
+   `main`. Then the findings are fixed through task PRs into `main` (the
+   review PR's head moves with them), and when the owner wants a re-review, a
+   new exact pin is posted for it. The owner merges the state the last review
+   accepted.
 2. Scope comes from [docs/GOALS.md](docs/GOALS.md), [PLAN.md](PLAN.md) and the
    task issues of the current milestone. **Work only inside the current
    milestone.** Work outside it waits for the owner. A session that finds a
@@ -92,7 +96,7 @@ gate at each milestone.
    Neo Angband, the cemeteries, the recorder) are **read only**, at pinned
    commits ([pins.json](pins.json)). Nothing is pushed or merged there. A
    session may open **issues** on the owner's repositories when this one
-   needs a change there (M10's zoo adapter), following that repository's
+   needs a change there (M11's zoo adapter), following that repository's
    conventions and linking the issue in its handover. Anything else needed
    there is described in the handover for the owner to route.
 8. No posts to angband/angband or any other upstream project or forum.
@@ -106,8 +110,9 @@ gate at each milestone.
    never builds the C Borg.
 10. **Determinism.** Seed, build and key stream reproduce a game's
     observation lines. Wall time never affects play. Decisions never iterate
-    over unordered containers; where the C's result depends on a hash or a
-    probe, the C's hash and probe are ported.
+    over unordered containers; a container whose order the C's result depends
+    on keeps the C's order and the C's search (`point_set` is an append-only
+    array with a linear search).
 11. **The C decides.** A formula, a table, a message, a prompt or an order of
     operations is taken from `engine/angband/src/` or `lib/gamedata/` at the
     pin. Nothing is designed from memory, and nothing is improved in the
@@ -160,14 +165,22 @@ gate at each milestone.
 ## Sharing the work
 
 22. **One writer per path.** A task edits only the paths its backlog entry
-   owns (`owns:`), its own handover note, and the shared registries anyone
-   may append to (`docs/PROVENANCE.md`, `pins.json`, `backlog/INDEX.md`,
-   `docs/MODULES.md`, `reference/`). CI's `scope` check fails a PR that
-   changes anything else. Two tasks of one milestone never own the same path
-    unless one needs the other (`scripts/backlog.py check` enforces it).
-23. **Types and signatures change in a PR of their own**, merged before the
+   owns (`owns:`), its own backlog file, its own handover note, and the shared
+   registries anyone may append to (`docs/PROVENANCE.md`) or regenerate
+   (`backlog/INDEX.md`, `docs/MODULES.md`). CI's `scope` check fails a PR that
+   changes anything else, judging a stacked PR against its own base.
+   `pins.json` is the source refresh tasks' own: `scope` refuses a change to
+   the engine's pin in any other task (RULES 21). Two tasks or packages of one
+   milestone never own the same path unless one needs the other
+   (`scripts/backlog.py check` enforces it).
+23. **Types and signatures change in a task of their own**, merged before the
    tasks that need the change. A port task that finds a stub's signature
-   wrong changes it in a small PR that says why, not inside its port.
+   wrong does not fix it inside its port: it files a **signature-fix task**
+   (lane `types`, a task file like any other, owning the file the signature
+   lives in), adds it to its own *Needs*, and the fix merges first; `scope`
+   accepts the fix because the task owns the path. When the signature is in a
+   file the port task itself owns, the fix is that task's first PR, stacked
+   (rule 5).
 24. **Every upstream file is accounted for.** A port task claims the C files
    it ports (`ports:`); a file no task or package claims, and that is not in
    `backlog/not-ported.txt` with its reason, fails `scripts/backlog.py
@@ -178,13 +191,34 @@ gate at each milestone.
    it goes in a later milestone and the handover says so.
 26. **No new real numbers; the C's three kept.** The port adds no
     floating-point computation. The engine computes in integers; the C's
-    three uses of reals are ported as they are and named in their module's
-    doc comment: the formatter's real conversions (`z-form.c`), the burden on
-    the character sheet (`ui-player.c:720`, the one real number the game
-    shows) and the statistics generator (`wiz-stats.c`, which is not play).
-    None of them feeds a random draw.
+    three uses of reals in `src/*.c` are ported as they are and named in
+    their module's doc comment: the formatter's real conversions
+    (`z-form.c`), the burden on the character sheet (`ui-player.c:720`, the
+    one real number the game shows) and the statistics generator
+    (`wiz-stats.c`, which is not play). None of them feeds a random draw. Two
+    of upstream's own test suites compute in `double` (`object/alloc.c`: a
+    G-test that upstream itself calls non-deterministic; `object/info.c`:
+    damage averages): they are ported as they are with a fixed seed and
+    their thresholds kept, and declared statistical checks, not parity
+    (rule 12 still holds: a failure is reported, never dropped).
 27. **A divergence is declared before it is code.** A difference from the C
-    is an issue first, with its reason and its switch; the switch's default
-    keeps the C's behaviour until the owner turns it on; the divergence is
-    listed in `docs/DIVERGENCES.md`; and it never lands in the PR that ports
-    the module it differs from.
+    is a defect first: an entry in `docs/DEFECTS.md` (one per upstream
+    defect: the C lines at the pin, the evidence reached, a lead from reading
+    the source, checked in the source, or reproduced in a game, and the human
+    consequence), then an issue with the divergence's reason and its switch;
+    the switch's default keeps the C's behaviour until the owner turns it on;
+    the divergence is listed in `docs/DIVERGENCES.md`; and it never lands in
+    the PR that ports the module it differs from.
+28. **The path rule.** A milestone's exit check runs a path of the C. Every
+    function on that path is ported by the time the milestone ends, from the
+    milestone's own files or by a `file:function` claim on a file whose
+    milestone comes later (that milestone completes the file). What the path
+    does not reach stays a stub. A task that finds its path reaching a stub
+    claims that function; `scripts/backlog.py cnames` keeps every C name a
+    port task cites inside the files it claims.
+29. **Every "not ported" says which of four things it is.** An entry of
+    `backlog/not-ported.txt` names its kind with its evidence: *replaced* (by
+    what), *out of scope* (the owner's decision), *kept* (shipped or read as
+    upstream's, by whom) or *unreachable* (the file:line that makes it so).
+    An entry that says none of these is open work. The rule is Neo Angband's
+    ledger's (docs/SOURCES.md S4).

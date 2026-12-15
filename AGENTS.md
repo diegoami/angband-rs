@@ -32,7 +32,7 @@ boundary, the same saves, the same frames (SPEC.md §3). A difference is a
 bug or a declared divergence, never an improvement made on the way.
 
 The Rust Borgs of the family (borg-rs, borg-reborn-rs) are the consumers:
-borg-core plays this engine through a read seam in M10, and their recorded
+borg-core plays this engine through a read seam in M11, and their recorded
 games are the transcripts every earlier milestone is checked against. The
 C Borg is not ported.
 
@@ -58,6 +58,7 @@ flock /tmp/angband-validation.lock harness/build.sh          # the oracle (and l
 flock /tmp/angband-validation.lock harness/suite.sh smoke harness/out/smoke
 harness/diff --suite smoke harness/out/smoke harness/reference/smoke
 cargo run -p angband-parity -- check --vector rng            # a Rust module against the oracle's vector
+python3 scripts/backlog.py cnames --engine-root engine/angband   # the C names a port task cites are real and claimed
 ```
 
 ## Choosing the work
@@ -80,10 +81,13 @@ keeps them apart (PLAN.md, *How the work is shared*):
    Do every edit, build, commit and push there. Push with an explicit
    refspec (`git push origin HEAD:refs/heads/<branch>`).
 4. **Edit only what the task owns** (its `owns` in the backlog file, its
-   handover note, the shared registries of backlog/README.md). A signature
-   or a type that is wrong is a PR of its own (RULES 23). A file of the
-   engine tree that no task claims is claimed before it is ported (RULES
-   24). A task you find missing is an issue (RULES 25).
+   own file, its handover note, the shared registries of backlog/README.md).
+   A signature or a type that is wrong is a signature-fix task of its own
+   that yours then needs (RULES 23). A function of a later milestone's file
+   that your checks reach is claimed by `file:function` and ported by you
+   (the path rule, RULES 28). A file of the engine tree that no task claims
+   is claimed before it is ported (RULES 24). A task you find missing is an
+   issue (RULES 25).
 
 A wave says what can be *finished*: with the skeleton's stubs you may write a
 task of a later wave against the stubs of its needs and test it when they
@@ -147,15 +151,15 @@ posts its review on the PR itself, as a conversation comment.
 | `docs/GOALS.md`, `docs/SPEC.md` | What we build and the owner's decisions; the contract |
 | `docs/ARCHITECTURE.md`, `docs/MODULES.md` | The design and the module map (generated) |
 | `docs/SOURCES.md`, `docs/PROVENANCE.md`, `pins.json` | The related projects and their pins; what was copied from where |
-| `docs/TRACE-CONTRACT.md`, `docs/VECTORS.md`, `docs/PARITY.md`, `docs/DIVERGENCES.md` | The transcript's format (T1.2), the vector formats (T1.6), how to read coverage (T1.23), the declared differences (RULES 27) |
+| `docs/TRACE-CONTRACT.md`, `docs/VECTORS.md`, `docs/PARITY.md`, `docs/DIVERGENCES.md`, `docs/DEFECTS.md` | The transcript's format (T1.2), the vector formats (T1.6), how to read coverage (T1.24), the declared differences (RULES 27), the register of upstream defects a divergence needs first |
 | `docs/handover/`, `docs/reviews/`, `docs/templates/` | One note per task; the milestone reports and the posted reviews; the templates |
 | `angband/` | The engine crate: `src/{list,types,base,data,cave,gen,obj,mon,player,rules,game,ui,headless}`, `tests/common` (the ported test framework), `tests/upstream` (the ported suites) |
 | `parity/` | `angband-parity`: the loaders, the digests, the `parity` binary and the checks; `parity/reference/` is what the oracle captured |
-| `frontends/` | `headless` (the first frontend, M8), `tools` (the spoiler and dump binaries), `gcu` (the terminal, M9), `sdl2` (M11) |
+| `frontends/` | `headless` (the first frontend, M9), `tools` (the spoiler and dump binaries), `gcu` (the terminal, M10), `sdl2` (M12) |
 | `engine/` | The oracle: `angband/` (upstream, byte for byte, never edited), `UPSTREAM`, `patches/`, `frontend/` (the headless driver), the build and its tests |
 | `harness/` | `build.sh`, `run.sh`, `suite.sh`, `diff`, `identity.sh`, the suites and the references |
 | `ci/`, `rust-toolchain.toml` | The CI container and the one toolchain every build and every reference uses |
-| `scripts/` | `backlog.py`, `setup.sh`, `check-types.py`, `count-stubs.py`, `check-draw-order.py`, `refresh-sources.py` |
+| `scripts/` | `backlog.py`, `setup.sh`, `check-types.py`, `count-stubs.py`, `check-draw-order.py`, `refresh-sources.py`, `run-upstream-tests.sh` |
 
 ## Local machine notes
 

@@ -19,16 +19,19 @@ borg-reborn-rs is organised:
 - [docs/ARCHITECTURE.md](../ARCHITECTURE.md): the direction (layers kept,
   one C file to one module, no globals, arenas and indices, upstream's own
   seams) and seven questions left for the M1 review.
-- [PLAN.md](../../PLAN.md): thirteen milestones with one exit criterion each
-  (M0 to M12), the gates G1 to G4, the method (a review only at a
-  milestone's end), how sessions share the work (the frame first, ownership,
-  waves, lanes), the estimates (about 380 lane-days).
-- [backlog/](../../backlog/README.md): **66 tasks** (M1 to M4, every one
-  with its C files, the paths only it edits, its needs and its oracle
-  evidence) and **67 packages** (M5 to M12, to be broken into tasks by the
-  milestone before). The upstream tree is accounted for file by file: 856
-  ported, 272 declared not ported with a reason
-  ([not-ported.txt](../../backlog/not-ported.txt)), none unclaimed.
+- [PLAN.md](../../PLAN.md): fourteen milestones with one exit criterion each
+  (M0 to M13), the gates G1 to G4, the method (a review only at a
+  milestone's end), the path rule, how sessions share the work (the frame
+  first, ownership, waves, lanes), the estimates (about 393 lane-days).
+- [backlog/](../../backlog/README.md): **71 tasks** (M1 to M4 and M7,
+  every one with its C files, the paths only it edits, its needs and its
+  oracle evidence) and **70 packages** (M5, M6 and M8 to M13, to be broken
+  into tasks by the milestone before). The upstream tree is accounted for
+  file by file: 832 ported, 1 partially, 295 declared not ported with their
+  kind and evidence ([not-ported.txt](../../backlog/not-ported.txt)), none
+  unclaimed. (At the commit the review read: 66 tasks, 67 packages, 856 and
+  272; the review's findings changed the structure:
+  [the record](../reviews/README.md).)
 - [scripts/backlog.py](../../scripts/backlog.py): `check`, `list`, `waves`,
   `index`, `modules`, `coverage`, `scope`, `labels`, `file`, `sync`, `pins`.
 - [AGENTS.md](../../AGENTS.md), [RULES.md](../../RULES.md) (27 rules),
@@ -38,14 +41,17 @@ borg-reborn-rs is organised:
 ### What was found
 
 - The engine the family plays is `c14fa18b` (4.2.6 plus 297 commits), not
-  the `4.2.6` tag Neo Angband targets; the pin is the owner's choice (D2),
-  and borg-reborn-rs's reference suites exist only at `c14fa18b`.
+  the `4.2.6` tag Neo Angband targets; the pin is the owner's choice (D2).
+  borg-reborn-rs's smoke references exist at this pin; its `full` reference
+  does not (recorded at `42cd156ac`), which the review found and the
+  documents now say.
 - Upstream ships 88 unit test files (41,000 lines, `src/tests/`) and a
   scripted headless frontend (`main-test.c`): the port has an oracle test
   for almost every module before it writes one.
-- The C Borg is 69,000 of the 209,000 top-level lines: not porting it
-  removes a third of the work, and the Rust Borg of the family is its
-  consumer instead (D12).
+- The C Borg is 69,000 lines, a third as much again as the engine, the
+  interface and the frontends together (209,000 top-level lines without it):
+  not porting it removes that much work, and the Rust Borg of the family is
+  its consumer instead (D12).
 - **The engine computes in integers by design**: `Rand_normal` is a table
   and a binary search (`z-rand.c:268`), the colour tables are built without
   floating point (`z-color.c:316`), and the one real number the game shows is
@@ -59,20 +65,25 @@ borg-reborn-rs is organised:
 
 - `cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`,
   `cargo fmt --check`: pass on the workspace.
-- `python3 scripts/backlog.py check`: 66 tasks and 67 packages in 12
-  milestones, OK (needs exist and are acyclic; no two tasks of a wave share
-  a path; each milestone has its exit task needing everything else).
+- `python3 scripts/backlog.py check --engine-root <the pin's tree>`: 71
+  tasks and 70 packages in 13 milestones, OK (needs exist and are acyclic;
+  no two items of a wave share a path; each milestone has its exit task
+  needing everything else; every claimed file exists).
+- `python3 scripts/backlog.py cnames --engine-root <the pin's tree>`: 0 C
+  names cited outside the files their task claims.
 - `python3 scripts/backlog.py coverage --engine-root <the pin's tree>`:
-  856 ported, 272 not ported, 0 unclaimed (run against borg-reborn-rs's
-  copy of the tree, the same bytes T1.1 will bring in).
+  832 ported, 1 partial, 295 not ported, 0 unclaimed (run against
+  borg-reborn-rs's copy of the tree, the same bytes T1.1 will bring in).
 - `python3 scripts/backlog.py pins`: the crate and `pins.json` name one pin.
+- (After the review; what the first commit said is in
+  [2026-12-15-M0-review.md](2026-12-15-M0-review.md).)
 
 ### Not checked
 
 - Nothing is ported yet: the crate holds the pin it is held to.
 - `backlog.py labels`, `file` and `sync` were not run (they act on GitHub;
   `file --dry-run` passes).
-- The estimates of M5 to M12 are from the C's sizes, not from experience.
+- The estimates of M5 to M13 are from the C's sizes, not from experience.
 
 ### What is left
 
@@ -92,9 +103,9 @@ borg-reborn-rs is organised:
    gh pr create --repo diegoami/angband-rs --base main --head task/T0.1-foundation \
        --title "M0. Foundation" --body-file docs/handover/2026-12-14-T0-foundation.md
    python3 scripts/backlog.py labels --apply          # the labels and the GitHub milestones
-   python3 scripts/backlog.py file --dry-run          # then without --dry-run: 66 issues, in wave order
+   python3 scripts/backlog.py file --dry-run          # then without --dry-run: 141 issues (71 tasks, 70 packages)
    ```
-   Filing all 66 at once lets sessions pick from every wave as needs close;
+   Filing all of them at once lets sessions pick from every wave as needs close;
    `file -m M1` files one milestone at a time if you prefer.
 3. **Decide** whether M10 (the Borg on the Rust engine) stays a milestone or
    is deferred (PLAN.md says "the owner may defer it"), and whether M11's

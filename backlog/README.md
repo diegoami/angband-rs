@@ -3,66 +3,87 @@
 *Every task and every work package of the port is a file here, and the files
 are the source of the GitHub issues. [INDEX.md](INDEX.md) is the generated
 table; `scripts/backlog.py` is the tool. PLAN.md keeps the milestones and the
-method; this page says how the backlog works.*
+method; this page says how the backlog works. Revised after the M0 review of
+2026-12-14.*
 
 ## What is in here
 
 ```
 backlog/
-  tasks/M1/T1.1-the-oracle-tree.md      a task: one PR, one issue, one session
-  packages/M5/P5.1-port-obj-desc-c-...  a package: work units of M5 to M12, to be broken into tasks
-  not-ported.txt                        what is not ported and why
-  INDEX.md                              generated: every item by milestone and wave
+  tasks/M1/T1.1-the-oracle-tree.md         a task: one PR, one issue, one session (M1 to M4, M7)
+  packages/M5/P5.1-the-object-vectors-...  a package: a work unit of M5, M6, M8 to M13, broken into tasks later
+  not-ported.txt                           what is not ported, and which of four things it is
+  INDEX.md                                 generated: every item by milestone and wave
 ```
-
-M1 to M4 are tasks. M5 to M12 are packages: each exit task breaks the next
-milestone's packages into tasks, so the breakdown benefits from what the
-milestone taught and the review reads the tasks it will judge next.
 
 ## A file's front matter
 
 ```yaml
 ---
-id: T2.1                      T for a task, P for a package; n.m: milestone n
+id: T3.10                      T for a task, P for a package; n.m: milestone n
 kind: task
-title: "Port z-rand.c: the generators and every draw"
-milestone: M2
-lane: base                    the ownership domain (a label on the issue)
-estimate: 2d                  rough, one session's day
-status: open                  open | in progress | merged | broken | dropped
-issue:                        the GitHub issue, written by `backlog.py file`
-pr:                           the PR, written by the session that merges it
-needs: [T1.6, T1.13]          the tasks that must be merged first
-ports: [src/z-rand.c, src/z-rand.h]   the upstream files it ports
-owns: [angband/src/base/rand.rs, parity/tests/vector_rng.rs]   the paths only it edits
-verified_by: [vector]         the oracle evidence that shows it is done
+title: "Port the lookups the data files call"
+milestone: M3
+lane: data                     the ownership domain (a label on the issue)
+estimate: 2d                   rough, one session's day
+status: open                   open | in progress | merged | broken | dropped
+issue:                         the GitHub issue, written by `backlog.py file`
+pr:                            the PR, written by the session that merges it
+needs: [T3.4, T3.5]            the tasks that must be merged first
+ports: [src/effects.c:effect_value_base_by_name, src/init.c]
+owns: [angband/src/rules/effects.rs, angband/src/data/init.rs]
+verified_by: [data-dump]       the oracle evidence that shows it is done
+modules: ["angband/src/data/parser.rs <- src/parser.c, src/parser.h"]
 ---
 ```
 
-Then the body, the task's specification: **Port** (what it takes from the C),
-**Expose** (what it gives the other tasks), **Keep** (the parity rules that
-bind it), **Checks** (the evidence, and how to run it).
+- **`ports:`** is what the item takes from the C: a path, a directory ending
+  in `/`, or `file:function` for part of a file (the path rule, RULES 28).
+  With `backlog/not-ported.txt` it covers every file of the engine tree:
+  `python3 scripts/backlog.py coverage --engine-root engine/angband` fails on
+  a file nobody claims, and `--through M<n>` shows the coverage as it stands
+  at the end of one milestone.
+- **`owns:`** is what only it edits (RULES 22).
+- **`modules:`** pairs each Rust file with the C files ported into it; the
+  module map ([../docs/MODULES.md](../docs/MODULES.md)) is generated from
+  these pairs, and falls back to pairing every owned Rust file with every
+  ported C file when an item has none.
+- **`verified_by:`** is the evidence: `upstream-test`, `vector` (the Z
+  layer, the cave, the generators, the objects, the monsters, the rules),
+  `data-dump`, `level-dump`, `transcript`, `save-roundtrip`, `frame-dump`,
+  `spoiler`, `scenario`, `self-check`, `owner`.
 
-`ports:` and `not-ported.txt` together cover every file of the engine tree:
-`python3 scripts/backlog.py coverage --engine-root engine/angband` fails on a
-file nobody claims (RULES 24). A claim is a path, a directory ending in `/`,
-or `file:function` for part of a file.
+Then the body, the specification: **Port** (what it takes from the C, by
+`file:function` where it matters), **Expose** (what it gives the other
+tasks), **Keep** (the parity rules that bind it), **Checks** (the evidence,
+and how to run it at the task's own merge). Every C function a port task
+cites in backticks must be defined at the pin and in a file the task claims:
+`python3 scripts/backlog.py cnames --engine-root engine/angband` checks it
+and CI runs it.
 
 ## Waves: what can run at the same time
 
 A task's **wave** is 1 + the largest wave of its needs inside its milestone
 (`backlog.py waves`). The tasks of one wave do not need each other and own
-disjoint paths (`backlog.py check` enforces the second), so one session can
-take each. A wave says what can be *finished*: with M1's stubs, a task can be
-written against the stubs of its needs and tested when they land, so the
-sessions of wave 2 may well start while wave 1 is still merging.
+disjoint paths (`backlog.py check` enforces the second for tasks and
+packages alike), so one session can take each. A wave says what can be
+*finished*: with M1's stubs, a task can be written against the stubs of its
+needs and tested when they land, so the sessions of wave 2 may well start
+while wave 1 is still merging.
+
+**Each milestone begins with its evidence.** The source refresh (`T<n>.0`)
+comes first, then the capture task (T1.6, T1.7, T3.1, T4.1, T7.1, and the
+first package of M5 and M6): the oracle records the vectors, dumps and levels
+the port tasks of the milestone are checked against, so each is checked at its
+own merge. A breakdown keeps that order: the captures are tasks of their own,
+first in their wave.
 
 ## Taking a task
 
 ```sh
 git fetch origin
-gh issue list --label task --label M2 --state open          # the open tasks of a milestone
-python3 scripts/backlog.py waves -m M2                      # their waves
+gh issue list --label task --label M3 --state open          # the open tasks of a milestone
+python3 scripts/backlog.py waves -m M3                      # their waves
 ```
 
 Take the open task of the **lowest wave** whose *Needs* are all closed and
@@ -70,28 +91,37 @@ that has no `in progress` label. Add the label and comment with your branch
 name before you start. Then, in a worktree of your own (RULES 5a):
 
 ```sh
-git worktree add .worktrees/<short-name> -b task/T2.1-<short-name> origin/main
+git worktree add .worktrees/<short-name> -b task/T3.10-<short-name> origin/main
 ```
 
 A PR has one task issue and says `Closes #N`; it changes only the task's
-`owns` (and its handover note, and the shared registries: `docs/PROVENANCE.md`,
-`pins.json`, `backlog/INDEX.md`, `docs/MODULES.md`, `reference/`); CI's
-`scope` check fails it otherwise. It adds its handover note
-(`docs/handover/YYYY-MM-DD-<id>-<short-name>.md`) and sets `pr:` in its task
-file. It is merged when CI is green and the owner says so (RULES 1a). Nobody
-reviews it: the review is the milestone's (RULES 6).
+`owns`, its own backlog file (its `status`, `issue`, `pr`), its handover
+note, and the shared registries (`docs/PROVENANCE.md` appended to,
+`backlog/INDEX.md` and `docs/MODULES.md` regenerated); CI's `scope` check
+fails it otherwise, judging a stacked PR against its own base. It adds its
+handover note (`docs/handover/YYYY-MM-DD-<id>-<short-name>.md`) and sets
+`pr:` in its task file. It is merged when CI is green and the owner says so
+(RULES 1a). Nobody reviews it: the review is the milestone's (RULES 6).
+
+**A signature that is wrong** is not fixed inside a port (RULES 23): the
+port task files a signature-fix task (lane `types`, owning the file), adds it
+to its own *Needs*, and the fix merges first; `scope` accepts the fix because
+the task owns the path.
+
+**A stub the path reaches**: the port task claims that function
+(`file:function` in `ports`, the module file in `owns`) and ports it; the
+milestone that owns the file completes it (RULES 28).
 
 ## The shared files
-
-Only these are edited by more than one task, and only as append or regenerations:
 
 | File | Who edits it | How |
 | --- | --- | --- |
 | `docs/PROVENANCE.md` | any task that copies | appends a row |
-| `pins.json`, `reference/` | the source refresh task of a milestone | its own PR |
+| `pins.json` | the source refresh task of each milestone | its own PR; the engine pin moves only on the owner's word (RULES 21) |
 | `backlog/INDEX.md`, `docs/MODULES.md` | nobody by hand | `backlog.py index --write`, `backlog.py modules --write` |
-| `Cargo.toml`, `Cargo.lock`, every `mod.rs`, `angband/src/list/`, `angband/src/types/` | M1's skeleton and types tasks, then **only a PR of their own** (RULES 23) | |
+| `Cargo.toml`, `Cargo.lock`, every `mod.rs`, `angband/src/list/`, `angband/src/types/` | M1's skeleton and types tasks, then **only a task of their own** (RULES 23) | |
 | `PLAN.md` | a milestone's exit task and the owner | the state column |
+| `backlog/not-ported.txt` | whoever finds a file no task claims | a line with its kind and evidence (RULES 29) |
 
 Everything else belongs to the task whose `owns` names it.
 
@@ -99,15 +129,21 @@ Everything else belongs to the task whose `owns` names it.
 
 ```sh
 python3 scripts/backlog.py check                  # the files are consistent
+python3 scripts/backlog.py check --engine-root engine/angband   # and every claimed file exists
 python3 scripts/backlog.py labels --apply         # the labels and the GitHub milestones
 python3 scripts/backlog.py file --dry-run         # what would be filed, in order
 python3 scripts/backlog.py file                   # creates an issue per task file and writes `issue:` back
 ```
 
-Then commit the task files ("backlog: file the issues"). Issues are filed in
-milestone and wave order, so a task's *Needs* are lower numbers than its own;
-`file` refuses to file a task whose need is not filed. The issue's text is
-generated from the file: edit the file, never the issue.
+Tasks **and packages** are filed, labelled `task` or `package`, in
+milestone and wave order, so an item's *Needs* are lower numbers than its
+own; `file` refuses to file an item whose need is not filed (a task of M7
+needs the captures of M6, a package). When a package is broken into tasks,
+its issue is closed with a comment that lists them, and `sync` then marks the
+package `broken`. The issue's text is generated from the file: edit the
+file, never the issue. **After a filed file changes** (a review's amendment,
+a re-estimate), `python3 scripts/backlog.py refresh` re-posts the bodies
+that differ (`--dry-run` lists them).
 
 ## Ending a milestone
 
@@ -121,16 +157,21 @@ of `docs/templates/review-prompt.md`. Then it stops (RULES 6).
 
 An exit task also turns the next milestone's packages into tasks:
 
-1. For each package, split its `ports` (the C files) into PR-sized tasks
-   (roughly one to three C files or 500 to 2,500 lines each), with the
-   captures and the vectors as tasks of their own, first in their wave;
-2. each task's `owns` partitions the package's `owns` (a directory claim
-   becomes the files), and two tasks of one wave never share a path;
-3. each task keeps the package's `verified_by` evidence in its *Checks*, and
-   names the vector or capture it needs (which the capture task records);
-4. add the exit task, needing every other task of the milestone;
-5. set the package's `status: broken`, run `backlog.py check`, `index
-   --write`, then `backlog.py file -m M<n>`.
+1. The captures first: a task that records the milestone's vectors from the
+   oracle, in wave 0 or 1, owning its `engine/frontend/vec_*.c` and its
+   `parity/reference/<domain>/`.
+2. For each package, split its `ports` (the C files) into PR-sized tasks
+   (roughly one to three C files or 500 to 2,500 lines each), applying the
+   path rule: a function of a later milestone's file that a task's checks
+   reach is claimed by `file:function` and ported there.
+3. Each task's `owns` partitions the package's `owns` (a directory claim
+   becomes the files), and two tasks of one wave never share a path.
+4. Each task keeps the package's `verified_by` evidence in its *Checks*, and
+   names the vector or dump it needs (which the capture task records).
+5. Add the exit task, needing every other task of the milestone.
+6. Set the package's `status: broken`, close its issue with a comment that
+   lists the tasks, run `backlog.py check`, `cnames`, `index --write`,
+   `modules --write`, then `backlog.py file -m M<n>`.
 
 ## Adding a task during work
 
@@ -143,17 +184,23 @@ alone (`backlog.py file` files only tasks without an issue).
 
 ```
 backlog.py check [--engine-root DIR]   schema, ids, needs (existing, acyclic, no later milestone),
-                                       ownership inside a milestone, one exit task per milestone
+                                       ownership inside a milestone (tasks and packages), one exit task per milestone
 backlog.py list [-m M2] [--wave N]     the items
 backlog.py waves [-m M2]               the parallel groups with their lane-days
 backlog.py index [--write]             INDEX.md
 backlog.py modules [--write]           docs/MODULES.md: module -> C files -> owner
-backlog.py coverage --engine-root DIR  every upstream file ported, partially ported, or declared not ported
-backlog.py scope --task T2.3           the paths a PR changes outside the task's owns (CI)
+backlog.py coverage --engine-root DIR [--through M3]
+                                       every upstream file ported, partially ported, or declared not ported
+backlog.py cnames --engine-root DIR    every C name a port task cites: defined at the pin, in a claimed file
+backlog.py scope --task T2.3 [--base origin/<branch>]
+                                       the paths a PR changes outside what the task owns (CI)
 backlog.py labels [--apply]            the labels and milestones on GitHub
-backlog.py file [-m M2] [--dry-run]    create the issues, write `issue:` back
+backlog.py file [-m M2] [--dry-run]    create the issues (tasks and packages), write `issue:` back
+backlog.py refresh [--dry-run]         re-post the issues whose file changed after filing
 backlog.py sync [--write]              the issues' states back into the files
+backlog.py pins                        pins.json and the crate's constants name one pin
 ```
 
-The front matter is YAML in a subset the tool reads itself (scalars, `[a, b]`
-lists and block lists); keep to it, since `check` refuses anything else.
+Only the Python standard library is used. The front matter is YAML in a
+subset the tool reads itself (scalars, `[a, b]` lists and block lists); keep
+to it, since `check` refuses anything else.

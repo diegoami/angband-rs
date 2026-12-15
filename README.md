@@ -9,7 +9,7 @@ same tables, the same levels, the same messages, saves and screens.
 **Status: M0, the foundation** (2026-12-14). There is nothing to play yet:
 this milestone settles the goals, the contract, the plan and the backlog. The
 engine tree at the pin, the oracle's harness and the first Rust modules are
-M1; a game that plays through to the end of a reference game is M8.
+M1; a game that plays through to the end of a reference game is M9.
 
 ## What "the same game" is checked against
 
@@ -17,10 +17,11 @@ M1; a game that plays through to the end of a reference game is M8.
 | --- | --- | --- |
 | Vectors | a function's outputs on inputs captured from the C | every port task |
 | Data | every static table after the data files are read | M3 |
-| Levels | every level of a matrix of seeds and depths, grid by grid | M4 |
-| Transcripts | a whole game's state and messages at every command | M8 |
-| Saves | a save written by one engine loads in the other | M8 |
-| Frames | the terminal's buffers after every redraw | M9 |
+| Cave | every predicate, the light, the view and the map of constructed chunks | M4 |
+| Levels | every level of a matrix of seeds and depths, grid by grid | M7 |
+| Transcripts | a whole game's state and messages at every command | M9 |
+| Saves | a save written by one engine loads in the other | M9 |
+| Frames | the terminal's buffers after every redraw | M10 |
 
 The C engine is the oracle: upstream at the pin, byte for byte, never edited
 ([docs/SPEC.md](docs/SPEC.md)).
@@ -44,9 +45,9 @@ suites need CMake, a C compiler and Python 3, and run in CI's container
 ## The layout
 
 ```
-angband/     the engine crate (M1 lays out its modules; M2 to M9 fill them)
+angband/     the engine crate (M1 lays out its modules; M2 to M10 fill them)
 parity/      the checks against the oracle, and what the oracle captured
-frontends/   the headless driver (M8), the terminal (M9), SDL2 (M11)
+frontends/   the headless driver (M9), the terminal (M10), SDL2 (M12)
 engine/      the oracle: upstream Angband at the pin, our observation patches, its headless driver
 harness/     build, run, suite, diff: the scripts and the reference games
 backlog/     every task and work package as a file; the source of the issues
@@ -67,7 +68,7 @@ docs/        goals, spec, architecture, sources, the handover notes, the reviews
 
 The Rust Borgs of the family, [borg-rs](https://github.com/diegoami/borg-rs)
 and [borg-reborn-rs](https://github.com/diegoami/borg-reborn-rs), play the C
-engine today; from M10 on borg-core plays this one, and their recorded games
+engine today; from M11 on borg-core plays this one, and their recorded games
 are the transcripts this port is checked against.
 
 ## Licence

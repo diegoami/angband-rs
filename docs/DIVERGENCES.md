@@ -14,7 +14,8 @@ reference's (GOALS D4: Linux x86-64, GCC 13.3.0, glibc), recorded by RULES
 
 ## Declared divergences
 
-None. The port reproduces the C's behaviour, defects included.
+None. The port reproduces the C's behaviour, defects included. A divergence
+begins as an entry of [DEFECTS.md](DEFECTS.md) (RULES 27).
 
 | # | Since | What | Why | Switch | Test | Issue |
 | --- | --- | --- | --- | --- | --- | --- |

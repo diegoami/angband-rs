@@ -7,9 +7,10 @@ and the PR that finds the difference proposes a fix to whichever is wrong.*
 
 ## The question
 
-Angband is a C program of about 130,000 lines of engine (rules, world,
-entities, generation, saves), 47,000 of interface logic and 30,000 of
-frontends, with 45 data files (53,500 lines) that hold most of the game. Two
+Angband is a C program of about 119,000 lines of engine (rules, world,
+entities, generation, saves), 44,500 of interface logic, 30,400 of frontends
+and 14,700 of headers, with 45 data files (53,500 lines) that hold most of the
+game. Two
 Rust Borgs in the family already play it from outside, through the engine
 boundary borg-reborn-rs built (bindgen over the C headers, the screen read as
 text). The owner asked for the game itself in Rust:
@@ -31,9 +32,10 @@ the oracle, and check every piece against it.** Concretely:
    observation hooks applied to a copy at build time, each shown not to change
    the game with its guard off.
 2. **The same seed and the same keys play the same game.** That is the
-   yardstick, and the family already has the corpus to check it: recorded
-   games with their key streams (borg-reborn-rs's reference suites, the
-   cemeteries' recordings), thousands of zoo games, the recorder's frames.
+   yardstick, and the family already has a corpus to check it: recorded
+   games with their key streams and option sets (borg-reborn-rs's eight smoke
+   games at the pin; the cemeteries' recordings, those made at the pin),
+   thousands of zoo games, the recorder's frames.
 3. **Checked piece by piece while it is written.** Upstream's own unit tests
    (41,000 lines, 88 files) are ported as each module is; every module has
    vectors captured from the C; the static tables, the generated levels and
@@ -54,19 +56,20 @@ Six levels of evidence, each a milestone's exit (SPEC.md §3):
 | --- | --- | --- |
 | **Vectors** | A function's outputs on inputs captured from the C: the random generators, dice, expressions, descriptions, flags, prices | every port task |
 | **Data** | Every static table after the data files are read, and the options | M3 |
-| **Levels** | Every generated level of a matrix of seeds and depths, grid by grid | M4 |
-| **Transcripts** | A whole game's observation line at every command boundary: the character, the level, the monsters, the objects, the random state, the messages | M8 (**G1**) |
-| **Saves** | A save written by one engine loads in the other and continues identically | M8 |
-| **Frames** | The terminal's buffers after every redraw, at every key | M9 (**G2**) |
+| **Cave** | Every predicate, the light, the view and the map of constructed chunks | M4 |
+| **Levels** | Every generated level of a matrix of seeds and depths, grid by grid | M7 |
+| **Transcripts** | A whole game's observation line at every command boundary: every field the savefile writes and the running state a later turn reads, with the messages | M9 (**G1**) |
+| **Saves** | A save written by one engine loads in the other and continues identically | M9 |
+| **Frames** | The terminal's buffers after every redraw, at every key | M10 (**G2**) |
 
 The staged gates:
 
 | Gate | Target | Milestone |
 | --- | --- | --- |
-| **G1** | **Plays the same game.** Every reference transcript replays key for key with identical observations; saves cross-load both ways | M8 |
-| **G2** | **Shows the same screens.** Every frame of the scripted tests and the smoke suite is identical in the terminal build; a person plays it | M9 |
-| **G3** | **The Borg plays it.** The Rust Borg's games on the Rust engine equal borg-reborn-rs's references at the pin | M10 |
-| **G4** | **It ships.** A package plays from a clean machine; the `full` suite runs in no more than twice the C's wall time | M12 |
+| **G1** | **Plays the same game.** Every reference transcript replays key for key, with its option set, to identical observations; saves cross-load both ways | M9 |
+| **G2** | **Shows the same screens.** Every frame of the scripted tests and the smoke suite is identical in the terminal build; a person plays it | M10 |
+| **G3** | **The Borg plays it.** The Rust Borg's games on the Rust engine equal borg-reborn-rs's references at the pin | M11 |
+| **G4** | **It ships.** A package plays from a clean machine; the `full` suite runs in no more than twice the C's wall time | M13 |
 
 The margins of G4 are proposals; the owner fixes them before the milestone.
 
@@ -89,14 +92,15 @@ Each cites the evidence behind it.
 3. **Same widths, same arithmetic, and no new real numbers.** The C's
    integer widths are kept (`int16_t`, `uint32_t`, `byte`, `int`), wrapping
    where the C wraps. The engine computes in integers by design: `Rand_normal`
-   is a table and a binary search (`z-rand.c:268`), the colour tables are
+   is a table and a binary search (`z-rand.c:271`), the colour tables are
    built without floating point (`z-color.c:316`), and the one real number
    the game shows is the burden on the character sheet (`ui-player.c:720`).
    The port adds no floating point and keeps those sites as they are
    (RULES 26). *Evidence: `z-rand.c`'s own comment, "in a manner which is
    much faster than calling a transcendental function"; a search of the tree
    at the pin for `double` and `float` outside comments finds the formatter's
-   conversions, that one line, and the statistics generator.*
+   conversions, that one line, and the statistics generator; two of upstream's
+   own test suites compute in `double` too.*
 4. **Messages are state.** A message's text is part of a transcript, so the
    C's format strings and conversions are kept (`strnfmt`), not reworded into
    Rust's formatting.
@@ -135,13 +139,19 @@ Each cites the evidence behind it.
 12. **Changes are judged on the reference corpora, not on the case that
     motivated them.** A fix is shown on its vector, then the suites it touches
     still replay.
+13. **A milestone's exit is a path of the C.** Every function on the path of
+    a milestone's exit check is ported by then, from its own files or by a
+    claim on a later milestone's file; the milestones follow the call graph,
+    not the file names. *Evidence: the M0 review traced `prepare_next_level`
+    into seventeen functions of the object, monster, character and game
+    modules, and the data files' parsers into a dozen lookups.*
 
 ## Non-goals
 
 - A redesign of the game's rules, balance or interface (option B above), a
   variant, or a mod SDK (Neo Angband has it).
 - Porting the C Borg (69,000 lines). The Rust Borg of the family plays the
-  Rust game through the read seam in M10; the C Borg's recorded key streams
+  Rust game through the read seam in M11; the C Borg's recorded key streams
   drive the tests as input.
 - Fixing upstream's defects in the first pass (principle 9) or posting
   anything to angband/angband (RULES 8).
@@ -157,7 +167,7 @@ owner may amend them.
 | # | Decision | Proposed |
 | --- | --- | --- |
 | D1 | What angband-rs is | **The same game in Rust: a parity port, the C as the oracle** (A, above) |
-| D2 | The engine pin | **Upstream Angband at `c14fa18b`** (4.2.6 plus master, 297 commits after the tag), the engine borg-reborn-rs plays and whose reference suites exist at this pin: `engine/angband/` byte for byte (D2 of borg-reborn-rs's goals), our changes only as the declared patch series of observation hooks. The alternative is the `4.2.6` tag (`e473720`), the release Neo Angband targets. The pin moves only on the owner's word, and a move re-records every reference (RULES 21) |
+| D2 | The engine pin | **Upstream Angband at `c14fa18b`** (4.2.6 plus master, 297 commits after the tag), the engine borg-reborn-rs plays: at this pin its `smoke-borg-rs` and `smoke-borg-rs-defaults` references exist (eight games), and its `full` reference does not (it was recorded at `42cd156ac`, 27 commits earlier; the owner may record `full` at the pin, T1.8). `engine/angband/` is the tree byte for byte, our changes only as the declared patch series of observation hooks. The alternative is the `4.2.6` tag (`e473720`), the release Neo Angband targets, which would bring borg-runner's recordings and lose the smoke reference. The pin moves only on the owner's word, and a move re-records every reference (RULES 21) |
 | D3 | Parity | **Transcript parity**: the same seed, data, options and key stream give the same observation line at every command boundary (SPEC.md §3), on the six levels of evidence above. **Defects are reproduced, then declared** (principle 9) |
 | D4 | The oracle's build identity | **Linux x86-64, GCC 13.3.0 in the pinned CI container, glibc**: the C draws random numbers inside argument lists and leaves their order to the compiler, and GCC on x86-64 evaluates them right to left. Every reference is recorded in that container; another compiler plays other games from the same seed, which the harness refuses unless `ALLOW_OTHER_GAMES=1`. (The engine computes in integers, so the libm is not part of the identity; the one formatted real follows glibc's `printf`.) |
 | D5 | The code follows the C | **One C file to one module, the C's names in snake_case, the C's field order and widths, `strnfmt` kept** (principles 3 to 5) |
@@ -165,9 +175,9 @@ owner may amend them.
 | D7 | Dependencies | **The engine crate uses the standard library only;** frontends choose their own, each in its PR |
 | D8 | The data | **Upstream's `lib/` read as it is** (principle 11) |
 | D9 | The seams | **Upstream's own: the command queue, the events, the terminal, and `game-input.h`'s prompts as the `Ui` trait;** the headless driver is the first frontend (principle 7) |
-| D10 | Saves | **Compatible both ways**: the Rust engine reads the C's saves and writes saves the C reads, and a loaded game continues identically. Byte-identical save files are the target, confirmed or relaxed at the M8 review once the format is ported |
-| D11 | Frontends in scope | **The headless driver, the terminal (GCU) and SDL2.** X11 and Windows are optional (M11, the owner opens it); SDL 1.2, the IBM, DS, 3DS and Cocoa frontends and upstream's build systems are not ported (`backlog/not-ported.txt`) |
-| D12 | The Borg | **Not ported.** borg-core (borg-rs's decision core, as borg-reborn-rs vendors it) plays the Rust game through the read seam in M10; the C Borg's key streams drive the tests as input |
+| D10 | Saves | **Compatible both ways**: the Rust engine reads the C's saves and writes saves the C reads, and a loaded game continues identically. Byte-identical save files are the target, confirmed or relaxed at the M9 review once the format is ported |
+| D11 | Frontends in scope | **The headless driver, the terminal (GCU) and SDL2.** X11 and Windows are optional, in M12, which the owner opens; SDL 1.2, the IBM, DS, 3DS and Cocoa frontends and upstream's build systems are not ported (`backlog/not-ported.txt`) |
+| D12 | The Borg | **Not ported.** borg-core (borg-rs's decision core, as borg-reborn-rs vendors it) plays the Rust game through the read seam in M11; the C Borg's key streams drive the tests as input |
 | D13 | Workflow | **Milestones; a review only at each milestone's end.** A task PR merges into `main` when CI is green and the owner says so; at the milestone's end a pinned `main` → `reviewed` review PR, a reviewer the owner names (of another model family from the one that wrote most of the milestone, or the owner), findings as issues of the next milestone, the owner merges and tags `mN` (RULES 1a, 6) |
 | D14 | Licence | **GPLv2**, like the family (borg-rs, borg-reborn-rs); Angband's copyright and its contributors' notices are kept (docs/PROVENANCE.md) |
 | D15 | Compute | **The shared lock** `/tmp/angband-validation.lock` for local builds and suites, as the owner's other Angband work; the reference suites are recorded in CI's container; population runs are borg-zoo's and the owner's |

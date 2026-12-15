@@ -20,10 +20,11 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.5 | task | 1 | ci | 1d | T1.1 | open | The CI container and the one toolchain |
 | T1.11 | task | 2 | types | 2d | T1.10 | open | The object and monster types |
 | T1.14 | task | 2 | data | 1d | T1.10, T1.13 | open | Signature stubs: the data layer |
-| T1.15 | task | 2 | world | 1d | T1.10, T1.13 | open | Signature stubs: the world |
+| T1.15 | task | 2 | world | 1d | T1.10, T1.13 | open | Signature stubs: the cave and the generators |
 | T1.19 | task | 2 | rules | 1d | T1.10, T1.13 | open | Signature stubs: the rules |
 | T1.20 | task | 2 | game | 1d | T1.10, T1.13 | open | Signature stubs: the game |
-| T1.23 | task | 2 | process | 1d | T1.1, T1.13 | open | The coverage check and the parity map |
+| T1.21 | task | 2 | ui | 1d | T1.13 | open | Signature stubs: the interface |
+| T1.24 | task | 2 | process | 1d | T1.1, T1.13 | open | The coverage check and the parity map |
 | T1.3 | task | 2 | oracle | 3d | T1.2 | open | The oracle's headless driver |
 | T1.12 | task | 3 | types | 1d | T1.11 | open | The player types |
 | T1.16 | task | 3 | object | 1d | T1.11, T1.13 | open | Signature stubs: objects |
@@ -32,197 +33,211 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.6 | task | 3 | parity | 2d | T1.3 | open | The Z-layer vectors from the oracle |
 | T1.7 | task | 3 | parity | 1d | T1.3 | open | The data dump from the oracle |
 | T1.18 | task | 4 | player | 1d | T1.12, T1.13 | open | Signature stubs: the player |
-| T1.21 | task | 4 | parity | 2d | T1.6, T1.10, T1.13 | open | The parity crate |
-| T1.22 | task | 4 | ci | 1d | T1.4, T1.5, T1.13 | open | The CI workflow |
-| T1.24 | task | 4 | parity | 2d | T1.12, T1.13 | open | The test support: the unit-test framework and the test data |
+| T1.22 | task | 4 | parity | 2d | T1.6, T1.10, T1.13 | open | The parity crate |
+| T1.23 | task | 4 | ci | 1d | T1.4, T1.5, T1.13 | open | The CI workflow |
+| T1.25 | task | 4 | parity | 2d | T1.12, T1.13 | open | The test support: the unit-test framework and the test data |
 | T1.8 | task | 4 | oracle | 3d | T1.4, T1.5 | open | The reference suites |
-| T1.25 | task | 5 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24 | open | M1 exit: the milestone report and the review |
+| T1.26 | task | 5 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25 | open | M1 exit: the milestone report and the review |
 
-Open: 25 items, about 37 lane-days.
+Open: 26 items, about 38 lane-days.
 
-## M2. The Z layer
+## M2. The base and the buses
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T2.0 | task | 0 | process | 1d | — | open | The sources refresher and the first refresh |
+| T2.0 | task | 0 | process | 1d | T1.26 | open | The sources refresher and the first refresh |
 | T2.1 | task | 0 | base | 2d | T1.6, T1.13 | open | Port z-rand.c: the generators and every draw |
 | T2.2 | task | 0 | base | 2d | T1.13 | open | Port the base: z-util, z-type, h-basic and the error seam |
+| T2.12 | task | 1 | base | 1d | T2.2 | open | Port game-event.c: the event bus |
 | T2.3 | task | 1 | base | 1d | T2.1 | open | Port z-expression.c |
 | T2.5 | task | 1 | base | 1d | T2.2 | open | Port z-bitflag.c |
 | T2.6 | task | 1 | base | 1d | T2.2 | open | Port z-color.c |
 | T2.7 | task | 1 | base | 2d | T2.2 | open | Port z-form.c: the format macros |
 | T2.8 | task | 1 | base | 1d | T2.2 | open | Port z-quark.c and z-queue.c |
 | T2.10 | task | 2 | base | 2d | T2.2, T2.7 | open | Port z-file.c |
+| T2.11 | task | 2 | base | 2d | T2.2, T2.8 | open | Port message.c: the message buffer |
 | T2.4 | task | 2 | base | 1d | T2.1, T2.3 | open | Port z-dice.c |
 | T2.9 | task | 2 | base | 1d | T2.7, T2.8 | open | Port z-textblock.c |
-| T2.11 | task | 3 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10 | open | M2 exit: the milestone report and the review |
+| T2.13 | task | 3 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12 | open | M2 exit: the milestone report and the review |
 
-Open: 12 items, about 16 lane-days.
+Open: 14 items, about 19 lane-days.
 
 ## M3. Reading the game
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T3.0 | task | 0 | process | 1d | T2.11 | open | Source refresh |
-| T3.1 | task | 0 | data | 3d | T2.2, T1.14 | open | Port parser.c, datafile.c, source.c and guid.c |
-| T3.2 | task | 1 | data | 1d | T3.1, T2.1 | open | Port randname.c and the names file |
-| T3.3 | task | 1 | data | 3d | T3.1 | open | Port the simple tables of init.c |
-| T3.4 | task | 1 | data | 3d | T3.1 | open | Port the tables of the fight |
-| T3.7 | task | 1 | data | 2d | T3.1 | open | Port the dungeon and shop tables and the graphics modes |
-| T3.8 | task | 1 | data | 2d | T3.1 | open | Port option.c: the options table |
-| T3.5 | task | 2 | data | 4d | T3.4 | open | Port the object tables and the allocation tables |
-| T3.6 | task | 2 | data | 4d | T3.4 | open | Port the monster tables |
-| T3.9 | task | 3 | data | 3d | T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8 | open | Port init_angband and build GameData |
-| T3.10 | task | 4 | process | 1d | T3.0, T3.2, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9 | open | M3 exit: the milestone report and the review |
+| T3.0 | task | 0 | process | 1d | T2.13 | open | Source refresh |
+| T3.1 | task | 0 | parity | 1d | T1.4 | open | The data vectors from the oracle |
+| T3.2 | task | 1 | data | 3d | T2.2, T1.14, T3.1 | open | Port parser.c and datafile.c |
+| T3.3 | task | 2 | data | 1d | T3.1, T3.2, T2.1 | open | Port randname.c and the names file |
+| T3.4 | task | 2 | data | 3d | T3.2 | open | Port the simple tables of init.c |
+| T3.5 | task | 2 | data | 3d | T3.2 | open | Port the tables of the fight |
+| T3.8 | task | 2 | data | 2d | T3.2 | open | Port the dungeon and shop tables and the graphics modes |
+| T3.9 | task | 2 | data | 2d | T3.2 | open | Port option.c: the options table |
+| T3.6 | task | 3 | data | 4d | T3.5 | open | Port the object tables |
+| T3.7 | task | 3 | data | 4d | T3.5 | open | Port the monster tables |
+| T3.10 | task | 4 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8 | open | Port the lookups the data files call |
+| T3.11 | task | 5 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | Port init_angband and build GameData |
+| T3.12 | task | 6 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11 | open | M3 exit: the milestone report and the review |
 
-Open: 11 items, about 27 lane-days.
+Open: 13 items, about 30 lane-days.
 
-## M4. The dungeon generates
+## M4. The cave
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T4.0 | task | 0 | process | 1d | T3.10 | open | Source refresh |
-| T4.1 | task | 0 | parity | 1d | T1.4 | open | The level dump from the oracle |
-| T4.11 | task | 0 | object | 4d | T1.16, T2.11 | open | Port obj-pile.c and obj-util.c: piles and predicates |
-| T4.2 | task | 0 | world | 3d | T1.15, T2.11 | open | Port cave.c: chunks, square predicates, light and flow |
-| T4.12 | task | 1 | object | 4d | T4.11, T3.10 | open | Port obj-make.c: how objects are made |
-| T4.3 | task | 1 | world | 3d | T4.2 | open | Port cave-square.c: what changes a square |
-| T4.10 | task | 2 | world | 3d | T4.3, T3.10 | open | Port gen-monster.c: which monsters a level gets |
-| T4.13 | task | 2 | monster | 4d | T1.17, T3.10, T4.3 | open | Port monster creation: mon-make.c and the creation path of mon-util.c |
-| T4.14 | task | 2 | world | 1d | T4.3 | open | Port trap.c: the kinds and the placement |
-| T4.4 | task | 2 | world | 4d | T4.3 | open | Port cave-view.c and cave-map.c: sight and the map |
-| T4.5 | task | 2 | world | 3d | T4.3 | open | Port player-path.c: the path finder |
-| T4.6 | task | 2 | world | 2d | T4.3 | open | Port gen-util.c |
-| T4.7 | task | 3 | world | 4d | T4.4, T3.10 | open | Port gen-chunk.c and the room framework of gen-room.c |
-| T4.8 | task | 4 | world | 4d | T4.7 | open | Port the built-in rooms of gen-room.c |
-| T4.9 | task | 4 | world | 4d | T4.7 | open | Port gen-cave.c: the cave generators |
-| T4.15 | task | 5 | world | 3d | T4.8, T4.9, T4.10, T4.12, T4.13, T4.14 | open | Port generate.c: generate_level |
-| T4.16 | task | 6 | parity | 2d | T4.15, T4.1 | open | The level matrix check in Rust |
-| T4.17 | task | 7 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.5, T4.6, T4.7, T4.10, T4.11, T4.16 | open | M4 exit: the milestone report, the review and the M5 tasks |
+| T4.0 | task | 0 | process | 1d | T3.12 | open | Source refresh |
+| T4.1 | task | 0 | parity | 2d | T1.4 | open | The cave vectors from the oracle |
+| T4.2 | task | 1 | world | 3d | T1.15, T2.13, T4.1 | open | Port cave.c: the chunk and its grid functions |
+| T4.3 | task | 2 | world | 4d | T4.2 | open | Port cave-square.c: the square |
+| T4.4 | task | 3 | world | 4d | T4.3 | open | Port cave-view.c and cave-map.c: sight and the map |
+| T4.5 | task | 3 | world | 3d | T4.3 | open | Port player-path.c: the path finder |
+| T4.6 | task | 4 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.5 | open | M4 exit: the milestone report and the review |
 
-Open: 18 items, about 51 lane-days.
+Open: 7 items, about 18 lane-days.
 
 ## M5. Objects
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P5.1 | package | 0 | object | 3d | T4.17 | open | Port obj-desc.c: object names and descriptions |
-| P5.2 | package | 0 | object | 4d | T4.17 | open | Port obj-knowledge.c, obj-properties.c, obj-slays.c and obj-tval.c |
-| P5.3 | package | 0 | object | 4d | T4.17 | open | Port obj-gear.c: inventory, equipment and quiver |
-| P5.4 | package | 0 | object | 3d | T4.17 | open | Port obj-info.c: the object info text |
-| P5.5 | package | 0 | object | 3d | T4.17 | open | Port obj-power.c: value and power |
-| P5.6 | package | 0 | object | 5d | T4.17 | open | Port obj-randart.c: the random artifacts |
-| P5.7 | package | 0 | object | 2d | T4.17 | open | Port obj-ignore.c and obj-list.c |
-| P5.8 | package | 0 | object | 2d | T4.17 | open | Port obj-curse.c |
-| P5.9 | package | 0 | parity | 2d | T4.17 | open | The object vectors and the object spoilers |
+| P5.1 | package | 0 | parity | 2d | T4.6 | open | The object vectors and the object spoilers |
+| P5.11 | package | 1 | object | 2d | T4.6, P5.1 | open | Port obj-curse.c |
+| P5.2 | package | 1 | object | 5d | T4.6, P5.1 | open | Port obj-pile.c, obj-util.c and source.c: piles, predicates, lookups |
+| P5.4 | package | 1 | object | 3d | T4.6, P5.1 | open | Port obj-desc.c: object names and descriptions |
+| P5.10 | package | 2 | object | 2d | T4.6, P5.2 | open | Port obj-ignore.c and obj-list.c |
+| P5.3 | package | 2 | object | 4d | P5.2, T3.12, P5.1 | open | Port obj-make.c: how objects are made |
+| P5.5 | package | 2 | object | 4d | T4.6, P5.2, P5.1 | open | Port obj-knowledge.c, obj-properties.c, obj-slays.c and obj-tval.c |
+| P5.6 | package | 3 | object | 4d | T4.6, P5.2, P5.5 | open | Port obj-gear.c: inventory, equipment and quiver |
+| P5.7 | package | 3 | object | 3d | T4.6, P5.4, P5.5, P5.1 | open | Port obj-info.c: the object info text |
+| P5.8 | package | 3 | object | 3d | T4.6, P5.5, P5.1 | open | Port obj-power.c: value and power |
+| P5.9 | package | 4 | object | 5d | T4.6, P5.3, P5.8, P5.11 | open | Port obj-randart.c: the random artifacts |
 
-Open: 9 items, about 28 lane-days.
+Open: 11 items, about 37 lane-days.
 
 ## M6. Monsters and the character
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P6.1 | package | 0 | monster | 3d | P5.2 | open | Port mon-predicate.c and the rest of mon-util.c |
-| P6.2 | package | 0 | monster | 2d | T4.17 | open | Port mon-desc.c, mon-group.c and mon-msg.c |
-| P6.3 | package | 0 | monster | 4d | P5.2 | open | Port mon-lore.c |
-| P6.4 | package | 0 | monster | 3d | T4.17 | open | Port mon-timed.c and mon-list.c |
-| P6.5 | package | 0 | player | 4d | P5.3, P5.6 | open | Port player-birth.c: birth |
-| P6.6 | package | 0 | player | 2d | T4.17 | open | Port player.c, player-race.c, player-class.c and player-properties.c |
-| P6.7 | package | 1 | player | 5d | P5.2, P6.4 | open | Port player-calcs.c: the character's numbers |
-| P6.8 | package | 1 | player | 4d | P6.4 | open | Port player-timed.c and player-util.c |
-| P6.9 | package | 1 | player | 2d | P6.5 | open | Port player-history.c and player-quest.c |
-| P6.10 | package | 2 | parity | 2d | P5.9, P6.2, P6.3, P6.7 | open | The character vectors and the monster spoilers |
+| P6.1 | package | 0 | parity | 2d | T4.6 | open | The character vectors and the monster spoilers |
+| P6.5 | package | 0 | monster | 3d | T4.6 | open | Port mon-timed.c and mon-list.c |
+| P6.8 | package | 0 | player | 2d | T4.6 | open | Port player.c, player-race.c, player-class.c and player-properties.c |
+| P6.10 | package | 1 | player | 4d | P6.5 | open | Port player-timed.c and player-util.c |
+| P6.2 | package | 1 | monster | 3d | T4.6, P5.5, P6.1 | open | Port mon-predicate.c and the rest of mon-util.c |
+| P6.3 | package | 1 | monster | 2d | T4.6, P6.1 | open | Port mon-desc.c, mon-group.c and mon-msg.c |
+| P6.4 | package | 1 | monster | 4d | T4.6, P5.5, P6.1 | open | Port mon-lore.c |
+| P6.7 | package | 1 | player | 4d | P5.6, P5.9, T3.12, P6.1 | open | Port player-birth.c: birth |
+| P6.9 | package | 1 | player | 5d | P5.5, P5.6, P6.5, P6.1 | open | Port player-calcs.c: the character's numbers |
+| P6.11 | package | 2 | player | 2d | P6.7, T3.12 | open | Port player-history.c and player-quest.c |
+| P6.6 | package | 2 | monster | 4d | P5.3, P6.2, P6.3, P6.4, T3.12, P6.1 | open | Port mon-make.c: how monsters are made |
 
-Open: 10 items, about 31 lane-days.
+Open: 11 items, about 35 lane-days.
 
-## M7. Rules: combat, effects and projections
+## M7. The dungeon generates
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P7.1 | package | 0 | rules | 4d | P6.8 | open | Port effects.c and effects-info.c: the interpreter |
-| P7.10 | package | 0 | rules | 3d | P5.5, P5.3 | open | Port store.c: the shops |
-| P7.12 | package | 0 | rules | 2d | T4.4 | open | Port target.c: the targeting state machine |
-| P7.13 | package | 0 | parity | 3d | T4.16 | open | The rules scenarios and the effect-info dump |
-| P7.4 | package | 0 | rules | 4d | P6.1 | open | Port project.c, project-feat.c and project-obj.c |
-| P7.5 | package | 0 | rules | 3d | P6.3 | open | Port project-mon.c and project-player.c |
-| P7.2 | package | 1 | rules | 5d | P7.1 | open | Port effect-handler-general.c |
-| P7.3 | package | 1 | rules | 4d | P7.5 | open | Port effect-handler-attack.c |
-| P7.6 | package | 1 | rules | 3d | P7.5 | open | Port player-attack.c: the character's attacks |
-| P7.7 | package | 1 | rules | 4d | P7.5, P6.3 | open | Port mon-blows.c and mon-attack.c: the monsters' attacks |
-| P7.11 | package | 2 | rules | 2d | P7.2 | open | Trap triggering and chest opening |
-| P7.9 | package | 2 | rules | 5d | P7.2 | open | Port mon-spell.c, mon-summon.c and player-spell.c |
-| P7.8 | package | 3 | rules | 5d | P7.7, P7.9 | open | Port mon-move.c: the monster's turn |
+| T7.0 | task | 0 | process | 1d | P6.1 | open | Source refresh |
+| T7.1 | task | 0 | parity | 1d | T1.4 | open | The level dump and the generator vectors from the oracle |
+| T7.2 | task | 1 | world | 3d | T1.15, T4.1, P5.3, P6.6, T7.1 | open | Port gen-util.c: the generation helpers |
+| T7.6 | task | 1 | world | 3d | T4.3, T3.12, T7.1 | open | Port gen-monster.c: which monsters a level gets |
+| T7.7 | task | 1 | world | 1d | T4.3, T7.1 | open | Port trap.c: the kinds and the placement |
+| T7.3 | task | 2 | world | 4d | T7.2, T3.12, T7.1 | open | Port gen-chunk.c and the room framework of gen-room.c |
+| T7.4 | task | 3 | world | 4d | T7.3, T7.1 | open | Port the built-in rooms of gen-room.c |
+| T7.5 | task | 3 | world | 4d | T7.3, T7.1 | open | Port gen-cave.c: the cave generators |
+| T7.8 | task | 4 | world | 3d | T7.2, T7.4, T7.5, T7.6, T7.7 | open | Port generate.c: from one level to the next |
+| T7.9 | task | 5 | parity | 2d | T7.8, T7.1 | open | The level matrix check in Rust |
+| T7.10 | task | 6 | process | 1d | T7.0, T7.2, T7.3, T7.6, T7.7, T7.9 | open | M7 exit: the milestone report and the review |
+
+Open: 11 items, about 27 lane-days.
+
+## M8. Rules: combat, effects and projections
+
+| ID | Kind | Wave | Lane | Days | Needs | Status | Title |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P8.1 | package | 0 | rules | 4d | P6.10 | open | Port effects.c and effects-info.c: the interpreter |
+| P8.10 | package | 0 | rules | 3d | P5.8, P5.6 | open | Port store.c: the shops |
+| P8.12 | package | 0 | rules | 2d | T4.4 | open | Port target.c: the targeting state machine |
+| P8.13 | package | 0 | parity | 3d | T7.9 | open | The rules scenarios and the effect-info dump |
+| P8.4 | package | 0 | rules | 4d | P6.2 | open | Port project.c, project-feat.c and project-obj.c |
+| P8.5 | package | 0 | rules | 3d | P6.4 | open | Port project-mon.c and project-player.c |
+| P8.2 | package | 1 | rules | 5d | P8.1 | open | Port effect-handler-general.c |
+| P8.3 | package | 1 | rules | 4d | P8.5 | open | Port effect-handler-attack.c |
+| P8.6 | package | 1 | rules | 3d | P8.5 | open | Port player-attack.c: the character's attacks |
+| P8.7 | package | 1 | rules | 4d | P8.5, P6.4 | open | Port mon-blows.c and mon-attack.c: the monsters' attacks |
+| P8.11 | package | 2 | rules | 2d | P8.2 | open | Trap triggering and chest opening |
+| P8.9 | package | 2 | rules | 5d | P8.2 | open | Port mon-spell.c, mon-summon.c and player-spell.c |
+| P8.8 | package | 3 | rules | 5d | P8.7, P8.9 | open | Port mon-move.c: the monster's turn |
 
 Open: 13 items, about 47 lane-days.
 
-## M8. The game: commands, loop, saves
+## M9. The game: commands, loop, saves
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P8.1 | package | 0 | game | 3d | P6.8 | open | Port message.c, game-event.c and game-input.c |
-| P8.2 | package | 1 | game | 3d | P8.1 | open | Port cmd-core.c: the command queue |
-| P8.3 | package | 2 | game | 6d | P8.2, P7.12 | open | Port cmd-cave.c, cmd-misc.c, cmd-pickup.c and cmd-obj.c: the commands |
-| P8.11 | package | 3 | frontend | 4d | P8.3 | open | The headless driver in Rust |
-| P8.4 | package | 3 | game | 4d | P8.3, P7.8 | open | Port game-world.c: the game loop |
-| P8.5 | package | 3 | game | 4d | P8.3 | open | Port the wizard and spoiler commands |
-| P8.10 | package | 4 | game | 2d | P8.4 | open | Port main.c: startup |
-| P8.6 | package | 4 | game | 5d | P8.5 | open | The statistics generator (optional) |
-| P8.7 | package | 4 | save | 4d | P8.4 | open | Port save.c, savefile.c and save-charoutput.c: writing saves |
-| P8.9 | package | 4 | save | 2d | P8.4 | open | Port score.c and score-util.c |
-| P8.8 | package | 5 | save | 4d | P8.7 | open | Port load.c: reading saves |
-| P8.12 | package | 6 | parity | 3d | P8.8, P8.11 | open | The game gate: G1 |
+| P9.1 | package | 0 | game | 2d | P6.10 | open | Port game-input.c: the Ui trait |
+| P9.2 | package | 1 | game | 3d | P9.1 | open | Port cmd-core.c: the command queue |
+| P9.3 | package | 2 | game | 6d | P9.2, P8.12 | open | Port cmd-cave.c, cmd-misc.c, cmd-pickup.c and cmd-obj.c: the commands |
+| P9.11 | package | 3 | frontend | 4d | P9.3 | open | The headless driver in Rust |
+| P9.4 | package | 3 | game | 4d | P9.3, P8.8 | open | Port game-world.c: the game loop |
+| P9.5 | package | 3 | game | 4d | P9.3 | open | Port the wizard and spoiler commands |
+| P9.10 | package | 4 | game | 2d | P9.4 | open | Port main.c: startup |
+| P9.6 | package | 4 | game | 5d | P9.5 | open | The statistics generator (optional) |
+| P9.7 | package | 4 | save | 4d | P9.4 | open | Port save.c, savefile.c and save-charoutput.c: writing saves |
+| P9.9 | package | 4 | save | 2d | P9.4 | open | Port score.c and score-util.c |
+| P9.8 | package | 5 | save | 4d | P9.7 | open | Port load.c: reading saves |
+| P9.12 | package | 6 | parity | 3d | P9.8, P9.11 | open | The game gate: G1 |
 
-Open: 12 items, about 44 lane-days.
+Open: 12 items, about 43 lane-days.
 
-## M9. The terminal
+## M10. The terminal
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P9.1 | package | 0 | ui | 3d | P8.12 | open | Port ui-term.c and ui-event.c: the virtual terminal |
-| P9.2 | package | 1 | ui | 3d | P9.1 | open | Port ui-display.c: the layout |
-| P9.3 | package | 1 | ui | 3d | P9.1 | open | Port ui-input.c, ui-keymap.c and ui-command.c |
-| P9.10 | package | 2 | ui | 6d | P9.2 | open | Port ui-options.c, ui-prefs.c, ui-visuals.c, ui-map.c and ui-output.c |
-| P9.4 | package | 2 | ui | 3d | P9.3 | open | Port ui-menu.c and ui-context.c |
-| P9.6 | package | 2 | ui | 6d | P9.2, P6.10 | open | Port ui-entry*.c and ui-knowledge.c: the knowledge screens |
-| P9.11 | package | 3 | ui | 3d | P9.10 | open | Port the remaining screens and the session shell |
-| P9.5 | package | 3 | ui | 4d | P9.4 | open | Port ui-object.c and ui-equip-cmp.c |
-| P9.7 | package | 3 | ui | 4d | P9.6 | open | Port the list screens and the character sheet |
-| P9.8 | package | 3 | ui | 3d | P9.4, P6.5 | open | Port ui-birth.c: the birth screens |
-| P9.12 | package | 4 | frontend | 4d | P9.11 | open | The terminal frontend (GCU) |
-| P9.13 | package | 4 | parity | 3d | P9.11 | open | The terminal gate: G2 |
-| P9.9 | package | 4 | ui | 5d | P9.5 | open | Port ui-store.c, ui-spell.c, ui-target.c, ui-effect.c, ui-curse.c and ui-help.c |
+| P10.1 | package | 0 | ui | 3d | P9.12 | open | Port ui-term.c and ui-event.c: the virtual terminal |
+| P10.2 | package | 1 | ui | 3d | P10.1 | open | Port ui-display.c: the layout |
+| P10.3 | package | 1 | ui | 3d | P10.1 | open | Port ui-input.c, ui-keymap.c and ui-command.c |
+| P10.10 | package | 2 | ui | 6d | P10.2 | open | Port ui-options.c, ui-prefs.c, ui-visuals.c, ui-map.c and ui-output.c |
+| P10.4 | package | 2 | ui | 3d | P10.3 | open | Port ui-menu.c and ui-context.c |
+| P10.6 | package | 2 | ui | 6d | P10.2, P6.1 | open | Port ui-entry*.c and ui-knowledge.c: the knowledge screens |
+| P10.11 | package | 3 | ui | 3d | P10.10 | open | Port the remaining screens and the session shell |
+| P10.5 | package | 3 | ui | 4d | P10.4 | open | Port ui-object.c and ui-equip-cmp.c |
+| P10.7 | package | 3 | ui | 4d | P10.6 | open | Port the list screens and the character sheet |
+| P10.8 | package | 3 | ui | 3d | P10.4, P6.7 | open | Port ui-birth.c: the birth screens |
+| P10.12 | package | 4 | frontend | 4d | P10.11 | open | The terminal frontend (GCU) |
+| P10.13 | package | 4 | parity | 3d | P10.11 | open | The terminal gate: G2 |
+| P10.9 | package | 4 | ui | 5d | P10.5 | open | Port ui-store.c, ui-spell.c, ui-target.c, ui-effect.c, ui-curse.c and ui-help.c |
 
 Open: 13 items, about 50 lane-days.
 
-## M10. The Borg and the zoo
+## M11. The Borg and the zoo
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P10.1 | package | 0 | borg | 4d | P9.13 | open | The key hook and the read seam |
-| P10.2 | package | 1 | borg | 8d | P10.1 | open | borg-core on the Rust engine |
-| P10.3 | package | 2 | borg | 2d | P10.2 | open | The zoo adapter |
-| P10.4 | package | 2 | parity | 3d | P10.2 | open | The Borg gate: G3 |
+| P11.1 | package | 0 | borg | 4d | P10.13 | open | The key hook and the read seam |
+| P11.2 | package | 1 | borg | 8d | P11.1 | open | borg-core on the Rust engine |
+| P11.3 | package | 2 | borg | 2d | P11.2 | open | The zoo adapter |
+| P11.4 | package | 2 | parity | 3d | P11.2 | open | The Borg gate: G3 |
 
 Open: 4 items, about 17 lane-days.
 
-## M11. Graphics and sound
+## M12. Graphics and sound
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P11.1 | package | 0 | frontend | 10d | P9.13 | open | The SDL2 frontend |
-| P11.2 | package | 0 | frontend | 5d | P9.13 | open | The X11 frontend (optional) |
-| P11.3 | package | 0 | frontend | 8d | P9.13 | open | The Windows frontend (optional) |
-| P11.4 | package | 1 | frontend | 3d | P11.1 | open | Sound |
+| P12.1 | package | 0 | frontend | 10d | P10.13 | open | The SDL2 frontend |
+| P12.2 | package | 0 | frontend | 5d | P10.13 | open | The X11 frontend (optional) |
+| P12.3 | package | 0 | frontend | 8d | P10.13 | open | The Windows frontend (optional) |
+| P12.4 | package | 1 | frontend | 3d | P12.1 | open | Sound |
 
 Open: 4 items, about 26 lane-days.
 
-## M12. Release
+## M13. Release
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P12.1 | package | 0 | process | 4d | P9.13 | open | Packaging and the user guide |
-| P12.2 | package | 1 | parity | 2d | P12.1 | open | The release gate: G4 |
+| P13.1 | package | 0 | process | 4d | P10.13 | open | Packaging and the user guide |
+| P13.2 | package | 1 | parity | 2d | P13.1 | open | The release gate: G4 |
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 380 lane-days.
+All open work: about 393 lane-days.

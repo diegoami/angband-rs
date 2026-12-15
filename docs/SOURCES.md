@@ -41,9 +41,13 @@ borg-reborn-rs's copy (`engine/angband/`, byte for byte).
   `arg-order.sh`), the CI container (`ci/`), and the repository conventions
   (`AGENTS.md`, `RULES.md`, the handover notes, the review prompt, the backlog
   as issues).
-- **Reference corpora**: its suites at the same engine pin (`smoke`: three
-  games of 20,000 turns and a built scenario; `full`: 45 games of 100,000
-  turns) hold key streams the oracle replays.
+- **Reference corpora**: at the same engine pin, `smoke-borg-rs` and
+  `smoke-borg-rs-defaults` (four cases each: three games of 20,000 turns and
+  a built scenario, under two configurations of the borg-rs core) hold key
+  streams the oracle replays. Its `full-rust` (45 games) was recorded at
+  `42cd156ac` with the reborn core, 27 commits before our pin, and its other
+  references at earlier commits: none of them is a game of the pin (the M0
+  review, finding F1).
 - **The future consumer**: `borg-core/`, borg-rs's decision core vendored at a
   pin, and `docs/ENGINE-READS.md`, the list of engine symbols a Borg reads:
   the contract of M10's read seam.
@@ -78,8 +82,15 @@ upstream's unit tests ported as `*.upstream.test.ts`.
   the module split by domain (`z`, `gen`, `mon`, `obj`, `player`, `combat`,
   `effects`, `world`, `store`, `save`, `score`, `session`...), which agrees
   with the C's files; the practice of porting upstream's own tests; vectors
-  captured from the C; the statistics generator as a parity baseline
-  (`packages/cli/baseline/c-stats-baseline.json`).
+  captured from the C; and, since the M0 review, three rules of their method:
+  the ledger's rule that every "not ported" note resolves to ported, a
+  declared divergence, or unreachable in upstream with a `file:line`, and
+  that an unadjudicated note is open work (ours: `backlog/not-ported.txt`,
+  RULES 29); the ratchets that keep "declared and never used" facts true
+  (ours: `scripts/backlog.py cnames` and `coverage` in CI); and one issue per
+  upstream defect with an evidence level, before any divergence is declared
+  (ours: `docs/DEFECTS.md`, RULES 27). The statistics generator as a parity
+  baseline (`packages/cli/baseline/c-stats-baseline.json`) is not taken.
 - **What we do differently**: Rust, not TypeScript; the names follow the C
   one to one (theirs follow the C but through a designed module API); the
   data is read as text, not compiled into a pack; the yardstick is the whole
@@ -98,8 +109,9 @@ upstream's unit tests ported as `*.upstream.test.ts`.
   this engine a zoo specimen. Population runs are its and the owner's.
 - **borg-cemetery** <https://github.com/diegoami/borg-cemetery> at
   `e6ad554fb94e9b6b8df663543a351f06ef536a87` and the player cemetery: every
-  recorded death and game, with its key stream and its saves: an inexhaustible
-  supply of transcripts once M8 replays them.
+  recorded death and game, with its key stream and its saves. Their engine
+  commits vary: only a recording made at the pin replays on the oracle (M1's
+  source refresh lists which are at `c14fa18b`).
 - **angband-recorder** <https://github.com/diegoami/angband-recorder> at
   `5146ba6ff5187ec2320b9fd310dea466820db160`: records a game's frames, keys
   and saves. Its frames are the oracle's of M9's frame check.
@@ -108,8 +120,10 @@ upstream's unit tests ported as `*.upstream.test.ts`.
   fixes and its death dossiers; a control of the zoo.
 - **borg-runner** <https://github.com/diegoami/borg-runner> at
   `e55ac6f389f2e19c0b148c2b1d2ac932fbec3d83`: model agents playing upstream
-  4.2.6 from the screen, with every key recorded and the accumulated game
-  knowledge in its manuals. Recorded games of a human-like player.
+  4.2.6 (`e473720`) from the screen, with every key recorded and the
+  accumulated game knowledge in its manuals. Recorded games of a human-like
+  player, at a release 297 commits before our pin: they do not replay on the
+  oracle, and a corpus of human-like games at the pin does not exist yet.
 
 ## S6. Existing Rust ports of Angband
 
