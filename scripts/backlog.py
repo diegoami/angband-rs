@@ -11,6 +11,7 @@ step (backlog/README.md).
                                          which upstream files are ported, partially ported, or declared
                                          not ported, over the whole plan or as of the end of one milestone
   backlog.py modules [--write]              the module map (docs/MODULES.md)
+  backlog.py path --milestone M3 --engine-root DIR
   backlog.py scope --task T2.3 [--base B] [--head H]
                                             paths a task's PR changes outside
                                             what it owns (CI's check)
@@ -59,7 +60,18 @@ STATUSES = ["open", "in progress", "merged", "broken", "dropped"]
 VERIFIED = ["self-check", "owner", "upstream-test", "vector", "data-dump", "level-dump", "transcript",
             "save-roundtrip", "frame-dump", "spoiler", "scenario"]
 # Registries more than one task may append to in its PR.
-SHARED = ["docs/PROVENANCE.md", "backlog/INDEX.md", "docs/MODULES.md"]
+SHARED = ["docs/PROVENANCE.md", "backlog/INDEX.md", "docs/MODULES.md", "docs/DEFECTS.md",
+          "docs/DIVERGENCES.md", "backlog/not-ported.txt"]
+# The lanes whose `ports` are ports. An oracle, parity, types, ci or process
+# task cites the C it reads or checks; that is not a port.
+PORT_LANES = {"base", "data", "world", "object", "monster", "player", "rules", "game", "save", "ui",
+              "frontend", "borg"}
+
+
+def ports_count(d):
+    """True when the item's `ports` are ports: a port lane, or one of M1's
+    stub tasks for the headers it declares."""
+    return d["lane"] in PORT_LANES or d["title"].startswith("Signature stubs")
 FIELDS = ["id", "kind", "title", "milestone", "lane", "estimate", "status", "issue", "pr", "needs",
           "ports", "owns", "verified_by", "modules"]
 
@@ -94,8 +106,7 @@ def parse_front_matter(text):
         if val.startswith("["):
             if not val.endswith("]"):
                 raise ValueError("unclosed list: %r" % line)
-            inner = val[1:-1].strip()
-            data[key] = [_unquote(x.strip()) for x in inner.split(",")] if inner else []
+            data[key] = _split_list(val[1:-1].strip())
         elif val == "":
             data[key] = []
         else:
@@ -109,10 +120,60 @@ def _unquote(s):
     return s
 
 
+def _split_list(inner):
+    """The elements of a `[a, "b, c", d]` list: a comma inside quotes is text."""
+    out, cur, quoted, i = [], [], False, 0
+    while i < len(inner):
+        c = inner[i]
+        if quoted:
+            if c == "\\" and i + 1 < len(inner):
+                cur.append(inner[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                quoted = False
+            else:
+                cur.append(c)
+        elif c == '"':
+            quoted = True
+        elif c == ",":
+            out.append("".join(cur).strip())
+            cur = []
+        else:
+            cur.append(c)
+        i += 1
+    out.append("".join(cur).strip())
+    return [x for x in out if x != ""]
+
+
+def _normalize(data):
+    for field in FIELDS:
+        data.setdefault(field, "" if field in ("issue", "pr") else [])
+    for field in ("needs", "ports", "owns", "verified_by", "modules"):
+        if isinstance(data[field], str):
+            data[field] = [data[field]]
+    return data
+
+
 def _quote(s):
     if s == "" or re.search(r"[:#\[\],\"&*!|>'%@`]", s) or s != s.strip():
         return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return s
+
+
+def render(d):
+    """The front matter of an item, as `save` writes it."""
+    lines = ["---"]
+    for field in FIELDS:
+        if field == "modules" and not d.get("modules"):
+            continue
+        val = d[field]
+        if isinstance(val, list):
+            lines.append("%s: [%s]" % (field, ", ".join(_quote(x) for x in val)))
+        else:
+            lines.append("%s: %s" % (field, _quote(str(val)) if val != "" else ""))
+    lines.append("---")
+    return "\n".join(lines) + "\n"
 
 
 def load_all():
@@ -132,11 +193,7 @@ def load_all():
                 except (ValueError, OSError) as e:
                     errors.append("%s: %s" % (rel, e))
                     continue
-                for field in FIELDS:
-                    data.setdefault(field, "" if field in ("issue", "pr") else [])
-                for field in ("needs", "ports", "owns", "verified_by", "modules"):
-                    if isinstance(data[field], str):
-                        data[field] = [data[field]]
+                _normalize(data)
                 data["path"], data["body"] = rel, body
                 errors.extend(validate(data, rel))
                 if data["id"] in items:
@@ -183,18 +240,8 @@ def validate(d, rel):
 
 
 def save(d):
-    lines = ["---"]
-    for field in FIELDS:
-        if field == "modules" and not d.get("modules"):
-            continue
-        val = d[field]
-        if isinstance(val, list):
-            lines.append("%s: [%s]" % (field, ", ".join(_quote(x) for x in val)))
-        else:
-            lines.append("%s: %s" % (field, _quote(str(val)) if val != "" else ""))
-    lines.append("---")
     with open(os.path.join(ROOT, d["path"]), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n" + d["body"])
+        f.write(render(d) + "\n" + d["body"])
 
 
 # ---------------------------------------------------------------- graph
@@ -296,12 +343,40 @@ def check(items, errors, engine_root):
         for p in d["owns"]:
             if p.startswith("/") or ".." in p:
                 errors.append("%s: owns %s is not a repository path" % (d["path"], p))
+    # the front matter survives its own writing (a quoted element with a comma)
+    for tid, d in sorted(items.items()):
+        again = _normalize(parse_front_matter(render(d) + d["body"])[0])
+        for field in FIELDS:
+            if again.get(field) != d.get(field):
+                errors.append("%s: %s does not survive save(): %r becomes %r"
+                              % (d["path"], field, d.get(field), again.get(field)))
+    # two live items of one milestone do not claim the same C file whole unless
+    # one needs the other: which of them ports which function would be text only
+    for m, group in sorted(by_m.items(), key=lambda kv: mnum(kv[0])):
+        live = [d for d in group if d["status"] not in ("merged", "dropped", "broken") and ports_count(d)]
+        for i, a in enumerate(live):
+            for b in live[i + 1:]:
+                shared = [p for p in a["ports"] if ":" not in p and p in b["ports"]]
+                if shared and not (needs_transitively(items, a["id"], b["id"])
+                                   or needs_transitively(items, b["id"], a["id"])):
+                    errors.append("%s and %s both claim %s whole and can run at the same time: "
+                                  "claim the functions each ports (file:function), or add the need"
+                                  % (a["id"], b["id"], shared[0]))
     if engine_root:
         for tid, d in sorted(items.items()):
             for p in d["ports"]:
                 if not claim_exists(engine_root, p):
                     errors.append("%s: ports %s, which the engine tree at %s does not have"
                                   % (d["path"], p, engine_root))
+        defined, _, _ = c_index(engine_root)
+        for tid, d in sorted(items.items()):
+            for p in d["ports"]:
+                path, _, func = p.partition(":")
+                if func and func.strip() not in defined:
+                    errors.append("%s: ports %s, but the tree defines no %s there" % (d["path"], p, func.strip()))
+                elif func and path not in defined[func.strip()]:
+                    errors.append("%s: ports %s, but the tree defines %s in %s"
+                                  % (d["path"], p, func.strip(), ", ".join(sorted(defined[func.strip()])) or "no file"))
 
 
 def claim_exists(engine_root, claim):
@@ -415,18 +490,26 @@ def cmd_modules(args):
     (`angband/src/x.rs <- src/a.c, src/a.h`) is the truth; without one, the
     map pairs every Rust file the item owns with the C files it ports."""
     items, errors = load_all()
-    rows = {}
+    rows, unpaired = {}, []
     for d in sorted(items.values(), key=lambda d: (mnum(d["milestone"]), d["id"])):
+        if d["title"].startswith("Signature stubs"):
+            continue  # they declare, they do not port
         pairs = []
         for m in d.get("modules", []):
             rust, _, cs = m.partition("<-")
             pairs.append((rust.strip(), [c.strip() for c in cs.split(",") if c.strip()]))
         if not pairs:
-            c = [p for p in d["ports"] if p.startswith("src/") and (p.endswith(".c") or p.endswith(".h"))]
-            for o in d["owns"]:
-                if o.startswith("angband/src/") and o.endswith(".rs") and c:
-                    pairs.append((o, c))
+            c = [p.split(" (")[0] for p in d["ports"]
+                 if p.startswith("src/") and (p.endswith(".c") or p.endswith(".h"))]
+            rs = [o for o in d["owns"] if o.startswith("angband/src/") and o.endswith(".rs")]
+            if len(rs) == 1 and c:
+                pairs.append((rs[0], c))  # one module, several headers: unambiguous
+            elif len(rs) > 1 and len(c) > 1:
+                pairs.append(("", c))  # a cross product would invent pairs: the item needs modules:
         for rust, cs in pairs:
+            if not rust:
+                unpaired.append((d["id"], sorted(cs)))
+                continue
             for x in cs:
                 base = x.split(" (")[0].strip()
                 rows.setdefault(rust, {}).setdefault(base, []).append(d["id"])
@@ -440,6 +523,10 @@ def cmd_modules(args):
     for o in sorted(rows):
         cells = ["`%s` (%s)" % (x, ", ".join(rows[o][x])) for x in sorted(rows[o])]
         out.append("| `%s` | %s |" % (o, "; ".join(cells)))
+    if unpaired:
+        out += ["", "Items with several modules and several C files but no `modules:` pairs (add them):", ""]
+        for tid, cs in unpaired:
+            out.append("- %s: %s" % (tid, ", ".join("`%s`" % c for c in cs)))
     text = "\n".join(out) + "\n"
     if args.write:
         os.makedirs(os.path.join(ROOT, "docs"), exist_ok=True)
@@ -449,6 +536,41 @@ def cmd_modules(args):
     else:
         sys.stdout.write(text)
     return 1 if errors else 0
+
+
+def test_files(engine_root):
+    """Every path of the tree by which a body may cite a file: the bodies cite
+    upstream's suites as `object/alloc.c` and its statistics code as `stats/db.c`."""
+    out = set()
+    for dirpath, dirnames, filenames in os.walk(engine_root):
+        dirnames[:] = [x for x in dirnames if x != ".git"]
+        for fn in filenames:
+            rel = os.path.relpath(os.path.join(dirpath, fn), engine_root)
+            parts = rel.split("/")
+            out.add(fn)
+            for i in range(len(parts)):
+                out.add("/".join(parts[i:]))
+    return out
+
+
+def not_ported():
+    """backlog/not-ported.txt: whole paths (and directories) -> reason, and
+    file -> {function: reason} for its function-level lines."""
+    np_whole, np_func = {}, {}
+    np_path = os.path.join(BACKLOG, "not-ported.txt")
+    if os.path.exists(np_path):
+        with open(np_path, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                path, _, reason = line.partition(" — ")
+                path, _, func = path.strip().partition(":")
+                if func:
+                    np_func.setdefault(path.strip(), {})[func.strip()] = reason.strip()
+                else:
+                    np_whole[path.strip()] = reason.strip()
+    return np_whole, np_func
 
 
 def cmd_coverage(args):
@@ -469,26 +591,14 @@ def cmd_coverage(args):
             continue
         if through and mnum(d["milestone"]) > mnum(through):
             continue  # coverage as it stands at the end of that milestone
+        stub = d["title"].startswith("Signature stubs")
         for p in d["ports"]:
             path, _, func = p.partition(":")
             if func:
                 funcs.setdefault(path, []).append((func.strip(), d["id"]))
-            else:
+            elif not (stub and path.endswith(".c") and not path.endswith("/")):
                 whole.setdefault(path, []).append(d["id"])
-    np_whole, np_func = {}, {}
-    np_path = os.path.join(BACKLOG, "not-ported.txt")
-    if os.path.exists(np_path):
-        with open(np_path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                path, _, reason = line.partition(" — ")
-                path, _, func = path.strip().partition(":")
-                if func:
-                    np_func.setdefault(path.strip(), {})[func.strip()] = reason.strip()
-                else:
-                    np_whole[path.strip()] = reason.strip()
+    np_whole, np_func = not_ported()
     for path in np_whole:
         if path in whole:
             errors.append("backlog/not-ported.txt lists %s, which %s claims whole: claim the functions "
@@ -553,7 +663,8 @@ def cmd_coverage(args):
         for p in sorted(skipped):
             print("not      %-50s %s" % (p, skipped[p]))
     for p in missing:
-        print("UNCLAIMED %s" % p)
+        if not through:
+            print("UNCLAIMED %s" % p)
     if missing and not through:
         print("backlog: %d files of %s are claimed by no task or package and are not in "
               "backlog/not-ported.txt" % (len(missing), args.engine_root))
@@ -565,7 +676,7 @@ def cmd_coverage(args):
 KEYWORDS = re.compile(r"^(?:if|for|while|switch|return|sizeof|else|do|case)\b")
 FUNC = re.compile(r"^(?:static\s+|extern\s+|const\s+|struct\s+|enum\s+|union\s+|unsigned\s+|signed\s+)*"
                   r"[A-Za-z_][A-Za-z_0-9]*(?:\s+(?:const\s+|struct\s+|enum\s+|union\s+|unsigned\s+|signed\s+)*[A-Za-z_][A-Za-z_0-9]*)?"
-                  r"[\s\*]*\b([a-z_][a-z_0-9]*)\s*\(")
+                  r"[\s\*]*\b([A-Za-z_][A-Za-z_0-9]*)\s*\(")
 
 
 def c_index(engine_root):
@@ -600,9 +711,11 @@ def c_index(engine_root):
                 m = re.match(r"^(?:typedef\s+)?(?:struct|enum|union)\s+([A-Za-z_][A-Za-z_0-9]*)", line)
                 if m:
                     others.add(m.group(1))
-                ids = re.findall(r"\b([a-z_][a-z_0-9]*)\b", line)
+                ids = re.findall(r"\b([A-Za-z_][A-Za-z_0-9]*)\b", line)
                 if ids and re.search(r"[\[=;,]\s*(?:\{\s*)?$", line):
-                    others.add(ids[-1])
+                    others.update(ids)  # a declaration's names: `Rand_state[RAND_DEG];` too
+                if fn.startswith("list-"):
+                    others.update(ids)  # every option, flag and name the lists declare
     return defined, others, declared
 
 
@@ -618,40 +731,109 @@ def claimed_files(d):
     return whole, funcs
 
 
+
+
+# Words a body puts in backticks that are not C names: the front matter's fields.
+NOT_NAMES = set("owns ports modules needs status lane issue pr kind milestone estimate verified_by".split())
+# A body that says one of these names a later milestone's function it cites as
+# deliberately not on its path (RULES 28).
+NOT_REACHED = ("does not reach", "do not reach", "not reach them", "stay stubs", "stays a stub",
+               "declared empty", "does not run", "it skips", "skips ui_visuals", "bodies from M",
+               "not on this")
+NOT_REACHED_RE = re.compile(r"\b(?:is|are) M\d+(?:'s|\b)")  # "is M10's": a later milestone's
+
+
 def cmd_cnames(args):
-    """Every C name a body cites in backticks: is it defined at the pin, and is
-    it in a file the task claims? A body that names a function of another file
-    claims work that is not its own (GOALS principle 1, RULES 11)."""
+    """Every C name a port task's body cites in backticks: a function name, a
+    `file.c` or a `file.c:function`. Each must exist at the pin; a function
+    must be claimed by a task or package of the citing item's milestone or an
+    earlier one, unless the body says it is deliberately not on the path. A
+    name declared in a header and defined nowhere passes only when the body
+    says so. Single words the tree does not know are not C names and are
+    skipped; a word with an underscore that the tree does not know is flagged."""
     items, errors = load_all()
     if not args.engine_root:
         print("backlog: cnames needs --engine-root DIR")
         return 2
     defined, others, declared = c_index(args.engine_root)
-    problems = 0
     port_lanes = {"base", "data", "world", "object", "monster", "player", "rules", "game", "save", "ui",
                   "frontend", "borg"}
+    # what is claimed by each milestone: cumulative, so an item sees its own and earlier milestones
+    cum_whole, cum_funcs = {}, {}
+    for m in sorted(MILESTONES, key=mnum):
+        cum_whole[m], cum_funcs[m] = set(), {}
+    by_m = {m: [] for m in MILESTONES}
+    for d in items.values():
+        if d["status"] != "dropped" and ports_count(d):
+            by_m[d["milestone"]].append(d)
+    for m in sorted(MILESTONES, key=mnum):
+        whole, funcs = set(cum_whole.get("M%d" % (mnum(m) - 1), set())), {}
+        funcs.update(cum_funcs.get("M%d" % (mnum(m) - 1), {}))
+        for d in by_m[m]:
+            stub = d["title"].startswith("Signature stubs")
+            for p in d["ports"]:
+                path, _, func = p.partition(":")
+                if func:
+                    funcs.setdefault(path, set()).add(func.strip())
+                elif not (stub and path.endswith(".c")):
+                    whole.add(path)
+        cum_whole[m], cum_funcs[m] = whole, funcs
+    problems = 0
+
+    def flagged(d, name, why):
+        nonlocal problems
+        problems += 1
+        print("%-6s %-44s %s" % (d["id"], name, why))
+
     for d in sorted(items.values(), key=lambda d: (mnum(d["milestone"]), d["id"])):
         if d["lane"] not in port_lanes:
             continue  # an oracle, parity, types or process task cites the C; it ports none
-        whole, funcs = claimed_files(d)
-        for name in sorted(set(re.findall(r"`([A-Za-z_][A-Za-z_0-9]*)`", d["body"]))):
-            files = defined.get(name)
-            if files is None:
-                if name not in others and re.match(r"^[a-z]+(_[a-z_0-9]+)+$", name):
-                    print("%-6s %-44s not defined at the pin" % (d["id"], name))
-                    problems += 1
-                continue
+        body = d["body"]
+        says_nowhere = "defined nowhere" in body
+        not_reached = any(x in body for x in NOT_REACHED) or bool(NOT_REACHED_RE.search(body))
+        tests = test_files(args.engine_root)
+        whole, funcs = cum_whole[d["milestone"]], cum_funcs[d["milestone"]]
+
+        def is_claimed(fpath, name):
+            return (fpath in whole or any(fpath.startswith(w) for w in whole if w.endswith("/"))
+                    or name in funcs.get(fpath, ())
+                    or any(h in whole for h in declared.get(name, ())))  # a header's declaration
+
+        # `file.c:function` citations: the pin defines the function in that file
+        for fname, func in sorted(set(re.findall(r"`([\w./-]+\.[ch]):([A-Za-z_][A-Za-z_0-9]*)`", body))):
+            files = defined.get(func)
+            fpath = fname if "/" in fname else "src/" + fname
             if not files:
-                continue  # declared, defined nowhere: nothing to attribute
-            ok = all(f in whole or any(f.startswith(w) for w in whole if w.endswith("/")) for f in files)
-            if not ok and name in funcs:
-                ok = True
-            if not ok and not files.intersection({f for f in whole if f.endswith(".c")}):
-                ok = any(h in whole for h in declared.get(name, ()))  # a stub task claims the header
-            if not ok:
-                print("%-6s %-44s defined in %s, which the task does not claim" % (d["id"], name, ", ".join(sorted(files)) or "?"))
-                problems += 1
-    print("backlog: cnames: %d names cited are absent at the pin or outside the claimed files" % problems)
+                flagged(d, func, "cited as %s:%s: defined nowhere at the pin" % (fname, func))
+            elif fpath not in files:
+                flagged(d, func, "cited in %s, defined in %s" % (fname, ", ".join(sorted(files))))
+            elif not is_claimed(fpath, func) and not not_reached:
+                flagged(d, func, "cited as %s:%s: claimed by no task or package up to %s "
+                                 "(say that it is not on the path, or claim it)" % (fname, func, d["milestone"]))
+        # `file.c` citations: the file exists at the pin
+        for fname in sorted(set(re.findall(r"`([\w./-]+\.(?:c|h))`", body))):
+            if "*" in fname or "..." in fname:
+                continue
+            fpath = fname if "/" in fname else "src/" + fname
+            if not os.path.exists(os.path.join(args.engine_root, fpath)) and fname not in tests:
+                flagged(d, fname, "no such file at the pin")
+        # function names
+        for current in sorted(set(re.findall(r"`([A-Za-z_][A-Za-z_0-9]*)`", body))):
+            if current in NOT_NAMES or current in NOT_C_NAMES or current.endswith("_"):
+                continue
+            files = defined.get(current)
+            if files is None:
+                if current not in others and "_" in current and ("no `%s` at the pin" % current) not in body:
+                    flagged(d, current, "not defined at the pin")
+                continue  # an unknown single word is a word, not a C name
+            if not files:
+                if not says_nowhere:
+                    flagged(d, current, "declared in a header, defined nowhere: the body must say so")
+                continue
+            if not is_claimed(next(iter(files)), current) and not not_reached:
+                flagged(d, current, "defined in %s: claimed by no task or package up to %s "
+                                    "(say that it is not on the path, or claim it)" % (", ".join(sorted(files)), d["milestone"]))
+    print("backlog: cnames: %d names cited are absent at the pin or not claimed in time" % problems)
     return 1 if (problems or errors) else 0
 
 
@@ -689,6 +871,261 @@ def cmd_refresh(args):
     return 0
 
 
+NOT_C_NAMES = set("""
+int char void bool byte long short unsigned signed double float size_t errr struct enum union
+const static extern typedef volatile inline register auto if else for while do switch case default
+return sizeof goto break continue true false null NULL int8_t int16_t int32_t int64_t uint8_t
+uint16_t uint32_t uint64_t s16b u16b s32b u32b ang_file bitflag term_win keypress ui_event
+wchar_t wint_t time_t locale_t FILE DIR FILENAME_MAX PATH_MAX NLS TRUE FALSE KEYLEN
+""".split())
+
+
+# Functions a milestone declares it does not run (its exit check does not take
+# that branch): named in the task body that says why.
+# The exit check's entry points, per milestone: regular expressions over
+# function names (full match). They are what the milestone's capture task
+# records (T4.1's vectors, T7.1's levels and vectors) or what its driver runs
+# (T3.11's module list): a function is on the path only if the check reaches it.
+PATH_ENTRIES = {
+    "M2": [r".*"],  # the base: every function of its files is exercised by its vectors or tests
+    "M3": ["init_game_constants", "init_file_paths", "create_needed_dirs", "quarks_init", "messages_init",
+           "init_arrays", "run_template_parser", "store_init", "init_options"],
+    "M4": ["cave_new", "cave_monster.*", "count_feats", "count_neighbors", "lookup_feat", "lookup_feat_code",
+           "motion_dir", "next_grid", "scatter", "scatter_ext", "square",
+           "square_(set_(feat|mon|trap|known_feat)|light|mark|unmark|memorize|forget"
+           "|know_pile|sense_pile|num_walls_adjacent|num_walls_diagonal|seemslikewall|wasseen|changeable"
+           "|allows.*|monster|object|trap|feat|shopnum|in_bounds.*|is.*|open_door|close_door|unlock_door)",
+           "feat_is.*", "cave_light", "cave_unlight", "cave_illuminate", "cave_known",
+           "square_note_spot", "square_light_spot", "update_view", "map_info", "los",
+           "distance", "calc_lighting"],
+    "M5": [r".*"],  # the objects: fixed when M5 is broken down (its capture task names the entries)
+    "M6": [r".*"],
+    "M7": ["prepare_next_level", "cave_generate", "cave_clear", "cave_store", "forget_cave", "choose_profile",
+           "find_cave_profile", "get_join_info", "calc_mon_feeling", "calc_obj_feeling", "place_feeling",
+           "sanitize_player_loc", "room_build", "build_.*", ".*_gen", ".*_chunk", "town_gen.*",
+           "generate_hole", "generate_mark", "generate_open", "generate_plus", "generate_room",
+           "generate_starburst_room",
+           "mon_select", "mon_restrict", "get_vault_monsters", "get_chamber_monsters", "spread_monsters",
+           "lookup_pit_profile", "place_trap", "pick_trap", "lookup_trap", "cave_find.*", "shuffle",
+           "place_(object|gold|closed_door|random_door|random_stairs|rubble|secret_door)", "alloc_.*",
+           "vault_.*", "uncreate_artifacts", "find_.*", "grid_to_i", "i_to_grid", "new_player_spot",
+           "correct_dir", "rand_dir", "set_pit_type", "mon_pit_hook", "lab_.*", "init_cavern",
+           "mutate_cavern", "build_.*", "reset_entrance_data", "pierce_outer_wall", "handle_post_wall_step",
+           "try_door", "possible_doorway", "next_to_corr", "do_traditional_tunneling",
+           "build_staircase_rooms", "handle_level_stairs", "choose_random_entrance", "get_lot_bounds",
+           "lot_has_shop", "lot_is_clear", "connect_caverns", "ensure_connectedness", "fix_colors",
+           "join_region", "join_regions", "clear_small_regions", "count_colors", "first_color",
+           "array_filler", "ignore_point", "build_color_point", "build_colors", "square_is_granite_with_flag",
+           "allows_wall_piercing_door", "find_joinfree_vertical_seam", "find_normal_to_wall",
+           "transform_join_list", "reset_entrance_data", "calc_default_transpose_weight",
+           "get_random_symmetry_transform", "symmetry_transform", "chunk_copy", "chunk_write", "chunk_find.*",
+           "chunk_list_add", "chunk_list_remove", "chunk_validate_objects", "append_entrance",
+           "reserve_blocks", "check_for_unreserved_blocks", "find_space", "random_room_template",
+           "random_vault", "draw_rectangle", "fill_rectangle", "fill_circle", "fill_xrange", "fill_yrange",
+           "generate_hole", "generate_mark", "generate_open", "generate_plus", "generate_room",
+           "generate_starburst_room", "hollow_out_room", "make_chamber", "make_inner_chamber_wall",
+           "help_greater_vault", "set_bordering_walls", "set_marked_granite", "square_free_trap",
+           "square_trap_flag", "square_trap_specific", "square_trap_timeout", "square_set_door_lock",
+           "square_set_trap_timeout", "square_player_trap_allowed", "square_remove_trap",
+           "square_remove_all_traps.*", "square_reveal_trap", "square_memorize_traps",
+           "square_reveal_trap"],
+}
+# Source files a milestone's check does not reach, with the last milestone up
+# to which that holds: a branch the check never takes (T4.1's chunks carry no
+# objects and no monsters).
+PATH_SKIP_FILES = {
+    "M4": [(r"src/obj-.*\.c$", 4, "no object in a constructed chunk (T4.1)"),
+           (r"src/mon-.*\.c$", 4, "no monster in a constructed chunk (T4.1)")],
+}
+
+
+# Function -> the last milestone up to which it is skipped: a branch the exit
+# checks do not take because its module is not ported yet (the module arrives
+# with the next milestone), or a cleanup nothing runs on a dump's or a
+# matrix's path (0: never skipped after M2). The task bodies say why.
+PATH_SKIP = {
+    "init_player": 5,              # player_module: P6.8 (M6)
+    "init_rune": 4,                # rune_module: P5.5 (M5)
+    "init_obj_make": 4,            # obj_make_module: P5.3 (M5)
+    "init_ignore": 4,              # ignore_module: P5.10 (M5)
+    "init_race_allocs": 5,         # mon_make_module: P6.6 (M6)
+    "ui_visuals_module_init": 9,   # ui_visuals_module: M10
+    "init_ui_player": 9,           # ui_player_module: M10
+    "init_ui_equip_cmp": 9,        # ui_equip_cmp_module: M10
+    "display_feeling": 8,          # a feeling square at the threshold: no M4 chunk carries one (T4.1); M9's commands reach it
+    "square_unlock_door": 6,       # resets a door's lock trap through a random placement (T7.7); the cave vectors leave doors locked
+    "age_scent": 7, "forget_noise": 7, "is_daytime": 7,          # birth_levels_persist is off in the matrix (T7.8)
+    "restore_monsters": 7, "regen_monster": 7,                   # the same branch: P8.8 ports them
+    "run_step": 8,                 # a run's step moves the character: the commands are M9's (P6.12)
+    "player_leaving": 7,           # monster_swap's branch for the player: not on a pushed grid during generation
+    "target_able": 7,              # target_set_monster clears a target: no monster to test (T7.8)
+    "effect_do": 7,                # a timed effect's on-begin/on-end effect: none is set on a generated level
+    "handle_stuff": 7,             # player_set_timed returns at "no change" before it: no timed effect changes
+    "get_string": 8,               # choose_profile asks for a name only when the profile name is invalid
+    "init_parse_ui_entry": 9,      # the two UI parsers init_arrays runs: M10
+    "init_parse_ui_entry_renderer": 9,
+    "bind_player_ability_to_ui_entry_by_name": 9,  # declared empty until M10
+    "bind_object_property_to_ui_entry_by_name": 9,
+    "visuals_cycler_set_cycle_for_race": 9,
+    "cleanup_angband": 99, "cleanup_arrays": 99, "cleanup_template_parser": 99,
+    "messages_free": 99, "quarks_free": 99, "clean_options": 99, "cleanup_stores": 99,
+    "cleanup_player": 99, "cleanup_rune": 99, "cleanup_obj_make": 99, "cleanup_ignore": 99,
+    "cleanup_race_allocs": 99, "ui_visuals_module_cleanup": 99, "cleanup_ui_player": 99,
+    "cleanup_ui_equip_cmp": 99,
+}
+
+
+def strip_comments(text):
+    """C without its comments and string literals: a name cited in a comment
+    is not a call."""
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    text = re.sub(r'"(?:\\.|[^"\\])*"', "\"\"", text)
+    return re.sub(r"//.*", "", text)
+
+
+def call_graph(engine_root):
+    """A static call graph of the top-level sources: every function as
+    ('src/x.c', name); an edge for a direct call, for a function-like macro's
+    body (one level), for a parser hook registered by parser_reg, and from a
+    run_parser(&table) call to the table's functions. Function pointers held
+    in other tables are not resolved: the result is a lower bound."""
+    src = os.path.join(engine_root, "src")
+    defined, others, declared = c_index(engine_root)
+    bodies, macros, fparsers, modules = {}, {}, {}, {"init": [], "cleanup": []}
+    for fn in sorted(os.listdir(src)):
+        path = os.path.join(src, fn)
+        if not fn.endswith((".c", ".h")) or not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        if fn.endswith(".h"):
+            for mm in re.finditer(r"^#define\s+([a-z_][a-z_0-9]*)\(([^)]*)\)((?:.*\\\n)*.*)", text, re.M):
+                macros[mm.group(1)] = mm.group(3).replace("\\\n", " ")
+            continue
+        lines = text.split("\n")
+        i = 0
+        while i < len(lines):
+            m = FUNC.match(lines[i])
+            if m and not KEYWORDS.match(lines[i]) and m.group(1) not in NOT_C_NAMES:
+                j = i
+                while j < len(lines) and lines[j] != "}":
+                    j += 1
+                bodies[("src/" + fn, m.group(1))] = "\n".join(lines[i:j + 1])
+                i = j + 1
+            else:
+                i += 1
+        for mm in re.finditer(r"struct\s+file_parser\s+(\w+)\s*=\s*\{([^}]*)\}", text):
+            names = [x for x in re.findall(r"\b([a-z_][a-z_0-9]*)\b", mm.group(2)) if x in defined]
+            if names:
+                fparsers[mm.group(1)] = names
+        for mm in re.finditer(r"struct\s+init_module\s+(?:\w+)\s*=\s*\{([^}]*)\}", text):
+            for key in ("init", "cleanup"):
+                fns = re.findall(r"\.%s\s*=\s*([a-z_][a-z_0-9]*)" % key, mm.group(1))
+                modules[key].extend(fns)
+    edges = {}
+    for node, body in bodies.items():
+        body = strip_comments(body)
+        out = set()
+        toks = set(re.findall(r"\b([a-z_][a-z_0-9]*)\s*\(", body))
+        for tok in toks:
+            if KEYWORDS.match(tok + " ") or tok == node[1] or tok in ("parser_reg",):
+                continue
+            todo = [tok]
+            if tok in macros:
+                todo += [t for t in re.findall(r"\b([a-z_][a-z_0-9]*)\s*\(", macros[tok])
+                         if not KEYWORDS.match(t + " ")]
+            for t in todo:
+                if t in NOT_C_NAMES:
+                    continue
+                files = [f for f in (defined.get(t) or ()) if f.endswith(".c")]
+                if node[0] in files:
+                    files = [node[0]]  # a static of the same name in another file is another function
+                for f in files:
+                    out.add((f, t))
+        for h in re.findall(r"parser_reg\s*\(\s*[A-Za-z_]\w*\s*,\s*\"[^\"]*\"\s*,\s*([a-z_]\w*)", body):
+            files = [f for f in (defined.get(h) or ()) if f.endswith(".c")]
+            if node[0] in files:
+                files = [node[0]]
+            for f in files:
+                out.add((f, h))
+        for t in re.findall(r"(?:run_parser|parse_file|cleanup_parser)\s*\(\s*&\s*(\w+)", body):
+            for fn_ in fparsers.get(t, ()):
+                for f in (defined.get(fn_) or ()):
+                    out.add((f, fn_))
+        if node[1] in ("init_angband", "cleanup_angband"):
+            key = "init" if node[1] == "init_angband" else "cleanup"
+            for fn_ in modules[key]:
+                for f in (defined.get(fn_) or ()):
+                    out.add((f, fn_))
+        edges[node] = out
+    return bodies, edges
+
+
+def cmd_path(args):
+    """The path rule checked (RULES 28): every function reachable from the
+    functions a milestone ports must be claimed by a task or package of that
+    milestone or an earlier one. Entries: every function of a source file
+    claimed whole by then, and every function claimed by name."""
+    items, errors = load_all()
+    if not args.engine_root or not args.milestone:
+        print("backlog: path needs --milestone M<n> --engine-root DIR")
+        return 2
+    through = mnum(args.milestone)
+    whole, funcs = set(), {}
+    for d in items.values():
+        if d["status"] == "dropped" or mnum(d["milestone"]) > through or not ports_count(d):
+            continue
+        stub = d["title"].startswith("Signature stubs")
+        for p in d["ports"]:
+            path, _, func = p.partition(":")
+            if func:
+                funcs.setdefault(path, set()).add(func.strip())
+            elif not (stub and path.endswith(".c")):
+                whole.add(path)
+    bodies, edges = call_graph(args.engine_root)
+
+    np_whole, np_func = not_ported()
+    for f, names in np_func.items():
+        funcs.setdefault(f, set()).update(names)
+
+    def claimed(node):
+        f, n = node
+        # a file declared not ported accounts for its functions: replaced, out of scope, kept
+        return (f in whole or any(f.startswith(w) for w in whole if w.endswith("/"))
+                or n in funcs.get(f, ()) or f in np_whole or any(f.startswith(w) for w in np_whole if w.endswith("/")))
+
+    skip = {name for name, last in PATH_SKIP.items() if through <= last}
+    if args.entry:
+        entries = {n for n in bodies if n[1] in set(args.entry.split(","))}
+    else:
+        patterns = [re.compile(p + "$") for p in PATH_ENTRIES.get(args.milestone, [])]
+        if patterns:
+            entries = {n for n in bodies if n[0].endswith(".c") and not n[0].startswith("src/borg/")
+                       and any(p.match(n[1]) for p in patterns)
+                       and (n[0] in whole or n[1] in funcs.get(n[0], ()))}
+        else:  # a milestone of packages: every function of the files ported whole by then
+            entries = {n for n in bodies if n[0] in whole or n[1] in funcs.get(n[0], ())}
+    seen, stack = set(), list(entries)
+    while stack:
+        node = stack.pop()
+        if node in seen or node[1] in skip:
+            continue
+        if any(re.compile(p).match(node[0]) for p, last, _ in PATH_SKIP_FILES.get(args.milestone, [])
+               if through <= last):
+            continue
+        seen.add(node)
+        stack.extend(edges.get(node, ()))
+    unclaimed = sorted(n for n in seen if not claimed(n))
+    by_file = {}
+    for f, n in unclaimed:
+        by_file.setdefault(f, []).append(n)
+    print("%s: %d functions reachable from %d entries; %d are claimed by no task or package up to %s"
+          % (args.milestone, len(seen), len(entries), len(unclaimed), args.milestone))
+    for f in sorted(by_file):
+        print("  %-24s %3d  %s" % (f, len(by_file[f]), " ".join(by_file[f])))
+    return 1 if (unclaimed or errors) else 0
+
+
 def cmd_scope(args):
     items, errors = load_all()
     if args.task not in items:
@@ -708,8 +1145,23 @@ def cmd_scope(args):
     bad = []
     whole, funcs = claimed_files(d)
     is_refresh = "pins.json" in d["owns"]  # only a source refresh moves a pin (RULES 21)
+    all_items, _ = load_all()
+    known_files = {it["path"] for it in all_items.values()}
+    is_exit = d["kind"] == "task" and " exit" in d["title"]
+    is_stub = d["title"].startswith("Signature stubs")
     for path in diff.stdout.split():
         own = is_shared(path) or path == d["path"] or any(overlaps(path, p) for p in d["owns"])
+        # a task found during work, or a signature-fix task: a new backlog file nobody claims (RULES 23, 25)
+        if not own and path.startswith(("backlog/tasks/", "backlog/packages/")) and path.endswith(".md") \
+                and path not in known_files:
+            own = True
+        # the exit task's bookkeeping: sync, the breakdown of the next milestone, PLAN's state column
+        if not own and is_exit and (path.startswith("backlog/") or path == "PLAN.md"
+                                    or path.startswith("docs/reviews/")):
+            own = True
+        # M1's stub reviews fix the generator, never a stub (RULES 23)
+        if not own and is_stub and path in ("scripts/gen-stubs.py", "docs/STUBS.md"):
+            own = True
         if not own and re.match(r"docs/handover/\d{4}-\d{2}-\d{2}-%s-" % re.escape(d["id"]), path):
             own = True
         # the engine pin moves only in a source refresh (RULES 21): any other
@@ -966,6 +1418,9 @@ def main(argv):
                                                                                     action="store_true")
     p.add_argument("--through", help="count only the claims of milestones up to this one (M3)")
     p.set_defaults(fn=cmd_coverage)
+    p = sub.add_parser("path"); p.add_argument("--milestone", required=True); p.add_argument("--engine-root")
+    p.add_argument("--entry", help="comma-separated function names instead of the milestone's own files")
+    p.set_defaults(fn=cmd_path)
     p = sub.add_parser("scope"); p.add_argument("--task", required=True); p.add_argument("--base")
     p.add_argument("--head", default="HEAD"); p.set_defaults(fn=cmd_scope)
     p = sub.add_parser("labels"); p.add_argument("--apply", action="store_true")
