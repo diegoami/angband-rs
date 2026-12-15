@@ -762,9 +762,10 @@ def issue_body(d, items):
             "git worktree add .worktrees/<short-name> -b task/%s-<short-name> origin/main\n"
             "```\n\n"
             "`<short-name>` is yours (short, lowercase, hyphens). Then add the label `in progress` "
-            "and comment with the branch name. A PR has this issue alone and says `Closes #%s`; it "
+            "and comment with the branch name. A PR has this issue alone and says "
+            "`Closes #<this issue's number>`; it "
             "changes only the owned paths and adds its handover note "
-            "(`docs/handover/YYYY-MM-DD-%s-<short-name>.md`)." % (d["id"], d["issue"] or "N", d["id"]))
+            "(`docs/handover/YYYY-MM-DD-%s-<short-name>.md`)." % (d["id"], d["id"]))
     return """<!-- angband-rs backlog: {id}. The source of this issue is `{path}`; edit that file, not the text below. -->
 
 # {id} — {title}
