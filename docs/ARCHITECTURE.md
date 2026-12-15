@@ -70,14 +70,14 @@ one process without sharing observations, options or random state.
 
 | C state | Rust owner and representation |
 | --- | --- |
-| `z_info`; `r_info`, `k_info`, `e_info`, `a_info`, `f_info`, `trap_info`, `dungeon_info`; races, classes, bodies, quests, room/vault/pit tables; projections, summons, blows; brands, slays, curses; hints, histories, shapes, timed-effect and graphics tables | `GameData`, loaded once. Static records are immutable after loading. The fields the C mutates for a character are not hidden behind interior mutability: kind `aware`, `tried`, ignore/everseen state and flavours, and random artifacts live in the running character state named below. |
-| `l_list` | `GameState::lore`, one `MonsterLore` per race, indexed by `ridx`. It is per-character learned state, not immutable data (`mon-init.c:45,1911-1913`; `load.c:533-538`). |
+| `z_info`; `r_info`, `k_info`, `e_info`, `a_info`, `f_info`, `trap_info`, `dungeon_info`; races, classes, bodies, quests, room/vault/pit tables; projections, summons, blows; brands, slays, curses; hints, histories, shapes, timed-effect and graphics tables | `GameData`, loaded once for each `Game`. Static definitions are immutable after loading. Only the C's named mutable fields are written, through explicit `&mut GameData`, never interior mutability: kind `aware`, `tried`, `ignore` and `everseen`; flavours and random artifacts; and race `cur_num`/`max_num` (`monster.h:309-327,366-367`; `object.h:239-249`). |
+| `l_list` | `GameState::lore`, one `MonsterLore` per race, indexed by `ridx` (`mon-init.c:45,1911-1916`). Only per-life `pkills` and `thefts` enter the savefile (`save.c:356-373`; `load.c:500-544`); the broader persistent lore is read from and written to `lore.txt` (`mon-init.c:2622-2667`; `mon-lore.c:2147-2170,2306-2319`). |
 | `aup_info` | `GameState::artifact_upkeep`, indexed by `aidx`, including `created`, `seen` and `everseen`; saved with the character (`obj-util.c:49`; `load.c:1069-1073`). |
 | `player`, the remembered map, `turn`, `daycount`, day/seed and character-generated flags | `GameState::player` and `GameState::clock`/`character` flags. The known map remains associated with the character as in the C. |
 | `character_saved`, `character_dungeon`, `play_again`, the flavor/randart seeds and the world level names | Explicit fields of `GameState`, with the same lifetime and reset points as the C; none is process-global. |
 | `cave`, `chunk_list` and persisted level names | `GameState::chunk` and `GameState::chunks`. A persisted chunk owns its squares, entities, traps and flow state. |
-| a chunk's `monster_groups`, each monster's `group_info`, and its `heatmap` | The current or persisted `Chunk`, with the C's group indices and per-monster records (`cave.h:198-211`; `monster.h:423-429`). They are not regenerated as a Rust-specific cache. |
-| the cave's `noise` and `scent` heatmaps | The same `Chunk`, in the C's grid order and integer types (`cave.h:170-199`). A heatmap is game state, not a UI cache. |
+| a chunk's `monster_groups`, each monster's `group_info`, and its `heatmap` | The current or persisted `Chunk`, with the C's group indices and per-monster records (`cave.h:198-211`; `monster.h:423-429`). Saves retain the group indices/roles and reconstruct membership in the C's order; the per-monster `heatmap` is not saved or actively computed at this pin. |
+| the cave's `noise` and `scent` heatmaps | The same `Chunk`, as `height × width` `u16` grids (`cave.h:170-199`; `cave.c:353-363`). They are running state, not saved fields: loading reconstructs/ages them exactly where the C does (`savefile.c:654-672`; `game-world.c:1256-1288`). |
 | `Rand_state`, `state_i`, `Rand_value`, `Rand_quick`, `STATE` | One `Rng` in `GameState`; the fields the C saves retain that representation, and every draw is traceable. No convenience random source exists elsewhere. |
 | the message buffer | `Messages` in `GameState`. Message text and order are observable state. |
 | command queue and repeat state | `CommandQueue` in `GameState`. |
@@ -91,14 +91,15 @@ one process without sharing observations, options or random state.
 | `Term`, `angband_term[]`, `window_flag[]`, panel geometry, `inkey_flag`, `inkey_hack` | `Terminals`, owned by the interface/frontend, never by game rules. |
 | `plog_aux`, `quit_aux`, `core`, `argv0` | The frontend's `Log`/exit/signal adapter and process metadata. Fatal control flow is a value returned to that adapter; a core dump remains a host action, never a Rust game-rule side effect. |
 
-### What moves between data and character state
+### Mutable fields inside data records
 
-The physical location of a field does not decide its owner. A record loaded
-from gamedata may contain both immutable definitions and per-character fields.
-`GameData` keeps the definitions; `GameState` keeps the mutable values in the
-same C index order, and save/dump code names them explicitly. In particular,
-random artifacts and artifact upkeep are not silently shared by two `Game`
-instances. Known-object state follows the same rule.
+`GameData` belongs to one `Game`, not to the process. A record loaded from
+gamedata may contain both immutable definitions and per-character fields. The
+record keeps every C field in order; the named mutable fields above remain in
+that record and require `&mut GameData`, while all other fields are read-only
+after loading. Save/dump code names the mutable fields explicitly. Random
+artifacts, artifact upkeep, lore and known-object state are never silently
+shared by two `Game` instances.
 
 ## 4. Function shape and borrowing
 
@@ -113,7 +114,8 @@ For each C function, M1's generator emits a free Rust function with:
 4. the C return convention, except at the explicit error boundaries in §7.
 
 Injected arguments precede the C arguments and use this canonical order when
-present: `&Paths`; `&GameData` (or `&mut GameData` only while loading);
+present: `&Paths`; `&GameData` (or `&mut GameData` while loading and for the
+named mutable fields above);
 `&Player`/`&mut Player`; `&Chunk`/`&mut Chunk`; `&mut ChunkList`; `&mut Stores`;
 `&mut Lore`; `&mut ArtifactUpkeep`; `&mut Rng`; `&mut Messages`;
 `&mut CommandQueue`; `&mut EventBus`; `&mut Target`; `&mut dyn Ui`;
@@ -134,13 +136,22 @@ rules on `Game` would recapture every borrow and defeat this decision.
   whose borrow survives a call. A reference to one entry ends before messaging,
   drawing, prompting or another arena access; the entry is looked up again by
   index when the C would use it again. This changes no traversal order.
+  `process_monsters` is the representative case (`mon-move.c:1877-1978`).
+- `Vec<Option<Object>>` growth moves Rust records, unlike the C's separately
+  allocated objects. Every reference into an arena therefore ends before an
+  insertion, split, merge or deletion that can grow/reuse it; only the typed
+  index survives. Gear recalculation likewise uses a cursor and the C's
+  positional bookkeeping because it can append while traversing
+  (`player-calcs.c:1023-1172`).
 - `Rng` and `Messages` are separate fields, so they remain callable while a
   different field is borrowed. Nested calls take their required parts
   explicitly; no `RefCell` is used to conceal a conflict.
 - Event dispatch is synchronous at the C call site. The dispatcher receives
   `&mut EventBus`, the event payload and an explicit handler context/read view.
-  A mutable arena borrow is ended before dispatch. There is no deferred event
-  queue: deferring redraw to a “safe point” changes frames and possibly reads.
+  Registration at the list head and dispatch retain the C's handler order
+  (`game-event.c:31-62`). A mutable arena borrow is ended before dispatch.
+  There is no deferred event queue: deferring redraw to a “safe point” changes
+  frames and possibly reads.
 - A prompt is likewise called only after temporary mutable borrows end. It gets
   an immutable `UiView` plus its query and returns a value/index; the caller
   resumes mutation afterwards. `UiView` is a set of immutable references, not
@@ -153,35 +164,48 @@ rules on `Game` would recapture every borrow and defeat this decision.
 
 The C's index conventions are part of the save and transcript contracts.
 
-- A chunk owns `Vec<Option<Monster>>` and the object arena for its floor piles
-  and monster inventories, with the C's capacities, free-slot search,
-  compaction and linked-list order (`object.h:402-420`; `cave.h:202-211`). A
-  monster index or object index is meaningful only with its container; Rust wrappers
-  may make that relationship explicit, but the persisted integer is unchanged.
+- A chunk owns `Vec<Option<Monster>>` and the real-object arena for its floor
+  piles and monster inventories (`object.h:402-420`; `cave.h:202-211`). Object
+  index zero is the no-index sentinel. `list_object` fills holes and grows the
+  table in the C's order; objects do **not** use the monsters' compaction
+  (`cave.c:439-496`). Monsters append/recycle and compact last-entry-into-hole
+  exactly as `mon_pop`/`compact_monsters` do (`mon-make.c:482-550,641-684`).
+  A typed index names its container; it is not a globally unique or stable
+  generation ID, and the C-visible/persisted integer is unchanged.
 - A square holds the head indices of its object pile and monster/trap links.
-  `next`/`prev`, `held_m_idx` and `target_m_idx` retain their C meanings,
-  including negative store holders, zero for floor/gear as context dictates,
-  and positive monster holders.
-- The character owns a separate gear arena plus the C's inventory/equipment and
-  quiver slot arrays (`player.h:447-490`). Equipment/quiver entries contain
-  indices into that arena. Inventory count and ordering follow the C rather
-  than `Vec::retain` or hash ordering.
-- Each store owns its stock objects and list links. Moving an object between
-  floor, gear, monster and store containers is an explicit transfer that
-  removes it from the old container and inserts it in the C's order; no object
-  has two owners and no index silently crosses index spaces.
-- An object's known twin is owned with the actual object, as an optional known
-  `Object` record, not as an independent global pointer. The chunk/character
-  known-object arrays contain the corresponding object indices (`object.h`'s
-  `object.known` at line 429). Creation, deletion, merging and save/load keep
-  the actual and known lifetimes in the C's order. No known twin is used to
-  mutate the actual object implicitly.
+  `next`/`prev` and `target_m_idx` retain their C meanings. At this pin
+  `held_m_idx` is **zero for every non-monster holder** (floor, gear, store or
+  detached) and positive for a monster holder; there is no negative store
+  convention (`obj-gear.c:862-876`; `mon-util.c:1362-1393`;
+  `store.c:870-894,912-985`).
+- The character owns separate real and known gear lists, plus the C's
+  inventory/equipment and quiver arrays (`player.h:447-490,604-619`). Equipment,
+  pack and quiver entries alias real gear through typed IDs; they do not own
+  copies. C-visible gear `oidx` remains zero. Saving writes real and known gear
+  as separate ordered sequences terminated by `FINISHED_CODE`, not internal
+  Rust indices (`save.c:716-742`; `load.c:1140-1205`). Inventory count and
+  ordering follow the C rather than `Vec::retain` or hash ordering.
+- Each store owns separate real `stock` and known `stock_k` lists. Moving an
+  object between floor, gear, monster and store containers is an explicit
+  transfer that removes it from the old container and inserts it in the C's
+  order; no object has two owners and no index silently crosses index spaces.
+- Real and known objects are **separately owned** records linked by typed IDs.
+  On a level, the real chunk table and the player's known-chunk table align by
+  `oidx`, and `real.known` names the known entry (`cave.c:504-537`;
+  `obj-knowledge.c:862-955`). `known` is not `Box<Object>` ownership: a known
+  twin can keep an imagined real orphan alive, and the C frees real and known
+  lists separately (`obj-pile.c:294-355`). Creation, sensing, deletion and
+  loading preserve those lifetimes and list links.
+- `object_copy`/`object_split` define copying; a derived Rust `Clone` must not
+  invent deep or shallow graph semantics (`obj-pile.c:713-735,779-821`).
 - Monster groups, group roles, targets and heatmaps use indices into their
-  owning chunk. Group compaction/copying retains the C's index reassignment.
+  owning chunk. Group compaction/copying retains the C's index reassignment;
+  loading reconstructs group membership in the C's saved-index order
+  (`mon-group.c:267-317`; `load.c:1448-1486`).
 
 `Vec<Option<T>>` is an ownership device, not permission to renumber compactly.
-Any slot reuse or compaction is ported from the C and covered by its vector,
-save or level check.
+Every slot reuse, growth and compaction is ported from the C and covered by its
+vector, save or level check.
 
 ## 6. Interface seams
 
@@ -192,15 +216,32 @@ trait: string, quantity, yes/no and command prompts; repeat/aim directions and
 points; spell-from-book and spell selection; item, curse and effect selection;
 debug confirmation; panel geometry/visibility; map visibility; ability display;
 and break checking. The trait preserves prompt text, mode bits, output values,
-boolean/int sentinels and the C's no-hook fallback (`game-input.c:59-99`,
-`168-177`, `199-209`). A null/headless policy supplies those fallbacks where no
-scripted answer exists.
+boolean/int sentinels and every no-hook fallback: false for the ordinary
+boolean prompts, zero for quantity, `-1` for both spell prompts, `-2` for an
+effect when random is allowed and `-1` otherwise, true for `panel_contains`
+and `map_is_visible`, no-op for void functions, and false for `check_break`
+(`game-input.c:59-163,168-247,263-276,300-367`). `confirm_debug` retains its
+messages, `EVENT_MESSAGE_FLUSH` and nested `get_check`, rather than becoming a
+plain default-false method (`game-input.c:281-295`). A null/headless policy
+supplies the fallbacks where no scripted answer exists.
 
 For items and spells, the engine evaluates the C filter in the C's iteration
-order and builds an ordered `ItemQuery`/`SpellQuery`. It passes eligible
-handles and the display data required by the prompt to `Ui`. The frontend may
-render, reject or choose, but cannot apply the filter itself or mutate the
-arena. The returned index is validated and applied after the call.
+order and builds an ordered `ItemQuery`/`SpellQuery`. This is a Rust seam
+choice, not a claim about current C ownership: `textui_get_item` currently
+scans using the forwarded predicate (`ui-object.c:1322-1456`). The query keeps
+inventory, equipment, quiver and floor candidates as separate ordered sets so
+labels, bounds, location switching and quiver tags survive; `scan_items`
+supplies the reusable game-side order (`obj-pile.c:1295-1327,1376-1420`).
+
+`Ui` receives eligible handles and display data. It may render, reject or
+choose, but cannot apply the filter itself or mutate an arena. The returned
+index is validated and applied after the call. No-item messages and updates to
+`player->upkeep->command_wrk` are performed by the game-side wrapper at the C's
+points around the call; redraws, screen save/restore and menu state remain
+frontend state (`ui-object.c:1458-1595`). Nested inscription checks use another
+prompt with the same immutable view. A spell result retains both spell status
+and the selected-book output, since C can set the book even when spell
+selection fails (`ui-spell.c:379-400`).
 
 The headless frontend implements `Ui` from the case script and declared policy;
 GCU and SDL2 implement it with their screens. Screen functions behind a prompt
@@ -222,9 +263,12 @@ state/data/terminal reads; it is not a mutable back door into `Game`.
 
 `Log` replaces `plog_aux`; without an installed frontend logger, the adapter
 writes the C's `argv0: text` form to stderr. `quit_aux` becomes the frontend's
-exit hook, called before the outcome is returned. A clean quit and a fatal quit
-are distinct outcomes. Panics are reserved for Rust bugs and violated internal
-invariants, never used in place of a C return, parse failure or `quit`.
+exit hook, called before the outcome is returned. The adapter exists before
+`Game`, and one layer has exactly-once responsibility for the ordered cleanup
+that `main.c:100-144,570-587` installs; Rust drops must not run it a second
+time. A clean quit and a fatal quit are distinct outcomes. Panics are reserved
+for Rust bugs and violated internal invariants, never used in place of a C
+return, parse failure or `quit`.
 
 ## 7. Savefiles and errors
 
@@ -236,22 +280,30 @@ retain the C's byte/termination rules. Version checks, block order, checksums
 and the panic-save naming flow remain where the C puts them.
 
 A load builds a fresh `Game`/`GameState`; it never overlays process globals.
-A save borrows one state without mutating its RNG or queues. C and Rust saves
-must load in both directions and continue identically; byte identity remains
-the M9 target under GOALS D10.
+Reader compatibility sizes and flags are session fields of `SaveReader`, not
+new globals (`load.c:54-94`). Block callbacks name their state arguments
+explicitly. Saving is **not** read-only: `wr_dungeon` compacts monsters between
+blocks (`save.c:960-978`), so its callback receives controlled mutable access
+rather than a blanket `&Game`. C and Rust saves must load in both directions
+and continue identically; byte identity remains the M9 target under GOALS D10.
 
 Errors are typed at boundaries:
 
 - data loading returns `Result<T, DataError>` with the upstream parser error,
   file and line;
-- save/load returns `Result<T, SaveError>` with I/O, format/version and checksum
-  distinctions needed by the caller;
+- save/load returns `Result<T, SaveError>` for I/O and format/version failures,
+  while preserving the C's distinction between recoverable rejection and fatal
+  buffer exhaustion (`savefile.c:208-216,475-585`);
 - the top-level loop returns a clean exit or `Fatal` carrying the exact text to
   log;
 - allocation/capacity failures follow the C's failure path where it has one;
 - an existing C `false`, `0` or `-1` answer is not converted into an exception
   merely because Rust can represent `Result`.
 
+A reader does not add checksum or exact-consumption rejection the C lacks:
+`buffer_check` is maintained as in `sf_get`/`sf_put`, but block dispatch retains
+the C's checks (`savefile.c:88-98,191-216,475-501`). Nor may an early Rust `?`
+skip postprocessing the C performs after a failed load (`savefile.c:632-679`).
 Formatting an error must not reword an in-game message. Error payloads may add
 diagnostic context around the preserved text.
 
@@ -319,13 +371,17 @@ not gameplay globals. Startup reproduces the directory derivation in
 private and data paths. A replay case supplies paths explicitly; a test never
 depends on the developer's home directory.
 
-The engine's default feature set is empty. Its features are:
+The engine's default feature set is empty. `rng-trace` is its debug observation
+feature: it adds no draw, message or timing input. `headless` selects the
+scripted support of the headless frontend crate/binary (the role of `USE_TEST`),
+not a second ruleset in the engine. Statistics and spoiler drivers are likewise
+separate binaries (`USE_STATS`/`USE_SPOIL`), not global game-state switches.
 
-| Feature | Replaces / controls | Constraint |
-| --- | --- | --- |
-| `headless` | the `USE_TEST`-style scripted/headless support needed by tests and the headless binary | no gameplay change; run outputs remain deterministic |
-| `rng-trace` | debug observation of every RNG draw | observation only; no extra draw, message or timing input |
-| `wizard` | the wizard/debug command build selection | availability only; enabling it does not silently alter an ordinary game |
+There is **no `wizard` Cargo feature**. The pin has no `ALLOW_WIZARD` macro:
+wizard mode is runtime state, entered with confirmation and `NOSCORE_WIZARD`
+(`cmd-misc.c:34-67`), and `-w` sets `arg_wizard` (`main.c:403-405`). Compiling
+those commands out, or making a feature change their availability, would be a
+new packaging policy rather than a translation of `config.h`.
 
 Each frontend crate selects its own host backend (`gcu`, SDL2 and its sound
 support). Platform macros for frontends that GOALS D11 excludes are not
