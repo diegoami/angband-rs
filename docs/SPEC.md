@@ -73,7 +73,7 @@ and Rust check (`parity check <level>`):
 | --- | --- | --- | --- |
 | **vector** | a function's outputs on fixed inputs (`parity/reference/<domain>/*.json`) | agree on every case | every port task |
 | **data** | every static table, dumped twice: after `store_init`, the last initialisation module that reads a data file, and after `init_angband` completes; the options; the graphics modes | produce the same dump | M3 (the first dump, for its 39 files), M5 and M6 (the second) |
-| **cave** | every predicate of constructed chunks, the light, the view, the map, the paths | agree on every grid and step | M4 |
+| **cave** | every predicate of constructed chunks (T4.1's carry no object, no monster and no feeling mark), the light, the view, the map | agree on every grid and step | M4; the paths (`vec-path`, recorded with the cave vectors, checked by P6.12) from M6 |
 | **levels** | every level of the matrix (the town; depths 1 to 10, 20, 50 and 100; 20 seeds), grid by grid with its objects, monsters and traps | generate the same levels | M7 |
 | **transcript** | the observation line at every command boundary of every reference game (§4) | replay every game key for key, with its option set, to identical lines | M9, G1 |
 | **saves** | a save at each scenario's checkpoints | load it and continue identically; write saves the oracle loads | M9, G1 |

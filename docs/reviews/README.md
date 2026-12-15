@@ -6,6 +6,9 @@
   architecture and the plan, and the re-estimate of what remains.
 - `M<n>-REVIEW-<reviewer>.md`: a review posted on the review PR, copied here
   once posted, so it travels with the code; the PR's comment stays the record.
+- `M<n>-THIRDPASS-<reviewer>.md`: a reviewer's answer, in chat, to whether
+  another pass is worth its cost. It is not a delivered review (RULES 6); it
+  is kept because its findings were acted on, and the record below says how.
 - The review prompt itself is posted on the PR as a comment, from
   [../templates/review-prompt.md](../templates/review-prompt.md); a session
   never posts a review before the owner has named the reviewer (RULES 6).
@@ -13,7 +16,7 @@
 
 | Milestone | Report | Review | Accepted |
 | --- | --- | --- | --- |
-| M0. Foundation | the PR #1 body and `handover/2026-12-14-T0-foundation.md` | [MiniMax-M4, 2026-12-14](M0-REVIEW-MiniMax-M4.md), on `aec04cd`: 23 findings, processed 2026-12-15 ([the record](#m0-the-findings-and-what-was-done)); [MiniMax-M4 again, 2026-12-15](M0-REREVIEW-MiniMax-M4.md), on `0232b58`: 16 findings, 14 of the 23 closed, 9 partly; processed the same day ([the record](#m0-the-re-review)) | pending |
+| M0. Foundation | the PR #1 body and `handover/2026-12-14-T0-foundation.md` | [MiniMax-M4, 2026-12-14](M0-REVIEW-MiniMax-M4.md), on `aec04cd`: 23 findings, processed 2026-12-15 ([the record](#m0-the-findings-and-what-was-done)); [MiniMax-M4 again, 2026-12-15](M0-REREVIEW-MiniMax-M4.md), on `0232b58`: 16 findings, 14 of the 23 closed, 9 partly; processed the same day ([the record](#m0-the-re-review)); then [its verdict on a third review, 2026-12-15](M0-THIRDPASS-MiniMax-M4.md), given in chat on `2f972b2` (not a delivered review, RULES 6): merge, with four defects in the tool, all fixed ([the record](#m0-the-third-pass)) | merged 2026-12-15 on the owner's word; `reviewed` and the tag `m0` start at that merge |
 
 ## M0: the findings and what was done
 
@@ -66,8 +69,8 @@ more; every one held and was processed the same day.
 | R2. M7's exit reached five more functions | T7.8 claims `level_by_depth`, `target_set_monster`, `target_get_monster` and three functions of the command queue; P5.13 takes the chest functions M5's object maker reaches; P5.11 takes `effect_lookup`; the functions only the `birth_levels_persist` branch reaches are declared stubs. `path --milestone M7`: 746 reached, none unclaimed |
 | R3. M4's exit reached `trap.c` and `obj-knowledge.c` | T4.4 claims the six functions of `trap.c` the walk reaches; T4.1's chunks carry no objects, no monsters and no feeling mark, and set their traps directly. **The path finder left M4 for M6** (P6.12): `find_path` weighs rubble by the character's best digger, the gear and a local `calc_bonuses`. `path --milestone M4`: 190 reached, none unclaimed |
 | R4. The first data dump's point did not exist | The point is after `store_init`, the last module that reads a data file; T1.7, T3.4, T3.11 and PLAN say so, and T3.11 lists the modules the Rust runs in the C's order and those it skips |
-| R5. `scope` left six things the rules ask for failing | `scope` accepts a new backlog file nobody claims, the exit task's bookkeeping (`backlog/`, `PLAN.md`, `docs/reviews/`), the three registries, the generator for M1's stub reviews, and the crate's pin in the source refresh tasks (which now own `angband/src/lib.rs`) |
-| R6. `cnames` checked less than its row said | `check --engine-root` requires every `file:function` claim's function to be defined in that file; `cnames` reads `file.c:function` and `file.c` citations, checks the functions of headers declared nowhere, and holds a port task to what is claimed by its own milestone |
+| R5. `scope` left six things the rules ask for failing | `scope` accepts a new backlog file nobody claims, the exit task's bookkeeping (`backlog/`, `PLAN.md`, `docs/reviews/`), the three registries, the generator for M1's stub reviews, and the crate's pin in the source refresh tasks (which now own `angband/src/lib.rs`). *The third pass showed the first of these dead (RR1): it is now judged against the PR's base* |
+| R6. `cnames` checked less than its row said | `check --engine-root` requires every `file:function` claim's function to be defined in that file; `cnames` reads `file.c:function` and `file.c` citations, checks the functions of headers declared nowhere, and holds a port task to what is claimed by its own milestone. *The third pass showed the header clause undoing the last of these for every non-static function (RR2): it now holds for a signature-stub task's own headers only* |
 | R7. `save()` corrupted a `modules:` entry with a comma | Lists split on commas outside quotes; `check` round-trips every file through `save()`; the four files were regenerated |
 | R8. The module map listed the stub tasks, paired files at random; `coverage --through M1` counted stubs as ports | The stub tasks are left out of the map and their `.c` claims out of coverage; the fallback refuses an item with several modules and several C files (it asks for `modules:` pairs, which the M1 and M3 tasks now have) |
 | R9. `check` compared `owns` but not `ports` | `check` refuses two live items of one milestone claiming the same C file whole unless one needs the other; `init.c` and `obj-init.c` are claimed by function in M3; RULES 28 says what two tasks reaching one later file do (one task owning the module file, which both need: P5.13) |
@@ -83,3 +86,53 @@ The tool gained `path` (the path rule as a check), with each milestone's
 entry points and declared skips; the count of items is now 71 tasks and 72
 packages (P5.13 and P6.12 added, T4.5 become P6.12: #144, #145 filed, #61
 closed).
+
+## M0: the third pass
+
+The owner asked the reviewer whether a third review was worth its cost.
+MiniMax-M4 answered in its session, in chat, on `2f972b2` ([the
+text](M0-THIRDPASS-MiniMax-M4.md)): **"My call: no third review. Merge."**,
+on the strength of its own call-graph trace of that head, with four defects
+in the guards the re-review had added. By RULES 6 a finding returned only in
+chat is not a delivered review: the re-review stays the review of record, and
+this is the reviewer's advice, which the owner acted on (*merge if OK, with
+follow-ups if necessary*). Each defect was reproduced with the tool as it
+stood at `2f972b2` before it was fixed.
+
+| Finding | Reproduced | What was done |
+| --- | --- | --- |
+| RR1. `scope`'s allowance for a new backlog file was dead: `known_files` was read from the head, so a committed file was always "known"; T2.1 adding a signature-fix task still exited 1 | Yes: a new task file committed on top of T2.1's own change, "changes paths outside what it owns" | The allowance tests the PR's base (`git cat-file -e <base>:<path>`). The control, an existing task file, is still refused. RULES 22 and backlog/README.md say so |
+| RR2. `cnames`' header clause had become unconditional: any non-static function of a later milestone passed as claimed in time, a regression from `0232b58` | Yes: the tool at `2f972b2` passes a port task that cites `make_object` with no excuse. Three real citations passed that way (T4.4's `handle_stuff`, P5.6's `calc_inventory`, P6.12's `move_player`) | The clause holds for a signature-stub task's own headers only. The three citations do say who ports the function, as an apposition (`` `…`, M6's ``, `` `…` (P6.9, …) ``): those two forms after a citation are excuses, on that line |
+| RR3. `path --milestone M3` did not resolve `run_parser(pl[i].parser)` in `init_arrays`: the 36 parsers of `pl[]` were outside the check, so the R1 handlers were right but unguarded | Yes: M3 reached 152 functions where the reviewer's own trace reached 774 | The graph follows a list of file parsers (a `struct file_parser *` member closed as `} name[] = {…}`) from any `run_parser(list[i].member)`. M3 reaches 771 and names nothing unclaimed. The two UI parsers are a declared skip for all of their functions, as they were for their `init` |
+| RR4. One excuse phrase anywhere in a body excused every name in it | Yes: an excuse on another line excused a citation it did not mention | An excuse holds for the names cited on its own line, and "defined nowhere" likewise. No body changed: every excuse already sat on the line of its names |
+
+Found on the way, while reproducing RR3 and RR1:
+
+- **A file parser's name string read as a call.** `chest_trap_parser = {
+  "chest_trap", … }` made `init_arrays` reach `static void chest_trap(struct
+  object *)`. The initializer's strings are stripped first.
+- **Prototypes at the left margin were taken for definitions.** A prototype
+  that runs over several lines (`static void simple_combine_init(int v, int
+  a,`) matched the function pattern and swallowed the next function's body,
+  so that function's calls were the prototype's name's. A line that ends with
+  `;` before any `{` is no definition. The graph gains 22 bodies (27 found,
+  5 false ones dropped: an `extern` declaration, two function-type typedefs
+  and two Windows declarations) and 339 edges; M4 and M7's counts do not move.
+- **A task file written by hand without `pr:` failed `check`** ("pr does not
+  survive save(): '' becomes []": the parser reads an empty value as a list).
+  An omitted or empty `issue:` or `pr:` now reads as empty. `check` also
+  requires the milestone's exit task to need a new task; backlog/README.md
+  says so under *Adding a task during work*.
+
+What the pass asked of the tables: PLAN's M4 exit now carries T4.1's
+constraint (its chunks hold no object, no monster and no feeling mark), and
+SPEC's cave row says where the paths are checked (P6.12, M6). The R5 and R6
+rows above say what the pass found in them.
+
+Checked after the fixes: `check --engine-root`, `cnames` (0), `path` (M3 771,
+M4 190, M7 746; none unclaimed), `coverage` (832 / 1 / 295 / 0), `pins`, the
+index and the module map, `refresh --dry-run` (0 differ), `cargo fmt`,
+`clippy`, `test`.
+
+The follow-up is #146: the owner's word on D1 to D15, the other half of M0's
+exit, D5's parser exception first.
