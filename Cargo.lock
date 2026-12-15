@@ -5,3 +5,14 @@ version = 4
 [[package]]
 name = "angband"
 version = "0.0.0"
+
+[[package]]
+name = "angband-headless"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]
+
+[[package]]
+name = "angband-parity"
+version = "0.0.0"

@@ -1,0 +1,15 @@
+[package]
+name = "angband-headless"
+version = "0.0.0"
+edition = "2021"
+description = "Scripted headless frontend for the Angband parity port"
+license = "GPL-2.0-only"
+repository = "https://github.com/diegoami/angband-rs"
+publish = false
+
+[[bin]]
+name = "angband-headless"
+path = "src/main.rs"
+
+[dependencies]
+angband = { path = "../../angband" }
