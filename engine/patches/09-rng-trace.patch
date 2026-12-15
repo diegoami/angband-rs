@@ -1,0 +1,46 @@
+Guarded by ANGBAND_TRACE and !NDEBUG, off by default.  Apply with patch -p1
+after 08-trace.patch.  Rand_div logs every quick/WELL state advance, including
+rejected division-mapped results, exactly once with the original bound and
+mapped result.  Rand_simple logs its separate non-game RNG advance.  Calls with
+m <= 1 and fixed draws do not advance state and are not logged.  Seeding is
+initialization, not a draw.  No wrapper is logged a second time.  Sites are the
+instrumented operations in z-rand.c; absolute build paths are normalized to
+src/... for reproducible output.
+--- a/src/z-rand.c
++++ b/src/z-rand.c
+@@ -239,6 +239,10 @@
+ 			/* Mutate a 28-bit "random" number */
+ 			r = ((r >> 4) & 0x0FFFFFFF) / n;
+ 
++#if defined(ANGBAND_TRACE) && !defined(NDEBUG)
++			/* This actual advance is logged even if the result is rejected. */
++			angband_trace_rng_draw(m, r, __FILE__, __func__, __LINE__);
++#endif
+ 			/* Done */
+ 			if (r < m) break;
+ 		}
+@@ -251,6 +255,9 @@
+ 			/* Mutate a 28-bit "random" number */
+ 			r = ((r >> 4) & 0x0FFFFFFF) / n;
+ 
++#if defined(ANGBAND_TRACE) && !defined(NDEBUG)
++			angband_trace_rng_draw(m, r, __FILE__, __func__, __LINE__);
++#endif
+ 			/* Done */
+ 			if (r < m) break;
+ 		}
+@@ -636,5 +643,13 @@
+ #else
+ 	seed = LCRNG(seed % m) + ((v << 16) ^ v);
+ #endif
++#if defined(ANGBAND_TRACE) && !defined(NDEBUG)
++	{
++		uint32_t result = seed % m;
++		angband_trace_rng_draw(m, result, __FILE__, __func__, __LINE__);
++		return result;
++	}
++#else
+ 	return (seed % m);
+-}
++#endif
++}
