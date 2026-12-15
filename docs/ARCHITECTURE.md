@@ -1,6 +1,6 @@
 # Architecture decision record, version 1
 
-*Status: proposed for the owner's acceptance in T1.9. The oracle is upstream
+*Status: accepted by the owner for T1.9 on 2026-12-15. The oracle is upstream
 Angband `c14fa18b0c94c29904ce834f243a5d2af1152935`; the behavioral contract is
 [SPEC.md](SPEC.md), and the owner's decisions are in [GOALS.md](GOALS.md). This
 record fixes the state and interface conventions on which M1's types and
@@ -474,8 +474,8 @@ useful reading only after its commit and licence are recorded.
 ## 13. Acceptance and remaining owner input
 
 This record answers all seven architecture questions; none is deferred to a
-stub review. It still requires the owner's explicit acceptance of the record
-before T1.9 merges, and the stub waves do not merge before that acceptance.
+stub review. The owner explicitly accepted the record and authorised T1.9's
+merge on 2026-12-15. The M1 review still judges its consequences.
 
 The separate D5 parser-routing question remains **#146** and is intentionally
 not decided here. It must be answered before T1.27 chooses parser destinations.
