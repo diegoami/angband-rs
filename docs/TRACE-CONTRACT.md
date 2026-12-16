@@ -191,6 +191,19 @@ The saved recipes are necessary, not sufficient. The digests also encode:
   represented deterministically from the actual value, never uninitialised
   memory. Repeat count is therefore covered both in each command and through the
   queue state (`cmd-core.c:239-261`).
+  **Pointer liveness:** a ring slot is live when it is pending in the modulo
+  interval `[cmd_tail, cmd_head)`, is `prev_cmd_idx(cmd_tail)` during an active
+  repeat, or is `last_command_idx` while both `repeat_prev_allowed` and that
+  command's `game_cmds[]` `repeat_allowed` are true. The copied `last_command`
+  is live only when `last_command_idx == -1`, its code is not `CMD_NULL` and it
+  is a permitted, repeatable command. Both conditions matter because
+  `process_command()` sets `repeat_prev_allowed` even for non-repeatable BUY,
+  whose store object can be deleted (`cmd-core.c:329-353`; `store.c:989-1004`).
+  These are the records C can read on a later pop/repeat
+  (`cmd-core.c:276-323,399-420,468-533`). In every other
+  record, string and object arguments are encoded as absent (`NULL`) and are
+  never dereferenced: retired slots deliberately retain stale addresses. No
+  slot, argument type/name, non-pointer value or repeat bookkeeping is omitted.
 - **Messages:** the saved history above and the pending sequence above.
 - **Groups and entities:** real and known object twins, held/mimicked objects,
   monster target/group/role/member links, and store real/known stock, all in C

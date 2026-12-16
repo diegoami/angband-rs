@@ -1,8 +1,10 @@
 """Static and guard-off checks for the trace patch series (T1.2).
 
-The full eight-case replay/determinism/mutation checks are T1.29 (#154), after
-T1.3/T1.4/T1.8 provide the driver, harness and references. No replay is skipped
-from that later task. This module never writes into engine/angband.
+T1.30 adds focused stale-command-pointer and traced 1,000-turn regressions when
+ORACLE_TRACE_BIN names a Debug ANGBAND_TRACE build. The full eight-case
+replay/determinism/mutation checks remain T1.29 (#154), after T1.4/T1.8 provide
+the harness and references. No replay is skipped from that later task. This
+module never writes into engine/angband.
 
 Run: python3 -m unittest discover -s engine/tests -p 'test_trace.py'
 """
@@ -14,6 +16,9 @@ import re
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
+
+import test_frontend as frontend
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "engine"
@@ -280,9 +285,67 @@ class ContractTest(unittest.TestCase):
             "ANGBAND_TRACE 1 <point> <turn> <depth>",
             "ANGBAND_RNG 1 <sequence> <bound> <result>",
             "message_add", "light", "view/seen", "Command queue", "persisted chunks",
+            "Pointer liveness", "[cmd_tail, cmd_head)", "repeat_allowed", "never dereferenced",
             "Target", "real and known", "savefile.c:savers:103-129",
         ):
             self.assertIn(text, CONTRACT)
+
+
+class TraceReplayTest(unittest.TestCase):
+    """Focused T1.30 regressions; T1.29 owns the complete replay matrix."""
+
+    def setUp(self):
+        binary = os.environ.get("ORACLE_TRACE_BIN")
+        if not binary:
+            self.skipTest("set ORACLE_TRACE_BIN to a Debug ANGBAND_TRACE build")
+        with mock.patch.dict(os.environ, {"ORACLE_BIN": binary}):
+            self.driver = frontend.Driver()
+
+    def tearDown(self):
+        self.driver.close()
+
+    def assert_success(self, result, output, reason):
+        self.assertEqual(
+            result.returncode, 0,
+            f"stdout={result.stdout!r}\nstderr={result.stderr!r}",
+        )
+        value = frontend.summary(output)
+        self.assertEqual(value["status"], 0)
+        self.assertEqual(value["stop_reason"], reason)
+        for name in ("keys.log", "messages.log", "state.log", "commands.log", "trace.log"):
+            self.assertTrue((output / name).is_file(), name)
+        self.assertGreater((output / "trace.log").stat().st_size, 0)
+        return value
+
+    def test_unused_slot_never_dereferences_a_stale_item(self):
+        case, _ = self.driver.replay_case(
+            "smoke-borg-rs", "smoke-warrior-1", turns=1, exact=True
+        )
+        with mock.patch.dict(os.environ, {"ANGBAND_TRACE_TEST_STALE_COMMAND": "1"}):
+            result, output = self.driver.run(case=case, timeout=120)
+        self.assert_success(result, output, "turns")
+        # The marker proves the opt-in hook really copied an unused slot and
+        # passed its deliberately invalid pointer through the non-live encoder.
+        self.assertIn(b"ANGBAND_TRACE_TEST_STALE_COMMAND slot=", result.stderr)
+
+    def test_traced_1000_turn_walk_matches_keys_state_and_summary(self):
+        case, _ = self.driver.replay_case(
+            "smoke-borg-rs", "smoke-warrior-1", turns=1000, exact=True
+        )
+        result, output = self.driver.run(case=case, timeout=120)
+        value = self.assert_success(result, output, "turns")
+        self.assertEqual(value["game_turns"], 1000)
+        self.assertEqual(value["keys"], 408)
+        expected_keys = frontend.read_reference(
+            "smoke-borg-rs", "smoke-warrior-1", "keys.log.xz"
+        ).splitlines(keepends=True)
+        expected_state = frontend.read_reference(
+            "smoke-borg-rs", "smoke-warrior-1", "state.log.xz"
+        ).splitlines(keepends=True)
+        self.assertEqual((output / "keys.log").read_bytes(), b"".join(expected_keys[:408]))
+        self.assertEqual((output / "state.log").read_bytes(), b"".join(expected_state[:408]))
+        for line in (output / "trace.log").read_text().splitlines():
+            self.assertTrue(line.startswith("ANGBAND_TRACE 1 "), line)
 
 
 if __name__ == "__main__":

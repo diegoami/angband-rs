@@ -6,7 +6,9 @@ Requires a built binary and the pinned borg-reborn-rs references:
   python3 -m unittest discover -s engine/tests -p 'test_frontend.py'
 
 No case is skipped. Every timeout, nonzero run, malformed output or missing file
-is a failure. Tests never write into the upstream engine tree.
+is a failure. ORACLE_TEST_TIMEOUT may replace the per-run timeout in seconds for
+slower instrumented builds; it changes no case or comparison. Tests never write
+into the upstream engine tree.
 """
 
 import hashlib
@@ -55,6 +57,7 @@ class Driver:
         self.tmp.cleanup()
 
     def run(self, *, case=None, script=None, extra=(), timeout=30):
+        timeout = int(os.environ.get("ORACLE_TEST_TIMEOUT", timeout))
         self.sequence += 1
         parent = self.root / f"run-{self.sequence}"
         parent.mkdir()
