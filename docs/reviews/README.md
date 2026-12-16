@@ -16,6 +16,7 @@
 
 | Milestone | Report | Review | Accepted |
 | --- | --- | --- | --- |
+| M1. The frame and the yardstick | [M1 report](M1-report.md): complete gate, all 37 tasks, limitations and re-estimate | Pinned `main` → `reviewed` PR; the owner names the reviewer and the prompt is posted there | Pending |
 | M0. Foundation | the PR #1 body and `handover/2026-12-14-T0-foundation.md` | [MiniMax-M4, 2026-12-14](M0-REVIEW-MiniMax-M4.md), on `aec04cd`: 23 findings, processed 2026-12-15 ([the record](#m0-the-findings-and-what-was-done)); [MiniMax-M4 again, 2026-12-15](M0-REREVIEW-MiniMax-M4.md), on `0232b58`: 16 findings, 14 of the 23 closed, 9 partly; processed the same day ([the record](#m0-the-re-review)); then [its verdict on a third review, 2026-12-15](M0-THIRDPASS-MiniMax-M4.md), given in chat on `2f972b2` (not a delivered review, RULES 6): merge, with four defects in the tool, all fixed ([the record](#m0-the-third-pass)) | merged 2026-12-15 on the owner's word; `reviewed` and the tag `m0` start at that merge |
 
 ## M0: the findings and what was done

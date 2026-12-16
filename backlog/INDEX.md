@@ -12,45 +12,45 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T1.1 | task | 0 | oracle | 1d | — | open | [#2](https://github.com/diegoami/angband-rs/issues/2) The oracle tree |
-| T1.9 | task | 0 | types | 2d | — | open | [#3](https://github.com/diegoami/angband-rs/issues/3) The architecture decision record |
-| T1.13 | task | 1 | process | 1d | T1.9 | open | [#5](https://github.com/diegoami/angband-rs/issues/5) The workspace skeleton |
-| T1.5 | task | 1 | ci | 1d | T1.1 | open | [#7](https://github.com/diegoami/angband-rs/issues/7) The CI container and the one toolchain |
-| T1.24 | task | 2 | process | 1d | T1.1, T1.13 | open | [#9](https://github.com/diegoami/angband-rs/issues/9) The coverage check and the parity map |
-| T1.28 | task | 2 | process | 1d | T1.13 | open | [#150](https://github.com/diegoami/angband-rs/issues/150) Wire the list, core-type and event module roots |
-| T1.10 | task | 3 | types | 2d | T1.9, T1.28 | open | [#4](https://github.com/diegoami/angband-rs/issues/4) The lists and the core types |
-| T1.2 | task | 3 | oracle | 2d | T1.1, T1.28 | open | [#6](https://github.com/diegoami/angband-rs/issues/6) The patch series and the trace contract |
-| T1.11 | task | 4 | types | 2d | T1.10 | open | [#8](https://github.com/diegoami/angband-rs/issues/8) The object and monster types |
-| T1.3 | task | 4 | oracle | 3d | T1.2 | open | [#10](https://github.com/diegoami/angband-rs/issues/10) The oracle's headless driver |
-| T1.12 | task | 5 | types | 1d | T1.11 | open | [#11](https://github.com/diegoami/angband-rs/issues/11) The player types |
-| T1.30 | task | 5 | oracle | 1d | T1.3 | open | [#157](https://github.com/diegoami/angband-rs/issues/157) Trace command-ring stale-pointer fix |
-| T1.31 | task | 5 | process | 1d | T1.2, T1.3, T1.24, T1.28 | open | [#149](https://github.com/diegoami/angband-rs/issues/149) Scope filenames containing whitespace |
-| T1.4 | task | 5 | oracle | 2d | T1.3 | open | [#12](https://github.com/diegoami/angband-rs/issues/12) The harness |
-| T1.6 | task | 5 | parity | 2d | T1.3 | open | [#13](https://github.com/diegoami/angband-rs/issues/13) The Z-layer vectors from the oracle |
-| T1.22 | task | 6 | parity | 2d | T1.6, T1.10, T1.13 | open | [#15](https://github.com/diegoami/angband-rs/issues/15) The parity crate |
-| T1.7 | task | 6 | parity | 1d | T1.3, T1.6, T1.30 | open | [#14](https://github.com/diegoami/angband-rs/issues/14) The data dump from the oracle |
-| T1.8 | task | 6 | oracle | 3d | T1.4, T1.5 | open | [#19](https://github.com/diegoami/angband-rs/issues/19) The reference suites |
-| T1.32 | task | 7 | oracle | 1d | T1.1, T1.6, T1.7, T1.31 | open | [#171](https://github.com/diegoami/angband-rs/issues/171) Build upstream tests without the C Borg |
-| T1.23 | task | 8 | ci | 1d | T1.4, T1.5, T1.13, T1.31, T1.32 | open | [#16](https://github.com/diegoami/angband-rs/issues/16) The CI workflow |
-| T1.33 | task | 8 | types | 1d | T1.10, T1.31, T1.32 | open | [#175](https://github.com/diegoami/angband-rs/issues/175) Add the projection type frame for test data |
-| T1.25 | task | 9 | parity | 2d | T1.12, T1.13, T1.33 | open | [#17](https://github.com/diegoami/angband-rs/issues/17) The test support: the unit-test framework and the test data |
-| T1.34 | task | 9 | oracle | 1d | T1.4, T1.8, T1.33 | open | [#168](https://github.com/diegoami/angband-rs/issues/168) Separate RNG and message fields in trace diffs |
-| T1.27 | task | 10 | process | 3d | T1.12, T1.13, T1.34 | open | [#18](https://github.com/diegoami/angband-rs/issues/18) The signature generator |
-| T1.29 | task | 10 | oracle | 1d | T1.2, T1.4, T1.8, T1.30, T1.34 | open | [#154](https://github.com/diegoami/angband-rs/issues/154) Trace replay and mutation checks |
-| T1.14 | task | 11 | data | 1d | T1.10, T1.13, T1.27 | open | [#20](https://github.com/diegoami/angband-rs/issues/20) Signature stubs: the data layer |
-| T1.15 | task | 11 | world | 1d | T1.10, T1.13, T1.27 | open | [#21](https://github.com/diegoami/angband-rs/issues/21) Signature stubs: the cave and the generators |
-| T1.16 | task | 11 | object | 1d | T1.11, T1.13, T1.27 | open | [#22](https://github.com/diegoami/angband-rs/issues/22) Signature stubs: objects |
-| T1.17 | task | 11 | monster | 1d | T1.11, T1.13, T1.27 | open | [#23](https://github.com/diegoami/angband-rs/issues/23) Signature stubs: monsters |
-| T1.18 | task | 11 | player | 1d | T1.12, T1.13, T1.27 | open | [#24](https://github.com/diegoami/angband-rs/issues/24) Signature stubs: the player |
-| T1.36 | task | 11 | frontend | 1d | T1.13, T1.27, T1.28 | open | [#181](https://github.com/diegoami/angband-rs/issues/181) Signature stubs: frontend and sound interfaces |
-| T1.19 | task | 12 | rules | 1d | T1.10, T1.13, T1.17, T1.27 | open | [#25](https://github.com/diegoami/angband-rs/issues/25) Signature stubs: the rules |
-| T1.20 | task | 12 | game | 1d | T1.10, T1.13, T1.14, T1.27 | open | [#26](https://github.com/diegoami/angband-rs/issues/26) Signature stubs: the game |
-| T1.21 | task | 13 | ui | 1d | T1.13, T1.20, T1.27 | open | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
-| T1.35 | task | 13 | base | 1d | T1.13, T1.19, T1.27 | open | [#180](https://github.com/diegoami/angband-rs/issues/180) Signature stubs: the base layer |
-| T1.37 | task | 14 | types | 1d | T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.35, T1.36 | open | [#185](https://github.com/diegoami/angband-rs/issues/185) Apply reviewed generator corrections |
-| T1.26 | task | 15 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36, T1.37 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
+| T1.1 | task | 0 | oracle | 1d | — | merged | [#2](https://github.com/diegoami/angband-rs/issues/2) The oracle tree |
+| T1.9 | task | 0 | types | 2d | — | merged | [#3](https://github.com/diegoami/angband-rs/issues/3) The architecture decision record |
+| T1.13 | task | 1 | process | 1d | T1.9 | merged | [#5](https://github.com/diegoami/angband-rs/issues/5) The workspace skeleton |
+| T1.5 | task | 1 | ci | 1d | T1.1 | merged | [#7](https://github.com/diegoami/angband-rs/issues/7) The CI container and the one toolchain |
+| T1.24 | task | 2 | process | 1d | T1.1, T1.13 | merged | [#9](https://github.com/diegoami/angband-rs/issues/9) The coverage check and the parity map |
+| T1.28 | task | 2 | process | 1d | T1.13 | merged | [#150](https://github.com/diegoami/angband-rs/issues/150) Wire the list, core-type and event module roots |
+| T1.10 | task | 3 | types | 2d | T1.9, T1.28 | merged | [#4](https://github.com/diegoami/angband-rs/issues/4) The lists and the core types |
+| T1.2 | task | 3 | oracle | 2d | T1.1, T1.28 | merged | [#6](https://github.com/diegoami/angband-rs/issues/6) The patch series and the trace contract |
+| T1.11 | task | 4 | types | 2d | T1.10 | merged | [#8](https://github.com/diegoami/angband-rs/issues/8) The object and monster types |
+| T1.3 | task | 4 | oracle | 3d | T1.2 | merged | [#10](https://github.com/diegoami/angband-rs/issues/10) The oracle's headless driver |
+| T1.12 | task | 5 | types | 1d | T1.11 | merged | [#11](https://github.com/diegoami/angband-rs/issues/11) The player types |
+| T1.30 | task | 5 | oracle | 1d | T1.3 | merged | [#157](https://github.com/diegoami/angband-rs/issues/157) Trace command-ring stale-pointer fix |
+| T1.31 | task | 5 | process | 1d | T1.2, T1.3, T1.24, T1.28 | merged | [#149](https://github.com/diegoami/angband-rs/issues/149) Scope filenames containing whitespace |
+| T1.4 | task | 5 | oracle | 2d | T1.3 | merged | [#12](https://github.com/diegoami/angband-rs/issues/12) The harness |
+| T1.6 | task | 5 | parity | 2d | T1.3 | merged | [#13](https://github.com/diegoami/angband-rs/issues/13) The Z-layer vectors from the oracle |
+| T1.22 | task | 6 | parity | 2d | T1.6, T1.10, T1.13 | merged | [#15](https://github.com/diegoami/angband-rs/issues/15) The parity crate |
+| T1.7 | task | 6 | parity | 1d | T1.3, T1.6, T1.30 | merged | [#14](https://github.com/diegoami/angband-rs/issues/14) The data dump from the oracle |
+| T1.8 | task | 6 | oracle | 3d | T1.4, T1.5 | merged | [#19](https://github.com/diegoami/angband-rs/issues/19) The reference suites |
+| T1.32 | task | 7 | oracle | 1d | T1.1, T1.6, T1.7, T1.31 | merged | [#171](https://github.com/diegoami/angband-rs/issues/171) Build upstream tests without the C Borg |
+| T1.23 | task | 8 | ci | 1d | T1.4, T1.5, T1.13, T1.31, T1.32 | merged | [#16](https://github.com/diegoami/angband-rs/issues/16) The CI workflow |
+| T1.33 | task | 8 | types | 1d | T1.10, T1.31, T1.32 | merged | [#175](https://github.com/diegoami/angband-rs/issues/175) Add the projection type frame for test data |
+| T1.25 | task | 9 | parity | 2d | T1.12, T1.13, T1.33 | merged | [#17](https://github.com/diegoami/angband-rs/issues/17) The test support: the unit-test framework and the test data |
+| T1.34 | task | 9 | oracle | 1d | T1.4, T1.8, T1.33 | merged | [#168](https://github.com/diegoami/angband-rs/issues/168) Separate RNG and message fields in trace diffs |
+| T1.27 | task | 10 | process | 3d | T1.12, T1.13, T1.34 | merged | [#18](https://github.com/diegoami/angband-rs/issues/18) The signature generator |
+| T1.29 | task | 10 | oracle | 1d | T1.2, T1.4, T1.8, T1.30, T1.34 | merged | [#154](https://github.com/diegoami/angband-rs/issues/154) Trace replay and mutation checks |
+| T1.14 | task | 11 | data | 1d | T1.10, T1.13, T1.27 | merged | [#20](https://github.com/diegoami/angband-rs/issues/20) Signature stubs: the data layer |
+| T1.15 | task | 11 | world | 1d | T1.10, T1.13, T1.27 | merged | [#21](https://github.com/diegoami/angband-rs/issues/21) Signature stubs: the cave and the generators |
+| T1.16 | task | 11 | object | 1d | T1.11, T1.13, T1.27 | merged | [#22](https://github.com/diegoami/angband-rs/issues/22) Signature stubs: objects |
+| T1.17 | task | 11 | monster | 1d | T1.11, T1.13, T1.27 | merged | [#23](https://github.com/diegoami/angband-rs/issues/23) Signature stubs: monsters |
+| T1.18 | task | 11 | player | 1d | T1.12, T1.13, T1.27 | merged | [#24](https://github.com/diegoami/angband-rs/issues/24) Signature stubs: the player |
+| T1.36 | task | 11 | frontend | 1d | T1.13, T1.27, T1.28 | merged | [#181](https://github.com/diegoami/angband-rs/issues/181) Signature stubs: frontend and sound interfaces |
+| T1.19 | task | 12 | rules | 1d | T1.10, T1.13, T1.17, T1.27 | merged | [#25](https://github.com/diegoami/angband-rs/issues/25) Signature stubs: the rules |
+| T1.20 | task | 12 | game | 1d | T1.10, T1.13, T1.14, T1.27 | merged | [#26](https://github.com/diegoami/angband-rs/issues/26) Signature stubs: the game |
+| T1.21 | task | 13 | ui | 1d | T1.13, T1.20, T1.27 | merged | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
+| T1.35 | task | 13 | base | 1d | T1.13, T1.19, T1.27 | merged | [#180](https://github.com/diegoami/angband-rs/issues/180) Signature stubs: the base layer |
+| T1.37 | task | 14 | types | 1d | T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.35, T1.36 | merged | [#185](https://github.com/diegoami/angband-rs/issues/185) Apply reviewed generator corrections |
+| T1.26 | task | 15 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36, T1.37 | in progress | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
 
-Open: 37 items, about 51 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M2. The base and the buses
 
@@ -252,4 +252,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 408 lane-days.
+All open work: about 358 lane-days.
