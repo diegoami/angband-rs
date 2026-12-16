@@ -8,6 +8,7 @@ pub mod cmd;
 pub mod event;
 pub mod misc;
 pub mod option;
+pub mod projection;
 pub mod savefile;
 pub mod score;
 pub mod store;
