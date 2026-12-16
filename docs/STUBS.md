@@ -96,7 +96,10 @@ This is why `data/lore.rs` and `data/room_template.rs` are explicit backlog path
 - Injected state precedes C arguments in ARCHITECTURE §4 order. A member name
   after `->` or `.` is not a same-named global. Direct global accesses seed
   requirements, and C call graph propagation carries requirements
-  needed by nested calls. Existing C `player *`/`chunk *` parameters remain in
+  needed by nested calls. A named `file_parser` passed to `run_parser` or
+  `cleanup_parser` also links that entry's functions and registered parse hooks;
+  no global union of unrelated parsers is made. Existing C `player *`/`chunk *`
+  parameters remain in
   place and satisfy transitive needs; a direct, non-shadowed global access is not
   inferred away.
 - `Paths`, `GameData`, `Player`, and `Chunk` are mutable only when required.

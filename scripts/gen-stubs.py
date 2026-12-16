@@ -1026,7 +1026,52 @@ def direct_state_requirements(function, globals_by_file, external_globals):
     return found
 
 
-def build_state_requirements(all_definitions, globals_by_file, external_globals):
+def parser_entry_functions(all_definitions, source_texts):
+    """Named file_parser variables -> the functions their drivers can invoke."""
+    by_name = defaultdict(list)
+    for function in all_definitions:
+        by_name[function.name].append(function)
+    entries = {}
+    for path, source in source_texts.items():
+        masked = lex_c(source, path)
+        for match in re.finditer(r"\bstruct\s+file_parser\s+(\w+)\s*=\s*\{", masked):
+            opening = masked.find("{", match.start())
+            closing = matching(masked, opening, "{", "}")
+            fields = split_top(source[opening + 1:closing])
+            if len(fields) < 4:
+                continue
+            names = []
+            for field in fields[1:5]:
+                found = re.search(r"[A-Za-z_]\w*", lex_c(field, path))
+                names.append(found.group() if found and found.group() != "NULL" else None)
+
+            def keys_for(name):
+                if not name:
+                    return set()
+                return {f.key for f in by_name.get(name, []) if f.path == path}
+
+            run_keys = set()
+            for name in names[:3]:
+                run_keys.update(keys_for(name))
+            # The init function registers the callbacks invoked by run/parse_file.
+            init_definitions = [f for f in by_name.get(names[0], []) if f.path == path]
+            if init_definitions:
+                body = lex_c(init_definitions[0].body, path)
+                for call in re.finditer(r"\bparser_reg\s*\(", body):
+                    opening_call = body.find("(", call.start())
+                    arguments = split_top(body[opening_call + 1:matching(body, opening_call)])
+                    if len(arguments) >= 3:
+                        found = re.search(r"[A-Za-z_]\w*", arguments[-1])
+                        if found:
+                            run_keys.update(keys_for(found.group()))
+            entries[(path, match.group(1))] = {
+                "run_parser": run_keys,
+                "cleanup_parser": keys_for(names[3] if len(names) > 3 else None),
+            }
+    return entries
+
+
+def build_state_requirements(all_definitions, globals_by_file, external_globals, source_texts):
     """Propagate explicit state through the C call graph to a fixed point."""
     definitions_by_name = defaultdict(list)
     for function in all_definitions:
@@ -1040,6 +1085,7 @@ def build_state_requirements(all_definitions, globals_by_file, external_globals)
         for function in all_definitions
     }
     requirements = {key: dict(value) for key, value in direct.items()}
+    parser_entries = parser_entry_functions(all_definitions, source_texts)
     calls = {}
     for function in all_definitions:
         masked = lex_c(function.body, function.path)
@@ -1058,6 +1104,24 @@ def build_state_requirements(all_definitions, globals_by_file, external_globals)
                     candidates = external
             if len(candidates) == 1:
                 callees.add(candidates[0].key)
+        for driver in ("run_parser", "cleanup_parser"):
+            for call in re.finditer(rf"\b{driver}\s*\(", masked):
+                opening = masked.find("(", call.start())
+                arguments = split_top(masked[opening + 1:matching(masked, opening)])
+                named = re.fullmatch(r"&\s*([A-Za-z_]\w*)", arguments[0].strip()) if arguments else None
+                if not named:
+                    continue
+                variable = named.group(1)
+                entry = parser_entries.get((function.path, variable))
+                if entry is None:
+                    external_entries = [
+                        value for (path, name), value in parser_entries.items()
+                        if name == variable and path != function.path
+                    ]
+                    if len(external_entries) == 1:
+                        entry = external_entries[0]
+                if entry is not None:
+                    callees.update(entry[driver])
         calls[function.key] = callees
     changed = True
     while changed:
@@ -1414,7 +1478,9 @@ def build_inventory(task=None):
         for name, value in values.items():
             if value.external:
                 external_globals.setdefault(name, value)
-    requirements, direct = build_state_requirements(all_definitions, globals_by_file, external_globals)
+    requirements, direct = build_state_requirements(
+        all_definitions, globals_by_file, external_globals, source_texts,
+    )
     # Resolve the complete type inventory before task filtering. T1.27 owns the
     # shared marker file, and later reviews must not need to rewrite it piecemeal.
     for function in selected.values():
@@ -1579,6 +1645,29 @@ extern bool (*real_hook)(const char *prompt);
         "src/test.c", "void clear_curses(void) { curses = NULL; }",
     )[0]
     assert direct_state_requirements(global_function, member_globals, {}) == {"GameData": True}
+    parser_source = r'''
+int parse_store(struct parser *p) { stores = NULL; return 0; }
+int init_parse_store(void) { parser_reg(p, "store str feat", parse_store); return 0; }
+int run_parse_store(void) { return z_info->store_max; }
+int finish_parse_store(void) { return 0; }
+void cleanup_store(void) { }
+struct file_parser store_parser = { "store", init_parse_store, run_parse_store, finish_parse_store, cleanup_store };
+void store_init(void) { run_parser(&store_parser); }
+void unrelated(void) { }
+'''
+    parser_functions = parse_functions("src/store.c", parser_source)
+    external = {
+        "stores": Global("stores", "src/store.c", True, True),
+        "z_info": Global("z_info", "src/store.c", True, True),
+    }
+    propagated, _ = build_state_requirements(
+        parser_functions, {}, external, {"src/store.c": parser_source},
+    )
+    store_init = next(f for f in parser_functions if f.name == "store_init")
+    unrelated = next(f for f in parser_functions if f.name == "unrelated")
+    assert propagated[store_init.key]["GameData"] is False
+    assert propagated[store_init.key]["Stores"] is True
+    assert propagated[unrelated.key] == {}
     first = replace_generated("", ["pub fn one() {\n    todo!()\n}"])
     assert replace_generated(first, ["pub fn one() {\n    todo!()\n}"]) == first
     assert snake("Rand_normal") == "rand_normal"
