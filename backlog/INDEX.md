@@ -47,7 +47,7 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.21 | task | 11 | ui | 1d | T1.13, T1.27 | open | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
 | T1.35 | task | 11 | base | 1d | T1.13, T1.27 | open | [#180](https://github.com/diegoami/angband-rs/issues/180) Signature stubs: the base layer |
 | T1.36 | task | 11 | frontend | 1d | T1.13, T1.27, T1.28 | open | [#181](https://github.com/diegoami/angband-rs/issues/181) Signature stubs: frontend and sound interfaces |
-| T1.37 | task | 12 | types | 1d | T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.35, T1.36 | open | [#185](https://github.com/diegoami/angband-rs/issues/185) Signature fix: distinguish members from globals |
+| T1.37 | task | 12 | types | 1d | T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.35, T1.36 | open | [#185](https://github.com/diegoami/angband-rs/issues/185) Apply reviewed generator corrections |
 | T1.26 | task | 13 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36, T1.37 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
 
 Open: 37 items, about 51 lane-days.

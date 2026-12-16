@@ -1,0 +1,536 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Return a description for the given monster race flag.
+///
+/// Returns an empty string for an out-of-range flag.
+///
+/// \param flag is one of the RF_ flags.
+/// Port of `src/mon-util.c:describe_race_flag:69-77`.
+pub fn describe_race_flag<'a>(flag: i32) -> Option<&'a std::ffi::CStr> {
+    todo!()
+}
+/// Create a mask of monster flags of a specific type.
+///
+/// \param f is the flag array we're filling.  Given the contents of ..., the
+/// result in f is known at compile time:  it only depends on ... and what is
+/// in list-mon-race-flags.h.  So, if used repeatedly, compute the result once
+/// and memorize it for later use.
+/// \param ... is the list of flags we're looking for
+///
+/// N.B. RFT_MAX must be the last item in the ... list
+/// Port of `src/mon-util.c:create_mon_flag_mask:90-110`.
+pub fn create_mon_flag_mask(
+    f: Option<&mut crate::types::misc::Bitflag>,
+    args: &[crate::types::state::VariadicArg],
+) {
+    todo!()
+}
+/// Returns the monster with the given name. If no monster has the exact name
+/// given, returns the first monster with the given name as a (case-insensitive)
+/// substring.
+/// Port of `src/mon-util.c:lookup_monster:122-144`.
+pub fn lookup_monster<'a>(
+    game_data: &'a mut crate::types::state::GameData,
+    name: Option<&'a std::ffi::CStr>,
+) -> Option<&'a mut crate::mon::types::MonsterRace> {
+    todo!()
+}
+/// Return the monster base matching the given name.
+/// Port of `src/mon-util.c:lookup_monster_base:149-160`.
+pub fn lookup_monster_base<'a>(
+    game_data: &'a crate::types::state::GameData,
+    name: Option<&'a std::ffi::CStr>,
+) -> Option<&'a mut crate::mon::types::MonsterBase> {
+    todo!()
+}
+/// Return whether the given base matches any of the names given.
+///
+/// Accepts a variable-length list of name strings. The list must end with NULL.
+///
+/// This function is currently unused, except in a test... -NRM-
+/// Port of `src/mon-util.c:match_monster_bases:169-181`.
+pub fn match_monster_bases(
+    game_data: &crate::types::state::GameData,
+    base: Option<&crate::mon::types::MonsterBase>,
+    args: &[crate::types::state::VariadicArg],
+) -> bool {
+    todo!()
+}
+/// Returns the monster currently commanded, or NULL
+/// Port of `src/mon-util.c:get_commanded_monster:186-202`.
+pub fn get_commanded_monster(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+) -> Option<&mut crate::mon::types::Monster> {
+    todo!()
+}
+/// This function updates the monster record of the given monster
+///
+/// This involves extracting the distance to the player (if requested),
+/// and then checking for visibility (natural, infravision, see-invis,
+/// telepathy), updating the monster visibility flag, redrawing (or
+/// erasing) the monster when its visibility changes, and taking note
+/// of any interesting monster flags (cold-blooded, invisible, etc).
+///
+/// Note the new "mflag" field which encodes several monster state flags,
+/// including "view" for when the monster is currently in line of sight,
+/// and "mark" for when the monster is currently visible via detection.
+///
+/// The only monster fields that are changed here are "cdis" (the
+/// distance from the player), "ml" (visible to the player), and
+/// "mflag" (to maintain the "MFLAG_VIEW" flag).
+///
+/// Note the special "update_monsters()" function which can be used to
+/// call this function once for every monster.
+///
+/// Note the "full" flag which requests that the "cdis" field be updated;
+/// this is only needed when the monster (or the player) has moved.
+///
+/// Every time a monster moves, we must call this function for that
+/// monster, and update the distance, and the visibility.  Every time
+/// the player moves, we must call this function for every monster, and
+/// update the distance, and the visibility.  Whenever the player "state"
+/// changes in certain ways ("blindness", "infravision", "telepathy",
+/// and "see invisible"), we must call this function for every monster,
+/// and update the visibility.
+///
+/// Routines that change the "illumination" of a grid must also call this
+/// function for any monster in that grid, since the "visibility" of some
+/// monsters may be based on the illumination of their grid.
+///
+/// Note that this function is called once per monster every time the
+/// player moves.  When the player is running, this function is one
+/// of the primary bottlenecks, along with "update_view()" and the
+/// "process_monsters()" code, so efficiency is important.
+///
+/// Note the optimized "inline" version of the "distance()" function.
+///
+/// A monster is "visible" to the player if (1) it has been detected
+/// by the player, (2) it is close to the player and the player has
+/// telepathy, or (3) it is close to the player, and in line of sight
+/// of the player, and it is "illuminated" by some combination of
+/// infravision, torch light, or permanent light (invisible monsters
+/// are only affected by "light" if the player can see invisible).
+///
+/// Monsters which are not on the current panel may be "visible" to
+/// the player, and their descriptions will include an "offscreen"
+/// reference.  Currently, offscreen monsters cannot be targeted
+/// or viewed directly, but old targets will remain set.  XXX XXX
+///
+/// The player can choose to be disturbed by several things, including
+/// "OPT(player, disturb_near)" (monster which is "easily" viewable moves in some
+/// way).  Note that "moves" includes "appears" and "disappears".
+/// Port of `src/mon-util.c:update_mon:294-480`.
+pub fn update_mon(
+    game_data: &crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    mon: Option<&mut crate::mon::types::Monster>,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    full: bool,
+) {
+    todo!()
+}
+/// Updates all the (non-dead) monsters via update_mon().
+/// Port of `src/mon-util.c:update_monsters:485-497`.
+pub fn update_monsters(
+    game_data: &crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    full: bool,
+) {
+    todo!()
+}
+/// Swap the players/monsters (if any) at two locations.
+/// Port of `src/mon-util.c:monster_swap:570-681`.
+pub fn monster_swap(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    grid1: crate::types::misc::Loc,
+    grid2: crate::types::misc::Loc,
+) {
+    todo!()
+}
+/// Monster wakes up and possibly becomes aware of the player
+/// Port of `src/mon-util.c:monster_wake:690-697`.
+pub fn monster_wake(
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    mon: Option<&mut crate::mon::types::Monster>,
+    notify: bool,
+    aware_chance: i32,
+) {
+    todo!()
+}
+/// Monster can see a grid
+/// Port of `src/mon-util.c:monster_can_see:702-705`.
+pub fn monster_can_see(
+    game_data: &crate::types::state::GameData,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    mon: Option<&mut crate::mon::types::Monster>,
+    grid: crate::types::misc::Loc,
+) -> bool {
+    todo!()
+}
+/// Make player fully aware of the given mimic.
+///
+/// \param c Is the chunk with the monster.
+/// \param mon Is the monster.
+/// When a player becomes aware of a mimic, we update the monster memory
+/// and delete the "fake item" that the monster was mimicking.
+/// Port of `src/mon-util.c:become_aware:715-781`.
+pub fn become_aware(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    mon: Option<&mut crate::mon::types::Monster>,
+) {
+    todo!()
+}
+/// The given monster learns about an "observed" resistance or other player
+/// state property, or lack of it.
+///
+/// Note that this function is robust to being called with `element` as an
+/// arbitrary PROJ_ type
+/// Port of `src/mon-util.c:update_smart_learn:790-837`.
+pub fn update_smart_learn(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    mon: Option<&mut crate::mon::types::Monster>,
+    p: Option<&mut crate::player::types::Player>,
+    flag: i32,
+    pflag: i32,
+    element: i32,
+) {
+    todo!()
+}
+/// Find out if there are any injured monsters nearby.
+///
+/// See get_injured_kin() above for more details on what monsters qualify.
+/// Port of `src/mon-util.c:find_any_nearby_injured_kin:887-901`.
+pub fn find_any_nearby_injured_kin(
+    game_data: &crate::types::state::GameData,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    mon: Option<&crate::mon::types::Monster>,
+) -> bool {
+    todo!()
+}
+/// Choose one injured monster of the same base in LOS of the provided monster.
+///
+/// Scan MAX_KIN_RADIUS grids around the monster to find potential grids,
+/// using reservoir sampling with k = 1 to find a random one.
+/// Port of `src/mon-util.c:choose_nearby_injured_kin:909-930`.
+pub fn choose_nearby_injured_kin<'a>(
+    game_data: &'a crate::types::state::GameData,
+    rng: &'a mut crate::types::state::Rng,
+    c: Option<
+        &'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    mon: Option<&'a crate::mon::types::Monster>,
+) -> Option<&'a mut crate::mon::types::Monster> {
+    todo!()
+}
+/// Handles the "death" of a monster.
+///
+/// Disperses treasures carried by the monster centered at the monster location.
+/// Note that objects dropped may disappear in crowded rooms.
+///
+/// Checks for "Quest" completion when a quest monster is killed.
+///
+/// Note that only the player can induce "monster_death()" on Uniques.
+/// Thus (for now) all Quest monsters should be Uniques.
+///
+/// If `stats` is true, then we skip updating the monster memory. This is
+/// used by stats-generation code, for efficiency.
+/// Port of `src/mon-util.c:monster_death:951-1008`.
+pub fn monster_death(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    mon: Option<&mut crate::mon::types::Monster>,
+    p: Option<&mut crate::player::types::Player>,
+    stats: bool,
+) {
+    todo!()
+}
+/// Deal damage to a monster from another monster (or at least not the player).
+///
+/// This is a helper for melee handlers. It is very similar to mon_take_hit(),
+/// but eliminates the player-oriented stuff of that function.
+///
+/// \param dam is the amount of damage to inflict
+/// \param t_mon is the monster to damage
+/// \param hurt_msg is the message, if any, to use when the monster is hurt
+/// \param die_msg is the message, if any to use when the monster dies
+/// \return true if the monster died, false if it is still alive
+/// Port of `src/mon-util.c:mon_take_nonplayer_hit:1187-1240`.
+pub fn mon_take_nonplayer_hit(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    dam: i32,
+    t_mon: Option<&mut crate::mon::types::Monster>,
+    hurt_msg: crate::types::state::OpaqueMonMessages,
+    die_msg: crate::types::state::OpaqueMonMessages,
+) -> bool {
+    todo!()
+}
+/// Decreases a monster's hit points by `dam` and handle monster death.
+///
+/// We "delay" fear messages by passing around a "fear" flag.
+///
+/// We announce monster death (using an optional "death message" (`note`)
+/// if given, and a otherwise a generic killed/destroyed message).
+///
+/// Returns true if the monster has been killed (and deleted).
+///
+/// TODO: Consider decreasing monster experience over time, say, by using
+/// "(m_exp * m_lev * (m_lev)) / (p_lev * (m_lev + n_killed))" instead
+/// of simply "(m_exp * m_lev) / (p_lev)", to make the first monster
+/// worth more than subsequent monsters.  This would also need to
+/// induce changes in the monster recall code.  XXX XXX XXX
+/// Port of `src/mon-util.c:mon_take_hit:1258-1307`.
+pub fn mon_take_hit(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    mon: Option<&mut crate::mon::types::Monster>,
+    p: Option<&mut crate::player::types::Player>,
+    dam: i32,
+    fear: Option<&mut bool>,
+    note: Option<&std::ffi::CStr>,
+) -> bool {
+    todo!()
+}
+/// Port of `src/mon-util.c:kill_arena_monster:1309-1316`.
+pub fn kill_arena_monster(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    mon: Option<&mut crate::mon::types::Monster>,
+) {
+    todo!()
+}
+/// Terrain damages monster
+/// Port of `src/mon-util.c:monster_take_terrain_damage:1321-1336`.
+pub fn monster_take_terrain_damage(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    mon: Option<&mut crate::mon::types::Monster>,
+) {
+    todo!()
+}
+/// Terrain is currently damaging monster
+/// Port of `src/mon-util.c:monster_taking_terrain_damage:1341-1349`.
+pub fn monster_taking_terrain_damage(
+    game_data: &mut crate::types::state::GameData,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    mon: Option<&mut crate::mon::types::Monster>,
+) -> bool {
+    todo!()
+}
+/// Add the given object to the given monster's inventory.
+///
+/// Currently always returns true - it is left as a bool rather than
+/// void in case a limit on monster inventory size is proposed in future.
+/// Port of `src/mon-util.c:monster_carry:1362-1394`.
+pub fn monster_carry(
+    paths: &crate::types::state::Paths,
+    game_data: &crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    mon: Option<&mut crate::mon::types::Monster>,
+    obj: Option<&mut crate::obj::types::Object>,
+) -> bool {
+    todo!()
+}
+/// Get a random object from a monster's inventory
+/// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
+pub fn get_random_monster_object<'a>(
+    rng: &'a mut crate::types::state::Rng,
+    mon: Option<&'a mut crate::mon::types::Monster>,
+) -> Option<&'a mut crate::obj::types::Object> {
+    todo!()
+}
+/// Player or monster midx steals an item from a monster
+///
+/// \param mon Monster stolen from
+/// \param midx Index of the thief
+/// Port of `src/mon-util.c:steal_monster_item:1424-1565`.
+pub fn steal_monster_item(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    mon: Option<&mut crate::mon::types::Monster>,
+    midx: i32,
+) {
+    todo!()
+}
+/// Monster shapechange
+/// Port of `src/mon-util.c:monster_change_shape:1594-1693`.
+pub fn monster_change_shape(
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    mon: Option<&mut crate::mon::types::Monster>,
+) -> bool {
+    todo!()
+}
+/// Monster reverse shapechange
+/// Port of `src/mon-util.c:monster_revert_shape:1698-1726`.
+pub fn monster_revert_shape(
+    game_data: &crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    mon: Option<&mut crate::mon::types::Monster>,
+) -> bool {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS
