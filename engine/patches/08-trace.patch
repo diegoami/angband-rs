@@ -1559,13 +1559,15 @@ evaluator is called, no game state is mutated, and no random draw is made.
  #include "cmds.h"
  #include "cmd-core.h"
  #include "effects-info.h"
-@@ -260,6 +263,113 @@
+@@ -260,6 +263,172 @@
  static bool repeat_prev_allowed = false;
  static bool repeating = false;
  
 +#ifdef ANGBAND_TRACE
-+/* cmd-core.c:242-264,399-422,468-533: hash the ring, its logical indices,
-+ * current/last command and every repeat control without popping or copying it. */
++/* cmd-core.c:242-264,276-323,399-422,468-577: hash the ring, its logical
++ * indices, current/last command and every repeat control without popping or
++ * copying it. Retired slots retain stale pointers: only pending commands, an
++ * active repeat and a permitted repeat source have live pointer arguments. */
 +static void trace_cmd_tag(struct angband_trace_hash *h, const char *tag)
 +{
 +	angband_trace_hash_tag(h, tag);
@@ -1598,8 +1600,34 @@ evaluator is called, no game state is mutated, and no random draw is made.
 +	}
 +}
 +
++static bool trace_cmd_repeat_source_live(const struct command *cmd)
++{
++	int index = cmd_idx(cmd->code);
++
++	/* repeat_prev_allowed alone is insufficient: process_command() sets it for
++	 * non-repeatable commands too (cmd-core.c:329-353). A BUY's store object can
++	 * already have been deleted (store.c:989-1004,1680-1778). */
++	return repeat_prev_allowed && index >= 0 && game_cmds[index].repeat_allowed;
++}
++
++static bool trace_cmd_slot_live(int index)
++{
++	int cursor = cmd_tail;
++
++	/* [cmd_tail, cmd_head) is the modulo ring of pending commands. */
++	while (cursor != cmd_head) {
++		if (cursor == index) return true;
++		cursor = (cursor + 1) % CMD_QUEUE_SIZE;
++	}
++	/* An active repeat rereads prev(tail); CMD_REPEAT reads a saved source only
++	 * for a repeatable command while permitted (cmd-core.c:276-316,399-420). */
++	if (repeating && index == prev_cmd_idx(cmd_tail)) return true;
++	return index == last_command_idx &&
++		trace_cmd_repeat_source_live(&cmd_queue[index]);
++}
++
 +static void trace_cmd_record(struct angband_trace_hash *h, const char *tag,
-+	const struct command *cmd)
++	const struct command *cmd, bool live)
 +{
 +	int i;
 +
@@ -1618,14 +1646,15 @@ evaluator is called, no game state is mutated, and no random draw is made.
 +		switch (arg->type) {
 +			case arg_STRING:
 +				trace_cmd_tag(h, "command.arg.string");
-+				angband_trace_hash_string(h, arg->data.string);
++				angband_trace_hash_string(h, live ? arg->data.string : NULL);
 +				break;
 +			case arg_CHOICE:
 +				trace_cmd_i32(h, "command.arg.choice", arg->data.choice);
 +				break;
 +			case arg_ITEM:
 +				trace_cmd_u64(h, "command.arg.item",
-+					angband_trace_object_reference(arg->data.obj, "command.arg.item"));
++					angband_trace_object_reference(live ? arg->data.obj : NULL,
++						"command.arg.item"));
 +				break;
 +			case arg_NUMBER:
 +				trace_cmd_i32(h, "command.arg.number", arg->data.number);
@@ -1646,11 +1675,38 @@ evaluator is called, no game state is mutated, and no random draw is made.
 +	}
 +}
 +
++#ifndef NDEBUG
++/* Opt-in regression hook for T1.30. Copy an actually unused slot, then give
++ * the copy an invalid item pointer. The real queue is never written to, and
++ * the test hash is discarded. */
++static void trace_cmd_test_unused_stale_pointer(void)
++{
++	struct command copy;
++	struct angband_trace_hash h;
++	int i;
++
++	if (!getenv("ANGBAND_TRACE_TEST_STALE_COMMAND")) return;
++	for (i = 0; i < CMD_QUEUE_SIZE; i++) {
++		if (!trace_cmd_slot_live(i)) break;
++	}
++	assert(i < CMD_QUEUE_SIZE);
++	copy = cmd_queue[i];
++	copy.arg[0].type = arg_ITEM;
++	copy.arg[0].data.obj = (struct object *)(uintptr_t)1;
++	angband_trace_hash_init(&h, "command-queue-stale-test/v1");
++	trace_cmd_record(&h, "unused-ring-slot", &copy, trace_cmd_slot_live(i));
++	fprintf(stderr, "ANGBAND_TRACE_TEST_STALE_COMMAND slot=%d\n", i);
++}
++#endif
++
 +uint64_t angband_trace_command_digest(void)
 +{
 +	struct angband_trace_hash h;
 +	int i;
 +
++#ifndef NDEBUG
++	trace_cmd_test_unused_stale_pointer();
++#endif
 +	angband_trace_hash_init(&h, "command-queue/v1");
 +	trace_cmd_i32(&h, "cmd_head", cmd_head);
 +	trace_cmd_i32(&h, "cmd_tail", cmd_tail);
@@ -1663,9 +1719,12 @@ evaluator is called, no game state is mutated, and no random draw is made.
 +		cmd_queue[prev_cmd_idx(cmd_tail)].nrepeats);
 +	for (i = 0; i < CMD_QUEUE_SIZE; i++) {
 +		trace_cmd_i32(&h, "ring-index", i);
-+		trace_cmd_record(&h, "ring-command", &cmd_queue[i]);
++		trace_cmd_record(&h, "ring-command", &cmd_queue[i],
++			trace_cmd_slot_live(i));
 +	}
-+	trace_cmd_record(&h, "last-command", &last_command);
++	trace_cmd_record(&h, "last-command", &last_command,
++		last_command_idx < 0 && last_command.code != CMD_NULL &&
++		trace_cmd_repeat_source_live(&last_command));
 +	return h.value;
 +}
 +#endif /* ANGBAND_TRACE */
