@@ -43,8 +43,8 @@ def read_reference(suite, case, name):
 
 
 class Driver:
-    def __init__(self):
-        configured = os.environ.get("ORACLE_BIN")
+    def __init__(self, binary=None):
+        configured = binary or os.environ.get("ORACLE_BIN")
         self.binary = Path(configured) if configured else ROOT / "build/oracle/game/angband"
         if not self.binary.is_file():
             raise AssertionError(f"no oracle binary at {self.binary}; build it first")
@@ -62,12 +62,17 @@ class Driver:
         parent = self.root / f"run-{self.sequence}"
         parent.mkdir()
         output = parent / "out"
+        output.mkdir()
         build_id = self.binary.parent.parent / "BUILD_ID"
         if build_id.is_file():
-            output.mkdir()
             shutil.copyfile(build_id, output / "BUILD_ID")
+        # Match harness/run.sh's isolation. Upstream resolves PRIVATE_USER_PATH
+        # through getpwuid(), so HOME alone cannot isolate parallel test drivers.
         command = [
-            str(self.binary), "-moracle", "-n", "-uTest", "--",
+            str(self.binary), "-moracle", "-n", "-uTest",
+            f"-duser={output / 'user'}", f"-dsave={output / 'save'}",
+            f"-dpanic={output / 'panic'}", f"-dscores={output / 'scores'}",
+            f"-darchive={output / 'archive'}", "--",
             "--output", str(output),
         ]
         if case is not None:
