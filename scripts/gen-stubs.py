@@ -629,6 +629,7 @@ class TypeResolver:
         self.frontend = frontend
         self.named = {}
         self.callbacks = {}
+        self.function_callbacks = set()
         self.opaque = set()
         for path in (ROOT / "angband/src").rglob("*.rs"):
             if path == ROOT / "angband/src/types/state.rs":
@@ -666,6 +667,16 @@ class TypeResolver:
             except ValueError:
                 continue
             self.callbacks[match.group(2)] = (match.group(1), masked[opening + 1:closing])
+        # C also permits a typedef of the function type itself, then declares
+        # parameters as name *. game_event_handler is the in-scope example.
+        function_pattern = re.compile(r"\btypedef\s+([^;{}]+?)\b([A-Za-z_]\w*)\s*\(", re.S)
+        for match in function_pattern.finditer(masked):
+            opening = masked.find("(", match.end() - 1)
+            closing = matching(masked, opening)
+            if masked[closing + 1:].lstrip().startswith(";"):
+                name = match.group(2)
+                self.callbacks[name] = (match.group(1), masked[opening + 1:closing])
+                self.function_callbacks.add(name)
 
     def externalize(self, rust_type):
         if not self.frontend:
@@ -697,6 +708,10 @@ class TypeResolver:
         elif base in self.callbacks:
             return_type, arguments = self.callbacks[base]
             rust = self.callback_type(return_type, arguments)
+            if base in self.function_callbacks:
+                # The typedef names the function; its declarator's * supplies
+                # the one pointer level represented by the Fn reference.
+                pointer_count = max(0, pointer_count - 1)
         else:
             opaque = pascal(base) or "Value"
             self.opaque.add(opaque)
@@ -1613,6 +1628,13 @@ bool duplicate(void) { return true; }
     assert "Option<&dyn Fn(" in resolver.parameters(parsed[2].parameters)[0].rust_type
     assert "Chunk<crate::obj::types::Object" in resolver.resolve("struct chunk *")
     assert resolver.resolve("struct random") == "crate::types::misc::RandomValue"
+    resolver.add_callbacks(
+        "typedef void game_event_handler(game_event_type type, game_event_data *data, void *user);",
+        "src/game-event.h",
+    )
+    event_callback = resolver.resolve("game_event_handler *")
+    assert event_callback.startswith("Option<&dyn Fn(")
+    assert "types::event::GameEventData" in event_callback and "mut Option" not in event_callback
     non_parser = parse_functions("src/mon-summon.c", "int summon_name_to_idx(void) { return 0; }")[0]
     assert route_definition(
         non_parser, {"src/mon-summon.c": ["angband/src/data/summon.rs"]}, {}, set(),

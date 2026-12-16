@@ -89,7 +89,9 @@ This is why `data/lore.rs` and `data/room_template.rs` are explicit backlog path
   represented receives a named empty `Opaque…` marker in `types/state.rs`; this
   is an ownership placeholder, not a claim that its fields have been ported.
 - `char *` uses `CStr` references, `void *` uses `Any`, callbacks use nullable
-  `Fn` references, variadics use `&[VariadicArg]`, and `va_list` uses `VaList`.
+  `Fn` references, including function-type typedefs such as `game_event_handler`
+  used through `game_event_handler *`; variadics use `&[VariadicArg]`, and
+  `va_list` uses `VaList`.
   Pointer-returning stubs use an explicit lifetime only when Rust elision has no
   unique input. A port must establish real ownership/borrowing; it must not use
   the stub lifetime as permission to alias.

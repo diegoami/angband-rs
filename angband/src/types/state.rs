@@ -50,7 +50,6 @@ pub struct OpaqueExpressionT;
 pub struct OpaqueFileMode;
 pub struct OpaqueFileParser;
 pub struct OpaqueFileType;
-pub struct OpaqueGameEventHandler;
 pub struct OpaqueGameModeType;
 pub struct OpaqueGridCounterPred;
 pub struct OpaqueGridCounts;
