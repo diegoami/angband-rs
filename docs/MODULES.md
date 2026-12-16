@@ -47,6 +47,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/hints.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/history.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/init.rs` | `src/init.c` (T3.11); `src/init.h` (T3.11) |
+| `angband/src/data/lore.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster_base.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster_spell.rs` | `src/mon-init.c` (T3.7) |
