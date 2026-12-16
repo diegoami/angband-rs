@@ -34,4 +34,19 @@ runs:
           -v "$HOME/.cargo/registry:/usr/local/cargo/registry" \
           -v "$HOME/.cargo/git:/usr/local/cargo/git" \
           angband-rs-ci:local sleep infinity >/dev/null
+        # Upstream's test frontend resolves ~/.angband through getpwuid(), not
+        # HOME. GitHub's host UID (currently 1001) has no account in the pinned
+        # Ubuntu image; local UID 1000 is already its ubuntu user. Give an unknown
+        # UID/GID real entries with /tmp as home so birth tests can create their
+        # Test directory. Root is used only for these two /etc append operations;
+        # every CI run step continues as the host UID.
+        uid="$(id -u)"; gid="$(id -g)"
+        if ! docker exec ci getent group "$gid" >/dev/null; then
+          docker exec --user 0 ci sh -c \
+            "printf 'ci-$uid:x:$gid:\n' >> /etc/group"
+        fi
+        if ! docker exec ci getent passwd "$uid" >/dev/null; then
+          docker exec --user 0 ci sh -c \
+            "printf 'ci-$uid:x:$uid:$gid:CI:/tmp:/bin/bash\n' >> /etc/passwd"
+        fi
         docker exec ci cat /etc/angband-rs-ci-toolchain
