@@ -240,6 +240,58 @@ RECORDS = {
     },
     "grafmode.h": {"_graphics_mode": ("misc.rs", "GraphicsMode")},
     "hint.h": {"hint": ("misc.rs", "Hint")},
+    "object.h": {
+        "effect": ("../obj/types.rs", "Effect"),
+        "chest_trap": ("../obj/types.rs", "ChestTrap"),
+        "brand": ("../obj/types.rs", "Brand"),
+        "slay": ("../obj/types.rs", "Slay"),
+        "curse": ("../obj/types.rs", "Curse"),
+        "element_info": ("../obj/types.rs", "ElementInfo"),
+        "activation": ("../obj/types.rs", "Activation"),
+        "object_base": ("../obj/types.rs", "ObjectBase"),
+        "object_kind": ("../obj/types.rs", "ObjectKind"),
+        "artifact": ("../obj/types.rs", "Artifact"),
+        "artifact_upkeep": ("../obj/types.rs", "ArtifactUpkeep"),
+        "poss_item": ("../obj/types.rs", "PossItem"),
+        "ego_item": ("../obj/types.rs", "EgoItem"),
+        "curse_data": ("../obj/types.rs", "CurseData"),
+        "object": ("../obj/types.rs", "Object"),
+        "flavor": ("../obj/types.rs", "Flavor"),
+    },
+    "obj-properties.h": {"obj_property": ("../obj/types.rs", "ObjProperty")},
+    "monster.h": {
+        "monster_flag": ("../mon/types.rs", "MonsterFlag"),
+        "monster_blow": ("../mon/types.rs", "MonsterBlow"),
+        "monster_pain": ("../mon/types.rs", "MonsterPain"),
+        "monster_spell_level": ("../mon/types.rs", "MonsterSpellLevel"),
+        "monster_spell": ("../mon/types.rs", "MonsterSpell"),
+        "monster_altmsg": ("../mon/types.rs", "MonsterAltmsg"),
+        "monster_base": ("../mon/types.rs", "MonsterBase"),
+        "monster_drop": ("../mon/types.rs", "MonsterDrop"),
+        "monster_friends": ("../mon/types.rs", "MonsterFriends"),
+        "monster_friends_base": ("../mon/types.rs", "MonsterFriendsBase"),
+        "monster_group_info": ("../mon/types.rs", "MonsterGroupInfo"),
+        "monster_mimic": ("../mon/types.rs", "MonsterMimic"),
+        "monster_shape": ("../mon/types.rs", "MonsterShape"),
+        "monster_race": ("../mon/types.rs", "MonsterRace"),
+        "monster_learned_player": ("../mon/types.rs", "MonsterLearnedPlayer"),
+        "monster": ("../mon/types.rs", "Monster"),
+    },
+    "mon-blows.h": {
+        "blow_message": ("../mon/types.rs", "BlowMessage"),
+        "blow_method": ("../mon/types.rs", "BlowMethod"),
+        "melee_effect_handler_context_s": ("../mon/types.rs", "MeleeEffectHandlerContext"),
+        "blow_effect": ("../mon/types.rs", "BlowEffect"),
+    },
+    "mon-summon.h": {
+        "monster_base_list": ("../mon/types.rs", "MonsterBaseList"),
+        "summon": ("../mon/types.rs", "Summon"),
+    },
+    "mon-lore.h": {"monster_lore": ("../mon/types.rs", "MonsterLore")},
+    "mon-group.h": {
+        "mon_group_list_entry": ("../mon/types.rs", "MonGroupListEntry"),
+        "monster_group": ("../mon/types.rs", "MonsterGroup"),
+    },
 }
 
 PRIMITIVES = {
@@ -258,6 +310,9 @@ PRIMITIVES = {
     "my_rational": "MyRational",
     "struct my_rational": "MyRational",
     "enum grid_light_level": "GridLightLevel",
+    "enum monster_group_role": "MonsterGroupRole",
+    "enum monster_altmsg_type": "MonsterAltmsgType",
+    "quark_t": "usize",
 }
 
 IDS = {
@@ -265,6 +320,7 @@ IDS = {
     "struct object": "ObjectId",
     "struct object_kind": "ObjectKindId",
     "struct monster": "MonsterId",
+    "struct player": "PlayerId",
     "struct monster_group": "MonsterGroupId",
     "struct monster_race": "MonsterRaceId",
     "struct monster_base": "MonsterBaseId",
@@ -315,10 +371,14 @@ def expected_type(record, field, base, pointers, array):
         return "Option<CaveBuilder>"
     if base == "room_builder":
         return "Option<RoomBuilder>"
+    if base == "dice_t":
+        return "Option<DiceId>"
     if array:
         if base == "char" and pointers == 0:
             return f"StrBuf<{array}>"
-        inner = PRIMITIVES.get(base)
+        if base == "char" and pointers == 1:
+            return f"[Option<String>; {array}]"
+        inner = PRIMITIVES.get(base) or RUST_NAMES.get(base)
         if inner is None:
             raise ValueError(f"no array mapping for {record}.{field}: {base}")
         if pointers:
@@ -344,6 +404,9 @@ def expected_type(record, field, base, pointers, array):
         ("Trap", "next"): "Option<TrapId>",
         ("Square", "info"): "[Bitflag; SQUARE_SIZE]",
         ("Connector", "info"): "[Bitflag; SQUARE_SIZE]",
+        ("MonsterLore", "blows"): "Vec<MonsterBlow>",
+        ("MonsterRace", "blow"): "Vec<MonsterBlow>",
+        ("Object", "curses"): "Vec<CurseData>",
     }
     if (record, field) in overrides:
         return overrides[(record, field)]
@@ -372,6 +435,8 @@ def expected_type(record, field, base, pointers, array):
             return value
         if base == "struct loc":
             return vec_of(value, pointers)
+        if pointers == 1:
+            return f"Option<{value}Id>"
         if base == "struct square" and pointers == 2:
             return "Vec<Vec<Square>>"
         if base == "struct object_kind" and pointers == 2:

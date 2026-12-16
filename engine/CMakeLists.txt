@@ -4,11 +4,13 @@
 #
 #   cmake -S engine -B build/oracle -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build/oracle
+#   cmake -S engine -B build/upstream -DORACLE_HARNESS=OFF
 cmake_minimum_required(VERSION 3.13)
 project(angband-oracle C)
 
 set(ENGINE "${CMAKE_CURRENT_SOURCE_DIR}")
 set(TREE "${CMAKE_BINARY_DIR}/tree")
+option(ORACLE_HARNESS "Build the deterministic -moracle frontend and hooks" ON)
 
 # Remake the patched copy whenever an input changes. apply-patches.sh refuses
 # to overwrite an existing destination, so configuration starts clean.
@@ -30,11 +32,20 @@ foreach(SOURCE IN LISTS ANGBAND_CORE_SOURCES)
     endif()
 endforeach()
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/game")
-add_executable(angband
-    ${ANGBAND_CORE_SOURCES}
+set(ORACLE_FRONTENDS
     "${TREE}/src/main.c"
     "${TREE}/src/main-test.c")
+if(ORACLE_HARNESS)
+    list(APPEND ORACLE_FRONTENDS
+        "${ENGINE}/frontend/main-oracle.c"
+        "${ENGINE}/frontend/synthetic-build.c")
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    file(STRINGS "${ENGINE}/UPSTREAM" SYNTHETIC_PIN_LINE REGEX "^commit=")
+    string(REPLACE "commit=" "" SYNTHETIC_PIN "${SYNTHETIC_PIN_LINE}")
+endif()
+
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/game")
+add_executable(angband ${ANGBAND_CORE_SOURCES} ${ORACLE_FRONTENDS})
 set_target_properties(angband PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 target_compile_options(angband PRIVATE
     -Wall -Wextra -pedantic -Wno-unused-parameter)
@@ -44,6 +55,14 @@ target_compile_definitions(angband PRIVATE
     DEFAULT_CONFIG_PATH="./lib/"
     DEFAULT_LIB_PATH="./lib/"
     DEFAULT_DATA_PATH="./lib/")
+if(ORACLE_HARNESS)
+    # BORG_HARNESS is the inherited patches' guard.  It does not select or
+    # compile a Borg; USE_ORACLE selects only this frontend and its input hook.
+    target_compile_definitions(angband PRIVATE
+        BORG_HARNESS USE_ORACLE SYNTHETIC_ENGINE_PIN="${SYNTHETIC_PIN}")
+    target_include_directories(angband PRIVATE "${ENGINE}/frontend")
+    target_link_libraries(angband PRIVATE OpenSSL::Crypto)
+endif()
 if(UNIX)
     target_link_libraries(angband PRIVATE m)
 endif()
