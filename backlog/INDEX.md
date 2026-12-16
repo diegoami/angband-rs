@@ -39,14 +39,15 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.19 | task | 7 | rules | 1d | T1.10, T1.13, T1.27 | open | [#25](https://github.com/diegoami/angband-rs/issues/25) Signature stubs: the rules |
 | T1.20 | task | 7 | game | 1d | T1.10, T1.13, T1.27 | open | [#26](https://github.com/diegoami/angband-rs/issues/26) Signature stubs: the game |
 | T1.21 | task | 7 | ui | 1d | T1.13, T1.27 | open | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
-| T1.29 | task | 7 | oracle | 1d | T1.2, T1.4, T1.8, T1.30 | open | [#154](https://github.com/diegoami/angband-rs/issues/154) Trace replay and mutation checks |
 | T1.32 | task | 7 | oracle | 1d | T1.1, T1.6, T1.7, T1.31 | open | [#171](https://github.com/diegoami/angband-rs/issues/171) Build upstream tests without the C Borg |
 | T1.23 | task | 8 | ci | 1d | T1.4, T1.5, T1.13, T1.31, T1.32 | open | [#16](https://github.com/diegoami/angband-rs/issues/16) The CI workflow |
 | T1.33 | task | 8 | types | 1d | T1.10, T1.31, T1.32 | open | [#175](https://github.com/diegoami/angband-rs/issues/175) Add the projection type frame for test data |
 | T1.25 | task | 9 | parity | 2d | T1.12, T1.13, T1.33 | open | [#17](https://github.com/diegoami/angband-rs/issues/17) The test support: the unit-test framework and the test data |
-| T1.26 | task | 10 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
+| T1.34 | task | 9 | oracle | 1d | T1.4, T1.8, T1.33 | open | [#168](https://github.com/diegoami/angband-rs/issues/168) Separate RNG and message fields in trace diffs |
+| T1.29 | task | 10 | oracle | 1d | T1.2, T1.4, T1.8, T1.30, T1.34 | open | [#154](https://github.com/diegoami/angband-rs/issues/154) Trace replay and mutation checks |
+| T1.26 | task | 11 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
 
-Open: 33 items, about 47 lane-days.
+Open: 34 items, about 48 lane-days.
 
 ## M2. The base and the buses
 
@@ -248,4 +249,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 404 lane-days.
+All open work: about 405 lane-days.

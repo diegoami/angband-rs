@@ -81,8 +81,8 @@ def show_trace_difference(case, a, b):
     if index is None:
         return
     left, right = lines_of(a), lines_of(b)
-    la = left[index].split(None, 9) if index < len(left) else []
-    lb = right[index].split(None, 9) if index < len(right) else []
+    la = left[index].split(None, 10) if index < len(left) else []
+    lb = right[index].split(None, 10) if index < len(right) else []
     reference = la or lb
     point = reference[2] if len(reference) > 2 else "?"
     turn = reference[3] if len(reference) > 3 else "?"
