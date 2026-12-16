@@ -8,5 +8,12 @@
 //! `option`, `p_race`, `pain`, `parser`, `pit`, `player_property`,
 //! `player_timed`, `projection`, `quest`, `randname`, `realm`, `room_template`,
 //! `shape`, `slay`, `store`, `summon`, `terrain`, `trap`, `vault` and `world`.
-//! Parser destinations await the owner's D5 answer in #146. Declarations and C
-//! citations arrive with the generator-owned files, not as hand-written stubs.
+//! The owner declared D5's parser exception in #146: each registered data file's
+//! parser is the same-named child here. Declarations and C citations arrive with
+//! the generator-owned files, not as hand-written stubs.
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]

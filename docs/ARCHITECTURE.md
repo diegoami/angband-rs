@@ -48,12 +48,12 @@ maps mechanically to the module named by [MODULES.md](MODULES.md), generated
 from the backlog; that map, not a second hand-maintained list here, accounts
 for every claimed file. `backlog/not-ported.txt` accounts for the rest.
 
-GOALS D5's proposed data-parser exception is **not decided by this record**.
-Until the owner answers #146, the ordinary rule is that a function belongs to
-its defining C file's module. If the owner declares the exception, a data
-file's parser instead lives in `data/<data-file>.rs` and the defining file's
-own module retains the non-parser functions. T1.27 must not guess between
-these layouts.
+GOALS D5's data-parser exception was **declared by the owner on 2026-12-16**
+(#146). For its nine named C files, a data file's registered parser lives in
+`data/<data-file>.rs` and the defining file's own module retains the non-parser
+functions. Existing UI and randart routing stays as the module map records it.
+T1.27 derives these routes from `file_parser` registrations; it does not guess
+from filenames.
 
 The workspace also contains the `angband-parity` crate, the C oracle under
 `engine/`, harnesses and committed references, and the backlog/tooling. Build

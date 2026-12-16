@@ -28,26 +28,28 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.4 | task | 5 | oracle | 2d | T1.3 | open | [#12](https://github.com/diegoami/angband-rs/issues/12) The harness |
 | T1.6 | task | 5 | parity | 2d | T1.3 | open | [#13](https://github.com/diegoami/angband-rs/issues/13) The Z-layer vectors from the oracle |
 | T1.22 | task | 6 | parity | 2d | T1.6, T1.10, T1.13 | open | [#15](https://github.com/diegoami/angband-rs/issues/15) The parity crate |
-| T1.27 | task | 6 | process | 3d | T1.12, T1.13 | open | [#18](https://github.com/diegoami/angband-rs/issues/18) The signature generator |
 | T1.7 | task | 6 | parity | 1d | T1.3, T1.6, T1.30 | open | [#14](https://github.com/diegoami/angband-rs/issues/14) The data dump from the oracle |
 | T1.8 | task | 6 | oracle | 3d | T1.4, T1.5 | open | [#19](https://github.com/diegoami/angband-rs/issues/19) The reference suites |
-| T1.14 | task | 7 | data | 1d | T1.10, T1.13, T1.27 | open | [#20](https://github.com/diegoami/angband-rs/issues/20) Signature stubs: the data layer |
-| T1.15 | task | 7 | world | 1d | T1.10, T1.13, T1.27 | open | [#21](https://github.com/diegoami/angband-rs/issues/21) Signature stubs: the cave and the generators |
-| T1.16 | task | 7 | object | 1d | T1.11, T1.13, T1.27 | open | [#22](https://github.com/diegoami/angband-rs/issues/22) Signature stubs: objects |
-| T1.17 | task | 7 | monster | 1d | T1.11, T1.13, T1.27 | open | [#23](https://github.com/diegoami/angband-rs/issues/23) Signature stubs: monsters |
-| T1.18 | task | 7 | player | 1d | T1.12, T1.13, T1.27 | open | [#24](https://github.com/diegoami/angband-rs/issues/24) Signature stubs: the player |
-| T1.19 | task | 7 | rules | 1d | T1.10, T1.13, T1.27 | open | [#25](https://github.com/diegoami/angband-rs/issues/25) Signature stubs: the rules |
-| T1.20 | task | 7 | game | 1d | T1.10, T1.13, T1.27 | open | [#26](https://github.com/diegoami/angband-rs/issues/26) Signature stubs: the game |
-| T1.21 | task | 7 | ui | 1d | T1.13, T1.27 | open | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
 | T1.32 | task | 7 | oracle | 1d | T1.1, T1.6, T1.7, T1.31 | open | [#171](https://github.com/diegoami/angband-rs/issues/171) Build upstream tests without the C Borg |
 | T1.23 | task | 8 | ci | 1d | T1.4, T1.5, T1.13, T1.31, T1.32 | open | [#16](https://github.com/diegoami/angband-rs/issues/16) The CI workflow |
 | T1.33 | task | 8 | types | 1d | T1.10, T1.31, T1.32 | open | [#175](https://github.com/diegoami/angband-rs/issues/175) Add the projection type frame for test data |
 | T1.25 | task | 9 | parity | 2d | T1.12, T1.13, T1.33 | open | [#17](https://github.com/diegoami/angband-rs/issues/17) The test support: the unit-test framework and the test data |
 | T1.34 | task | 9 | oracle | 1d | T1.4, T1.8, T1.33 | open | [#168](https://github.com/diegoami/angband-rs/issues/168) Separate RNG and message fields in trace diffs |
+| T1.27 | task | 10 | process | 3d | T1.12, T1.13, T1.34 | open | [#18](https://github.com/diegoami/angband-rs/issues/18) The signature generator |
 | T1.29 | task | 10 | oracle | 1d | T1.2, T1.4, T1.8, T1.30, T1.34 | open | [#154](https://github.com/diegoami/angband-rs/issues/154) Trace replay and mutation checks |
-| T1.26 | task | 11 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
+| T1.14 | task | 11 | data | 1d | T1.10, T1.13, T1.27 | open | [#20](https://github.com/diegoami/angband-rs/issues/20) Signature stubs: the data layer |
+| T1.15 | task | 11 | world | 1d | T1.10, T1.13, T1.27 | open | [#21](https://github.com/diegoami/angband-rs/issues/21) Signature stubs: the cave and the generators |
+| T1.16 | task | 11 | object | 1d | T1.11, T1.13, T1.27 | open | [#22](https://github.com/diegoami/angband-rs/issues/22) Signature stubs: objects |
+| T1.17 | task | 11 | monster | 1d | T1.11, T1.13, T1.27 | open | [#23](https://github.com/diegoami/angband-rs/issues/23) Signature stubs: monsters |
+| T1.18 | task | 11 | player | 1d | T1.12, T1.13, T1.27 | open | [#24](https://github.com/diegoami/angband-rs/issues/24) Signature stubs: the player |
+| T1.19 | task | 11 | rules | 1d | T1.10, T1.13, T1.27 | open | [#25](https://github.com/diegoami/angband-rs/issues/25) Signature stubs: the rules |
+| T1.20 | task | 11 | game | 1d | T1.10, T1.13, T1.27 | open | [#26](https://github.com/diegoami/angband-rs/issues/26) Signature stubs: the game |
+| T1.21 | task | 11 | ui | 1d | T1.13, T1.27 | open | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
+| T1.35 | task | 11 | base | 1d | T1.13, T1.27 | open | [#180](https://github.com/diegoami/angband-rs/issues/180) Signature stubs: the base layer |
+| T1.36 | task | 11 | frontend | 1d | T1.13, T1.27, T1.28 | open | [#181](https://github.com/diegoami/angband-rs/issues/181) Signature stubs: frontend and sound interfaces |
+| T1.26 | task | 12 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
 
-Open: 34 items, about 48 lane-days.
+Open: 36 items, about 50 lane-days.
 
 ## M2. The base and the buses
 
@@ -249,4 +251,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 405 lane-days.
+All open work: about 407 lane-days.
