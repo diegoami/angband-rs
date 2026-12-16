@@ -1,0 +1,26 @@
+Synthetic starts complete the native level transition before scripted replay.
+Guarded by BORG_HARNESS; no game changes with the guard disabled.
+Adapted from borg-reborn-rs 5adfae90569b0194e9d7deb7383441fabf2bef6a's
+09-synthetic-start.patch.  The lifecycle mirrors run_game_loop at the pinned
+engine c14fa18b0c94c29904ce834f243a5d2af1152935.  This entry point constructs
+only a fresh, non-arena starting dungeon.  Apply with patch -p1.
+
+--- a/src/game-world.c
++++ b/src/game-world.c
+@@ -1010,6 +1010,16 @@
+ 	event_signal(EVENT_MESSAGE_FLUSH);
+ }
+ 
++#ifdef BORG_HARNESS
++void borgh_generate_start(void)
++{
++	if (character_dungeon) on_leave_level();
++	prepare_next_level(player);
++	on_new_level();
++	player->upkeep->generate_level = false;
++}
++#endif
++
+ 
+ /**
+  * The main game loop.

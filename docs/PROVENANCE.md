@@ -33,6 +33,7 @@ append-only. A pin of a source is in [pins.json](../pins.json).*
 | --- | --- | --- | --- |
 | `engine/UPSTREAM`, `engine/apply-patches.sh`, `engine/CMakeLists.txt`, `engine/sources.cmake`, `engine/tests/test_engine.py`, `scripts/setup.sh` | borg-reborn-rs at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 | T1.1: adapted to a Borg-free oracle and this repository's pins; the engine itself came from `git archive` of the upstream pin |
 | `engine/patches/01-frontend-registration.patch` through `07-command-boundary.patch` | borg-reborn-rs at `5adfae90569b0194e9d7deb7383441fabf2bef6a`; their headers identify the borg-rs origins | GPLv2 or the Angband licence, as upstream | T1.2: exact byte copies, verified by SHA-256 |
+| The oracle frontend's inherited driver/virtual-terminal/synthetic-start code (`main-oracle.*`, `main-borgh.h`, `synthetic-build.*`, `11-synthetic-start.patch`) | borg-reborn-rs `engine/frontend/main-borgh.*`, `synthetic-build.*` and `engine/patches/09-synthetic-start.patch` at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 or the Angband licence, as upstream | T1.3: adapted to `-moracle`, scripted/reference replay and no Borg; the oracle command/case/run contract is documented in `engine/frontend/README.md` |
 
 ## Copyright
 
