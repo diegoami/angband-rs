@@ -1,6 +1,16 @@
 [workspace]
 resolver = "2"
-members = ["angband", "parity", "frontends/headless"]
+members = [
+    "angband",
+    "parity",
+    "frontends/gcu",
+    "frontends/headless",
+    "frontends/sdl2",
+    "frontends/stats",
+    "frontends/tools",
+    "frontends/win",
+    "frontends/x11",
+]
 
-# The engine has no external dependencies (GOALS D7). The parity crate and the
-# headless frontend are separate workspace members so neither is an engine input.
+# The engine has no external dependencies (GOALS D7). The parity and frontend
+# crates are separate workspace members so none is an engine input.

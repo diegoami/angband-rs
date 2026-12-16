@@ -1,0 +1,11 @@
+[package]
+name = "angband-sdl2"
+version = "0.0.0"
+edition = "2021"
+description = "SDL2 frontend and sound interface frame for the Angband parity port"
+license = "GPL-2.0-only"
+repository = "https://github.com/diegoami/angband-rs"
+publish = false
+
+[dependencies]
+angband = { path = "../../angband" }
