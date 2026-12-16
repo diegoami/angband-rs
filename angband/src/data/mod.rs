@@ -17,3 +17,52 @@
     clippy::type_complexity,
     clippy::doc_lazy_continuation
 )]
+
+pub mod activation;
+pub mod artifact;
+pub mod blow_effects;
+pub mod blow_methods;
+pub mod body;
+pub mod brand;
+pub mod chest_trap;
+pub mod class;
+pub mod constants;
+pub mod curse;
+pub mod datafile;
+pub mod dungeon_profile;
+pub mod ego_item;
+pub mod flavor;
+pub mod gamedata;
+pub mod grafmode;
+pub mod guid;
+pub mod hints;
+pub mod history;
+pub mod init;
+pub mod lore;
+pub mod monster;
+pub mod monster_base;
+pub mod monster_spell;
+pub mod names;
+pub mod object;
+pub mod object_base;
+pub mod object_property;
+pub mod option;
+pub mod p_race;
+pub mod pain;
+pub mod parser;
+pub mod pit;
+pub mod player_property;
+pub mod player_timed;
+pub mod projection;
+pub mod quest;
+pub mod randname;
+pub mod realm;
+pub mod room_template;
+pub mod shape;
+pub mod slay;
+pub mod store;
+pub mod summon;
+pub mod terrain;
+pub mod trap;
+pub mod vault;
+pub mod world;
