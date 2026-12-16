@@ -3,6 +3,7 @@ import json
 import lzma
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -95,6 +96,36 @@ class DiffTest(unittest.TestCase):
         self.assertIn("first divergent draw at rng.log line 1, sequence=0", result.stdout)
         self.assertIn("result: A=42 B=43", result.stdout)
         self.assertIn("call_site=z-rand.c:randint0:100", result.stdout)
+
+    def test_trace_separates_rng_digest_from_pending_messages(self):
+        cases = [
+            (
+                "rng digest only",
+                TRACE.replace("eeeeeeeeeeeeeeee", "0000000000000000"),
+                "rng: A=eeeeeeeeeeeeeeee B=0000000000000000",
+                "messages: A=<missing>",
+            ),
+            (
+                "messages only",
+                TRACE.replace(" -\n", " 7:4869\n"),
+                "messages: A=- B=7:4869",
+                "rng: A=eeeeeeeeeeeeeeee B=",
+            ),
+        ]
+        for label, changed, required, forbidden in cases:
+            with self.subTest(label):
+                for root in (self.left, self.right):
+                    if root.exists():
+                        shutil.rmtree(root)
+                    root.mkdir()
+                make_case(self.left)
+                other = make_case(self.right)
+                (other / "trace.log").write_text(changed)
+                result = self.run_diff()
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(required, result.stdout)
+                self.assertNotIn(forbidden, result.stdout)
+                self.assertNotIn("messages: A=<missing>", result.stdout)
 
     def test_suite_comparison_rejects_missing_and_extra_cases(self):
         make_case(self.left, "one")
