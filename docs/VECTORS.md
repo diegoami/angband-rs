@@ -121,3 +121,51 @@ The C function's actual output is recorded in every case. The milestone review
 can mutate any formula, ordering, bound or representation and see the affected
 field/digest change. T1.22 supplies the Rust loaders and `parity check` commands;
 their absence in this task is not presented as parity.
+
+## Initialized static-data dumps
+
+T1.7 adds canonical JSON Lines files, `data-after-store-init.jsonl` and
+`data-after-init.jsonl`. The first is emitted immediately after `store_init`, the
+last module that reads a data file; the second is emitted after all of
+`init_angband`, including the later object/monster/player/UI mutations. They are
+separate captures, not two names for the same state.
+
+Every file starts with:
+
+```json
+{"record":"header","format":"angband-rs/data-dump@1","boundary":"after-init","build":{}}
+```
+
+`build` contains every `BUILD_ID` key/value, as strings. Each table has a summary
+`{"record":"table","table":"objects","count":N}` and exactly N entries in C order:
+`{"record":"entry","table":"objects","index":I,"fields":{...}}`. `fields`
+preserves declaration order and includes every scalar, string, fixed/dynamic
+array, bit set and nested record. Linked lists use traversal indices. A record
+pointer becomes a deterministic table/index/reference object, never an address.
+Arrays include only their logical extent, never uninitialised tail capacity.
+Parser links or strings which upstream has genuinely freed carry an explicit
+status marker instead of an unsafe dereference; no live field is omitted as
+merely private. The oracle's read-only accessors for private tables are guarded
+by `USE_ORACLE` and do not alter game behavior.
+
+The dump includes `z_info` itself, all 39 parser-read data domains, their nested
+records and later derived tables. Table counts agree with the corresponding
+`z_info` maxima and the actual entry sequence. There is no partial-table-access
+exclusion. Raw output is UTF-8 JSONL with escaped strings or explicit byte hex,
+never struct padding, addresses or wall time.
+
+`dump-options` retains `options.jsonl`, one `option` record per named option with
+index, name, description, kind, default and page. `dump-graphics` retains
+`graphics.jsonl`, one `graphics` record per mode with its ID, blend/overdraw/cell
+settings and path/pref/file/menu names. These outputs accompany the same
+BUILD_ID-bearing capture and are compared byte for byte as well.
+
+```sh
+ci/run.sh harness/build.sh
+ci/run.sh python3 -m unittest discover -s engine/tests -p 'test_data_dump.py' -v
+```
+
+The test runs both boundaries plus options/graphics twice and compares every
+output byte. It checks the schema, required domains, nonempty tables, entry counts
+and indices, `z_info` count agreement, and option/graphics fields. As with the Z
+vectors, T1.22's later Rust checks are not claimed here.

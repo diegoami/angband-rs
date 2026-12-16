@@ -62,6 +62,10 @@ class Driver:
         parent = self.root / f"run-{self.sequence}"
         parent.mkdir()
         output = parent / "out"
+        build_id = self.binary.parent.parent / "BUILD_ID"
+        if build_id.is_file():
+            output.mkdir()
+            shutil.copyfile(build_id, output / "BUILD_ID")
         command = [
             str(self.binary), "-moracle", "-n", "-uTest", "--",
             "--output", str(output),

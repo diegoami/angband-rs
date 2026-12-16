@@ -26,11 +26,11 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.30 | task | 5 | oracle | 1d | T1.3 | open | [#157](https://github.com/diegoami/angband-rs/issues/157) Trace command-ring stale-pointer fix |
 | T1.4 | task | 5 | oracle | 2d | T1.3 | open | [#12](https://github.com/diegoami/angband-rs/issues/12) The harness |
 | T1.6 | task | 5 | parity | 2d | T1.3 | open | [#13](https://github.com/diegoami/angband-rs/issues/13) The Z-layer vectors from the oracle |
-| T1.7 | task | 5 | parity | 1d | T1.3 | open | [#14](https://github.com/diegoami/angband-rs/issues/14) The data dump from the oracle |
 | T1.22 | task | 6 | parity | 2d | T1.6, T1.10, T1.13 | open | [#15](https://github.com/diegoami/angband-rs/issues/15) The parity crate |
 | T1.23 | task | 6 | ci | 1d | T1.4, T1.5, T1.13 | open | [#16](https://github.com/diegoami/angband-rs/issues/16) The CI workflow |
 | T1.25 | task | 6 | parity | 2d | T1.12, T1.13 | open | [#17](https://github.com/diegoami/angband-rs/issues/17) The test support: the unit-test framework and the test data |
 | T1.27 | task | 6 | process | 3d | T1.12, T1.13 | open | [#18](https://github.com/diegoami/angband-rs/issues/18) The signature generator |
+| T1.7 | task | 6 | parity | 1d | T1.3, T1.6, T1.30 | open | [#14](https://github.com/diegoami/angband-rs/issues/14) The data dump from the oracle |
 | T1.8 | task | 6 | oracle | 3d | T1.4, T1.5 | open | [#19](https://github.com/diegoami/angband-rs/issues/19) The reference suites |
 | T1.14 | task | 7 | data | 1d | T1.10, T1.13, T1.27 | open | [#20](https://github.com/diegoami/angband-rs/issues/20) Signature stubs: the data layer |
 | T1.15 | task | 7 | world | 1d | T1.10, T1.13, T1.27 | open | [#21](https://github.com/diegoami/angband-rs/issues/21) Signature stubs: the cave and the generators |
