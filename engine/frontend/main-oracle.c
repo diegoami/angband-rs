@@ -37,6 +37,7 @@
 #include "player.h"
 #include "synthetic-build.h"
 #include "trap.h"
+#include "dump_data.h"
 #include "ui-game.h"
 #include "ui-input.h"
 #include "ui-menu.h"
@@ -1152,52 +1153,10 @@ static void dump_graphics_command(void)
 	if (ferror(fp) || fclose(fp)) oracle_fail("writing graphics.jsonl failed");
 }
 
-static void dump_named_record(FILE *fp, const char *table, int index, const char *name)
-{
-	fprintf(fp, "{\"record\":");
-	json_str(fp, table);
-	fprintf(fp, ",\"index\":%d,\"name\":", index);
-	json_str(fp, name);
-	fprintf(fp, "}\n");
-}
-
 static void dump_data_command(const char *boundary)
 {
-	char filename[80];
-	FILE *fp;
-	int i;
-	strnfmt(filename, sizeof(filename), "data-%s.jsonl", boundary);
-	fp = output_file(filename, true);
-	fprintf(fp, "{\"record\":\"header\",\"format\":\"oracle-data-index@1\",\"boundary\":");
-	json_str(fp, boundary);
-	fprintf(fp, ",\"engine\":");
-	json_str(fp, buildid);
-	fprintf(fp, "}\n");
-#define DUMP_COUNT(field) do { fprintf(fp, "{\"record\":\"count\",\"table\":\"" #field "\",\"value\":%u}\n", (unsigned)z_info->field); } while (0)
-	DUMP_COUNT(store_max); DUMP_COUNT(trap_max); DUMP_COUNT(k_max); DUMP_COUNT(a_max);
-	DUMP_COUNT(e_max); DUMP_COUNT(r_max); DUMP_COUNT(brand_max); DUMP_COUNT(slay_max);
-	DUMP_COUNT(curse_max); DUMP_COUNT(profile_max); DUMP_COUNT(shape_max);
-#undef DUMP_COUNT
-	for (i = 0; i < FEAT_MAX; i++) dump_named_record(fp, "feature", i, f_info[i].name);
-	for (i = 0; i < z_info->k_max; i++) dump_named_record(fp, "object", i, k_info[i].name);
-	for (i = 0; i < z_info->a_max; i++) dump_named_record(fp, "artifact", i, a_info[i].name);
-	for (i = 0; i < z_info->e_max; i++) dump_named_record(fp, "ego", i, e_info[i].name);
-	for (i = 0; i < z_info->r_max; i++) dump_named_record(fp, "monster", i, r_info[i].name);
-	for (i = 0; i < z_info->trap_max; i++) dump_named_record(fp, "trap", i, trap_info[i].name);
-	{
-		struct player_race *r;
-		for (r = races, i = 0; r; r = r->next, i++) dump_named_record(fp, "player-race", i, r->name);
-	}
-	{
-		struct player_class *c;
-		for (c = classes, i = 0; c; c = c->next, i++) dump_named_record(fp, "player-class", i, c->name);
-	}
-	{
-		struct chest_trap *trap;
-		for (trap = chest_traps, i = 0; trap; trap = trap->next, i++)
-			dump_named_record(fp, "chest-trap", i, trap->code);
-	}
-	if (ferror(fp) || fclose(fp)) oracle_fail("writing %s failed", filename);
+	if (!oracle_dump_data(boundary, opt_output))
+		oracle_fail("writing exhaustive data dump for %s failed", boundary);
 }
 
 void oracle_after_store_init(void)
