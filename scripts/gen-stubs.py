@@ -915,6 +915,10 @@ def route_definition(function, modules, parser_routes, owned):
         if filename in PARSER_DESTINATION_OVERRIDES:
             return PARSER_DESTINATION_OVERRIDES[filename]
         return f"angband/src/data/{filename}.rs"
+    if Path(function.path).name in PARSER_FALLBACKS:
+        # D5 moves only registered parser functions. A parser-only module-map
+        # entry must not capture the defining file's other functions.
+        return PARSER_FALLBACKS[Path(function.path).name]
     candidates = modules.get(function.path, [])
     if len(candidates) == 1:
         return candidates[0]
@@ -1543,6 +1547,14 @@ bool duplicate(void) { return true; }
     assert "Option<&dyn Fn(" in resolver.parameters(parsed[2].parameters)[0].rust_type
     assert "Chunk<crate::obj::types::Object" in resolver.resolve("struct chunk *")
     assert resolver.resolve("struct random") == "crate::types::misc::RandomValue"
+    non_parser = parse_functions("src/mon-summon.c", "int summon_name_to_idx(void) { return 0; }")[0]
+    assert route_definition(
+        non_parser, {"src/mon-summon.c": ["angband/src/data/summon.rs"]}, {}, set(),
+    ) == "angband/src/mon/summon.rs"
+    registered_parser = parse_functions("src/mon-summon.c", "int run_parse_summon(void) { return 0; }")[0]
+    assert route_definition(
+        registered_parser, {}, {("src/mon-summon.c", "run_parse_summon"): "summon"}, set(),
+    ) == "angband/src/data/summon.rs"
     globals_source = r'''
 enum { DIR_NONE = 5, DIR_SE = 3 };
 void qp_flush(struct priority_queue *qp, void (*payload_free)(void *));
