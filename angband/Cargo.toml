@@ -21,3 +21,8 @@ path = "src/lib.rs"
 default = []
 # The log of every random draw (debug builds; SPEC.md §4). Observation only.
 rng-trace = []
+
+[[test]]
+name = "upstream_trivial_trivial"
+path = "tests/upstream/trivial_trivial.rs"
+harness = false
