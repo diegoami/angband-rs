@@ -38,6 +38,12 @@ append-only. A pin of a source is in [pins.json](../pins.json).*
 | The harness build/run/suite/identity/argument-order scripts and the starting point for `harness/diff` | borg-reborn-rs `harness/` at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 | T1.4: rewritten around the Borg-free oracle case contract, complete observation logs and first-draw diagnostics; no Borg profile/core machinery retained |
 | `engine/upstream-tests.cmake`'s unit-test inventory and object-library/runner arrangement | the pinned `engine/angband/CMakeLists.txt`, `src/tests/run-tests` and `run-tests` | GPLv2 or the Angband licence, as upstream | T1.32: adapted to the wrapper's patched copy and explicit Borg-free source list; upstream sources are unchanged |
 
+## At M2
+
+| What | From | Licence | Notes |
+| --- | --- | --- | --- |
+| `scripts/refresh-sources.py` and its synthetic-repository test approach | borg-reborn-rs `scripts/refresh-sources.py`, `scripts/tests/test_refresh_sources.py` at `5adfae90569b0194e9d7deb7383441fabf2bef6a` (refresher last changed there in `95c28592743a0fd3c5abbdf85a35ec961d625950`) | GPLv2 | T2.0: retained branch-aware source resolution, reporting and atomic pin updates; removed Borg death-index/reference-copy machinery, added recording watches, engine-move cost and a hard engine-pin guard |
+
 ## Copyright
 
 Angband is the work of Ben Harrison, James E. Wilson, Robert A. Koeneke and
