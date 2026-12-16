@@ -83,7 +83,6 @@ pub struct OpaquePriorityQueue;
 pub struct OpaqueQuarkT;
 pub struct OpaqueQueue;
 pub struct OpaqueRandnameType;
-pub struct OpaqueRandom;
 pub struct OpaqueRandomChance;
 pub struct OpaqueRegion;
 pub struct OpaqueRuneVariety;

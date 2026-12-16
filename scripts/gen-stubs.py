@@ -644,6 +644,7 @@ class TypeResolver:
             "errr": "crate::types::misc::Errr",
             "wchar_t": "crate::types::misc::Wchar",
             "bitflag": "crate::types::misc::Bitflag",
+            "random": "crate::types::misc::RandomValue",
             "chunk": "crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>",
         })
 
@@ -1426,8 +1427,9 @@ def build_inventory(task=None):
                 function, declaration, resolver, requirements, direct, used_names,
             ))
         outputs[module] = replace_generated(with_generated_allows(base), rendered)
-    if task is None or task == "T1.27":
-        outputs["angband/src/types/state.rs"] = state_file(resolvers[False].opaque)
+    # Usually this is already identical. A review that corrects a type mapping
+    # must regenerate the shared markers and own that deliberate correction.
+    outputs["angband/src/types/state.rs"] = state_file(resolvers[False].opaque)
     frontend_roots = {
         module.split("/src/", 1)[0] for module in by_module
         if module.startswith("frontends/") and is_owned(module, selected_paths)
@@ -1530,6 +1532,7 @@ bool duplicate(void) { return true; }
     assert resolver.parameters(parsed[1].parameters)[0].rust_type == "Option<&std::ffi::CStr>"
     assert "Option<&dyn Fn(" in resolver.parameters(parsed[2].parameters)[0].rust_type
     assert "Chunk<crate::obj::types::Object" in resolver.resolve("struct chunk *")
+    assert resolver.resolve("struct random") == "crate::types::misc::RandomValue"
     globals_source = r'''
 enum { DIR_NONE = 5, DIR_SE = 3 };
 void qp_flush(struct priority_queue *qp, void (*payload_free)(void *));

@@ -132,8 +132,10 @@ Macros are not miscounted as C prototypes:
 
 ## Running and reviewing
 
-T1.27 owns the shared `types/state.rs` and its declaration. Each review generates
-only its own modules, for example:
+T1.27 establishes the shared `types/state.rs` and its declaration. A review that
+corrects a C type mapping regenerates the shared markers and owns that deliberate
+correction through its dependency on T1.27; an unchanged mapping leaves the file
+untouched. Each review generates its own modules, for example:
 
 ```sh
 python3 scripts/gen-stubs.py --self-test
