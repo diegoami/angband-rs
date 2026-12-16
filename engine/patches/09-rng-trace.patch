@@ -5,7 +5,9 @@ mapped result.  Rand_simple logs its separate non-game RNG advance.  Calls with
 m <= 1 and fixed draws do not advance state and are not logged.  Seeding is
 initialization, not a draw.  No wrapper is logged a second time.  Sites are the
 instrumented operations in z-rand.c; absolute build paths are normalized to
-src/... for reproducible output.
+src/... for reproducible output.  For vector capture only,
+ANGBAND_VECTOR_CAPTURE=1 gives Rand_simple fixed time/PID-equivalent inputs
+(time 0, PID 1); normal traced and untraced runs do not use that substitution.
 --- a/src/z-rand.c
 +++ b/src/z-rand.c
 @@ -239,6 +239,10 @@
@@ -29,7 +31,27 @@ src/... for reproducible output.
  			/* Done */
  			if (r < m) break;
  		}
-@@ -636,5 +643,13 @@
+@@ -579,6 +586,18 @@
+ uint32_t Rand_simple(uint32_t m)
+ {
+ 	static uint32_t seed;
+ 	uint32_t v = (uint32_t)time(NULL);
++#if defined(ANGBAND_TRACE) && !defined(NDEBUG)
++	/* Vector captures use fixed time 0 and PID 1, whose XOR contribution is 1.
++	 * This opt-in affects only the separate non-game generator. */
++	if (getenv("ANGBAND_VECTOR_CAPTURE")) {
++		seed = LCRNG(seed % m) + 1U;
++		{
++			uint32_t result = seed % m;
++			angband_trace_rng_draw(m, result, __FILE__, __func__, __LINE__);
++			return result;
++		}
++	}
++#endif
+ 
+ #ifdef UNIX
+ 	seed = LCRNG(seed % m) + ((v << 16) ^ v ^ getpid());
+@@ -636,5 +655,13 @@
  #else
  	seed = LCRNG(seed % m) + ((v << 16) ^ v);
  #endif

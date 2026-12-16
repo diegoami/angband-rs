@@ -38,7 +38,8 @@ set(ORACLE_FRONTENDS
 if(ORACLE_HARNESS)
     list(APPEND ORACLE_FRONTENDS
         "${ENGINE}/frontend/main-oracle.c"
-        "${ENGINE}/frontend/synthetic-build.c")
+        "${ENGINE}/frontend/synthetic-build.c"
+        "${ENGINE}/frontend/vec_z.c")
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
     file(STRINGS "${ENGINE}/UPSTREAM" SYNTHETIC_PIN_LINE REGEX "^commit=")
     string(REPLACE "commit=" "" SYNTHETIC_PIN "${SYNTHETIC_PIN_LINE}")
