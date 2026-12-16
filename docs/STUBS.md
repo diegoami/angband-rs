@@ -88,6 +88,12 @@ This is why `data/lore.rs` and `data/room_template.rs` are explicit backlog path
 - Existing M1 records are resolved from the Rust type frame. A C type not yet
   represented receives a named empty `Opaque…` marker in `types/state.rs`; this
   is an ownership placeholder, not a claim that its fields have been ported.
+- Concrete records from the UI headers live in the reviewed `ui/types.rs`, with
+  C field order/widths and nullable plain function pointers. The C `ui_event`
+  union has a safe enum representation, like the existing game-event union;
+  no unsafe access is introduced. The generator declares this record module but
+  never overwrites it. Forward-declared implementation-private UI records stay
+  opaque. Test sources are never generated modules.
 - `char *` uses `CStr` references, `void *` uses `Any`, callbacks use nullable
   `Fn` references, including function-type typedefs such as `game_event_handler`
   used through `game_event_handler *`; variadics use `&[VariadicArg]`, and

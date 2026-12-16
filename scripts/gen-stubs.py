@@ -646,6 +646,7 @@ class TypeResolver:
             "wchar_t": "crate::types::misc::Wchar",
             "bitflag": "crate::types::misc::Bitflag",
             "random": "crate::types::misc::RandomValue",
+            "keycode_t": "crate::ui::types::Keycode",
             "chunk": "crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>",
         })
 
@@ -1261,6 +1262,7 @@ def state_file(opaque):
         "",
     ]
     for name in sorted(opaque):
+        lines.append("#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]")
         lines.append(f"pub struct Opaque{name};")
     return "\n".join(lines) + "\n"
 
@@ -1357,7 +1359,7 @@ def task_paths(task, items):
 def task_module_paths(paths):
     result = set()
     for path in paths:
-        if path.endswith(".rs") and path not in NON_GENERATED_TYPE_FILES:
+        if path.endswith(".rs") and path not in NON_GENERATED_TYPE_FILES and not path.startswith("angband/tests/"):
             result.add(path)
         elif path == "angband/src/sound/":
             result.add(path + "mod.rs")
@@ -1533,8 +1535,13 @@ def build_inventory(task=None):
         outputs[f"{frontend_root}/src/state.rs"] = state_file(resolvers[True].opaque)
 
     # Declare every generated leaf, including empty modules, but only through a
-    # parent root the selected task owns. Existing unrelated declarations remain.
-    for module in sorted(outputs):
+    # parent root the selected task owns. A manually maintained C record frame is
+    # declared but never overwritten (ui/types.rs).
+    declaration_modules = set(outputs)
+    declaration_modules.update(
+        path for path in NON_GENERATED_TYPE_FILES if is_owned(path, selected_paths)
+    )
+    for module in sorted(declaration_modules):
         relation = module_parent(module)
         if relation is None:
             continue
@@ -1693,6 +1700,7 @@ void unrelated(void) { }
     first = replace_generated("", ["pub fn one() {\n    todo!()\n}"])
     assert replace_generated(first, ["pub fn one() {\n    todo!()\n}"]) == first
     assert snake("Rand_normal") == "rand_normal"
+    assert not task_module_paths({"angband/tests/types_ui.rs"})
     print("gen-stubs self-test: declarations, attributes, preprocessor, pointers, callbacks and idempotence pass")
 
 

@@ -66,7 +66,11 @@ def main():
                 malformed.append(relative)
 
     unlinked = []
-    for relative in sorted(inventory.outputs):
+    linked_modules = set(inventory.outputs)
+    linked_modules.update(
+        path for path in generator.NON_GENERATED_TYPE_FILES if (ROOT / path).exists()
+    )
+    for relative in sorted(linked_modules):
         relation = generator.module_parent(relative)
         if relation is None:
             continue
