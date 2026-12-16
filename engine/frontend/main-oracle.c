@@ -42,6 +42,7 @@
 #include "ui-menu.h"
 #include "ui-prefs.h"
 #include "ui-term.h"
+#include "vec_z.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -1747,6 +1748,10 @@ static void execute_line(const char *text, int source_line)
 		inven_carry(player, obj, false, false);
 		inven_wield(obj, slot);
 		player->upkeep->energy_use = 0; /* setup does not consume a game turn */
+	} else if (oracle_vec_z_supported(cmd)) {
+		require_args(argc, 1, cmd);
+		if (!oracle_vec_z(cmd, opt_output))
+			oracle_fail("vector capture failed for '%s'", cmd);
 	} else {
 		oracle_fail("script line %d: unknown command '%s'", source_line, cmd);
 	}
