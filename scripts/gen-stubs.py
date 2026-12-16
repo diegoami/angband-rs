@@ -964,6 +964,16 @@ def local_names(function):
     return names
 
 
+def global_used(masked, name):
+    """C identifier use excluding a struct/union member spelled the same way."""
+    for match in re.finditer(rf"\b{re.escape(name)}\b", masked):
+        before = masked[:match.start()].rstrip()
+        if before.endswith(".") or before.endswith("->"):
+            continue
+        return True
+    return False
+
+
 def global_writes(masked, name):
     escaped = re.escape(name)
     assignment = rf"\b{escaped}\b(?:\s*\[[^]]+\]|\s*(?:->|\.)\s*[A-Za-z_]\w*)*\s*(?:=|\+=|-=|\*=|/=|%=|\|=|&=|\^=|\+\+|--)"
@@ -983,7 +993,7 @@ def direct_state_requirements(function, globals_by_file, external_globals):
         return found
     masked_body = lex_c(function.body, function.path)
     for name, global_value in available.items():
-        if not re.search(rf"\b{re.escape(name)}\b", masked_body) or name in shadowed:
+        if not global_used(masked_body, name) or name in shadowed:
             continue
         owner = GLOBAL_OWNER_BY_NAME.get(name)
         if function.path == "src/savefile.c" and name in SAVE_BUFFER_GLOBALS:
@@ -1548,6 +1558,15 @@ extern bool (*real_hook)(const char *prompt);
     target_function = parse_functions("src/target.c", target_source)[0]
     target_globals = {"src/target.c": {"target_set": Global("target_set", "src/target.c", True, False)}}
     assert direct_state_requirements(target_function, target_globals, {}) == {"Target": False}
+    member_function = parse_functions(
+        "src/test.c", "void free_member(struct object *obj) { mem_free(obj->curses); }",
+    )[0]
+    member_globals = {"src/test.c": {"curses": Global("curses", "src/test.c", True, False)}}
+    assert direct_state_requirements(member_function, member_globals, {}) == {}
+    global_function = parse_functions(
+        "src/test.c", "void clear_curses(void) { curses = NULL; }",
+    )[0]
+    assert direct_state_requirements(global_function, member_globals, {}) == {"GameData": True}
     first = replace_generated("", ["pub fn one() {\n    todo!()\n}"])
     assert replace_generated(first, ["pub fn one() {\n    todo!()\n}"]) == first
     assert snake("Rand_normal") == "rand_normal"
