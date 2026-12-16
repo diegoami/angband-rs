@@ -1,0 +1,38 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-textblock",
+  "build": {
+    "impl": "oracle",
+    "build_name": "oracle-trace-debug",
+    "git_rev": "fe7d6973d6f7880b2b717b64303573fb2c51fd0a",
+    "inputs_dirty": "no",
+    "source_sha256": "7f05db0f6d4fe09ff717b65f53dfc249bfd4888f8b4391e4684a40696de2814c",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/oracle-trace-debug/game/angband",
+    "binary_sha256": "9276c439bfcaf8bbfd1caccd5f9ecb34fb8b70b031eea2c7b06d241a4c817867",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Debug",
+    "angband_trace": "1",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "append-colour-pict-copy-and-wrap",
+      "codepoints": [72, 101, 108, 108, 111, 50, 48, 32, 121, 111, 117, 60, 32, 76, 243, 109, 105, 110],
+      "attributes": [1, 1, 1, 1, 1, 1, 1, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14, 14],
+      "width-5-lines": 4,
+      "width-5-starts": [0, 5, 8, 13],
+      "width-5-lengths": [5, 2, 4, 5],
+      "width-10-lines": 3,
+      "width-10-starts": [0, 8, 13],
+      "width-10-lengths": [7, 4, 5],
+      "width-80-lines": 1,
+      "width-80-starts": [0],
+      "width-80-lengths": [18]
+    }
+  ]
+}

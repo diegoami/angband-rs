@@ -1,0 +1,82 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-form",
+  "build": {
+    "impl": "oracle",
+    "build_name": "oracle-trace-debug",
+    "git_rev": "fe7d6973d6f7880b2b717b64303573fb2c51fd0a",
+    "inputs_dirty": "no",
+    "source_sha256": "7f05db0f6d4fe09ff717b65f53dfc249bfd4888f8b4391e4684a40696de2814c",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/oracle-trace-debug/game/angband",
+    "binary_sha256": "9276c439bfcaf8bbfd1caccd5f9ecb34fb8b70b031eea2c7b06d241a4c817867",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Debug",
+    "angband_trace": "1",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "plain",
+      "format": "plain",
+      "max": 64,
+      "result": 5,
+      "text_hex": "706c61696e",
+      "append_end": 7,
+      "append_text_hex": "6162706c61696e"
+    },
+    {
+      "name": "mixed",
+      "format": "%s:%d:%u:%x:%c",
+      "max": 64,
+      "result": 16,
+      "text_hex": "783a2d31323a34383837393a35613a5d",
+      "append_end": 15,
+      "append_text_hex": "6162783a2d31323a34383837393a35"
+    },
+    {
+      "name": "padding-precision",
+      "format": "[%.3s][%+06d][%08x]",
+      "max": 64,
+      "result": 23,
+      "text_hex": "5b7472755d5b2b30303034325d5b30303030303032615d",
+      "append_end": 15,
+      "append_text_hex": "61625b7472755d5b2b30303034325d"
+    },
+    {
+      "name": "truncation",
+      "format": "%s:%d",
+      "max": 5,
+      "result": 4,
+      "text_hex": "61626364",
+      "append_end": 13,
+      "append_text_hex": "61626162636465663a31323334"
+    },
+    {
+      "name": "one-byte",
+      "format": "%s",
+      "max": 1,
+      "result": 0,
+      "text_hex": "",
+      "append_end": 5,
+      "append_text_hex": "6162616263"
+    },
+    {
+      "name": "percent",
+      "format": "100%% %c",
+      "max": 64,
+      "result": 6,
+      "text_hex": "313030252061",
+      "append_end": 8,
+      "append_text_hex": "6162313030252061"
+    },
+    {
+      "name": "format-resizing",
+      "text": "resize-00001234--99"
+    }
+  ]
+}

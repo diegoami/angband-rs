@@ -1,0 +1,579 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-dice",
+  "build": {
+    "impl": "oracle",
+    "build_name": "oracle-trace-debug",
+    "git_rev": "fe7d6973d6f7880b2b717b64303573fb2c51fd0a",
+    "inputs_dirty": "no",
+    "source_sha256": "7f05db0f6d4fe09ff717b65f53dfc249bfd4888f8b4391e4684a40696de2814c",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/oracle-trace-debug/game/angband",
+    "binary_sha256": "9276c439bfcaf8bbfd1caccd5f9ecb34fb8b70b031eea2c7b06d241a4c817867",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Debug",
+    "angband_trace": "1",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "1+2d3M4",
+      "input": "1+2d3M4",
+      "accepted": true,
+      "base": 1,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "1+d3M4",
+      "input": "1+d3M4",
+      "accepted": true,
+      "base": 1,
+      "dice": 1,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "1+M4",
+      "input": "1+M4",
+      "accepted": true,
+      "base": 1,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 4
+    },
+    {
+      "name": "1+2d3",
+      "input": "1+2d3",
+      "accepted": true,
+      "base": 1,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+d3",
+      "input": "1+d3",
+      "accepted": true,
+      "base": 1,
+      "dice": 1,
+      "sides": 3,
+      "m_bonus": 0
+    },
+    {
+      "name": "2d3M4",
+      "input": "2d3M4",
+      "accepted": true,
+      "base": 0,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "d3M4",
+      "input": "d3M4",
+      "accepted": true,
+      "base": 0,
+      "dice": 1,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "M4",
+      "input": "M4",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 4
+    },
+    {
+      "name": "2d3",
+      "input": "2d3",
+      "accepted": true,
+      "base": 0,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 0
+    },
+    {
+      "name": "d3",
+      "input": "d3",
+      "accepted": true,
+      "base": 0,
+      "dice": 1,
+      "sides": 3,
+      "m_bonus": 0
+    },
+    {
+      "name": "1",
+      "input": "1",
+      "accepted": true,
+      "base": 1,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "11+22d33M44",
+      "input": "11+22d33M44",
+      "accepted": true,
+      "base": 11,
+      "dice": 22,
+      "sides": 33,
+      "m_bonus": 44
+    },
+    {
+      "name": "-1+d3",
+      "input": "-1+d3",
+      "accepted": true,
+      "base": -1,
+      "dice": 1,
+      "sides": 3,
+      "m_bonus": 0
+    },
+    {
+      "name": "$A+$Bd$Cm$D",
+      "input": "$A+$Bd$Cm$D",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": true
+    },
+    {
+      "name": "$A+d$Cm$D",
+      "input": "$A+d$Cm$D",
+      "accepted": true,
+      "base": 0,
+      "dice": 1,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$A+m$D",
+      "input": "$A+m$D",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$A+$Bd$C",
+      "input": "$A+$Bd$C",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$A+d$C",
+      "input": "$A+d$C",
+      "accepted": true,
+      "base": 0,
+      "dice": 1,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$Bd$Cm$D",
+      "input": "$Bd$Cm$D",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "d$Cm$D",
+      "input": "d$Cm$D",
+      "accepted": true,
+      "base": 0,
+      "dice": 1,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "m$D",
+      "input": "m$D",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$Bd$C",
+      "input": "$Bd$C",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "d$C",
+      "input": "d$C",
+      "accepted": true,
+      "base": 0,
+      "dice": 1,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$A",
+      "input": "$A",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$BASEd$SIDES",
+      "input": "$BASEd$SIDES",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "d$AMm4",
+      "input": "d$AMm4",
+      "accepted": true,
+      "base": 0,
+      "dice": 1,
+      "sides": 0,
+      "m_bonus": 4,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "$MAGE+M1",
+      "input": "$MAGE+M1",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 1,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": " 1 + 2 d 3 M 4 ",
+      "input": " 1 + 2 d 3 M 4 ",
+      "accepted": true,
+      "base": 1,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "1 1 +2d3M4",
+      "input": "1 1 +2d3M4",
+      "accepted": true,
+      "base": 11,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "$ BIG BASE +2d3M4",
+      "input": "$ BIG BASE +2d3M4",
+      "accepted": true,
+      "base": 0,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4,
+      "variables_A_B_C_D": false
+    },
+    {
+      "name": "-",
+      "input": "-",
+      "accepted": true,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "<empty>",
+      "input": "",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+-2d3M4",
+      "input": "1+-2d3M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d-3M4",
+      "input": "1+2d-3M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d3M-4",
+      "input": "1+2d3M-4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "-$A+d3",
+      "input": "-$A+d3",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "$base+2d3",
+      "input": "$base+2d3",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "$BASE$B+2d3",
+      "input": "$BASE$B+2d3",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "$$BASE+2d3",
+      "input": "$$BASE+2d3",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "$1+2d3M4",
+      "input": "$1+2d3M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1$+2d3M4",
+      "input": "1$+2d3M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+$2d3M4",
+      "input": "1+$2d3M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2$d3M4",
+      "input": "1+2$d3M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d$3M4",
+      "input": "1+2d$3M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d3$M4",
+      "input": "1+2d3$M4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d3M$4",
+      "input": "1+2d3M$4",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d3M4$",
+      "input": "1+2d3M4$",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+",
+      "input": "1+",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2",
+      "input": "1+2",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+d",
+      "input": "1+d",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d",
+      "input": "1+2d",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "1+2d3M",
+      "input": "1+2d3M",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "+2d3",
+      "input": "+2d3",
+      "accepted": false,
+      "base": 0,
+      "dice": 0,
+      "sides": 0,
+      "m_bonus": 0
+    },
+    {
+      "name": "MINIMISE",
+      "input": "$A + 2d3M4; A=(0*3-1)",
+      "level": 20,
+      "aspect": "MINIMISE",
+      "result": 10,
+      "base": 8,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "AVERAGE",
+      "input": "$A + 2d3M4; A=(0*3-1)",
+      "level": 20,
+      "aspect": "AVERAGE",
+      "result": 12,
+      "base": 8,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "MAXIMISE",
+      "input": "$A + 2d3M4; A=(0*3-1)",
+      "level": 20,
+      "aspect": "MAXIMISE",
+      "result": 18,
+      "base": 8,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "EXTREMIFY",
+      "input": "$A + 2d3M4; A=(0*3-1)",
+      "level": 20,
+      "aspect": "EXTREMIFY",
+      "result": 18,
+      "base": 8,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "RANDOMISE",
+      "input": "$A + 2d3M4; A=(0*3-1)",
+      "level": 20,
+      "aspect": "RANDOMISE",
+      "result": 13,
+      "base": 8,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    },
+    {
+      "name": "roll-fixed-quick-state",
+      "result": 6,
+      "base": 1,
+      "dice": 2,
+      "sides": 3,
+      "m_bonus": 4
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-queue",
+  "build": {
+    "impl": "oracle",
+    "build_name": "oracle-trace-debug",
+    "git_rev": "fe7d6973d6f7880b2b717b64303573fb2c51fd0a",
+    "inputs_dirty": "no",
+    "source_sha256": "7f05db0f6d4fe09ff717b65f53dfc249bfd4888f8b4391e4684a40696de2814c",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/oracle-trace-debug/game/angband",
+    "binary_sha256": "9276c439bfcaf8bbfd1caccd5f9ecb34fb8b70b031eea2c7b06d241a4c817867",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Debug",
+    "angband_trace": "1",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "circular-wrap",
+      "results": [2, 10, 20, 30, 40]
+    },
+    {
+      "name": "resize-without-wrap",
+      "results": [10, 0, 6, 20, 30, 40, 50, 60]
+    },
+    {
+      "name": "wrapped-resize-current-c",
+      "results": [10, 3, 0, 6, 6]
+    },
+    {
+      "name": "priority-order-pushpop-and-resize",
+      "priorities": [6, 3, 17, 16, 0, 9, -3, 14, 20, 11, 5, -4],
+      "payloads": [-3, 15, 0, -2, 8, 11, -7, 10, 1, 18, 7, 6],
+      "results": [3, 0, 12, 6, 6, -7, 8, 15, 7, -3, 11, 18, 10, -2, 0, 1, 777, 0]
+    }
+  ]
+}
