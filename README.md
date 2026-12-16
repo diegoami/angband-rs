@@ -78,3 +78,5 @@ borg-reborn-rs. Angband itself is dual-licensed, GPLv2 or the Angband
 licence, and is the work of Ben Harrison, James E. Wilson, Robert A. Koeneke
 and the Angband contributors; its notices are kept
 ([docs/PROVENANCE.md](docs/PROVENANCE.md)).
+
+Throwaway scope-gate regression; never merge.
