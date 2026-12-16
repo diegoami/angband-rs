@@ -1,0 +1,21 @@
+# Birth a Human Mage through the pinned point-based birth UI.
+seed 1102
+race Human
+class Mage
+name T1_8
+--
+key space
+key a
+key b
+key b
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Human Mage.
+key space
+player-race?
+player-class?
+dump-player
+quit

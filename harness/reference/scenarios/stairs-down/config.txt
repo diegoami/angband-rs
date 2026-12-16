@@ -1,0 +1,4 @@
+case_file=stairs-down.case
+case_sha256=acdd865b770d9857bc1386144e8e50152628fd4a3dbcf9d29852fd0ba4cd0363
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

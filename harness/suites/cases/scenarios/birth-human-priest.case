@@ -1,0 +1,21 @@
+# Birth a Human Priest through the pinned point-based birth UI.
+seed 1104
+race Human
+class Priest
+name T1_8
+--
+key space
+key a
+key d
+key d
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Human Priest.
+key space
+player-race?
+player-class?
+dump-player
+quit

@@ -27,8 +27,8 @@ BUILD_DIR="$(dirname "$(dirname "$BIN")")"
     echo "case_sha256=$(sha256sum < "$CASE" | cut -d' ' -f1)"
     echo "binary_sha256=$(sha256sum < "$BIN" | cut -d' ' -f1)"
     printf 'extra_args='
-    printf '%q ' "$@"
-    echo
+    printf -v EXTRA '%q ' "$@"
+    printf '%s\n' "${EXTRA% }"
 } > "$OUT/config.txt"
 
 SUPERVISE=()

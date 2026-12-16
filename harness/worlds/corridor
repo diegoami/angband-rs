@@ -1,0 +1,10 @@
+world 1
+# One-wide east-west running corridor.
+legend # PERM
+legend . FLOOR
+legend @ FLOOR player
+map
+###############
+#@............#
+###############
+end

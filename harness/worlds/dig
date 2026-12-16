@@ -1,0 +1,13 @@
+world 1
+# Rubble east of the player.
+legend # PERM
+legend . FLOOR
+legend @ FLOOR player
+legend r RUBBLE
+map
+#######
+#.....#
+#.@r..#
+#.....#
+#######
+end

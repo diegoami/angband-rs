@@ -1,0 +1,4 @@
+case_file=birth-human-necromancer.case
+case_sha256=d6cc5dc10de9ef7fcb5a2a86a604a65ff92f6869e1bcef744dca36069d9deb09
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''
