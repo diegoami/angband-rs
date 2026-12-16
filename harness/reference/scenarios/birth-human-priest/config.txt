@@ -1,0 +1,4 @@
+case_file=birth-human-priest.case
+case_sha256=9b79c889c21553a01bd9d81138e6628bc5d49134029120299f0be5f31f8526dd
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

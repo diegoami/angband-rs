@@ -1,0 +1,4 @@
+case_file=eat.case
+case_sha256=da4f971b90fb17e5c8775bc782867b28e4c54d8f69dc08f10afb4c1fbf37c3eb
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

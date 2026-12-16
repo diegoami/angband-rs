@@ -1215,7 +1215,9 @@ def cmd_scope(args):
         # the merge base with main, or main
         base = (git("merge-base", "origin/main", "HEAD").stdout
                 or git("merge-base", "main", "HEAD").stdout).strip() or "main"
-    diff = git("diff", "--name-only", base, head)
+    # NUL delimiters preserve every legal pathname byte except NUL itself;
+    # split() would turn spaces/newlines into apparent additional paths (#149).
+    diff = git("diff", "--name-only", "-z", base, head)
     if diff.returncode:
         print("backlog: git diff %s..%s failed: %s" % (base, head, diff.stderr.strip()))
         return 2
@@ -1229,7 +1231,9 @@ def cmd_scope(args):
         """True when the base commit already has the path."""
         return git("cat-file", "-e", "%s:%s" % (base, path)).returncode == 0
 
-    for path in diff.stdout.split():
+    for path in diff.stdout.split("\0"):
+        if not path:
+            continue
         own = is_shared(path) or path == d["path"] or any(overlaps(path, p) for p in d["owns"])
         # a task found during work, or a signature-fix task: a backlog file the
         # base does not have yet (RULES 23, 25). It is judged against the base,

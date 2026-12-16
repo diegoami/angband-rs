@@ -1,0 +1,13 @@
+# smoke-borg-rs/smoke-mage-overexert-4 at the pinned engine
+seed 592754909
+race Kobold
+class Mage
+keys smoke-mage-overexert-4.keys
+turns 2596
+exact-turns false
+borg-init-draw true
+option pickup_always true
+option birth_force_descend true
+option birth_no_recall true
+start-depth 2
+start-monsters kobold:2:4

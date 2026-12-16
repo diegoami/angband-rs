@@ -1,0 +1,249 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Returns percent chance of an object breaking after throwing or shooting.
+///
+/// Artifacts will never break.
+///
+/// Beyond that, each item kind has a percent chance to break (0-100). When the
+/// object hits its target this chance is used.
+///
+/// When an object misses it also has a chance to break. This is determined by
+/// squaring the normaly breakage probability. So an item that breaks 100% of
+/// the time on hit will also break 100% of the time on a miss, whereas a 50%
+/// hit-breakage chance gives a 25% miss-breakage chance, and a 10% hit breakage
+/// chance gives a 1% miss-breakage chance.
+/// Port of `src/player-attack.c:breakage_chance:67-78`.
+pub fn breakage_chance(obj: Option<&crate::obj::types::Object>, hit_target: bool) -> i32 {
+    todo!()
+}
+/// Calculate the player's base melee to-hit value without regard to a specific
+/// monster.
+/// See also: chance_of_missile_hit_base
+///
+/// \param p The player
+/// \param weapon The player's weapon
+/// Port of `src/player-attack.c:chance_of_melee_hit_base:88-94`.
+pub fn chance_of_melee_hit_base(
+    game_data: &crate::types::state::GameData,
+    p: Option<&crate::player::types::Player>,
+    weapon: Option<&crate::obj::types::Object>,
+) -> i32 {
+    todo!()
+}
+/// Calculate the player's base missile to-hit value without regard to a specific
+/// monster.
+/// See also: chance_of_melee_hit_base
+///
+/// \param p The player
+/// \param missile The missile to launch
+/// \param launcher The launcher to use (optional)
+/// Port of `src/player-attack.c:chance_of_missile_hit_base:121-145`.
+pub fn chance_of_missile_hit_base(
+    game_data: &crate::types::state::GameData,
+    p: Option<&crate::player::types::Player>,
+    missile: Option<&crate::obj::types::Object>,
+    launcher: Option<&crate::obj::types::Object>,
+) -> i32 {
+    todo!()
+}
+/// Determine if a hit roll is successful against the target AC.
+/// See also: hit_chance
+///
+/// \param to_hit To total to-hit value to use
+/// \param ac The AC to roll against
+/// Port of `src/player-attack.c:test_hit:174-179`.
+pub fn test_hit(rng: &mut crate::types::state::Rng, to_hit: i32, ac: i32) -> bool {
+    todo!()
+}
+/// Return a random_chance by reference, which represents the likelihood of a
+/// hit roll succeeding for the given to_hit and ac values. The hit calculation
+/// will:
+///
+/// Always hit 12% of the time
+/// Always miss 5% of the time
+/// Put a floor of 9 on the to-hit value
+/// Roll between 0 and the to-hit value
+/// The outcome must be >= AC*2/3 to be considered a hit
+///
+/// \param chance The random_chance to return-by-reference
+/// \param to_hit The to-hit value to use
+/// \param ac The AC to roll against
+/// Port of `src/player-attack.c:hit_chance:196-220`.
+pub fn hit_chance(
+    chance: Option<&mut crate::types::state::OpaqueRandomChance>,
+    to_hit: i32,
+    ac: i32,
+) {
+    todo!()
+}
+/// Deadliness multiplies the damage done by a percentage, which varies
+/// from 0% (no damage done at all) to at most 355% (damage is multiplied
+/// by more than three and a half times!).
+///
+/// We use the table "deadliness_conversion" to translate internal plusses
+/// to deadliness to percentage values.
+///
+/// This function multiplies damage by 100.
+/// Port of `src/player-attack.c:apply_deadliness:261-287`.
+pub fn apply_deadliness(
+    game_state: &crate::types::state::GameState,
+    die_average: Option<&mut i32>,
+    deadliness: i32,
+) {
+    todo!()
+}
+/// Attack the monster at the given location with a single blow.
+/// Port of `src/player-attack.c:py_attack_real:717-891`.
+pub fn py_attack_real(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    grid: crate::types::misc::Loc,
+    fear: Option<&mut bool>,
+) -> bool {
+    todo!()
+}
+/// Attack the monster at the given location
+///
+/// We get blows until energy drops below that required for another blow, or
+/// until the target monster dies. Each blow is handled by py_attack_real().
+/// We don't allow @ to spend more than 1 turn's worth of energy,
+/// to avoid slower monsters getting double moves.
+/// Port of `src/player-attack.c:py_attack:988-1026`.
+pub fn py_attack(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    grid: crate::types::misc::Loc,
+) {
+    todo!()
+}
+/// Helper function used with ranged_helper by do_cmd_fire.
+/// Port of `src/player-attack.c:make_ranged_shot:1229-1262`.
+pub fn make_ranged_shot(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    ammo: Option<&mut crate::obj::types::Object>,
+    grid: crate::types::misc::Loc,
+) -> crate::types::state::OpaqueAttackResult {
+    todo!()
+}
+/// Helper function used with ranged_helper by do_cmd_throw.
+/// Port of `src/player-attack.c:make_ranged_throw:1268-1302`.
+pub fn make_ranged_throw(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    obj: Option<&mut crate::obj::types::Object>,
+    grid: crate::types::misc::Loc,
+) -> crate::types::state::OpaqueAttackResult {
+    todo!()
+}
+/// Fire an object from the quiver, pack or floor at a target.
+/// Port of `src/player-attack.c:do_cmd_fire:1308-1356`.
+pub fn do_cmd_fire(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+) {
+    todo!()
+}
+/// Throw an object from the quiver, pack, floor, or, in limited circumstances,
+/// the equipment.
+/// Port of `src/player-attack.c:do_cmd_throw:1363-1407`.
+pub fn do_cmd_throw(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+) {
+    todo!()
+}
+/// Front-end command which fires at the nearest target with default ammo.
+/// Port of `src/player-attack.c:do_cmd_fire_at_nearest:1412-1446`.
+pub fn do_cmd_fire_at_nearest(
+    game_data: &crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+) {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS

@@ -1,0 +1,22 @@
+# Birth a Human Blackguard through the pinned point-based birth UI.
+seed 1109
+race Human
+class Blackguard
+name T1_8
+--
+key space
+key a
+# all_letters_nohjkl makes Blackguard class menu letter m.
+key m
+key m
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Human Blackguard.
+key space
+player-race?
+player-class?
+dump-player
+quit

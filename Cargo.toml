@@ -1,7 +1,16 @@
 [workspace]
 resolver = "2"
-members = ["angband"]
+members = [
+    "angband",
+    "parity",
+    "frontends/gcu",
+    "frontends/headless",
+    "frontends/sdl2",
+    "frontends/stats",
+    "frontends/tools",
+    "frontends/win",
+    "frontends/x11",
+]
 
-# The workspace grows with M1 (T1.13): the parity crate and the headless frontend.
-# The engine has no dependencies (GOALS D7), so the lock file never moves between
-# parallel tasks.
+# The engine has no external dependencies (GOALS D7). The parity and frontend
+# crates are separate workspace members so none is an engine input.

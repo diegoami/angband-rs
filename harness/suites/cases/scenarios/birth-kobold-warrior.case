@@ -1,0 +1,21 @@
+# Birth a Kobold Warrior through the pinned point-based birth UI.
+seed 1011
+race Kobold
+class Warrior
+name T1_8
+--
+key space
+key o
+key o
+key a
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Kobold Warrior.
+key space
+player-race?
+player-class?
+dump-player
+quit

@@ -1,0 +1,534 @@
+Register the no-display oracle frontend as `oracle`, expose its scripted
+inkey_hack input path without selecting ALLOW_BORG, report the store_init
+boundary, and provide read-only accessors for private initialized tables.
+Guarded by USE_ORACLE throughout; USE_TEST remains independent.  Apply after
+the inherited patches with patch -p1.
+
+--- a/src/main.c
++++ b/src/main.c
+@@ -83,6 +83,10 @@
+ #ifdef USE_BORGH
+ 	{ "borgh", help_borgh, init_borgh, false, true },
+ #endif /* USE_BORGH */
++#ifdef USE_ORACLE
++	{ "oracle", help_oracle, init_oracle, false, true },
++#endif /* USE_ORACLE */
++
+ #ifdef USE_TEST
+ 	{ "test", help_test, init_test, false, true },
+ #endif /* !USE_TEST */
+--- a/src/main.h
++++ b/src/main.h
+@@ -39,6 +39,9 @@
+ extern errr init_sdl(int argc, char **argv);
+ extern errr init_sdl2(int argc, char **argv);
+ extern errr init_test(int argc, char **argv);
++#ifdef USE_ORACLE
++extern errr init_oracle(int argc, char **argv);
++#endif /* USE_ORACLE */
+ #ifdef USE_BORGH
+ extern errr init_borgh(int argc, char **argv);
+ #endif /* USE_BORGH */
+@@ -62,6 +65,9 @@
+ extern const char help_sdl[];
+ extern const char help_sdl2[];
+ extern const char help_test[];
++#ifdef USE_ORACLE
++extern const char help_oracle[];
++#endif /* USE_ORACLE */
+ #ifdef USE_BORGH
+ extern const char help_borgh[];
+ #endif /* USE_BORGH */
+--- a/src/ui-input.c
++++ b/src/ui-input.c
+@@ -119,7 +119,7 @@
+  */
+ static bool keymap_auto_more;
+ 
+-#ifdef ALLOW_BORG
++#if defined(ALLOW_BORG) || defined(USE_ORACLE)
+ 
+ /*
+  * Mega-Hack -- special "inkey_hack" hook.  XXX XXX XXX
+@@ -129,7 +129,7 @@
+  */
+ struct keypress(*inkey_hack)(int flush_first) = NULL;
+ 
+-#endif /* ALLOW_BORG */
++#endif /* ALLOW_BORG || USE_ORACLE */
+ 
+ #ifdef BORG_HARNESS
+ /* borg-rs harness: observer for every key returned by inkey_hack */
+@@ -225,7 +225,7 @@
+ 	/* Forget pointer */
+ 	inkey_next = NULL;
+ 
+-#ifdef ALLOW_BORG
++#if defined(ALLOW_BORG) || defined(USE_ORACLE)
+ 	/* Mega-Hack -- Use the special hook */
+ 	if (inkey_hack)
+ 	{
+@@ -245,7 +245,7 @@
+ 			return (ke);
+ 		}
+ 	}
+-#endif /* ALLOW_BORG */
++#endif /* ALLOW_BORG || USE_ORACLE */
+ 
+ 	/* Get the cursor state */
+ 	(void)Term_get_cursor(&cursor_state);
+--- a/src/store.c
++++ b/src/store.c
+@@ -41,6 +41,9 @@
+ #include "player-spell.h"
+ #include "store.h"
+ #include "target.h"
++#ifdef USE_ORACLE
++#include "main-oracle.h"
++#endif
+ #include "debug.h"
+ 
+ 
+@@ -335,6 +338,9 @@
+ {
+ 	event_signal_message(EVENT_INITSTATUS, 0, "Initializing stores...");
+ 	if (run_parser(&store_parser)) quit("Can't initialize stores");
++#ifdef USE_ORACLE
++	oracle_after_store_init();
++#endif
+ }
+ 
+ void store_reset(void) {
+
+--- /dev/null
++++ b/src/oracle-read.h
+@@ -0,0 +1,56 @@
++/* Read-only, oracle-only views of private initialized data. */
++#ifndef INCLUDED_ORACLE_READ_H
++#define INCLUDED_ORACLE_READ_H
++
++#include "alloc.h"
++#include "h-basic.h"
++
++#ifdef USE_ORACLE
++
++struct cave_profile;
++struct room_profile;
++struct ui_entry;
++struct renderer_info;
++struct ui_monster_category;
++struct visuals_cycler;
++struct visuals_flicker;
++struct visuals_color_cycle;
++struct money;
++
++const struct cave_profile *oracle_cave_profile_at(int index);
++const char *oracle_cave_builder_name(const struct cave_profile *profile);
++const char *oracle_room_builder_name(const struct room_profile *profile);
++
++int oracle_ui_entry_count(void);
++int oracle_ui_entry_allocated(void);
++int oracle_ui_category_count(void);
++int oracle_ui_category_allocated(void);
++const struct ui_entry *oracle_ui_entry_at(int index);
++
++int oracle_ui_renderer_count(void);
++int oracle_ui_renderer_allocated(void);
++const struct renderer_info *oracle_ui_renderer_at(int index);
++const char *oracle_ui_renderer_backend_name(const struct renderer_info *renderer);
++
++int oracle_ui_monster_category_count(void);
++const struct ui_monster_category *oracle_ui_monster_category_at(int index);
++
++const struct visuals_cycler *oracle_visuals_cycler(void);
++const struct visuals_flicker *oracle_visuals_flicker(void);
++size_t oracle_visuals_race_cycle_count(void);
++size_t oracle_visuals_race_cycle_allocated(void);
++bool oracle_visuals_race_cycle_at(size_t index,
++	const struct visuals_color_cycle **cycle);
++const char *oracle_visuals_cycle_group_name(
++	const struct visuals_color_cycle *cycle);
++
++const alloc_entry *oracle_alloc_race_table(int *count);
++const alloc_entry *oracle_alloc_ego_table(int *count);
++const struct money *oracle_money_table(int *count);
++const uint32_t *oracle_obj_alloc_table(size_t *count);
++const uint32_t *oracle_obj_alloc_great_table(size_t *count);
++const uint32_t *oracle_obj_total_tval_table(size_t *count);
++const uint32_t *oracle_obj_total_tval_great_table(size_t *count);
++
++#endif /* USE_ORACLE */
++#endif /* INCLUDED_ORACLE_READ_H */
+
+--- a/src/generate.c
++++ b/src/generate.c
+@@ -35,6 +35,9 @@
+ #include "game-world.h"
+ #include "generate.h"
+ #include "init.h"
++#ifdef USE_ORACLE
++#include "oracle-read.h"
++#endif
+ #include "mon-make.h"
+ #include "mon-move.h"
+ #include "mon-spell.h"
+@@ -1698,6 +1701,36 @@
+ 		cave_profiles[i].name : NULL;
+ }
+ 
++#ifdef USE_ORACLE
++const struct cave_profile *oracle_cave_profile_at(int index)
++{
++	return (index >= 0 && index < z_info->profile_max) ?
++		&cave_profiles[index] : NULL;
++}
++
++const char *oracle_cave_builder_name(const struct cave_profile *profile)
++{
++	size_t i;
++
++	if (!profile) return NULL;
++	for (i = 0; i < N_ELEMENTS(cave_builders); ++i)
++		if (profile->builder == cave_builders[i].builder)
++			return cave_builders[i].name;
++	return NULL;
++}
++
++const char *oracle_room_builder_name(const struct room_profile *profile)
++{
++	size_t i;
++
++	if (!profile) return NULL;
++	for (i = 0; i < N_ELEMENTS(room_builders); ++i)
++		if (profile->builder == room_builders[i].builder)
++			return room_builders[i].name;
++	return NULL;
++}
++#endif /* USE_ORACLE */
++
+ /**
+  * The generate module, which initialises template rooms and vaults
+  * Should it clean up?
+
+--- a/src/ui-entry.c
++++ b/src/ui-entry.c
+@@ -18,6 +18,9 @@
+  */
+ 
+ #include "init.h"
++#ifdef USE_ORACLE
++#include "oracle-read.h"
++#endif
+ #include "object.h"
+ #include "obj-curse.h"
+ #include "obj-gear.h"
+@@ -2400,6 +2403,33 @@
+ }
+ 
+ 
++#ifdef USE_ORACLE
++int oracle_ui_entry_count(void)
++{
++	return n_entry;
++}
++
++int oracle_ui_entry_allocated(void)
++{
++	return nalloc_entry;
++}
++
++int oracle_ui_category_count(void)
++{
++	return n_category;
++}
++
++int oracle_ui_category_allocated(void)
++{
++	return nalloc_category;
++}
++
++const struct ui_entry *oracle_ui_entry_at(int index)
++{
++	return (index >= 0 && index < n_entry) ? entries[index] : NULL;
++}
++#endif /* USE_ORACLE */
++
+ static void cleanup_parse_ui_entry(void)
+ {
+ 	int i;
+
+--- a/src/ui-entry-renderers.c
++++ b/src/ui-entry-renderers.c
+@@ -17,6 +17,9 @@
+  */
+ 
+ #include "ui-entry-init.h"
++#ifdef USE_ORACLE
++#include "oracle-read.h"
++#endif
+ #include "ui-entry-renderers.h"
+ #include "ui-term.h"
+ #include "z-color.h"
+@@ -1724,6 +1727,33 @@
+ }
+ 
+ 
++#ifdef USE_ORACLE
++int oracle_ui_renderer_count(void)
++{
++	return renderer_count;
++}
++
++int oracle_ui_renderer_allocated(void)
++{
++	return renderer_allocated;
++}
++
++const struct renderer_info *oracle_ui_renderer_at(int index)
++{
++	return (index >= 0 && index < renderer_count) ? &renderers[index] : NULL;
++}
++
++const char *oracle_ui_renderer_backend_name(const struct renderer_info *renderer)
++{
++	size_t i;
++
++	if (!renderer || !renderer->backend) return NULL;
++	for (i = 0; i < N_ELEMENTS(backends); ++i)
++		if (renderer->backend == &backends[i]) return backend_names[i];
++	return NULL;
++}
++#endif /* USE_ORACLE */
++
+ struct file_parser ui_entry_renderer_parser = {
+ 	"ui_entry_renderer",
+ 	init_parse_ui_entry_renderer,
+
+--- a/src/ui-knowledge.c
++++ b/src/ui-knowledge.c
+@@ -50,6 +50,9 @@
+ #include "ui-equip-cmp.h"
+ #include "ui-history.h"
+ #include "ui-knowledge.h"
++#ifdef USE_ORACLE
++#include "oracle-read.h"
++#endif
+ #include "ui-menu.h"
+ #include "ui-mon-list.h"
+ #include "ui-mon-lore.h"
+@@ -3473,6 +3476,18 @@
+ 	return 0;
+ }
+ 
++#ifdef USE_ORACLE
++int oracle_ui_monster_category_count(void)
++{
++	return n_monster_group;
++}
++
++const struct ui_monster_category *oracle_ui_monster_category_at(int index)
++{
++	return (index >= 0 && index < n_monster_group) ? &monster_group[index] : NULL;
++}
++#endif /* USE_ORACLE */
++
+ static void cleanup_ui_knowledge_parsed_data(void)
+ {
+ 	int i;
+
+--- a/src/mon-make.c
++++ b/src/mon-make.c
+@@ -28,6 +28,9 @@
+ #include "mon-util.h"
+ #include "obj-knowledge.h"
+ #include "obj-make.h"
++#ifdef USE_ORACLE
++#include "oracle-read.h"
++#endif
+ #include "obj-pile.h"
+ #include "obj-tval.h"
+ #include "obj-util.h"
+@@ -140,6 +143,14 @@
+ 	mem_free(alloc_race_table);
+ }
+ 
++
++#ifdef USE_ORACLE
++const alloc_entry *oracle_alloc_race_table(int *count)
++{
++	if (count) *count = alloc_race_size;
++	return alloc_race_table;
++}
++#endif /* USE_ORACLE */
+ 
+ /**
+  * Apply a monster restriction function to the monster allocation table.
+
+--- a/src/ui-visuals.c
++++ b/src/ui-visuals.c
+@@ -19,6 +19,9 @@
+ #include "angband.h"
+ #include "game-event.h"
+ #include "init.h"
++#ifdef USE_ORACLE
++#include "oracle-read.h"
++#endif
+ #include "monster.h"
+ #include "parser.h"
+ #include "ui-visuals.h"
+@@ -402,6 +405,12 @@
+ 	size_t max_entries;
+ 	size_t alloc_size;
+ } *visuals_color_cycles_by_race = NULL;
++
++#ifdef USE_ORACLE
++/* The upstream resize leaves unused slots indeterminate.  Track only writes
++ * which actually occur so the oracle never has to read those slots. */
++static bool oracle_race_cycle_set[10000];
++#endif
+ 
+ /**
+  * Set a color cycle for a monster race. If a matching color cycle cannot be
+@@ -454,6 +463,9 @@
+ 	}
+ 
+ 	visuals_color_cycles_by_race->race[race->ridx] = cycle;
++#ifdef USE_ORACLE
++	if (race->ridx < 10000) oracle_race_cycle_set[race->ridx] = true;
++#endif
+ }
+ 
+ /**
+@@ -1124,6 +1136,9 @@
+ 	 * will be resized dynamically. */
+ 	visuals_color_cycles_by_race->max_entries = 0;
+ 	visuals_color_cycles_by_race->alloc_size = 100;
++#ifdef USE_ORACLE
++	memset(oracle_race_cycle_set, 0, sizeof(oracle_race_cycle_set));
++#endif
+ 
+ 	/* Parsing will result in the cycler table being set up. */
+ 	if (run_parser(&visuals_file_parser)) {
+@@ -1162,3 +1177,54 @@
+ 	.init = ui_visuals_module_init,
+ 	.cleanup = ui_visuals_module_cleanup
+ };
++
++#ifdef USE_ORACLE
++const struct visuals_cycler *oracle_visuals_cycler(void)
++{
++	return visuals_cycler_table;
++}
++
++const struct visuals_flicker *oracle_visuals_flicker(void)
++{
++	return visuals_flicker_table;
++}
++
++size_t oracle_visuals_race_cycle_count(void)
++{
++	return visuals_color_cycles_by_race ?
++		visuals_color_cycles_by_race->max_entries : 0;
++}
++
++size_t oracle_visuals_race_cycle_allocated(void)
++{
++	return visuals_color_cycles_by_race ?
++		visuals_color_cycles_by_race->alloc_size : 0;
++}
++
++bool oracle_visuals_race_cycle_at(size_t index,
++	const struct visuals_color_cycle **cycle)
++{
++	if (!cycle) return false;
++	*cycle = NULL;
++	if (!visuals_color_cycles_by_race ||
++		index >= visuals_color_cycles_by_race->max_entries ||
++		index >= 10000 || !oracle_race_cycle_set[index])
++		return false;
++	*cycle = visuals_color_cycles_by_race->race[index];
++	return true;
++}
++
++const char *oracle_visuals_cycle_group_name(
++	const struct visuals_color_cycle *cycle)
++{
++	size_t i, j;
++
++	if (!cycle || !visuals_cycler_table) return NULL;
++	for (i = 0; i < visuals_cycler_table->max_groups; ++i) {
++		const struct visuals_cycle_group *group = visuals_cycler_table->groups[i];
++		for (j = 0; j < group->max_cycles; ++j)
++			if (group->cycles[j] == cycle) return group->group_name;
++	}
++	return NULL;
++}
++#endif /* USE_ORACLE */
+
+--- a/src/obj-make.c
++++ b/src/obj-make.c
+@@ -21,6 +21,9 @@
+ #include "cave.h"
+ #include "effects.h"
+ #include "init.h"
++#ifdef USE_ORACLE
++#include "oracle-read.h"
++#endif
+ #include "obj-chest.h"
+ #include "obj-curse.h"
+ #include "obj-gear.h"
+@@ -221,6 +224,54 @@
+ 	mem_free_alt(obj_alloc_great);
+ 	mem_free_alt(obj_alloc);
+ }
++
++#ifdef USE_ORACLE
++const alloc_entry *oracle_alloc_ego_table(int *count)
++{
++	if (count) *count = alloc_ego_size;
++	return alloc_ego_table;
++}
++
++const struct money *oracle_money_table(int *count)
++{
++	if (count) *count = num_money_types;
++	return money_type;
++}
++
++static size_t oracle_obj_alloc_count(void)
++{
++	return (size_t)(z_info->max_obj_depth + 1) * (size_t)(z_info->k_max + 1);
++}
++
++static size_t oracle_obj_total_count(void)
++{
++	return (size_t)(z_info->max_obj_depth + 1) * (size_t)TV_MAX;
++}
++
++const uint32_t *oracle_obj_alloc_table(size_t *count)
++{
++	if (count) *count = oracle_obj_alloc_count();
++	return obj_alloc;
++}
++
++const uint32_t *oracle_obj_alloc_great_table(size_t *count)
++{
++	if (count) *count = oracle_obj_alloc_count();
++	return obj_alloc_great;
++}
++
++const uint32_t *oracle_obj_total_tval_table(size_t *count)
++{
++	if (count) *count = oracle_obj_total_count();
++	return obj_total_tval;
++}
++
++const uint32_t *oracle_obj_total_tval_great_table(size_t *count)
++{
++	if (count) *count = oracle_obj_total_count();
++	return obj_total_tval_great;
++}
++#endif /* USE_ORACLE */
+ 
+ /*** Make an ego item ***/
+ 

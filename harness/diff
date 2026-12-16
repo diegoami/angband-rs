@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Compare complete oracle runs, reporting the first observation and draw.
+
+Usage: harness/diff [--suite NAME|PATH] [--allow-unverified] A B
+
+A/B are run directories or suite directories. Every case on either side is
+compared. Required keys/messages/state/commands/summary files may be plain or
+.xz-compressed. trace.log and rng.log are compared when either side has them.
+Manifest-bearing suite outputs must be complete and carry no override; a
+REFERENCE directory is a reference, not an incomplete suite output.
+"""
+import argparse
+import json
+import lzma
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTEXT = 3
+
+
+def find_file(path):
+    if path.is_file():
+        return path
+    compressed = Path(str(path) + ".xz")
+    return compressed if compressed.is_file() else None
+
+
+def read_bytes(path):
+    found = find_file(path)
+    if found is None:
+        return None
+    if found.suffix == ".xz":
+        with lzma.open(found, "rb") as stream:
+            return stream.read()
+    return found.read_bytes()
+
+
+def lines_of(data):
+    return data.decode("utf-8", "replace").splitlines() if data is not None else []
+
+
+def first_difference(a, b):
+    left, right = lines_of(a), lines_of(b)
+    common = min(len(left), len(right))
+    for index in range(common):
+        if left[index] != right[index]:
+            return index
+    if len(left) != len(right):
+        return common
+    return common if a != b else None
+
+
+def context(label, lines, index):
+    if not lines:
+        print(f"  {label}: empty")
+        return
+    lo = max(0, index - CONTEXT)
+    hi = min(len(lines), index + CONTEXT + 1)
+    for current in range(lo, hi):
+        print(f"  {label} {current + 1}:{'>' if current == index else ' '} {lines[current]}")
+
+
+def show_plain_difference(case, name, a, b):
+    index = first_difference(a, b)
+    if index is None:
+        return
+    left, right = lines_of(a), lines_of(b)
+    left_turn = left[index].split(maxsplit=1)[0] if index < len(left) else "<missing>"
+    right_turn = right[index].split(maxsplit=1)[0] if index < len(right) else "<missing>"
+    print(f"{case}: first {name} difference at line {index + 1}, "
+          f"game turn A={left_turn} B={right_turn}")
+    if lines_of(a) == lines_of(b):
+        print("  identical decoded lines; byte encoding/newline differs")
+    context("A", left, index)
+    context("B", right, index)
+
+
+def show_trace_difference(case, a, b):
+    index = first_difference(a, b)
+    if index is None:
+        return
+    left, right = lines_of(a), lines_of(b)
+    la = left[index].split(None, 10) if index < len(left) else []
+    lb = right[index].split(None, 10) if index < len(right) else []
+    reference = la or lb
+    point = reference[2] if len(reference) > 2 else "?"
+    turn = reference[3] if len(reference) > 3 else "?"
+    depth = reference[4] if len(reference) > 4 else "?"
+    print(f"{case}: first observation differs at trace.log line {index + 1}: "
+          f"point={point} turn={turn} depth={depth}")
+    names = ("player", "level", "monsters", "objects", "rng", "messages")
+    for position, name in enumerate(names, 5):
+        av = la[position] if len(la) > position else "<missing>"
+        bv = lb[position] if len(lb) > position else "<missing>"
+        if av != bv:
+            print(f"  {name}: A={av} B={bv}")
+    context("A", left, index)
+    context("B", right, index)
+
+
+def show_rng_difference(case, a, b):
+    index = first_difference(a, b)
+    if index is None:
+        return
+    left, right = lines_of(a), lines_of(b)
+    la = left[index].split() if index < len(left) else []
+    lb = right[index].split() if index < len(right) else []
+    reference = la or lb
+    sequence = reference[2] if len(reference) > 2 else "?"
+    print(f"{case}: first divergent draw at rng.log line {index + 1}, sequence={sequence}")
+    for position, name in ((3, "bound"), (4, "result"), (5, "call_site")):
+        av = la[position] if len(la) > position else "<missing>"
+        bv = lb[position] if len(lb) > position else "<missing>"
+        if av != bv:
+            print(f"  {name}: A={av} B={bv}")
+    if reference and len(reference) > 5 and len(la) > 5 and len(lb) > 5 and la[5] == lb[5]:
+        print(f"  call_site={la[5]}")
+    context("A", left, index)
+    context("B", right, index)
+
+
+def manifest_values(path):
+    result = {}
+    if not path.is_file():
+        return result
+    for line in path.read_text().splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            result[key] = value
+    return result
+
+
+def suite_path(name):
+    return Path(name) if "/" in name else ROOT / "harness" / "suites" / name
+
+
+def suite_names(name):
+    result = []
+    with suite_path(name).open() as stream:
+        for line in stream:
+            fields = line.split("#", 1)[0].split()
+            if fields:
+                result.append(fields[0])
+    return result
+
+
+def discover(root):
+    if (root / "summary.json").is_file():
+        return ["."]
+    if not root.is_dir():
+        return []
+    return sorted(child.name for child in root.iterdir() if child.is_dir())
+
+
+def case_path(root, name):
+    return root if name == "." else root / name
+
+
+def validate_root(root, suite, allow_unverified):
+    """Return identity plus verification problems for a suite/run root."""
+    holder = root if (root / "manifest").is_file() or (root / "REFERENCE").is_file() else root.parent
+    manifest = manifest_values(holder / "manifest")
+    reference = manifest_values(holder / "REFERENCE")
+    problems = []
+    if manifest and not reference:
+        if not (holder / "DONE").is_file():
+            problems.append(f"{holder}: no DONE marker")
+        if (holder / "FAILED").is_file():
+            problems.append(f"{holder}: FAILED marker is present")
+        overrides = manifest.get("overrides", "none")
+        if overrides not in ("", "none"):
+            problems.append(f"{holder}: verification overrides used: {overrides}")
+        start = manifest.get("binary_sha256")
+        end = manifest.get("binary_sha256_end")
+        if start and end and start != end:
+            problems.append(f"{holder}: binary changed during the suite")
+    if suite and manifest:
+        actual = manifest.get("suite_sha256")
+        if actual:
+            import hashlib
+            expected = hashlib.sha256(suite_path(suite).read_bytes()).hexdigest()
+            if actual != expected:
+                problems.append(f"{holder}: manifest names another suite file")
+    identity = reference.get("engine_upstream") or manifest.get("build_id_engine_upstream")
+    if allow_unverified:
+        for problem in problems:
+            print(f"WARNING: {problem}", file=sys.stderr)
+        problems = []
+    return identity, problems
+
+
+def compare_summary(case, a, b):
+    try:
+        left = json.loads(a.read_text())
+        right = json.loads(b.read_text())
+    except (OSError, ValueError) as error:
+        print(f"{case}: unreadable summary: {error}")
+        return False
+    okay = True
+    for key in sorted(set(left) | set(right)):
+        if key in ("wall_seconds", "trace_dir"):
+            # Wall time and the caller-selected output location are not play.
+            continue
+        av, bv = left.get(key, "<absent>"), right.get(key, "<absent>")
+        if av != bv:
+            print(f"{case}: summary {key}: A={av!r} B={bv!r}")
+            okay = False
+    return okay
+
+
+def check_key_state_consistency(case, label, keys, state, summary):
+    okay = True
+    key_lines, state_lines = lines_of(keys), lines_of(state)
+    if len(key_lines) != summary.get("keys"):
+        print(f"{case}: {label} key count {len(key_lines)} != summary keys {summary.get('keys')}")
+        okay = False
+    if len(state_lines) != summary.get("keys"):
+        print(f"{case}: {label} state count {len(state_lines)} != summary keys {summary.get('keys')}")
+        okay = False
+    for index, (key, observation) in enumerate(zip(key_lines, state_lines)):
+        if key.split(maxsplit=1)[0] != observation.split(maxsplit=1)[0]:
+            print(f"{case}: {label} observation {index + 1} has another game turn")
+            okay = False
+            break
+    return okay
+
+
+def relative_files(root):
+    result = set()
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        name = path.relative_to(root).as_posix()
+        if name.endswith(".xz"):
+            name = name[:-3]
+        if name != "REFERENCE":
+            result.add(name)
+    return result
+
+
+def compare_case(name, left, right):
+    okay = True
+    summaries = {}
+    for label, directory in (("A", left), ("B", right)):
+        try:
+            summaries[label] = json.loads((directory / "summary.json").read_text())
+        except (OSError, ValueError) as error:
+            print(f"{name}: {label}: missing/unreadable summary.json: {error}")
+            okay = False
+    data = {}
+    for log in ("keys.log", "messages.log", "state.log", "commands.log", "trace.log", "rng.log"):
+        a, b = read_bytes(left / log), read_bytes(right / log)
+        required = log in ("keys.log", "messages.log", "state.log", "commands.log")
+        if a is None or b is None:
+            if required or a is not None or b is not None:
+                print(f"{name}: missing {log}: A={'missing' if a is None else 'present'} "
+                      f"B={'missing' if b is None else 'present'}")
+                okay = False
+            continue
+        if a == b:
+            data[log] = (a, b)
+            continue
+        okay = False
+        if log == "trace.log":
+            show_trace_difference(name, a, b)
+        elif log == "rng.log":
+            show_rng_difference(name, a, b)
+        else:
+            show_plain_difference(name, log, a, b)
+        data[log] = (a, b)
+    if "A" in summaries and "B" in summaries:
+        if not compare_summary(name, left / "summary.json", right / "summary.json"):
+            okay = False
+        if "keys.log" in data and "state.log" in data:
+            keys = data["keys.log"]
+            states = data["state.log"]
+            for label, summary, pair in (("A", summaries["A"], 0), ("B", summaries["B"], 1)):
+                if not check_key_state_consistency(name, label, keys[pair], states[pair], summary):
+                    okay = False
+    covered = {"keys.log", "messages.log", "state.log", "commands.log", "trace.log", "rng.log", "summary.json"}
+    extras = (relative_files(left) | relative_files(right)) - covered
+    for relative in sorted(extras):
+        a, b = read_bytes(left / relative), read_bytes(right / relative)
+        if a is None or b is None:
+            print(f"{name}: missing auxiliary output {relative}: "
+                  f"A={'missing' if a is None else 'present'} B={'missing' if b is None else 'present'}")
+            okay = False
+        elif a != b:
+            print(f"{name}: auxiliary output {relative} differs")
+            show_plain_difference(name, relative, a, b)
+            okay = False
+    return okay
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--suite")
+    parser.add_argument("--allow-unverified", action="store_true")
+    parser.add_argument("left", type=Path)
+    parser.add_argument("right", type=Path)
+    args = parser.parse_args()
+    selected = None
+    if args.suite:
+        try:
+            selected = suite_names(args.suite)
+        except OSError as error:
+            parser.error(str(error))
+    okay = True
+    identities = []
+    for root in (args.left, args.right):
+        identity, problems = validate_root(root, args.suite, args.allow_unverified)
+        identities.append(identity)
+        for problem in problems:
+            print(problem)
+            okay = False
+    if all(identities) and identities[0] != identities[1]:
+        print(f"engine pins differ: A={identities[0]} B={identities[1]}")
+        okay = False
+    left_names = discover(args.left)
+    right_names = discover(args.right)
+    names = sorted(set(left_names) | set(right_names) | set(selected or []))
+    if not names:
+        print("no run directories found")
+        okay = False
+    for name in names:
+        left, right = case_path(args.left, name), case_path(args.right, name)
+        if name not in left_names or name not in right_names:
+            print(f"{name}: case missing from {'A' if name not in left_names else 'B'}")
+            okay = False
+            continue
+        if not compare_case(name, left, right):
+            okay = False
+    return 0 if okay else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

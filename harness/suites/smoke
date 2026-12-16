@@ -1,0 +1,9 @@
+# Eight pinned smoke games; full is not a gate at this pin
+smoke-mage-2 cases/smoke/smoke-mage-2.case
+smoke-mage-overexert-4 cases/smoke/smoke-mage-overexert-4.case
+smoke-priest-3 cases/smoke/smoke-priest-3.case
+smoke-warrior-1 cases/smoke/smoke-warrior-1.case
+defaults-smoke-mage-2 cases/smoke/defaults-smoke-mage-2.case
+defaults-smoke-mage-overexert-4 cases/smoke/defaults-smoke-mage-overexert-4.case
+defaults-smoke-priest-3 cases/smoke/defaults-smoke-priest-3.case
+defaults-smoke-warrior-1 cases/smoke/defaults-smoke-warrior-1.case

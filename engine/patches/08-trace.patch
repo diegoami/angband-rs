@@ -1,0 +1,1977 @@
+Guarded by ANGBAND_TRACE, off by default.  Apply with patch -p1 after
+07-command-boundary.patch.  The implementation header is included by
+ui-game.c, so upstream's source list needs no change.
+
+The digest recipes and the complete save.c/savefile.c wr_* coverage index are
+in the added angband-trace-impl.h header.  No save writer or dice/expression
+evaluator is called, no game state is mutated, and no random draw is made.
+--- /dev/null
++++ b/src/angband-trace.h
+@@ -0,0 +1,48 @@
++/* Observation-only transcript support; not part of the normal build. */
++#ifndef INCLUDED_ANGBAND_TRACE_H
++#define INCLUDED_ANGBAND_TRACE_H
++
++#ifdef ANGBAND_TRACE
++
++#include "h-basic.h"
++#include "z-expression.h"
++
++struct object;
++struct dice_s;
++
++/* The state is public only so the file-local command, target and RNG records
++ * can contribute subdigests without exposing those records themselves. */
++struct angband_trace_hash {
++	uint64_t value;
++};
++
++void angband_trace_hash_init(struct angband_trace_hash *h,
++	const char *domain);
++void angband_trace_hash_tag(struct angband_trace_hash *h, const char *tag);
++void angband_trace_hash_u8(struct angband_trace_hash *h, uint8_t value);
++void angband_trace_hash_u16(struct angband_trace_hash *h, uint16_t value);
++void angband_trace_hash_u32(struct angband_trace_hash *h, uint32_t value);
++void angband_trace_hash_u64(struct angband_trace_hash *h, uint64_t value);
++void angband_trace_hash_i32(struct angband_trace_hash *h, int32_t value);
++void angband_trace_hash_string(struct angband_trace_hash *h, const char *text);
++
++uint64_t angband_trace_command_digest(void);
++uint64_t angband_trace_target_digest(void);
++uint64_t angband_trace_object_reference(const struct object *obj,
++	const char *container);
++void angband_trace_random_digest(struct angband_trace_hash *h);
++void angband_trace_dice(struct angband_trace_hash *h, const struct dice_s *dice);
++void angband_trace_expression(struct angband_trace_hash *h,
++	const expression_t *expression);
++const char *angband_trace_effect_base_name(expression_base_value_f function);
++
++void angband_trace_message(const char *text, uint16_t type);
++void angband_trace_observation(const char *kind);
++
++#ifndef NDEBUG
++void angband_trace_rng_draw(uint32_t bound, uint32_t result,
++	const char *file, const char *function, int line);
++#endif
++
++#endif /* ANGBAND_TRACE */
++#endif /* INCLUDED_ANGBAND_TRACE_H */
+--- /dev/null
++++ b/src/angband-trace-impl.h
+@@ -0,0 +1,1401 @@
++/*
++ * ANGBAND_TRACE implementation, included only by ui-game.c.  Keeping this as
++ * an implementation header avoids adding a source to upstream sources.cmake.
++ * Nothing here calls a save writer, rolls dice, writes game state, or emits a
++ * game message.  All integer bytes are explicit little-endian; no structure
++ * bytes, pointers, or padding enter a digest.
++ *
++ * Save coverage at c14fa18b (the field names below are also the hash tags):
++ * - save.c:wr_description:49-66: dead/alive formatted description.
++ * - save.c:wr_item:72-198: oidx, grid, tval/kind names, pval, number, weight,
++ *   artifact/ego names, effect presence, timeout, to_h/to_d/to_a/ac/dd/ds,
++ *   origin/origin_depth/origin_race, notice, flags, modifiers, brands, slays,
++ *   curses power/timeout, el_info, held_m_idx, mimicking_m_idx, activation
++ *   index, time base/dice/sides, and note text.  ITEM_VERSION, 0xffff and the
++ *   dummy terminators are format constants; object fields are in object/v1.
++ * - save.c:wr_monster:204-256: midx, race/original_race, grid, hp/maxhp,
++ *   mspeed/energy, all m_timed, mflag, known_pstate flags/res_level, mimicked
++ *   object marker, held object sequence, and both group_info index/role pairs.
++ * - save.c:wr_trap:261-277: t_idx description, grid, power, timeout, flags.
++ * - save.c:wr_randomizer:286-308: Rand_value, state_i and STATE[0..31].  The
++ *   three and 59-RAND_DEG zero words are fixed save padding.  Rand_quick and
++ *   the fixed-draw controls are also hashed as running RNG state.
++ * - save.c:wr_options:314-336: delay_factor, hitpoint_warn, lazymove_delay,
++ *   sidebar mode, and every named option in option index order.
++ * - save.c:wr_messages:339-353: newest 80 text/type pairs (oldest first in the
++ *   save).  The digest covers the whole running buffer and repeat counts too.
++ * - save.c:wr_monster_memory:356-373: race name, pkills and thefts.
++ * - save.c:wr_object_memory:377-402: each kind's aware, tried, everseen and
++ *   aware/unaware ignore bits; direct ignore and autoinscription state too.
++ * - save.c:wr_quests:405-415: every quest level and cur_num.
++ * - save.c:wr_player:418-512: full_name, died_from, history, race/shape/class,
++ *   name_suffix, hitdie/expfact, age/ht/wt, stat_max/cur/map/birth, ht_birth,
++ *   wt_birth, au_birth, body name/count/slot type/name, au, max_exp/exp/
++ *   exp_frac, lev, mhp/chp/chp_frac, msp/csp/csp_frac, max_lev/max_depth/
++ *   recall_depth, old_grid, noise_falloff/noise_grid, skip_cmd_coercion,
++ *   unignoring, deep_descent, energy, word_recall, timed, total_energy and
++ *   resting_turn.  Zero padding is constant.
++ * - save.c:wr_ignore:515-608: ignore_level, ego everseen and every ego/itype
++ *   ignore bit, kind aware/unaware autoinscriptions and rune autoinscriptions.
++ * - save.c:wr_misc:611-672: seed_randart, seed_flavor, total_winner, noscore,
++ *   is_dead, turn, and obj_k flags/modifiers/elements/brands/slays/curses/
++ *   ac/to_a/to_h/to_d/dd/ds.
++ * - save.c:wr_artifacts:675-690: created, seen and everseen per artifact.
++ * - save.c:wr_player_hp:693-700: all HP entries.
++ * - save.c:wr_player_spells:703-714: spell_flags and spell_order.
++ * - save.c:wr_gear_aux:716-735: object_slot and object sequence.
++ * - save.c:wr_gear:738-742: real then known gear; object contents live only in
++ *   object/v1.
++ * - save.c:wr_stores:745-766: owner, stock_num, real and known stock in list
++ *   order.  Object contents live only in object/v1.
++ * - save.c:wr_dungeon_aux:775-869: name, dimensions, every square info byte
++ *   and feat, feeling/feeling_squares/turn and every connector field.  RLE
++ *   counts are an encoding, not state; all bytes represented by the RLE are
++ *   hashed directly in row-major order.
++ * - save.c:wr_objects_aux:874-911: real and known floor/orphan objects in the
++ *   writer's row-major/filter order.  A following complete object-index pass
++ *   covers held, mimicked and otherwise unlinked listed records; square and
++ *   held-list order is also hashed as object references.
++ * - save.c:wr_monsters_aux:916-932: monster indices 1..mon_max-1, without the
++ *   compaction performed by save.c:wr_dungeon:960-978.
++ * - save.c:wr_traps_aux:934-958: traps in row-major, list order.
++ * - save.c:wr_dungeon:960-978: player depth/grid, daycount and both real and
++ *   known chunks.  SQUARE_SIZE and dead-player early exits are schema/control,
++ *   not mutable fields.
++ * - save.c:wr_objects:981-985: both current real and known chunks.
++ * - save.c:wr_monsters:987-991: both current real and known chunks.
++ * - save.c:wr_traps:993-997: both current real and known chunks.
++ * - save.c:wr_chunks:1002-1046: chunk_list order and every persisted chunk's
++ *   terrain/objects/monsters/traps plus name/turn/depth/feeling/obj_rating/
++ *   mon_rating/good_item/height/width/feeling_squares/feat_count.
++ * - save.c:wr_history:1049-1071: every history type byte, turn, dlev, clev,
++ *   artifact name/index and event.
++ * - savefile.c:wr_byte:224-227: one explicit byte.
++ * - savefile.c:wr_u16b:229-233 and savefile.c:wr_s16b:235-238: two LE bytes.
++ * - savefile.c:wr_u32b:240-246 and savefile.c:wr_s32b:248-251: four LE bytes.
++ * - savefile.c:wr_string:253-261: bytes and NUL in the save; tagged, length-
++ *   prefixed nullable strings in the trace.  Their transient output buffer is
++ *   not game state.
++ *
++ * Running-only coverage includes all square info (therefore LIGHT, VIEW, SEEN
++ * and WASSEEN), square.light and mon/object/trap links, noise/scent/decoy,
++ * chunk counters and groups, complete monster target/range/cdis/attr/pflags/
++ * heatmaps, object links/effect data/effect_msg, full command ring and repeat
++ * bookkeeping, player target/old target/fixed state, player state/upkeep/
++ * equipment arrays/path state, race populations, world names, and messages.
++ */
++
++#include "angband.h"
++#include "angband-trace.h"
++#include "cave.h"
++#include "cmd-core.h"
++#include "game-world.h"
++#include "init.h"
++#include "mon-group.h"
++#include "mon-lore.h"
++#include "monster.h"
++#include "obj-desc.h"
++#include "obj-gear.h"
++#include "obj-ignore.h"
++#include "obj-knowledge.h"
++#include "obj-tval.h"
++#include "object.h"
++#include "option.h"
++#include "player-history.h"
++#include "player-timed.h"
++#include "savefile.h"
++#include "store.h"
++#include "target.h"
++#include "trap.h"
++#include "ui-term.h"
++#include "z-dice.h"
++#include "z-quark.h"
++
++#include <errno.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define TRACE_U8(h, tag, value) do { \
++	angband_trace_hash_tag((h), (tag)); \
++	angband_trace_hash_u8((h), (uint8_t)(value)); \
++} while (0)
++#define TRACE_U16(h, tag, value) do { \
++	angband_trace_hash_tag((h), (tag)); \
++	angband_trace_hash_u16((h), (uint16_t)(value)); \
++} while (0)
++#define TRACE_U32(h, tag, value) do { \
++	angband_trace_hash_tag((h), (tag)); \
++	angband_trace_hash_u32((h), (uint32_t)(value)); \
++} while (0)
++#define TRACE_U64(h, tag, value) do { \
++	angband_trace_hash_tag((h), (tag)); \
++	angband_trace_hash_u64((h), (uint64_t)(value)); \
++} while (0)
++#define TRACE_I16(h, tag, value) do { \
++	angband_trace_hash_tag((h), (tag)); \
++	angband_trace_hash_u16((h), (uint16_t)(int16_t)(value)); \
++} while (0)
++#define TRACE_I32(h, tag, value) do { \
++	angband_trace_hash_tag((h), (tag)); \
++	angband_trace_hash_i32((h), (int32_t)(value)); \
++} while (0)
++#define TRACE_STR(h, tag, value) do { \
++	angband_trace_hash_tag((h), (tag)); \
++	angband_trace_hash_string((h), (value)); \
++} while (0)
++#define TRACE_BOOL(h, tag, value) TRACE_U8((h), (tag), (value) ? 1 : 0)
++#define TRACE_REF(h, tag, value) TRACE_U64((h), (tag), \
++	angband_trace_object_reference((value), (tag)))
++
++static void trace_bytes(struct angband_trace_hash *h, const void *data,
++	size_t length)
++{
++	const uint8_t *p = data;
++	size_t i;
++
++	for (i = 0; i < length; i++) {
++		h->value ^= p[i];
++		h->value *= 1099511628211ULL;
++	}
++}
++
++void angband_trace_hash_init(struct angband_trace_hash *h,
++	const char *domain)
++{
++	h->value = 14695981039346656037ULL;
++	angband_trace_hash_tag(h, domain);
++	angband_trace_hash_u8(h, 1);
++}
++
++void angband_trace_hash_u8(struct angband_trace_hash *h, uint8_t value)
++{
++	trace_bytes(h, &value, 1);
++}
++
++void angband_trace_hash_u16(struct angband_trace_hash *h, uint16_t value)
++{
++	uint8_t bytes[2];
++
++	bytes[0] = (uint8_t)value;
++	bytes[1] = (uint8_t)(value >> 8);
++	trace_bytes(h, bytes, 2);
++}
++
++void angband_trace_hash_u32(struct angband_trace_hash *h, uint32_t value)
++{
++	uint8_t bytes[4];
++	int i;
++
++	for (i = 0; i < 4; i++)
++		bytes[i] = (uint8_t)(value >> (8 * i));
++	trace_bytes(h, bytes, 4);
++}
++
++void angband_trace_hash_u64(struct angband_trace_hash *h, uint64_t value)
++{
++	uint8_t bytes[8];
++	int i;
++
++	for (i = 0; i < 8; i++)
++		bytes[i] = (uint8_t)(value >> (8 * i));
++	trace_bytes(h, bytes, 8);
++}
++
++void angband_trace_hash_i32(struct angband_trace_hash *h, int32_t value)
++{
++	angband_trace_hash_u32(h, (uint32_t)value);
++}
++
++void angband_trace_hash_string(struct angband_trace_hash *h, const char *text)
++{
++	if (!text) {
++		angband_trace_hash_u8(h, 0);
++		return;
++	}
++	angband_trace_hash_u8(h, 1);
++	angband_trace_hash_u32(h, (uint32_t)strlen(text));
++	trace_bytes(h, text, strlen(text));
++}
++
++void angband_trace_hash_tag(struct angband_trace_hash *h, const char *tag)
++{
++	angband_trace_hash_u32(h, (uint32_t)strlen(tag));
++	trace_bytes(h, tag, strlen(tag));
++}
++
++static void trace_loc(struct angband_trace_hash *h, const char *tag,
++	struct loc grid)
++{
++	angband_trace_hash_tag(h, tag);
++	TRACE_I32(h, "x", grid.x);
++	TRACE_I32(h, "y", grid.y);
++}
++
++uint64_t angband_trace_object_reference(const struct object *obj,
++	const char *container)
++{
++	struct angband_trace_hash h;
++
++	angband_trace_hash_init(&h, "object-reference/v1");
++	TRACE_BOOL(&h, "present", obj != NULL);
++	TRACE_STR(&h, "container", container);
++	if (!obj) return h.value;
++	TRACE_U16(&h, "oidx", obj->oidx);
++	trace_loc(&h, "grid", obj->grid);
++	TRACE_U8(&h, "tval", obj->tval);
++	TRACE_U8(&h, "sval", obj->sval);
++	TRACE_U32(&h, "kind-kidx", obj->kind ? obj->kind->kidx : UINT32_MAX);
++	TRACE_I16(&h, "held_m_idx", obj->held_m_idx);
++	TRACE_I16(&h, "mimicking_m_idx", obj->mimicking_m_idx);
++	return h.value;
++}
++
++static void trace_effect(struct angband_trace_hash *h, const struct effect *e)
++{
++	const struct effect *scan;
++	uint32_t count = 0;
++	uint32_t index = 0;
++
++	for (scan = e; scan; scan = scan->next) count++;
++	TRACE_U32(h, "effect-count", count);
++	while (e) {
++		TRACE_U32(h, "effect-index-in-chain", index++);
++		TRACE_U16(h, "effect.index", e->index);
++		TRACE_I32(h, "effect.y", e->y);
++		TRACE_I32(h, "effect.x", e->x);
++		TRACE_I32(h, "effect.subtype", e->subtype);
++		TRACE_I32(h, "effect.radius", e->radius);
++		TRACE_I32(h, "effect.other", e->other);
++		TRACE_STR(h, "effect.msg", e->msg);
++		angband_trace_dice(h, e->dice);
++		e = e->next;
++	}
++}
++
++static void trace_activation(struct angband_trace_hash *h,
++	const struct activation *activation)
++{
++	TRACE_BOOL(h, "activation-record-present", activation != NULL);
++	if (!activation) return;
++	TRACE_STR(h, "activation-record.name", activation->name);
++	TRACE_I32(h, "activation-record.index", activation->index);
++	TRACE_BOOL(h, "activation-record.aim", activation->aim);
++	TRACE_I32(h, "activation-record.level", activation->level);
++	TRACE_I32(h, "activation-record.power", activation->power);
++	trace_effect(h, activation->effect);
++	TRACE_STR(h, "activation-record.message", activation->message);
++	TRACE_STR(h, "activation-record.desc", activation->desc);
++	/* activation->next is the static registry link, not an instance field. */
++}
++
++static void trace_artifact(struct angband_trace_hash *h,
++	const struct artifact *artifact)
++{
++	size_t i;
++
++	TRACE_BOOL(h, "artifact-record-present", artifact != NULL);
++	if (!artifact) return;
++	TRACE_STR(h, "artifact-record.name", artifact->name);
++	TRACE_STR(h, "artifact-record.text", artifact->text);
++	TRACE_U32(h, "artifact-record.aidx", artifact->aidx);
++	TRACE_I32(h, "artifact-record.tval", artifact->tval);
++	TRACE_I32(h, "artifact-record.sval", artifact->sval);
++	TRACE_I32(h, "artifact-record.to_h", artifact->to_h);
++	TRACE_I32(h, "artifact-record.to_d", artifact->to_d);
++	TRACE_I32(h, "artifact-record.to_a", artifact->to_a);
++	TRACE_I32(h, "artifact-record.ac", artifact->ac);
++	TRACE_I32(h, "artifact-record.dd", artifact->dd);
++	TRACE_I32(h, "artifact-record.ds", artifact->ds);
++	TRACE_I32(h, "artifact-record.weight", artifact->weight);
++	TRACE_I32(h, "artifact-record.cost", artifact->cost);
++	for (i = 0; i < OF_SIZE; i++) {
++		TRACE_U32(h, "artifact-record.flags-index", (uint32_t)i);
++		TRACE_U8(h, "artifact-record.flags", artifact->flags[i]);
++	}
++	for (i = 0; i < OBJ_MOD_MAX; i++) {
++		TRACE_U32(h, "artifact-record.modifiers-index", (uint32_t)i);
++		TRACE_I32(h, "artifact-record.modifiers", artifact->modifiers[i]);
++	}
++	for (i = 0; i < ELEM_MAX; i++) {
++		TRACE_U32(h, "artifact-record.el_info-index", (uint32_t)i);
++		TRACE_I16(h, "artifact-record.el_info.res_level", artifact->el_info[i].res_level);
++		TRACE_U8(h, "artifact-record.el_info.flags", artifact->el_info[i].flags);
++	}
++	TRACE_BOOL(h, "artifact-record.brands-present", artifact->brands != NULL);
++	for (i = 0; i < z_info->brand_max; i++) {
++		TRACE_U32(h, "artifact-record.brands-index", (uint32_t)i);
++		TRACE_BOOL(h, "artifact-record.brands", artifact->brands && artifact->brands[i]);
++	}
++	TRACE_BOOL(h, "artifact-record.slays-present", artifact->slays != NULL);
++	for (i = 0; i < z_info->slay_max; i++) {
++		TRACE_U32(h, "artifact-record.slays-index", (uint32_t)i);
++		TRACE_BOOL(h, "artifact-record.slays", artifact->slays && artifact->slays[i]);
++	}
++	TRACE_BOOL(h, "artifact-record.curses-present", artifact->curses != NULL);
++	for (i = 0; i < z_info->curse_max; i++) {
++		TRACE_U32(h, "artifact-record.curses-index", (uint32_t)i);
++		TRACE_I32(h, "artifact-record.curses", artifact->curses ? artifact->curses[i] : 0);
++	}
++	TRACE_I32(h, "artifact-record.level", artifact->level);
++	TRACE_I32(h, "artifact-record.alloc_prob", artifact->alloc_prob);
++	TRACE_I32(h, "artifact-record.alloc_min", artifact->alloc_min);
++	TRACE_I32(h, "artifact-record.alloc_max", artifact->alloc_max);
++	trace_activation(h, artifact->activation);
++	TRACE_STR(h, "artifact-record.alt_msg", artifact->alt_msg);
++	TRACE_I32(h, "artifact-record.time.base", artifact->time.base);
++	TRACE_I32(h, "artifact-record.time.dice", artifact->time.dice);
++	TRACE_I32(h, "artifact-record.time.sides", artifact->time.sides);
++	TRACE_I32(h, "artifact-record.time.m_bonus", artifact->time.m_bonus);
++	/* artifact->next is the static registry link; a_info supplies index order. */
++}
++
++static void trace_object(struct angband_trace_hash *h, const struct object *obj)
++{
++	size_t i;
++	char name[1024];
++
++	TRACE_BOOL(h, "object-present", obj != NULL);
++	if (!obj) return;
++	TRACE_U16(h, "oidx", obj->oidx);
++	trace_loc(h, "grid", obj->grid);
++	TRACE_U8(h, "tval", obj->tval);
++	TRACE_STR(h, "tval-name", tval_find_name(obj->tval));
++	TRACE_U8(h, "sval", obj->sval);
++	name[0] = '\0';
++	if (obj->sval) {
++		struct object_kind *kind = lookup_kind(obj->tval, obj->sval);
++		if (kind)
++			obj_desc_name_format(name, sizeof(name), 0, kind->name, 0, false);
++	}
++	TRACE_STR(h, "kind-save-name", name);
++	TRACE_U32(h, "kind-kidx", obj->kind ? obj->kind->kidx : UINT32_MAX);
++	TRACE_STR(h, "kind-name", obj->kind ? obj->kind->name : NULL);
++	TRACE_I16(h, "pval", obj->pval);
++	TRACE_U8(h, "number", obj->number);
++	TRACE_I16(h, "weight", obj->weight);
++	TRACE_STR(h, "artifact-name", obj->artifact ? obj->artifact->name : "");
++	TRACE_U32(h, "artifact-aidx", obj->artifact ? obj->artifact->aidx : UINT32_MAX);
++	TRACE_STR(h, "ego-name", obj->ego ? obj->ego->name : "");
++	TRACE_U32(h, "ego-eidx", obj->ego ? obj->ego->eidx : UINT32_MAX);
++	TRACE_BOOL(h, "effect-present", obj->effect != NULL);
++	trace_effect(h, obj->effect);
++	TRACE_STR(h, "effect_msg", obj->effect_msg);
++	TRACE_I16(h, "timeout", obj->timeout);
++	TRACE_I16(h, "to_h", obj->to_h);
++	TRACE_I16(h, "to_d", obj->to_d);
++	TRACE_I16(h, "to_a", obj->to_a);
++	TRACE_I16(h, "ac", obj->ac);
++	TRACE_U8(h, "dd", obj->dd);
++	TRACE_U8(h, "ds", obj->ds);
++	TRACE_U8(h, "origin", obj->origin);
++	TRACE_U8(h, "origin_depth", obj->origin_depth);
++	TRACE_STR(h, "origin_race-name", obj->origin_race ? obj->origin_race->name : "");
++	TRACE_U32(h, "origin_race-ridx",
++		obj->origin_race ? obj->origin_race->ridx : UINT32_MAX);
++	TRACE_U8(h, "notice", obj->notice);
++	for (i = 0; i < OF_SIZE; i++) {
++		TRACE_U32(h, "flags-index", (uint32_t)i);
++		TRACE_U8(h, "flags", obj->flags[i]);
++	}
++	for (i = 0; i < OBJ_MOD_MAX; i++) {
++		TRACE_U32(h, "modifiers-index", (uint32_t)i);
++		TRACE_I16(h, "modifiers", obj->modifiers[i]);
++	}
++	TRACE_BOOL(h, "brands-present", obj->brands != NULL);
++	for (i = 0; i < z_info->brand_max; i++) {
++		TRACE_U32(h, "brands-index", (uint32_t)i);
++		TRACE_BOOL(h, "brands", obj->brands && obj->brands[i]);
++	}
++	TRACE_BOOL(h, "slays-present", obj->slays != NULL);
++	for (i = 0; i < z_info->slay_max; i++) {
++		TRACE_U32(h, "slays-index", (uint32_t)i);
++		TRACE_BOOL(h, "slays", obj->slays && obj->slays[i]);
++	}
++	TRACE_BOOL(h, "curses-present", obj->curses != NULL);
++	for (i = 0; i < z_info->curse_max; i++) {
++		TRACE_U32(h, "curses-index", (uint32_t)i);
++		TRACE_I32(h, "curses.power", obj->curses ? obj->curses[i].power : 0);
++		TRACE_I32(h, "curses.timeout", obj->curses ? obj->curses[i].timeout : 0);
++	}
++	for (i = 0; i < ELEM_MAX; i++) {
++		TRACE_U32(h, "el_info-index", (uint32_t)i);
++		TRACE_I16(h, "el_info.res_level", obj->el_info[i].res_level);
++		TRACE_U8(h, "el_info.flags", obj->el_info[i].flags);
++	}
++	TRACE_I16(h, "held_m_idx", obj->held_m_idx);
++	TRACE_I16(h, "mimicking_m_idx", obj->mimicking_m_idx);
++	trace_activation(h, obj->activation);
++	TRACE_I32(h, "time.base", obj->time.base);
++	TRACE_I32(h, "time.dice", obj->time.dice);
++	TRACE_I32(h, "time.sides", obj->time.sides);
++	TRACE_I32(h, "time.m_bonus", obj->time.m_bonus);
++	TRACE_STR(h, "note", obj->note ? quark_str(obj->note) : "");
++	TRACE_REF(h, "known-ref", obj->known);
++	TRACE_REF(h, "prev-ref", obj->prev);
++	TRACE_REF(h, "next-ref", obj->next);
++}
++
++static void trace_object_list(struct angband_trace_hash *h, const char *tag,
++	const struct object *obj)
++{
++	const struct object *scan;
++	uint32_t count = 0;
++	uint32_t position = 0;
++
++	for (scan = obj; scan; scan = scan->next) count++;
++	angband_trace_hash_tag(h, tag);
++	TRACE_U32(h, "list-count", count);
++	while (obj) {
++		TRACE_U32(h, "list-position", position++);
++		trace_object(h, obj);
++		obj = obj->next;
++	}
++}
++
++static void trace_object_reference_list(struct angband_trace_hash *h,
++	const char *tag, const struct object *obj)
++{
++	const struct object *scan;
++	uint32_t count = 0;
++	uint32_t position = 0;
++
++	for (scan = obj; scan; scan = scan->next) count++;
++	angband_trace_hash_tag(h, tag);
++	TRACE_U32(h, "list-count", count);
++	while (obj) {
++		TRACE_U32(h, "list-position", position++);
++		TRACE_REF(h, "object-ref", obj);
++		obj = obj->next;
++	}
++}
++
++static void trace_trap(struct angband_trace_hash *h, const struct trap *trap)
++{
++	size_t i;
++
++	TRACE_U8(h, "trap.t_idx", trap->t_idx);
++	TRACE_STR(h, "trap.save-description",
++		trap->t_idx ? trap_info[trap->t_idx].desc : "");
++	TRACE_I32(h, "trap.kind-tidx", trap->kind ? trap->kind->tidx : -1);
++	trace_loc(h, "trap.grid", trap->grid);
++	TRACE_U8(h, "trap.power", trap->power);
++	TRACE_U8(h, "trap.timeout", trap->timeout);
++	for (i = 0; i < TRF_SIZE; i++) {
++		TRACE_U32(h, "trap.flags-index", (uint32_t)i);
++		TRACE_U8(h, "trap.flags", trap->flags[i]);
++	}
++}
++
++static void trace_heatmap(struct angband_trace_hash *h, const char *tag,
++	const struct heatmap *map, int height, int width)
++{
++	int y, x;
++
++	angband_trace_hash_tag(h, tag);
++	TRACE_BOOL(h, "grids-present", map->grids != NULL);
++	if (!map->grids) return;
++	for (y = 0; y < height; y++) {
++		TRACE_I32(h, "row", y);
++		TRACE_BOOL(h, "row-present", map->grids[y] != NULL);
++		if (!map->grids[y]) continue;
++		for (x = 0; x < width; x++) {
++			TRACE_I32(h, "column", x);
++			TRACE_U16(h, "value", map->grids[y][x]);
++		}
++	}
++}
++
++static void trace_chunk(struct angband_trace_hash *h, const char *tag,
++	const struct chunk *c)
++{
++	int x, y;
++	size_t i;
++	uint32_t count;
++	const struct connector *join;
++
++	angband_trace_hash_tag(h, tag);
++	TRACE_BOOL(h, "chunk-present", c != NULL);
++	if (!c) return;
++	TRACE_STR(h, "name-nullable", c->name);
++	TRACE_STR(h, "save-name", c->name ? c->name : "Blank");
++	TRACE_I32(h, "turn", c->turn);
++	TRACE_I32(h, "depth", c->depth);
++	TRACE_U8(h, "feeling", c->feeling);
++	TRACE_U32(h, "obj_rating", c->obj_rating);
++	TRACE_U32(h, "mon_rating", c->mon_rating);
++	TRACE_BOOL(h, "good_item", c->good_item);
++	TRACE_I32(h, "height", c->height);
++	TRACE_I32(h, "width", c->width);
++	TRACE_U16(h, "feeling_squares", c->feeling_squares);
++	for (i = 0; i < FEAT_MAX + 1; i++) {
++		TRACE_U32(h, "feat_count-index", (uint32_t)i);
++		TRACE_I32(h, "feat_count", c->feat_count[i]);
++	}
++	for (y = 0; y < c->height; y++) {
++		for (x = 0; x < c->width; x++) {
++			const struct square *s = square((struct chunk *)c, loc(x, y));
++			const struct trap *trap;
++
++			TRACE_I32(h, "square-y", y);
++			TRACE_I32(h, "square-x", x);
++			TRACE_U8(h, "square.feat", s->feat);
++			for (i = 0; i < SQUARE_SIZE; i++) {
++				TRACE_U32(h, "square.info-index", (uint32_t)i);
++				TRACE_U8(h, "square.info", s->info[i]);
++			}
++			TRACE_I32(h, "square.light", s->light);
++			TRACE_I16(h, "square.mon", s->mon);
++			trace_object_reference_list(h, "square.objects", s->obj);
++			count = 0;
++			for (trap = s->trap; trap; trap = trap->next) count++;
++			TRACE_U32(h, "trap-list-count", count);
++			count = 0;
++			for (trap = s->trap; trap; trap = trap->next) {
++				TRACE_U32(h, "trap-list-position", count++);
++				trace_trap(h, trap);
++			}
++		}
++	}
++	trace_heatmap(h, "noise", &c->noise, c->height, c->width);
++	trace_heatmap(h, "scent", &c->scent, c->height, c->width);
++	trace_loc(h, "decoy", c->decoy);
++	TRACE_U16(h, "obj_max", c->obj_max);
++	TRACE_U16(h, "mon_max", c->mon_max);
++	TRACE_U16(h, "mon_cnt", c->mon_cnt);
++	TRACE_I32(h, "mon_current", c->mon_current);
++	TRACE_I32(h, "num_repro", c->num_repro);
++	count = 0;
++	for (join = c->join; join; join = join->next) count++;
++	TRACE_U32(h, "join-count", count);
++	count = 0;
++	for (join = c->join; join; join = join->next) {
++		TRACE_U32(h, "join-position", count++);
++		trace_loc(h, "join.grid", join->grid);
++		TRACE_U8(h, "join.feat", join->feat);
++		for (i = 0; i < SQUARE_SIZE; i++) {
++			TRACE_U32(h, "join.info-index", (uint32_t)i);
++			TRACE_U8(h, "join.info", join->info[i]);
++		}
++	}
++}
++
++static void trace_monster(struct angband_trace_hash *h, const struct chunk *c,
++	const struct monster *mon)
++{
++	size_t i;
++
++	TRACE_I32(h, "monster.midx", mon->midx);
++	TRACE_STR(h, "monster.race", mon->race ? mon->race->name : NULL);
++	TRACE_U32(h, "monster.race-ridx", mon->race ? mon->race->ridx : UINT32_MAX);
++	TRACE_STR(h, "monster.original_race-save",
++		mon->original_race ? mon->original_race->name : "none");
++	TRACE_STR(h, "monster.original_race-nullable",
++		mon->original_race ? mon->original_race->name : NULL);
++	trace_loc(h, "monster.grid", mon->grid);
++	TRACE_I16(h, "monster.hp", mon->hp);
++	TRACE_I16(h, "monster.maxhp", mon->maxhp);
++	for (i = 0; i < MON_TMD_MAX; i++) {
++		TRACE_U32(h, "monster.m_timed-index", (uint32_t)i);
++		TRACE_I16(h, "monster.m_timed", mon->m_timed[i]);
++	}
++	TRACE_U8(h, "monster.mspeed", mon->mspeed);
++	TRACE_U8(h, "monster.energy", mon->energy);
++	TRACE_U8(h, "monster.cdis", mon->cdis);
++	for (i = 0; i < MFLAG_SIZE; i++) {
++		TRACE_U32(h, "monster.mflag-index", (uint32_t)i);
++		TRACE_U8(h, "monster.mflag", mon->mflag[i]);
++	}
++	for (i = 0; i < OF_SIZE; i++) {
++		TRACE_U32(h, "monster.known.flags-index", (uint32_t)i);
++		TRACE_U8(h, "monster.known.flags", mon->known_pstate.flags[i]);
++	}
++	for (i = 0; i < PF_SIZE; i++) {
++		TRACE_U32(h, "monster.known.pflags-index", (uint32_t)i);
++		TRACE_U8(h, "monster.known.pflags", mon->known_pstate.pflags[i]);
++	}
++	for (i = 0; i < ELEM_MAX; i++) {
++		TRACE_U32(h, "monster.known.res-index", (uint32_t)i);
++		TRACE_I16(h, "monster.known.res_level", mon->known_pstate.res_level[i]);
++	}
++	TRACE_REF(h, "monster.mimicked_obj", mon->mimicked_obj);
++	TRACE_U16(h, "monster.mimicked-save-marker",
++		mon->mimicked_obj ? mon->midx : 0);
++	trace_object_reference_list(h, "monster.held_obj", mon->held_obj);
++	TRACE_U8(h, "monster.attr", mon->attr);
++	trace_loc(h, "monster.target.grid", mon->target.grid);
++	TRACE_I32(h, "monster.target.midx", mon->target.midx);
++	for (i = 0; i < GROUP_MAX; i++) {
++		TRACE_U32(h, "monster.group-index", (uint32_t)i);
++		TRACE_I32(h, "monster.group_info.index", mon->group_info[i].index);
++		TRACE_I32(h, "monster.group_info.role", mon->group_info[i].role);
++	}
++	trace_heatmap(h, "monster.heatmap", &mon->heatmap, c->height, c->width);
++	TRACE_U8(h, "monster.min_range", mon->min_range);
++	TRACE_U8(h, "monster.best_range", mon->best_range);
++}
++
++static void trace_chunk_monsters(struct angband_trace_hash *h, const char *tag,
++	const struct chunk *c)
++{
++	int i;
++
++	angband_trace_hash_tag(h, tag);
++	TRACE_BOOL(h, "chunk-present", c != NULL);
++	if (!c) return;
++	TRACE_U16(h, "mon_max", c->mon_max);
++	for (i = 1; i < c->mon_max; i++) {
++		TRACE_I32(h, "monster-slot", i);
++		trace_monster(h, c, cave_monster((struct chunk *)c, i));
++	}
++	TRACE_BOOL(h, "monster_groups-present", c->monster_groups != NULL);
++	if (c->monster_groups) {
++		for (i = 0; i < z_info->level_monster_max; i++) {
++			const struct monster_group *group = c->monster_groups[i];
++			const struct mon_group_list_entry *entry;
++			uint32_t count = 0;
++
++			TRACE_I32(h, "group-slot", i);
++			TRACE_BOOL(h, "group-present", group != NULL);
++			if (!group) continue;
++			TRACE_I32(h, "group.index", group->index);
++			TRACE_I32(h, "group.leader", group->leader);
++			for (entry = group->member_list; entry; entry = entry->next) count++;
++			TRACE_U32(h, "group.member-count", count);
++			count = 0;
++			for (entry = group->member_list; entry; entry = entry->next) {
++				TRACE_U32(h, "group.member-position", count++);
++				TRACE_I32(h, "group.member.midx", entry->midx);
++			}
++		}
++	}
++}
++
++static void trace_chunk_objects(struct angband_trace_hash *h, const char *tag,
++	const struct chunk *c)
++{
++	int i;
++
++	angband_trace_hash_tag(h, tag);
++	TRACE_BOOL(h, "chunk-present", c != NULL);
++	if (!c) return;
++	TRACE_U16(h, "obj_max", c->obj_max);
++
++	/* save.c:wr_objects_aux:874-911: floor row-major/list order, then the
++	 * unknown-location/imagined orphan filters in object-index order. */
++	if (player && !player->is_dead) {
++		int x, y;
++		for (y = 0; y < c->height; y++) {
++			for (x = 0; x < c->width; x++) {
++				const struct object *obj = square((struct chunk *)c,
++					loc(x, y))->obj;
++				while (obj) {
++					trace_object(h, obj);
++					obj = obj->next;
++				}
++			}
++		}
++		if (c->objects) {
++			for (i = 1; i < c->obj_max; i++) {
++				const struct object *obj = c->objects[i];
++				if (!obj) continue;
++				if (square_in_bounds_fully((struct chunk *)c, obj->grid)) continue;
++				if (obj->held_m_idx) continue;
++				if (obj->mimicking_m_idx) continue;
++				if (obj->known && !(obj->known->notice & OBJ_NOTICE_IMAGINED))
++					continue;
++				trace_object(h, obj);
++			}
++		}
++	}
++
++	/* Then cover every listed record once in C index order.  This second pass
++	 * intentionally repeats floor/orphan records so held, mimicked and unusual
++	 * unlinked records cannot be hidden by the save writer's eligibility rules. */
++	TRACE_BOOL(h, "objects-present", c->objects != NULL);
++	if (!c->objects) return;
++	for (i = 1; i < c->obj_max; i++) {
++		TRACE_I32(h, "object-slot", i);
++		trace_object(h, c->objects[i]);
++	}
++}
++
++static void trace_player_state(struct angband_trace_hash *h, const char *tag,
++	const struct player_state *state)
++{
++	size_t i;
++
++	angband_trace_hash_tag(h, tag);
++	for (i = 0; i < STAT_MAX; i++) {
++		TRACE_I32(h, "state.stat-index", i);
++		TRACE_I32(h, "state.stat_add", state->stat_add[i]);
++		TRACE_I32(h, "state.stat_ind", state->stat_ind[i]);
++		TRACE_I32(h, "state.stat_use", state->stat_use[i]);
++		TRACE_I32(h, "state.stat_top", state->stat_top[i]);
++	}
++	for (i = 0; i < SKILL_MAX; i++) {
++		TRACE_I32(h, "state.skill-index", i);
++		TRACE_I32(h, "state.skills", state->skills[i]);
++	}
++	TRACE_I32(h, "state.speed", state->speed);
++	TRACE_I32(h, "state.num_blows", state->num_blows);
++	TRACE_I32(h, "state.num_shots", state->num_shots);
++	TRACE_I32(h, "state.num_moves", state->num_moves);
++	TRACE_I32(h, "state.ammo_mult", state->ammo_mult);
++	TRACE_I32(h, "state.ammo_tval", state->ammo_tval);
++	TRACE_I32(h, "state.ac", state->ac);
++	TRACE_I32(h, "state.dam_red", state->dam_red);
++	TRACE_I32(h, "state.perc_dam_red", state->perc_dam_red);
++	TRACE_I32(h, "state.to_a", state->to_a);
++	TRACE_I32(h, "state.to_h", state->to_h);
++	TRACE_I32(h, "state.to_d", state->to_d);
++	TRACE_I32(h, "state.see_infra", state->see_infra);
++	TRACE_I32(h, "state.cur_light", state->cur_light);
++	TRACE_BOOL(h, "state.heavy_wield", state->heavy_wield);
++	TRACE_BOOL(h, "state.heavy_shoot", state->heavy_shoot);
++	TRACE_BOOL(h, "state.bless_wield", state->bless_wield);
++	TRACE_BOOL(h, "state.cumber_armor", state->cumber_armor);
++	for (i = 0; i < OF_SIZE; i++) {
++		TRACE_I32(h, "state.flags-index", i);
++		TRACE_U8(h, "state.flags", state->flags[i]);
++	}
++	for (i = 0; i < PF_SIZE; i++) {
++		TRACE_I32(h, "state.pflags-index", i);
++		TRACE_U8(h, "state.pflags", state->pflags[i]);
++	}
++	for (i = 0; i < ELEM_MAX; i++) {
++		TRACE_I32(h, "state.el_info-index", i);
++		TRACE_I16(h, "state.el_info.res_level", state->el_info[i].res_level);
++		TRACE_U8(h, "state.el_info.flags", state->el_info[i].flags);
++	}
++}
++
++static void trace_gear_order(struct angband_trace_hash *h, const char *tag,
++	const struct object *gear)
++{
++	const struct object *scan;
++	uint32_t count = 0;
++	uint32_t position = 0;
++
++	for (scan = gear; scan; scan = scan->next) count++;
++	angband_trace_hash_tag(h, tag);
++	TRACE_U32(h, "gear-count", count);
++	while (gear) {
++		TRACE_U32(h, "gear-position", position++);
++		TRACE_I32(h, "gear.object_slot", object_slot(player->body, gear));
++		TRACE_REF(h, "gear.object", gear);
++		gear = gear->next;
++	}
++}
++
++static void trace_player_knowledge(struct angband_trace_hash *h)
++{
++	const struct object *k = player->obj_k;
++	size_t i;
++
++	TRACE_BOOL(h, "obj_k-present", k != NULL);
++	if (!k) return;
++	for (i = 0; i < OF_SIZE; i++) {
++		TRACE_U32(h, "obj_k.flags-index", (uint32_t)i);
++		TRACE_U8(h, "obj_k.flags", k->flags[i]);
++	}
++	for (i = 0; i < OBJ_MOD_MAX; i++) {
++		TRACE_U32(h, "obj_k.modifiers-index", (uint32_t)i);
++		TRACE_I16(h, "obj_k.modifiers", k->modifiers[i]);
++	}
++	for (i = 0; i < ELEM_MAX; i++) {
++		TRACE_U32(h, "obj_k.el_info-index", (uint32_t)i);
++		TRACE_I16(h, "obj_k.el_info.res_level", k->el_info[i].res_level);
++		TRACE_U8(h, "obj_k.el_info.flags", k->el_info[i].flags);
++	}
++	for (i = 0; i < z_info->brand_max; i++) {
++		TRACE_U32(h, "obj_k.brands-index", (uint32_t)i);
++		TRACE_BOOL(h, "obj_k.brands", k->brands && k->brands[i]);
++	}
++	for (i = 0; i < z_info->slay_max; i++) {
++		TRACE_U32(h, "obj_k.slays-index", (uint32_t)i);
++		TRACE_BOOL(h, "obj_k.slays", k->slays && k->slays[i]);
++	}
++	for (i = 0; i < z_info->curse_max; i++) {
++		TRACE_U32(h, "obj_k.curses-index", (uint32_t)i);
++		TRACE_BOOL(h, "obj_k.curses.power", k->curses && k->curses[i].power);
++	}
++	TRACE_I16(h, "obj_k.ac", k->ac);
++	TRACE_I16(h, "obj_k.to_a", k->to_a);
++	TRACE_I16(h, "obj_k.to_h", k->to_h);
++	TRACE_I16(h, "obj_k.to_d", k->to_d);
++	TRACE_U8(h, "obj_k.dd", k->dd);
++	TRACE_U8(h, "obj_k.ds", k->ds);
++}
++
++static void trace_kind_autoinscription(struct angband_trace_hash *h,
++	const struct object_kind *kind, bool aware)
++{
++	quark_t note = aware ? kind->note_aware : kind->note_unaware;
++	char name[1024];
++
++	TRACE_I32(h, "autoinscription.kind-tval", kind->tval);
++	TRACE_STR(h, "autoinscription.tval-name", tval_find_name(kind->tval));
++	obj_desc_name_format(name, sizeof(name), 0, kind->name, 0, false);
++	TRACE_STR(h, "autoinscription.kind-name", name);
++	TRACE_STR(h, "autoinscription.text", note ? quark_str(note) : NULL);
++}
++
++static uint64_t trace_player_digest(void)
++{
++	struct angband_trace_hash h;
++	char description[1024];
++	int i;
++	int16_t i16;
++	uint16_t num;
++
++	angband_trace_hash_init(&h, "player/v1");
++	TRACE_BOOL(&h, "player-present", player != NULL);
++	if (!player) return h.value;
++
++	/* save.c:wr_description:49-66, byte-for-byte the same formatting. */
++	if (player->is_dead)
++		strnfmt(description, sizeof(description), "%s, dead (%s)",
++			player->full_name, player->died_from);
++	else
++		strnfmt(description, sizeof(description), "%s, L%d %s %s, at DL%d",
++			player->full_name, player->lev, player->race->name,
++			player->class->name, player->depth);
++	TRACE_STR(&h, "description", description);
++
++	/* wr_options, including the UI value which the save writes. */
++	TRACE_U8(&h, "opts.delay_factor", player->opts.delay_factor);
++	TRACE_U8(&h, "opts.hitpoint_warn", player->opts.hitpoint_warn);
++	TRACE_U8(&h, "opts.lazymove_delay", player->opts.lazymove_delay);
++	TRACE_U8(&h, "opts.sidebar-mode", angband_term[0] ? SIDEBAR_MODE : 0);
++	for (i = 0; i < OPT_MAX; i++) {
++		const char *name = option_name(i);
++		TRACE_I32(&h, "option-index", i);
++		TRACE_STR(&h, "option-name", name);
++		TRACE_BOOL(&h, "option-value", player->opts.opt[i]);
++	}
++
++	/* The save keeps at most 80; the running digest deliberately keeps all. */
++	num = messages_num();
++	TRACE_U16(&h, "messages.count", num);
++	for (i16 = (int16_t)num - 1; i16 >= 0; i16--) {
++		TRACE_I32(&h, "message-age-oldest-first", i16);
++		TRACE_STR(&h, "message.text", message_str((uint16_t)i16));
++		TRACE_U16(&h, "message.type", message_type((uint16_t)i16));
++		TRACE_U16(&h, "message.repeat-count", message_count((uint16_t)i16));
++	}
++
++	for (i = 0; i < z_info->r_max; i++) {
++		TRACE_I32(&h, "lore-race-index", i);
++		TRACE_STR(&h, "lore-race-name", r_info[i].name);
++		TRACE_U16(&h, "lore.pkills", l_list[i].pkills);
++		TRACE_U16(&h, "lore.thefts", l_list[i].thefts);
++	}
++	for (i = 0; i < z_info->k_max; i++) {
++		struct object_kind *kind = &k_info[i];
++		TRACE_I32(&h, "kind-index", i);
++		TRACE_BOOL(&h, "kind.aware", kind->aware);
++		TRACE_BOOL(&h, "kind.tried", kind->tried);
++		TRACE_BOOL(&h, "kind.ignored-aware", kind_is_ignored_aware(kind));
++		TRACE_BOOL(&h, "kind.everseen", kind->everseen);
++		TRACE_BOOL(&h, "kind.ignored-unaware", kind_is_ignored_unaware(kind));
++		TRACE_U8(&h, "kind.ignore", kind->ignore);
++		TRACE_BOOL(&h, "kind.flavor-present", kind->flavor != NULL);
++		if (kind->flavor) {
++			TRACE_STR(&h, "kind.flavor.text", kind->flavor->text);
++			TRACE_U32(&h, "kind.flavor.fidx", kind->flavor->fidx);
++			TRACE_U8(&h, "kind.flavor.tval", kind->flavor->tval);
++			TRACE_U8(&h, "kind.flavor.sval", kind->flavor->sval);
++			TRACE_U8(&h, "kind.flavor.d_attr", kind->flavor->d_attr);
++			TRACE_I32(&h, "kind.flavor.d_char", kind->flavor->d_char);
++		}
++	}
++	for (i = 0; i < z_info->quest_max; i++) {
++		TRACE_I32(&h, "quest-index", i);
++		TRACE_U8(&h, "quest.level", player->quests[i].level);
++		TRACE_U16(&h, "quest.cur_num", player->quests[i].cur_num);
++	}
++
++	/* wr_player. */
++	TRACE_STR(&h, "full_name", player->full_name);
++	TRACE_STR(&h, "died_from", player->died_from);
++	TRACE_STR(&h, "history", player->history);
++	TRACE_STR(&h, "race.name", player->race->name);
++	TRACE_U32(&h, "race.ridx", player->race->ridx);
++	TRACE_STR(&h, "shape.name", player->shape->name);
++	TRACE_I32(&h, "shape.sidx", player->shape->sidx);
++	TRACE_STR(&h, "class.name", player->class->name);
++	TRACE_U32(&h, "class.cidx", player->class->cidx);
++	TRACE_U8(&h, "opts.name_suffix", player->opts.name_suffix);
++	TRACE_U8(&h, "hitdie", player->hitdie);
++	TRACE_U8(&h, "expfact", player->expfact);
++	TRACE_I16(&h, "age", player->age);
++	TRACE_I16(&h, "ht", player->ht);
++	TRACE_I16(&h, "wt", player->wt);
++	for (i = 0; i < STAT_MAX; i++) {
++		TRACE_I32(&h, "stat-index", i);
++		TRACE_I16(&h, "stat_max", player->stat_max[i]);
++		TRACE_I16(&h, "stat_cur", player->stat_cur[i]);
++		TRACE_I16(&h, "stat_map", player->stat_map[i]);
++		TRACE_I16(&h, "stat_birth", player->stat_birth[i]);
++	}
++	TRACE_I16(&h, "ht_birth", player->ht_birth);
++	TRACE_I16(&h, "wt_birth", player->wt_birth);
++	TRACE_I32(&h, "au_birth", player->au_birth);
++	TRACE_STR(&h, "body.name", player->body.name);
++	TRACE_U16(&h, "body.count", player->body.count);
++	for (i = 0; i < player->body.count; i++) {
++		TRACE_I32(&h, "body.slot-index", i);
++		TRACE_U16(&h, "body.slot.type", player->body.slots[i].type);
++		TRACE_STR(&h, "body.slot.name", player->body.slots[i].name);
++		TRACE_REF(&h, "body.slot.obj", player->body.slots[i].obj);
++	}
++	TRACE_I32(&h, "au", player->au);
++	TRACE_I32(&h, "max_exp", player->max_exp);
++	TRACE_I32(&h, "exp", player->exp);
++	TRACE_U16(&h, "exp_frac", player->exp_frac);
++	TRACE_I16(&h, "lev", player->lev);
++	TRACE_I16(&h, "mhp", player->mhp);
++	TRACE_I16(&h, "chp", player->chp);
++	TRACE_U16(&h, "chp_frac", player->chp_frac);
++	TRACE_I16(&h, "msp", player->msp);
++	TRACE_I16(&h, "csp", player->csp);
++	TRACE_U16(&h, "csp_frac", player->csp_frac);
++	TRACE_I16(&h, "max_lev", player->max_lev);
++	TRACE_I16(&h, "max_depth", player->max_depth);
++	TRACE_I16(&h, "recall_depth", player->recall_depth);
++	trace_loc(&h, "old_grid", player->old_grid);
++	TRACE_U16(&h, "noise_falloff", player->noise_falloff);
++	trace_loc(&h, "noise_grid", player->noise_grid);
++	TRACE_U8(&h, "skip_cmd_coercion", player->skip_cmd_coercion);
++	TRACE_U8(&h, "unignoring", player->unignoring);
++	TRACE_I16(&h, "deep_descent", player->deep_descent);
++	TRACE_I16(&h, "energy", player->energy);
++	TRACE_I16(&h, "word_recall", player->word_recall);
++	for (i = 0; i < TMD_MAX; i++) {
++		TRACE_I32(&h, "timed-index", i);
++		TRACE_I16(&h, "timed", player->timed[i]);
++	}
++	TRACE_U32(&h, "total_energy", player->total_energy);
++	TRACE_U32(&h, "resting_turn", player->resting_turn);
++
++	/* wr_ignore. */
++	TRACE_U32(&h, "ignore_size", (uint32_t)ignore_size);
++	for (i = 0; i < (int)ignore_size; i++) {
++		TRACE_I32(&h, "ignore-level-index", i);
++		TRACE_U8(&h, "ignore_level", ignore_level[i]);
++	}
++	for (i = 0; i < z_info->e_max; i++) {
++		int j;
++		TRACE_I32(&h, "ego-index", i);
++		TRACE_BOOL(&h, "ego.everseen", e_info[i].everseen);
++		for (j = ITYPE_NONE; j < ITYPE_MAX; j++) {
++			TRACE_I32(&h, "ego.itype-index", j);
++			TRACE_BOOL(&h, "ego.is-ignored", ego_is_ignored(i, j));
++		}
++	}
++	for (i = 0; i < z_info->k_max; i++) {
++		TRACE_I32(&h, "kind-note-index", i);
++		if (k_info[i].note_aware)
++			trace_kind_autoinscription(&h, &k_info[i], true);
++		if (k_info[i].note_unaware)
++			trace_kind_autoinscription(&h, &k_info[i], false);
++	}
++	{
++		int rune_max = max_runes();
++		int rune;
++		TRACE_I32(&h, "rune-max", rune_max);
++		for (rune = 0; rune < rune_max; rune++) {
++			quark_t note = rune_note((size_t)rune);
++			TRACE_I32(&h, "rune-index", rune);
++			TRACE_STR(&h, "rune.note", note ? quark_str(note) : NULL);
++		}
++	}
++
++	/* wr_misc and global lifecycle state. */
++	TRACE_U32(&h, "seed_randart", seed_randart);
++	TRACE_U32(&h, "seed_flavor", seed_flavor);
++	TRACE_U16(&h, "total_winner", player->total_winner);
++	TRACE_U16(&h, "noscore", player->noscore);
++	TRACE_BOOL(&h, "is_dead", player->is_dead);
++	TRACE_I32(&h, "turn", turn);
++	trace_player_knowledge(&h);
++	for (i = 0; i < z_info->a_max; i++) {
++		TRACE_I32(&h, "artifact-index", i);
++		TRACE_U32(&h, "artifact.aidx", aup_info[i].aidx);
++		TRACE_BOOL(&h, "artifact.created", aup_info[i].created);
++		TRACE_BOOL(&h, "artifact.seen", aup_info[i].seen);
++		TRACE_BOOL(&h, "artifact.everseen", aup_info[i].everseen);
++	}
++	for (i = 0; i < PY_MAX_LEVEL; i++) {
++		TRACE_I32(&h, "player_hp-index", i);
++		TRACE_I16(&h, "player_hp", player->player_hp[i]);
++	}
++	TRACE_I32(&h, "class.total_spells", player->class->magic.total_spells);
++	for (i = 0; i < player->class->magic.total_spells; i++) {
++		TRACE_I32(&h, "spell-index", i);
++		TRACE_U8(&h, "spell_flags", player->spell_flags[i]);
++		TRACE_U8(&h, "spell_order", player->spell_order[i]);
++	}
++	trace_gear_order(&h, "gear-real", player->gear);
++	trace_gear_order(&h, "gear-known", player->gear_k);
++
++	/* Store scalar state; stock contents and list order are in object/v1. */
++	for (i = 0; i < z_info->store_max; i++) {
++		TRACE_I32(&h, "store-index", i);
++		TRACE_U32(&h, "store.owner-oidx", stores[i].owner ? stores[i].owner->oidx : 0);
++		TRACE_U8(&h, "store.stock_num", stores[i].stock_num);
++		TRACE_I16(&h, "store.stock_size", stores[i].stock_size);
++		TRACE_I32(&h, "store.feat", stores[i].feat);
++		TRACE_I32(&h, "store.turnover", stores[i].turnover);
++		TRACE_I32(&h, "store.normal_stock_min", stores[i].normal_stock_min);
++		TRACE_I32(&h, "store.normal_stock_max", stores[i].normal_stock_max);
++	}
++
++	/* wr_dungeon's character/clock fields. */
++	TRACE_I16(&h, "depth", player->depth);
++	TRACE_U16(&h, "daycount", daycount);
++	trace_loc(&h, "grid", player->grid);
++
++	/* wr_history and its running vector bookkeeping. */
++	{
++		struct history_info *list = NULL;
++		uint32_t length = history_get_list(player, &list);
++		uint32_t n;
++		TRACE_U32(&h, "history.length", length);
++		TRACE_U32(&h, "history.allocated-length", (uint32_t)player->hist.length);
++		for (n = 0; n < length; n++) {
++			size_t j;
++			TRACE_U32(&h, "history-index", n);
++			for (j = 0; j < HIST_SIZE; j++) {
++				TRACE_U32(&h, "history.type-index", (uint32_t)j);
++				TRACE_U8(&h, "history.type", list[n].type[j]);
++			}
++			TRACE_I32(&h, "history.turn", list[n].turn);
++			TRACE_I16(&h, "history.dlev", list[n].dlev);
++			TRACE_I16(&h, "history.clev", list[n].clev);
++			TRACE_U8(&h, "history.a_idx", list[n].a_idx);
++			TRACE_STR(&h, "history.artifact-name", list[n].a_idx ?
++				a_info[list[n].a_idx].name : "");
++			TRACE_STR(&h, "history.event", list[n].event);
++		}
++	}
++
++	/* Fields not serialized at this pin but read by later commands/turns. */
++	TRACE_I16(&h, "food", player->food);
++	TRACE_BOOL(&h, "wizard", player->wizard);
++	TRACE_BOOL(&h, "character_saved", character_saved);
++	TRACE_BOOL(&h, "character_generated", character_generated);
++	TRACE_BOOL(&h, "character_dungeon", character_dungeon);
++	TRACE_BOOL(&h, "play_again", play_again);
++	trace_player_state(&h, "state", &player->state);
++	trace_player_state(&h, "known_state", &player->known_state);
++	TRACE_BOOL(&h, "upkeep-present", player->upkeep != NULL);
++	if (player->upkeep) {
++		struct player_upkeep *u = player->upkeep;
++		TRACE_BOOL(&h, "upkeep.playing", u->playing);
++		TRACE_BOOL(&h, "upkeep.autosave", u->autosave);
++		TRACE_BOOL(&h, "upkeep.generate_level", u->generate_level);
++		TRACE_BOOL(&h, "upkeep.only_partial", u->only_partial);
++		TRACE_BOOL(&h, "upkeep.dropping", u->dropping);
++		TRACE_I32(&h, "upkeep.energy_use", u->energy_use);
++		TRACE_I32(&h, "upkeep.new_spells", u->new_spells);
++		TRACE_I32(&h, "upkeep.health_who-midx", u->health_who ? u->health_who->midx : 0);
++		TRACE_U32(&h, "upkeep.monster_race-ridx", u->monster_race ? u->monster_race->ridx : UINT32_MAX);
++		TRACE_REF(&h, "upkeep.object", u->object);
++		TRACE_U32(&h, "upkeep.object_kind-kidx", u->object_kind ? u->object_kind->kidx : UINT32_MAX);
++		TRACE_U32(&h, "upkeep.notice", u->notice);
++		TRACE_U32(&h, "upkeep.update", u->update);
++		TRACE_U32(&h, "upkeep.redraw", u->redraw);
++		TRACE_I32(&h, "upkeep.command_wrk", u->command_wrk);
++		TRACE_BOOL(&h, "upkeep.create_up_stair", u->create_up_stair);
++		TRACE_BOOL(&h, "upkeep.create_down_stair", u->create_down_stair);
++		TRACE_BOOL(&h, "upkeep.light_level", u->light_level);
++		TRACE_BOOL(&h, "upkeep.arena_level", u->arena_level);
++		TRACE_I32(&h, "upkeep.resting", u->resting);
++		TRACE_I32(&h, "upkeep.running", u->running);
++		TRACE_BOOL(&h, "upkeep.running_firststep", u->running_firststep);
++		TRACE_I32(&h, "upkeep.total_weight", u->total_weight);
++		TRACE_I32(&h, "upkeep.inven_cnt", u->inven_cnt);
++		TRACE_I32(&h, "upkeep.equip_cnt", u->equip_cnt);
++		TRACE_I32(&h, "upkeep.quiver_cnt", u->quiver_cnt);
++		TRACE_I32(&h, "upkeep.recharge_pow", u->recharge_pow);
++		TRACE_I32(&h, "upkeep.step_count", u->step_count);
++		for (i = 0; i < u->step_count; i++) {
++			TRACE_I32(&h, "upkeep.step-index", i);
++			TRACE_I16(&h, "upkeep.steps", u->steps[i]);
++		}
++		trace_loc(&h, "upkeep.path_dest", u->path_dest);
++		TRACE_BOOL(&h, "upkeep.quiver-present", u->quiver != NULL);
++		if (u->quiver) {
++			for (i = 0; i < z_info->quiver_size; i++) {
++				TRACE_I32(&h, "quiver-index", i);
++				TRACE_REF(&h, "quiver.object", u->quiver[i]);
++			}
++		}
++		TRACE_BOOL(&h, "upkeep.inven-present", u->inven != NULL);
++		if (u->inven) {
++			for (i = 0; i < z_info->pack_size + 1; i++) {
++				TRACE_I32(&h, "inven-index", i);
++				TRACE_REF(&h, "inven.object", u->inven[i]);
++			}
++		}
++	}
++	TRACE_U64(&h, "command-queue-digest", angband_trace_command_digest());
++	TRACE_U64(&h, "player-target-digest", angband_trace_target_digest());
++	return h.value;
++}
++
++static uint64_t trace_level_digest(void)
++{
++	struct angband_trace_hash h;
++	int i;
++
++	angband_trace_hash_init(&h, "level/v1");
++	trace_chunk(&h, "current-real", cave);
++	trace_chunk(&h, "current-known", player ? player->cave : NULL);
++	TRACE_U16(&h, "chunk_list_max", chunk_list_max);
++	for (i = 0; i < chunk_list_max; i++) {
++		TRACE_I32(&h, "chunk-list-index", i);
++		trace_chunk(&h, "persisted", chunk_list[i]);
++	}
++	{
++		const struct level *level;
++		uint32_t count = 0;
++		uint32_t position = 0;
++		for (level = world; level; level = level->next) count++;
++		TRACE_U32(&h, "world-level-count", count);
++		for (level = world; level; level = level->next) {
++			TRACE_U32(&h, "world-level-position", position++);
++			TRACE_I32(&h, "world.depth", level->depth);
++			TRACE_STR(&h, "world.name", level->name);
++			TRACE_STR(&h, "world.up", level->up);
++			TRACE_STR(&h, "world.down", level->down);
++		}
++	}
++	return h.value;
++}
++
++static uint64_t trace_monsters_digest(void)
++{
++	struct angband_trace_hash h;
++	int i;
++
++	angband_trace_hash_init(&h, "monsters/v1");
++	for (i = 0; i < z_info->r_max; i++) {
++		TRACE_I32(&h, "race-index", i);
++		TRACE_U8(&h, "race.max_num", r_info[i].max_num);
++		TRACE_I32(&h, "race.cur_num", r_info[i].cur_num);
++	}
++	trace_chunk_monsters(&h, "current-real", cave);
++	trace_chunk_monsters(&h, "current-known", player ? player->cave : NULL);
++	TRACE_U16(&h, "chunk_list_max", chunk_list_max);
++	for (i = 0; i < chunk_list_max; i++) {
++		TRACE_I32(&h, "chunk-list-index", i);
++		trace_chunk_monsters(&h, "persisted", chunk_list[i]);
++	}
++	return h.value;
++}
++
++static uint64_t trace_objects_digest(void)
++{
++	struct angband_trace_hash h;
++	int i;
++
++	angband_trace_hash_init(&h, "objects/v1");
++	/* Includes randomised artifact records even when no instance is on a level. */
++	for (i = 0; i < z_info->a_max; i++) {
++		TRACE_I32(&h, "artifact-record-index", i);
++		trace_artifact(&h, &a_info[i]);
++	}
++	trace_chunk_objects(&h, "current-real", cave);
++	trace_chunk_objects(&h, "current-known", player ? player->cave : NULL);
++	TRACE_U16(&h, "chunk_list_max", chunk_list_max);
++	for (i = 0; i < chunk_list_max; i++) {
++		TRACE_I32(&h, "chunk-list-index", i);
++		trace_chunk_objects(&h, "persisted", chunk_list[i]);
++	}
++	if (player) {
++		trace_object_list(&h, "gear-real", player->gear);
++		trace_object_list(&h, "gear-known", player->gear_k);
++	}
++	for (i = 0; i < z_info->store_max; i++) {
++		const struct object *obj;
++		const struct object *scan;
++		uint32_t count = 0;
++		uint32_t position = 0;
++
++		TRACE_I32(&h, "store-index", i);
++		/* save.c:wr_stores:745-766 writes each known/real pair in stock order. */
++		for (scan = stores[i].stock; scan; scan = scan->next) count++;
++		angband_trace_hash_tag(&h, "store-stock-save-pairs");
++		TRACE_U32(&h, "store-stock-count", count);
++		for (obj = stores[i].stock; obj; obj = obj->next) {
++			TRACE_U32(&h, "store-stock-position", position++);
++			trace_object(&h, obj->known);
++			trace_object(&h, obj);
++		}
++		/* Also cover the independently maintained known list, including any
++		 * record not reachable through a real stock object's known link. */
++		trace_object_list(&h, "store-stock-known", stores[i].stock_k);
++	}
++	return h.value;
++}
++
++static uint64_t trace_rng_digest(void)
++{
++	struct angband_trace_hash h;
++
++	angband_trace_hash_init(&h, "rng/v1");
++	angband_trace_random_digest(&h);
++	return h.value;
++}
++
++struct trace_pending_message {
++	uint16_t type;
++	char *text;
++};
++
++static struct trace_pending_message *trace_pending;
++static size_t trace_pending_count;
++static size_t trace_pending_size;
++static FILE *trace_log;
++static bool trace_log_attempted;
++
++static void trace_fail(const char *operation)
++{
++	/* A selected trace is harness output: never silently drop an observation. */
++	fprintf(stderr, "ANGBAND_TRACE: %s failed: %s\n", operation,
++		strerror(errno));
++	exit(EXIT_FAILURE);
++}
++
++static bool trace_enabled(void)
++{
++	const char *dir = getenv("ANGBAND_TRACE_DIR");
++	return dir && dir[0];
++}
++
++static FILE *trace_open(const char *name, FILE **file, bool *attempted)
++{
++	const char *dir;
++	char *path;
++	size_t size;
++
++	if (*attempted) return *file;
++	*attempted = true;
++	if (!trace_enabled()) return NULL;
++	dir = getenv("ANGBAND_TRACE_DIR");
++	size = strlen(dir) + strlen(name) + 2;
++	path = malloc(size);
++	if (!path) trace_fail("allocating an output path");
++	snprintf(path, size, "%s/%s", dir, name);
++	*file = fopen(path, "w");
++	if (!*file) trace_fail(path);
++	free(path);
++	return *file;
++}
++
++void angband_trace_message(const char *text, uint16_t type)
++{
++	struct trace_pending_message *new_pending;
++	char *copy;
++	size_t length;
++
++	if (!trace_enabled()) return;
++	if (trace_pending_count == trace_pending_size) {
++		size_t new_size = trace_pending_size ? trace_pending_size * 2 : 16;
++		new_pending = realloc(trace_pending,
++			new_size * sizeof(*trace_pending));
++		if (!new_pending) trace_fail("growing the message sequence");
++		trace_pending = new_pending;
++		trace_pending_size = new_size;
++	}
++	length = strlen(text);
++	copy = malloc(length + 1);
++	if (!copy) trace_fail("copying a message");
++	memcpy(copy, text, length + 1);
++	trace_pending[trace_pending_count].type = type;
++	trace_pending[trace_pending_count].text = copy;
++	trace_pending_count++;
++}
++
++static void trace_print_messages(FILE *file)
++{
++	size_t i;
++
++	if (!trace_pending_count) {
++		fputc('-', file);
++		return;
++	}
++	for (i = 0; i < trace_pending_count; i++) {
++		const unsigned char *p =
++			(const unsigned char *)trace_pending[i].text;
++		if (i) fputc(',', file);
++		fprintf(file, "%u:", (unsigned int)trace_pending[i].type);
++		while (*p) {
++			static const char hex[] = "0123456789abcdef";
++			fputc(hex[*p >> 4], file);
++			fputc(hex[*p & 15], file);
++			p++;
++		}
++	}
++}
++
++static void trace_clear_messages(void)
++{
++	size_t i;
++
++	for (i = 0; i < trace_pending_count; i++)
++		free(trace_pending[i].text);
++	trace_pending_count = 0;
++}
++
++void angband_trace_observation(const char *kind)
++{
++	uint64_t player_hash, level_hash, monsters_hash, objects_hash, rng_hash;
++
++	if (!trace_enabled()) return;
++	if (!trace_open("trace.log", &trace_log, &trace_log_attempted)) return;
++
++	/* Compute before draining the pending queue; none of these routines adds
++	 * a message or advances the RNG. */
++	player_hash = trace_player_digest();
++	level_hash = trace_level_digest();
++	monsters_hash = trace_monsters_digest();
++	objects_hash = trace_objects_digest();
++	rng_hash = trace_rng_digest();
++	fprintf(trace_log,
++		"ANGBAND_TRACE 1 %s %ld %d %016llx %016llx %016llx %016llx %016llx ",
++		kind, (long)turn, player ? (int)player->depth : 0,
++		(unsigned long long)player_hash, (unsigned long long)level_hash,
++		(unsigned long long)monsters_hash, (unsigned long long)objects_hash,
++		(unsigned long long)rng_hash);
++	trace_print_messages(trace_log);
++	fputc('\n', trace_log);
++	if (fflush(trace_log) == EOF || ferror(trace_log))
++		trace_fail("writing trace.log");
++	trace_clear_messages();
++}
++
++#ifndef NDEBUG
++static FILE *trace_rng_log;
++static bool trace_rng_log_attempted;
++static uint64_t trace_rng_sequence;
++
++void angband_trace_rng_draw(uint32_t bound, uint32_t result,
++	const char *file, const char *function, int line)
++{
++	const char *src = strstr(file, "/src/");
++
++	/* CMake passes absolute source names; keep the run directory out of logs. */
++	if (src) file = src + 1;
++	if (!trace_enabled()) return;
++	if (!trace_open("rng.log", &trace_rng_log, &trace_rng_log_attempted)) return;
++	fprintf(trace_rng_log, "ANGBAND_RNG 1 %llu %lu %lu %s:%s:%d\n",
++		(unsigned long long)trace_rng_sequence++, (unsigned long)bound,
++		(unsigned long)result, file, function, line);
++	if (fflush(trace_rng_log) == EOF || ferror(trace_rng_log))
++		trace_fail("writing rng.log");
++}
++#endif
+--- a/src/ui-game.c
++++ b/src/ui-game.c
+@@ -68,6 +68,9 @@
+ void (*borgh_command_hook)(void) = NULL;
+ #endif
+ 
++#ifdef ANGBAND_TRACE
++#include "angband-trace-impl.h"
++#endif
+ 
+ struct savefile_getter_impl {
+ 	ang_dir *d;
+@@ -633,6 +636,10 @@
+ 
+ errr textui_get_cmd(cmd_context context)
+ {
++#ifdef ANGBAND_TRACE
++	/* ui-game.c:textui_get_cmd:629-636: observe before requesting a command. */
++	if (context == CTX_GAME) angband_trace_observation("command");
++#endif
+ #ifdef BORG_HARNESS
+ 	if (context == CTX_GAME && borgh_command_hook) (*borgh_command_hook)();
+ #endif
+--- a/src/message.c
++++ b/src/message.c
+@@ -33,6 +33,9 @@
+ #include "option.h"
+ #include "init.h"
+ #include "player.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#endif
+ #ifdef BORG_HARNESS
+ #include "main-borgh.h"
+ 
+@@ -131,6 +134,10 @@
+ {
+ 	message_t *m;
+ 
++#ifdef ANGBAND_TRACE
++	/* message.c:message_add:124-160: every call, including repeat coalescing. */
++	angband_trace_message(str, type);
++#endif
+ #ifdef BORG_HARNESS
+ 	/* borg-rs harness: log every message, repeats included (read only) */
+ 	if (borgh_message_hook) (*borgh_message_hook)(str, type);
+--- a/src/generate.c
++++ b/src/generate.c
+@@ -34,6 +34,9 @@
+ #include "game-input.h"
+ #include "game-world.h"
+ #include "generate.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#endif
+ #include "init.h"
+ #include "mon-make.h"
+ #include "mon-move.h"
+@@ -1582,6 +1585,10 @@
+ 			/* We're creating a new arena level */
+ 			assert(!old_arena);
+ 			cave = cave_generate(p, 6, 6);
++#ifdef ANGBAND_TRACE
++			/* generate.c:cave_generate:1088-1265 returned successfully. */
++			angband_trace_observation("level");
++#endif
+ 			event_signal_flag(EVENT_GEN_LEVEL_END, true);
+ 		} else {
+ 			/* Check dimensions */
+@@ -1610,11 +1617,17 @@
+ 
+ 			/* Generate a new level */
+ 			cave = cave_generate(p, min_height, min_width);
++#ifdef ANGBAND_TRACE
++			angband_trace_observation("level");
++#endif
+ 			event_signal_flag(EVENT_GEN_LEVEL_END, true);
+ 		}
+ 	} else {
+ 		/* Generate a new level */
+ 		cave = cave_generate(p, 0, 0);
++#ifdef ANGBAND_TRACE
++		angband_trace_observation("level");
++#endif
+ 		event_signal_flag(EVENT_GEN_LEVEL_END, true);
+ 	}
+ 
+--- a/src/cmd-core.c
++++ b/src/cmd-core.c
+@@ -18,6 +18,9 @@
+  */
+ 
+ #include "angband.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#endif
+ #include "cmds.h"
+ #include "cmd-core.h"
+ #include "effects-info.h"
+@@ -260,6 +263,172 @@
+ static bool repeat_prev_allowed = false;
+ static bool repeating = false;
+ 
++#ifdef ANGBAND_TRACE
++/* cmd-core.c:242-264,276-323,399-422,468-577: hash the ring, its logical
++ * indices, current/last command and every repeat control without popping or
++ * copying it. Retired slots retain stale pointers: only pending commands, an
++ * active repeat and a permitted repeat source have live pointer arguments. */
++static void trace_cmd_tag(struct angband_trace_hash *h, const char *tag)
++{
++	angband_trace_hash_tag(h, tag);
++}
++
++static void trace_cmd_i32(struct angband_trace_hash *h, const char *tag,
++	int32_t value)
++{
++	trace_cmd_tag(h, tag);
++	angband_trace_hash_i32(h, value);
++}
++
++static void trace_cmd_u64(struct angband_trace_hash *h, const char *tag,
++	uint64_t value)
++{
++	trace_cmd_tag(h, tag);
++	angband_trace_hash_u64(h, value);
++}
++
++static void trace_cmd_name(struct angband_trace_hash *h, const char name[20])
++{
++	bool terminated = false;
++	int i;
++
++	trace_cmd_tag(h, "command.arg.name");
++	for (i = 0; i < 20; i++) {
++		uint8_t value = terminated ? 0 : (uint8_t)name[i];
++		angband_trace_hash_u8(h, value);
++		if (value == 0) terminated = true;
++	}
++}
++
++static bool trace_cmd_repeat_source_live(const struct command *cmd)
++{
++	int index = cmd_idx(cmd->code);
++
++	/* repeat_prev_allowed alone is insufficient: process_command() sets it for
++	 * non-repeatable commands too (cmd-core.c:329-353). A BUY's store object can
++	 * already have been deleted (store.c:989-1004,1680-1778). */
++	return repeat_prev_allowed && index >= 0 && game_cmds[index].repeat_allowed;
++}
++
++static bool trace_cmd_slot_live(int index)
++{
++	int cursor = cmd_tail;
++
++	/* [cmd_tail, cmd_head) is the modulo ring of pending commands. */
++	while (cursor != cmd_head) {
++		if (cursor == index) return true;
++		cursor = (cursor + 1) % CMD_QUEUE_SIZE;
++	}
++	/* An active repeat rereads prev(tail); CMD_REPEAT reads a saved source only
++	 * for a repeatable command while permitted (cmd-core.c:276-316,399-420). */
++	if (repeating && index == prev_cmd_idx(cmd_tail)) return true;
++	return index == last_command_idx &&
++		trace_cmd_repeat_source_live(&cmd_queue[index]);
++}
++
++static void trace_cmd_record(struct angband_trace_hash *h, const char *tag,
++	const struct command *cmd, bool live)
++{
++	int i;
++
++	trace_cmd_tag(h, tag);
++	trace_cmd_i32(h, "command.context", cmd->context);
++	trace_cmd_i32(h, "command.code", cmd->code);
++	trace_cmd_i32(h, "command.nrepeats", cmd->nrepeats);
++	trace_cmd_i32(h, "command.background_command", cmd->background_command);
++	for (i = 0; i < CMD_MAX_ARGS; i++) {
++		const struct cmd_arg *arg = &cmd->arg[i];
++
++		trace_cmd_i32(h, "command.arg-index", i);
++		trace_cmd_tag(h, "command.arg.type");
++		angband_trace_hash_u8(h, (uint8_t)arg->type);
++		trace_cmd_name(h, arg->name);
++		switch (arg->type) {
++			case arg_STRING:
++				trace_cmd_tag(h, "command.arg.string");
++				angband_trace_hash_string(h, live ? arg->data.string : NULL);
++				break;
++			case arg_CHOICE:
++				trace_cmd_i32(h, "command.arg.choice", arg->data.choice);
++				break;
++			case arg_ITEM:
++				trace_cmd_u64(h, "command.arg.item",
++					angband_trace_object_reference(live ? arg->data.obj : NULL,
++						"command.arg.item"));
++				break;
++			case arg_NUMBER:
++				trace_cmd_i32(h, "command.arg.number", arg->data.number);
++				break;
++			case arg_DIRECTION:
++				trace_cmd_i32(h, "command.arg.direction", arg->data.direction);
++				break;
++			case arg_TARGET:
++				trace_cmd_i32(h, "command.arg.target", arg->data.direction);
++				break;
++			case arg_POINT:
++				trace_cmd_i32(h, "command.arg.point.x", arg->data.point.x);
++				trace_cmd_i32(h, "command.arg.point.y", arg->data.point.y);
++				break;
++			case arg_NONE:
++				break;
++		}
++	}
++}
++
++#ifndef NDEBUG
++/* Opt-in regression hook for T1.30. Copy an actually unused slot, then give
++ * the copy an invalid item pointer. The real queue is never written to, and
++ * the test hash is discarded. */
++static void trace_cmd_test_unused_stale_pointer(void)
++{
++	struct command copy;
++	struct angband_trace_hash h;
++	int i;
++
++	if (!getenv("ANGBAND_TRACE_TEST_STALE_COMMAND")) return;
++	for (i = 0; i < CMD_QUEUE_SIZE; i++) {
++		if (!trace_cmd_slot_live(i)) break;
++	}
++	assert(i < CMD_QUEUE_SIZE);
++	copy = cmd_queue[i];
++	copy.arg[0].type = arg_ITEM;
++	copy.arg[0].data.obj = (struct object *)(uintptr_t)1;
++	angband_trace_hash_init(&h, "command-queue-stale-test/v1");
++	trace_cmd_record(&h, "unused-ring-slot", &copy, trace_cmd_slot_live(i));
++	fprintf(stderr, "ANGBAND_TRACE_TEST_STALE_COMMAND slot=%d\n", i);
++}
++#endif
++
++uint64_t angband_trace_command_digest(void)
++{
++	struct angband_trace_hash h;
++	int i;
++
++#ifndef NDEBUG
++	trace_cmd_test_unused_stale_pointer();
++#endif
++	angband_trace_hash_init(&h, "command-queue/v1");
++	trace_cmd_i32(&h, "cmd_head", cmd_head);
++	trace_cmd_i32(&h, "cmd_tail", cmd_tail);
++	trace_cmd_i32(&h, "last_command_idx", last_command_idx);
++	trace_cmd_tag(&h, "repeat_prev_allowed");
++	angband_trace_hash_u8(&h, repeat_prev_allowed ? 1 : 0);
++	trace_cmd_tag(&h, "repeating");
++	angband_trace_hash_u8(&h, repeating ? 1 : 0);
++	trace_cmd_i32(&h, "current-nrepeats",
++		cmd_queue[prev_cmd_idx(cmd_tail)].nrepeats);
++	for (i = 0; i < CMD_QUEUE_SIZE; i++) {
++		trace_cmd_i32(&h, "ring-index", i);
++		trace_cmd_record(&h, "ring-command", &cmd_queue[i],
++			trace_cmd_slot_live(i));
++	}
++	trace_cmd_record(&h, "last-command", &last_command,
++		last_command_idx < 0 && last_command.code != CMD_NULL &&
++		trace_cmd_repeat_source_live(&last_command));
++	return h.value;
++}
++#endif /* ANGBAND_TRACE */
++
+ 
+ struct command *cmdq_peek(void)
+ {
+--- a/src/target.c
++++ b/src/target.c
+@@ -17,6 +17,9 @@
+  */
+ 
+ #include "angband.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#endif
+ #include "cave.h"
+ #include "cmd-core.h"
+ #include "game-input.h"
+@@ -50,6 +53,35 @@
+  */
+ static struct target old_target;
+ 
++#ifdef ANGBAND_TRACE
++/* target.c:36-51,124-232,395-408: include current and fixed/old target state. */
++static void trace_target_record(struct angband_trace_hash *h, const char *tag,
++	const struct target *value)
++{
++	angband_trace_hash_tag(h, tag);
++	angband_trace_hash_tag(h, "target.grid.x");
++	angband_trace_hash_i32(h, value->grid.x);
++	angband_trace_hash_tag(h, "target.grid.y");
++	angband_trace_hash_i32(h, value->grid.y);
++	angband_trace_hash_tag(h, "target.midx");
++	angband_trace_hash_i32(h, value->midx);
++}
++
++uint64_t angband_trace_target_digest(void)
++{
++	struct angband_trace_hash h;
++
++	angband_trace_hash_init(&h, "player-target/v1");
++	angband_trace_hash_tag(&h, "target_set");
++	angband_trace_hash_u8(&h, target_set ? 1 : 0);
++	angband_trace_hash_tag(&h, "target_fixed");
++	angband_trace_hash_u8(&h, target_fixed ? 1 : 0);
++	trace_target_record(&h, "target", &target);
++	trace_target_record(&h, "old_target", &old_target);
++	return h.value;
++}
++#endif /* ANGBAND_TRACE */
++
+ /**
+  * Monster health description
+  */
+--- a/src/z-rand.c
++++ b/src/z-rand.c
+@@ -18,6 +18,9 @@
+  *    are included in all such copies.  Other copyrights may also apply.
+  */
+ #include "z-rand.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#endif
+ #ifdef BORG_HARNESS
+ #include "main-borgh.h"
+ #endif
+@@ -100,6 +103,33 @@
+ 
+ static bool rand_fixed = false;
+ static uint32_t rand_fixval = 0;
++
++#ifdef ANGBAND_TRACE
++/* z-rand.c:56-60,70-79,91-99,104-126,168-213,569-592.  Rand_simple's
++ * function-local seed is deliberately excluded: its contract says it does not
++ * use or disturb game RNG state; seeding cycles are initialization, not draws. */
++void angband_trace_random_digest(struct angband_trace_hash *h)
++{
++	int i;
++
++	angband_trace_hash_tag(h, "Rand_quick");
++	angband_trace_hash_u8(h, Rand_quick ? 1 : 0);
++	angband_trace_hash_tag(h, "Rand_value");
++	angband_trace_hash_u32(h, Rand_value);
++	angband_trace_hash_tag(h, "state_i");
++	angband_trace_hash_u32(h, state_i);
++	for (i = 0; i < RAND_DEG; i++) {
++		angband_trace_hash_tag(h, "STATE-index");
++		angband_trace_hash_u32(h, (uint32_t)i);
++		angband_trace_hash_tag(h, "STATE");
++		angband_trace_hash_u32(h, STATE[i]);
++	}
++	angband_trace_hash_tag(h, "rand_fixed");
++	angband_trace_hash_u8(h, rand_fixed ? 1 : 0);
++	angband_trace_hash_tag(h, "rand_fixval");
++	angband_trace_hash_u32(h, rand_fixval);
++}
++#endif
+ 
+ /**
+  * Initialize the complex RNG using a new seed.
+--- a/src/z-dice.c
++++ b/src/z-dice.c
+@@ -21,6 +21,9 @@
+ #include "z-util.h"
+ #include "z-rand.h"
+ #include "z-expression.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#endif
+ 
+ typedef struct dice_expression_entry_s {
+ 	const char *name;
+@@ -74,6 +77,45 @@
+  * the possible values.
+  */
+ #define DICE_MAX_EXPRESSIONS 4
++
++#ifdef ANGBAND_TRACE
++/* z-dice.c:25-34,500-546: direct fields only; dice_random_value() can reach
++ * effect_value_base_weapon_damage() and damroll(), so it is not observational. */
++void angband_trace_dice(struct angband_trace_hash *h, const struct dice_s *dice)
++{
++	int i;
++
++	angband_trace_hash_tag(h, "dice-present");
++	angband_trace_hash_u8(h, dice != NULL);
++	if (!dice) return;
++	angband_trace_hash_tag(h, "dice.b");
++	angband_trace_hash_i32(h, dice->b);
++	angband_trace_hash_tag(h, "dice.x");
++	angband_trace_hash_i32(h, dice->x);
++	angband_trace_hash_tag(h, "dice.y");
++	angband_trace_hash_i32(h, dice->y);
++	angband_trace_hash_tag(h, "dice.m");
++	angband_trace_hash_i32(h, dice->m);
++	angband_trace_hash_tag(h, "dice.ex_b");
++	angband_trace_hash_u8(h, dice->ex_b);
++	angband_trace_hash_tag(h, "dice.ex_x");
++	angband_trace_hash_u8(h, dice->ex_x);
++	angband_trace_hash_tag(h, "dice.ex_y");
++	angband_trace_hash_u8(h, dice->ex_y);
++	angband_trace_hash_tag(h, "dice.ex_m");
++	angband_trace_hash_u8(h, dice->ex_m);
++	angband_trace_hash_tag(h, "dice.expressions-present");
++	angband_trace_hash_u8(h, dice->expressions != NULL);
++	if (!dice->expressions) return;
++	for (i = 0; i < DICE_MAX_EXPRESSIONS; i++) {
++		angband_trace_hash_tag(h, "dice.expression-index");
++		angband_trace_hash_i32(h, i);
++		angband_trace_hash_tag(h, "dice.expression.name");
++		angband_trace_hash_string(h, dice->expressions[i].name);
++		angband_trace_expression(h, dice->expressions[i].expression);
++	}
++}
++#endif
+ 
+ /**
+  * Max size for a token/number to be parsed. Longer strings will be truncated.
+--- a/src/z-expression.c
++++ b/src/z-expression.c
+@@ -19,6 +19,10 @@
+ #include "z-expression.h"
+ #include "z-virt.h"
+ #include "z-util.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#include "effects.h"
++#endif
+ 
+ struct expression_operation_s {
+ 	uint8_t operator;
+@@ -31,6 +35,40 @@
+ 	size_t operations_size;
+ 	expression_operation_t *operations;
+ };
++
++#ifdef ANGBAND_TRACE
++/* z-expression.c:23-33,216-256: hash the expression itself.  Never call
++ * expression_evaluate(): WEAPON_DAMAGE reaches damroll() (effects.c:308-315). */
++void angband_trace_expression(struct angband_trace_hash *h,
++	const expression_t *expression)
++{
++	size_t i;
++	const char *base;
++
++	angband_trace_hash_tag(h, "expression-present");
++	angband_trace_hash_u8(h, expression != NULL);
++	if (!expression) return;
++	base = angband_trace_effect_base_name(expression->base_value);
++	angband_trace_hash_tag(h, "expression.base_value");
++	angband_trace_hash_string(h, base ? base :
++		(expression->base_value ? "<unregistered>" : NULL));
++	angband_trace_hash_tag(h, "expression.operation_count");
++	angband_trace_hash_u64(h, (uint64_t)expression->operation_count);
++	angband_trace_hash_tag(h, "expression.operations_size");
++	angband_trace_hash_u64(h, (uint64_t)expression->operations_size);
++	angband_trace_hash_tag(h, "expression.operations-present");
++	angband_trace_hash_u8(h, expression->operations != NULL);
++	if (!expression->operations) return;
++	for (i = 0; i < expression->operation_count; i++) {
++		angband_trace_hash_tag(h, "expression.operation-index");
++		angband_trace_hash_u64(h, (uint64_t)i);
++		angband_trace_hash_tag(h, "expression.operation.operator");
++		angband_trace_hash_u8(h, expression->operations[i].operator);
++		angband_trace_hash_tag(h, "expression.operation.operand");
++		angband_trace_hash_u16(h, (uint16_t)expression->operations[i].operand);
++	}
++}
++#endif
+ 
+ /**
+  * Operator types.
+--- a/src/effects.c
++++ b/src/effects.c
+@@ -18,6 +18,9 @@
+  */
+ 
+ #include "effects.h"
++#ifdef ANGBAND_TRACE
++#include "angband-trace.h"
++#endif
+ #include "effect-handler.h"
+ #include "game-input.h"
+ #include "init.h"
+@@ -354,6 +357,24 @@
+ 
+ 	return NULL;
+ }
++
++#ifdef ANGBAND_TRACE
++/* Reverse effects.c:effect_value_base_by_name:330-356 without evaluating the
++ * callback or putting a function address in the digest. */
++const char *angband_trace_effect_base_name(expression_base_value_f function)
++{
++	static const char *const names[] = {
++		"SPELL_POWER", "PLAYER_LEVEL", "DUNGEON_LEVEL", "MAX_SIGHT",
++		"WEAPON_DAMAGE", "PLAYER_HP", "MONSTER_PERCENT_HP_GONE", NULL
++	};
++	int i;
++
++	if (!function) return NULL;
++	for (i = 0; names[i]; i++)
++		if (function == effect_value_base_by_name(names[i])) return names[i];
++	return NULL;
++}
++#endif
+ 
+ /**
+  * ------------------------------------------------------------------------

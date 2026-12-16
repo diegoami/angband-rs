@@ -1,0 +1,21 @@
+# Birth a Human Druid through the pinned point-based birth UI.
+seed 1103
+race Human
+class Druid
+name T1_8
+--
+key space
+key a
+key c
+key c
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Human Druid.
+key space
+player-race?
+player-class?
+dump-player
+quit

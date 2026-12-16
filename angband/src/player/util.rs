@@ -1,0 +1,745 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Increment to the next or decrement to the preceeding level
+/// accounting for the stair skip value in constants
+/// Keep in mind to check all intermediate level for unskippable
+/// quests
+/// Port of `src/player-util.c:dungeon_get_next_level:54-74`.
+pub fn dungeon_get_next_level(
+    game_data: &crate::types::state::GameData,
+    p: Option<&mut crate::player::types::Player>,
+    dlev: i32,
+    added: i32,
+) -> i32 {
+    todo!()
+}
+/// Set recall depth for a player recalling from town
+/// Port of `src/player-util.c:player_set_recall_depth:79-93`.
+pub fn player_set_recall_depth(
+    game_data: &crate::types::state::GameData,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Give the player the choice of persistent level to recall to.  Note that if
+/// a level greater than the player's maximum depth is chosen, we silently go
+/// to the maximum depth.
+/// Port of `src/player-util.c:player_get_recall_depth:100-136`.
+pub fn player_get_recall_depth(
+    chunk_list: &mut crate::types::state::ChunkList,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) -> bool {
+    todo!()
+}
+/// Change dungeon level - e.g. by going up stairs or with WoR.
+/// Port of `src/player-util.c:dungeon_change_level:141-156`.
+pub fn dungeon_change_level(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    dlev: i32,
+) {
+    todo!()
+}
+/// Returns what an incoming damage amount would be after applying a player's
+/// damage reduction.
+///
+/// \param p is the player of interest.
+/// \param dam is the incoming damaage amount.
+/// \return the damage after the player's damage reduction, if any.
+/// Port of `src/player-util.c:player_apply_damage_reduction:167-178`.
+pub fn player_apply_damage_reduction(
+    p: Option<&mut crate::player::types::Player>,
+    dam: i32,
+) -> i32 {
+    todo!()
+}
+/// Decreases players hit points and sets death flag if necessary
+///
+/// \param p is the player of interest.
+/// \param dam is the amount of damage to apply.  If dam is less than
+/// or equal to zero, nothing will be done.  The amount of damage should have
+/// been processed with player_apply_damage_reduction(); that is not done
+/// internally here so the caller can display messages that include the amount of
+/// damage.
+/// \param kb_str is the null-terminated string describing the cause of the
+/// damage.
+///
+/// This function allows the user to save (or quit) the game
+/// when he dies, since the "You die." message is shown before setting
+/// the player to "dead".
+/// Port of `src/player-util.c:take_hit:197-276`.
+pub fn take_hit(
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    dam: i32,
+    kb_str: Option<&std::ffi::CStr>,
+) {
+    todo!()
+}
+/// Win or not, know inventory, home items and history upon death, enter score
+/// Port of `src/player-util.c:death_knowledge:281-318`.
+pub fn death_knowledge(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Energy per move, taking extra moves into account
+/// Port of `src/player-util.c:energy_per_move:323-328`.
+pub fn energy_per_move(
+    game_data: &crate::types::state::GameData,
+    p: Option<&mut crate::player::types::Player>,
+) -> i32 {
+    todo!()
+}
+/// Modify a stat value by a "modifier", return new value
+///
+/// Stats go up: 3,4,...,17,18,18/10,18/20,...,18/220
+/// Or even: 18/13, 18/23, 18/33, ..., 18/220
+///
+/// Stats go down: 18/220, 18/210,..., 18/10, 18, 17, ..., 3
+/// Or even: 18/13, 18/03, 18, 17, ..., 3
+/// Port of `src/player-util.c:modify_stat_value:339-369`.
+pub fn modify_stat_value(value: i32, amount: i32) -> i16 {
+    todo!()
+}
+/// Swap player's stats at random, retaining information so they can be
+/// reverted to their original state.
+/// Port of `src/player-util.c:player_scramble_stats:375-403`.
+pub fn player_scramble_stats(
+    rng: &mut crate::types::state::Rng,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Revert all prior swaps to the player's stats.  Has no effect if the
+/// stats have not been swapped.
+/// Port of `src/player-util.c:player_fix_scramble:409-431`.
+pub fn player_fix_scramble(p: Option<&mut crate::player::types::Player>) {
+    todo!()
+}
+/// Regenerate one turn's worth of hit points
+/// Port of `src/player-util.c:player_regen_hp:436-481`.
+pub fn player_regen_hp(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Regenerate one turn's worth of mana
+/// Port of `src/player-util.c:player_regen_mana:487-530`.
+pub fn player_regen_mana(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Port of `src/player-util.c:player_adjust_hp_precise:532-578`.
+pub fn player_adjust_hp_precise(p: Option<&mut crate::player::types::Player>, hp_gain: i32) {
+    todo!()
+}
+/// Accept a 4 byte signed int, divide it by 65k, and add
+/// to current spell points. p->csp and csp_frac are 2 bytes each.
+/// Port of `src/player-util.c:player_adjust_mana_precise:585-653`.
+pub fn player_adjust_mana_precise(
+    p: Option<&mut crate::player::types::Player>,
+    sp_gain: i32,
+) -> i32 {
+    todo!()
+}
+/// Port of `src/player-util.c:convert_mana_to_hp:655-677`.
+pub fn convert_mana_to_hp(p: Option<&mut crate::player::types::Player>, sp_long: i32) {
+    todo!()
+}
+/// Update the player's light fuel
+/// Port of `src/player-util.c:player_update_light:682-738`.
+pub fn player_update_light(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Find the player's best digging tool.  If forbid_stack is true, ignores
+/// stacks of more than one item.
+/// Port of `src/player-util.c:player_best_digger:744-789`.
+pub fn player_best_digger<'a>(
+    game_data: &'a mut crate::types::state::GameData,
+    game_state: &'a mut crate::types::state::GameState,
+    p: Option<&'a mut crate::player::types::Player>,
+    forbid_stack: bool,
+) -> Option<&'a mut crate::obj::types::Object> {
+    todo!()
+}
+/// Melee a random adjacent monster
+/// Port of `src/player-util.c:player_attack_random_monster:794-813`.
+pub fn player_attack_random_monster(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) -> bool {
+    todo!()
+}
+/// Have random bad stuff happen to the player from over-exertion
+///
+/// This function uses the PY_EXERT_* flags
+/// Port of `src/player-util.c:player_over_exert:820-902`.
+pub fn player_over_exert(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    flag: i32,
+    chance: i32,
+    amount: i32,
+) {
+    todo!()
+}
+/// See how much damage the player will take from terrain.
+///
+/// \param p is the player to check
+/// \param grid is the location of the terrain
+/// \param actual will, if true, cause the player to learn the appropriate
+/// runes if equipment or effects mitigate the damage.
+/// Port of `src/player-util.c:player_check_terrain_damage:913-935`.
+pub fn player_check_terrain_damage(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    grid: crate::types::misc::Loc,
+    actual: bool,
+) -> i32 {
+    todo!()
+}
+/// Terrain damages the player
+/// Port of `src/player-util.c:player_take_terrain_damage:940-966`.
+pub fn player_take_terrain_damage(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    grid: crate::types::misc::Loc,
+) {
+    todo!()
+}
+/// Find a player shape from the name
+/// Port of `src/player-util.c:lookup_player_shape:971-982`.
+pub fn lookup_player_shape<'a>(
+    game_data: &'a crate::types::state::GameData,
+    messages: &'a mut crate::types::state::Messages,
+    event_bus: &'a mut crate::types::state::EventBus,
+    name: Option<&'a std::ffi::CStr>,
+) -> Option<&'a mut crate::player::types::PlayerShape> {
+    todo!()
+}
+/// Find a player shape index from the shape name
+/// Port of `src/player-util.c:shape_name_to_idx:987-995`.
+pub fn shape_name_to_idx(
+    game_data: &crate::types::state::GameData,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    name: Option<&std::ffi::CStr>,
+) -> i32 {
+    todo!()
+}
+/// Find a player shape from the index
+/// Port of `src/player-util.c:player_shape_by_idx:1000-1011`.
+pub fn player_shape_by_idx<'a>(
+    game_data: &'a crate::types::state::GameData,
+    messages: &'a mut crate::types::state::Messages,
+    event_bus: &'a mut crate::types::state::EventBus,
+    index: i32,
+) -> Option<&'a mut crate::player::types::PlayerShape> {
+    todo!()
+}
+/// Give shapechanged players a choice of returning to normal shape and
+/// performing a command, just returning to normal shape without acting, or
+/// canceling.
+///
+/// \param p the player
+/// \param cmd the command being performed
+/// \return true if the player wants to proceed with their command
+/// Port of `src/player-util.c:player_get_resume_normal_shape:1022-1043`.
+pub fn player_get_resume_normal_shape(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    target: &mut crate::types::target::Target,
+    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+) -> bool {
+    todo!()
+}
+/// Revert to normal shape
+/// Port of `src/player-util.c:player_resume_normal_shape:1048-1060`.
+pub fn player_resume_normal_shape(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Check if the player is shapechanged
+/// Port of `src/player-util.c:player_is_shapechanged:1065-1068`.
+pub fn player_is_shapechanged(p: Option<&crate::player::types::Player>) -> bool {
+    todo!()
+}
+/// Check if the player is immune from traps
+/// Port of `src/player-util.c:player_is_trapsafe:1073-1078`.
+pub fn player_is_trapsafe(p: Option<&crate::player::types::Player>) -> bool {
+    todo!()
+}
+/// Return true if the player can cast a spell.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_cast:1087-1111`.
+pub fn player_can_cast(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    p: Option<&crate::player::types::Player>,
+    show_msg: bool,
+) -> bool {
+    todo!()
+}
+/// Return true if the player can study a spell.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_study:1120-1157`.
+pub fn player_can_study(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    p: Option<&crate::player::types::Player>,
+    show_msg: bool,
+) -> bool {
+    todo!()
+}
+/// Return true if the player can read scrolls or books.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_read:1166-1197`.
+pub fn player_can_read(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    p: Option<&crate::player::types::Player>,
+    show_msg: bool,
+) -> bool {
+    todo!()
+}
+/// Return true if the player can fire something with a launcher.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_fire:1206-1218`.
+pub fn player_can_fire(
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    p: Option<&mut crate::player::types::Player>,
+    show_msg: bool,
+) -> bool {
+    todo!()
+}
+/// Return true if the player can refuel their light source.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_refuel:1227-1240`.
+pub fn player_can_refuel(
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    p: Option<&mut crate::player::types::Player>,
+    show_msg: bool,
+) -> bool {
+    todo!()
+}
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_cast_prereq:1246-1249`.
+pub fn player_can_cast_prereq(
+    player: &crate::player::types::Player,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+) -> bool {
+    todo!()
+}
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_study_prereq:1255-1258`.
+pub fn player_can_study_prereq(
+    player: &crate::player::types::Player,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+) -> bool {
+    todo!()
+}
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_read_prereq:1264-1272`.
+pub fn player_can_read_prereq(
+    player: &crate::player::types::Player,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+) -> bool {
+    todo!()
+}
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_fire_prereq:1278-1281`.
+pub fn player_can_fire_prereq(
+    player: &crate::player::types::Player,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+) -> bool {
+    todo!()
+}
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_refuel_prereq:1287-1290`.
+pub fn player_can_refuel_prereq(
+    player: &crate::player::types::Player,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+) -> bool {
+    todo!()
+}
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_debug_prereq:1296-1307`.
+pub fn player_can_debug_prereq(
+    player: &mut crate::player::types::Player,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    ui: &mut dyn crate::types::state::Ui,
+) -> bool {
+    todo!()
+}
+/// Return true if the player has access to a book that has unlearned spells.
+///
+/// \param p is the player
+/// Port of `src/player-util.c:player_book_has_unlearned_spells:1315-1346`.
+pub fn player_book_has_unlearned_spells(
+    game_data: &crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) -> bool {
+    todo!()
+}
+/// Apply confusion, if needed, to a direction
+///
+/// Display a message and return true if direction changes.
+/// Port of `src/player-util.c:player_confuse_dir:1353-1377`.
+pub fn player_confuse_dir(
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    p: Option<&mut crate::player::types::Player>,
+    dp: Option<&mut i32>,
+    too: bool,
+) -> bool {
+    todo!()
+}
+/// Return true if the provided count is one of the conditional REST_ flags.
+/// Port of `src/player-util.c:player_resting_is_special:1382-1392`.
+pub fn player_resting_is_special(count: i16) -> bool {
+    todo!()
+}
+/// Return true if the player is resting.
+/// Port of `src/player-util.c:player_is_resting:1397-1401`.
+pub fn player_is_resting(p: Option<&crate::player::types::Player>) -> bool {
+    todo!()
+}
+/// Return the remaining number of resting turns.
+/// Port of `src/player-util.c:player_resting_count:1406-1409`.
+pub fn player_resting_count(p: Option<&crate::player::types::Player>) -> i16 {
+    todo!()
+}
+/// Set the number of resting turns.
+///
+/// \param p is the player trying to rest.
+/// \param count is the number of turns to rest or one of the REST_ constants.
+/// Port of `src/player-util.c:player_resting_set_count:1425-1445`.
+pub fn player_resting_set_count(
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    count: i16,
+) {
+    todo!()
+}
+/// Cancel current rest.
+/// Port of `src/player-util.c:player_resting_cancel:1450-1455`.
+pub fn player_resting_cancel(
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    disturb: bool,
+) {
+    todo!()
+}
+/// Return true if the player should get a regeneration bonus for the current
+/// rest.
+/// Port of `src/player-util.c:player_resting_can_regenerate:1461-1465`.
+pub fn player_resting_can_regenerate(
+    game_state: &crate::types::state::GameState,
+    p: Option<&crate::player::types::Player>,
+) -> bool {
+    todo!()
+}
+/// Perform one turn of resting. This only handles the bookkeeping of resting
+/// itself, and does not calculate any possible other effects of resting (see
+/// process_world() for regeneration).
+/// Port of `src/player-util.c:player_resting_step_turn:1472-1489`.
+pub fn player_resting_step_turn(
+    game_data: &crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Handle the conditions for conditional resting (resting with the REST_
+/// constants).
+/// Port of `src/player-util.c:player_resting_complete_special:1495-1516`.
+pub fn player_resting_complete_special(
+    game_data: &crate::types::state::GameData,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Get the number of resting turns to repeat.
+///
+/// \param p The current player.
+/// Port of `src/player-util.c:player_get_resting_repeat_count:1526-1529`.
+pub fn player_get_resting_repeat_count(
+    game_state: &crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) -> i32 {
+    todo!()
+}
+/// Set the number of resting turns to repeat.
+///
+/// \param p is the player trying to rest.
+/// \param count is the number of turns requested for rest most recently.
+/// Port of `src/player-util.c:player_set_resting_repeat_count:1537-1540`.
+pub fn player_set_resting_repeat_count(
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    count: i16,
+) {
+    todo!()
+}
+/// Check if the player state has the given OF_ flag.
+/// Port of `src/player-util.c:player_of_has:1545-1549`.
+pub fn player_of_has(p: Option<&crate::player::types::Player>, flag: i32) -> bool {
+    todo!()
+}
+/// Check if the player resists (or better) an element
+/// Port of `src/player-util.c:player_resists:1554-1557`.
+pub fn player_resists(p: Option<&crate::player::types::Player>, element: i32) -> bool {
+    todo!()
+}
+/// Check if the player resists (or better) an element
+/// Port of `src/player-util.c:player_is_immune:1562-1565`.
+pub fn player_is_immune(p: Option<&crate::player::types::Player>, element: i32) -> bool {
+    todo!()
+}
+/// Places the player at the given coordinates in the cave.
+/// Port of `src/player-util.c:player_place:1570-1583`.
+pub fn player_place(
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    p: Option<&mut crate::player::types::Player>,
+    grid: crate::types::misc::Loc,
+) {
+    todo!()
+}
+/// Take care of bookkeeping after moving the player with monster_swap().
+///
+/// \param p is the player that was moved.
+/// \param eval_trap will, if true, cause evaluation (possibly affecting the
+/// player) of the traps in the grid.
+/// \param is_involuntary will, if true, do appropriate actions (flush the
+/// command queue) for a move not expected by the player.
+/// Port of `src/player-util.c:player_handle_post_move:1594-1631`.
+pub fn player_handle_post_move(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    eval_trap: bool,
+    is_involuntary: bool,
+) {
+    todo!()
+}
+/// Something has happened to disturb the player.
+///
+/// All disturbance cancels repeated commands, resting, and running.
+///
+/// XXX-AS: Make callers either pass in a command
+/// or call cmd_cancel_repeat inside the function calling this
+/// Port of `src/player-util.c:disturb:1641-1671`.
+pub fn disturb(
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Search for traps or secret doors
+/// Port of `src/player-util.c:search:1676-1712`.
+pub fn search(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Test if there are any monsters the player knows about in the field of view.
+/// Port of `src/player-util.c:player_has_monster_in_view:1717-1729`.
+pub fn player_has_monster_in_view(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    p: Option<&crate::player::types::Player>,
+) -> bool {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS

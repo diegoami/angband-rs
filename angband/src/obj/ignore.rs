@@ -1,0 +1,245 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Reset the player's ignore choices for a new game.
+/// Port of `src/obj-ignore.c:ignore_birth_init:143-159`.
+pub fn ignore_birth_init(
+    game_data: &mut crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+) {
+    todo!()
+}
+/// Put a rune autoinscription on all available objects
+/// Port of `src/obj-ignore.c:rune_autoinscribe:193-212`.
+pub fn rune_autoinscribe(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    i: i32,
+) {
+    todo!()
+}
+/// Return an object kind autoinscription
+/// Port of `src/obj-ignore.c:get_autoinscription:229-237`.
+pub fn get_autoinscription<'a>(
+    game_state: &'a crate::types::state::GameState,
+    kind: Option<&'a mut crate::obj::types::ObjectKind>,
+    aware: bool,
+) -> Option<&'a std::ffi::CStr> {
+    todo!()
+}
+/// Put an autoinscription on an object
+/// Port of `src/obj-ignore.c:apply_autoinscription:242-288`.
+pub fn apply_autoinscription(
+    game_data: &mut crate::types::state::GameData,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    obj: Option<&mut crate::obj::types::Object>,
+) -> i32 {
+    todo!()
+}
+/// Deregister an object kind autoinscription
+/// Port of `src/obj-ignore.c:remove_autoinscription:294-316`.
+pub fn remove_autoinscription(game_data: &mut crate::types::state::GameData, kind: i16) -> i32 {
+    todo!()
+}
+/// Register an object kind autoinscription
+/// Port of `src/obj-ignore.c:add_autoinscription:322-334`.
+pub fn add_autoinscription(
+    game_data: &mut crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+    kind: i16,
+    inscription: Option<&std::ffi::CStr>,
+    aware: bool,
+) -> i32 {
+    todo!()
+}
+/// Put an autoinscription on all objects on the floor beneath the player
+/// Port of `src/obj-ignore.c:autoinscribe_ground:340-347`.
+pub fn autoinscribe_ground(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Put an autoinscription on all the player's carried objects
+/// Port of `src/obj-ignore.c:autoinscribe_pack:352-359`.
+pub fn autoinscribe_pack(
+    game_data: &mut crate::types::state::GameData,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Ignore the flavor of an object
+/// Port of `src/obj-ignore.c:object_ignore_flavor_of:370-376`.
+pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
+    todo!()
+}
+/// Find the ignore type of the object, or ITYPE_MAX if none
+/// Port of `src/obj-ignore.c:ignore_type_of:382-400`.
+pub fn ignore_type_of(
+    game_state: &mut crate::types::state::GameState,
+    obj: Option<&crate::obj::types::Object>,
+) -> crate::types::state::OpaqueIgnoreTypeT {
+    todo!()
+}
+/// Find whether an ignore type is valid for a given ego item
+/// Port of `src/obj-ignore.c:ego_has_ignore_type:405-423`.
+pub fn ego_has_ignore_type(
+    game_data: &mut crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+    ego: Option<&mut crate::obj::types::EgoItem>,
+    itype: crate::types::state::OpaqueIgnoreTypeT,
+) -> bool {
+    todo!()
+}
+/// Determine the ignore level of an object
+///
+/// The main point is when the value is undetermined given current info,
+/// return the maximum possible value.
+/// Port of `src/obj-ignore.c:ignore_level_of:464-514`.
+pub fn ignore_level_of(
+    game_data: &crate::types::state::GameData,
+    rng: &mut crate::types::state::Rng,
+    obj: Option<&crate::obj::types::Object>,
+) -> u8 {
+    todo!()
+}
+/// Remove any ignoring of a particular flavor
+/// Port of `src/obj-ignore.c:kind_ignore_clear:519-523`.
+pub fn kind_ignore_clear(
+    player: &mut crate::player::types::Player,
+    kind: Option<&mut crate::obj::types::ObjectKind>,
+) {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:ego_ignore:525-530`.
+pub fn ego_ignore(
+    player: &mut crate::player::types::Player,
+    game_state: &mut crate::types::state::GameState,
+    obj: Option<&mut crate::obj::types::Object>,
+) {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:ego_ignore_clear:532-537`.
+pub fn ego_ignore_clear(
+    player: &mut crate::player::types::Player,
+    game_state: &mut crate::types::state::GameState,
+    obj: Option<&mut crate::obj::types::Object>,
+) {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:ego_ignore_toggle:539-543`.
+pub fn ego_ignore_toggle(
+    player: &mut crate::player::types::Player,
+    game_state: &mut crate::types::state::GameState,
+    e_idx: i32,
+    itype: i32,
+) {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:ego_is_ignored:545-548`.
+pub fn ego_is_ignored(game_state: &crate::types::state::GameState, e_idx: i32, itype: i32) -> bool {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:kind_is_ignored_aware:550-553`.
+pub fn kind_is_ignored_aware(kind: Option<&crate::obj::types::ObjectKind>) -> bool {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:kind_is_ignored_unaware:555-558`.
+pub fn kind_is_ignored_unaware(kind: Option<&crate::obj::types::ObjectKind>) -> bool {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:kind_ignore_when_aware:560-564`.
+pub fn kind_ignore_when_aware(
+    player: &mut crate::player::types::Player,
+    kind: Option<&mut crate::obj::types::ObjectKind>,
+) {
+    todo!()
+}
+/// Port of `src/obj-ignore.c:kind_ignore_when_unaware:566-570`.
+pub fn kind_ignore_when_unaware(
+    player: &mut crate::player::types::Player,
+    kind: Option<&mut crate::obj::types::ObjectKind>,
+) {
+    todo!()
+}
+/// Determines if an object is already ignored.
+/// Port of `src/obj-ignore.c:object_is_ignored:576-617`.
+pub fn object_is_ignored(
+    game_data: &crate::types::state::GameData,
+    rng: &mut crate::types::state::Rng,
+    game_state: &mut crate::types::state::GameState,
+    obj: Option<&crate::obj::types::Object>,
+) -> bool {
+    todo!()
+}
+/// Determines if an object is eligible for ignoring.
+/// Port of `src/obj-ignore.c:ignore_item_ok:622-628`.
+pub fn ignore_item_ok(
+    game_data: &crate::types::state::GameData,
+    rng: &mut crate::types::state::Rng,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&crate::player::types::Player>,
+    obj: Option<&crate::obj::types::Object>,
+) -> bool {
+    todo!()
+}
+/// Determines if the known version of an object is eligible for ignoring.
+///
+/// This function should only be called on known version of items which have a
+/// (real or imaginary) listed base item in the current level
+/// Port of `src/obj-ignore.c:ignore_known_item_ok:636-646`.
+pub fn ignore_known_item_ok(
+    game_data: &crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&crate::player::types::Player>,
+    obj: Option<&crate::obj::types::Object>,
+) -> bool {
+    todo!()
+}
+/// Drop all {ignore}able items.
+/// Port of `src/obj-ignore.c:ignore_drop:651-711`.
+pub fn ignore_drop(
+    paths: &crate::types::state::Paths,
+    game_data: &crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    command_queue: &mut crate::types::state::CommandQueue,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+/// Return the name of an ignore type.
+/// Port of `src/obj-ignore.c:ignore_name_for_type:716-726`.
+pub fn ignore_name_for_type(
+    game_state: &mut crate::types::state::GameState,
+    r#type: crate::types::state::OpaqueIgnoreTypeT,
+) -> Option<&std::ffi::CStr> {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS

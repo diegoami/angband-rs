@@ -1,0 +1,30 @@
+# Enter look mode and inspect an adjacent visible object.
+seed 2018
+race Human
+class Warrior
+name T1_8
+option birth_start_kit false
+option auto_more true
+world-root ../../../worlds
+--
+key space
+key a
+key a
+key a
+key enter
+key enter
+key enter
+key enter
+gen 1
+world room
+place-object "potion:Cure Light Wounds" 3 5
+# Intended observation: 'l' runs target_set_interactive(TARGET_LOOK); space
+# scans the object description. Switch to free mode and select the inspected
+# location, producing Target Selected in messages.log without moving.
+key l
+key space
+key o
+key t
+key space
+dump-player
+quit

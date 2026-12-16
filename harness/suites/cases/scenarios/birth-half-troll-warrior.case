@@ -1,0 +1,22 @@
+# Birth a Half-Troll Warrior through the pinned point-based birth UI.
+seed 1008
+race Half-Troll
+class Warrior
+name T1_8
+--
+key space
+# all_letters_nohjkl skips h, so Half-Troll is menu letter i.
+key i
+key i
+key a
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Half-Troll Warrior.
+key space
+player-race?
+player-class?
+dump-player
+quit

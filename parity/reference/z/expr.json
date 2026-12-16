@@ -1,0 +1,156 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-expr",
+  "build": {
+    "impl": "oracle",
+    "build_name": "oracle-trace-debug",
+    "git_rev": "fe7d6973d6f7880b2b717b64303573fb2c51fd0a",
+    "inputs_dirty": "no",
+    "source_sha256": "7f05db0f6d4fe09ff717b65f53dfc249bfd4888f8b4391e4684a40696de2814c",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/oracle-trace-debug/game/angband",
+    "binary_sha256": "9276c439bfcaf8bbfd1caccd5f9ecb34fb8b70b031eea2c7b06d241a4c817867",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Debug",
+    "angband_trace": "1",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "add",
+      "base": 0,
+      "operations": ["+ 1 2 3"],
+      "operation_results": [3],
+      "valid": true,
+      "value": 6,
+      "copy_equal": true
+    },
+    {
+      "name": "arithmetic-and-reset-base",
+      "base": 9,
+      "operations": ["+ 1 2 3", "* 2", "n", "- -3", "n / 3"],
+      "operation_results": [3, 1, 1, 1, 2],
+      "valid": true,
+      "value": 9,
+      "copy_equal": true
+    },
+    {
+      "name": "divide-truncates",
+      "base": 0,
+      "operations": ["* 4 / 3"],
+      "operation_results": [2],
+      "valid": true,
+      "value": 0,
+      "copy_equal": true
+    },
+    {
+      "name": "mixed",
+      "base": 0,
+      "operations": ["- 1 / 5 + 3"],
+      "operation_results": [3],
+      "valid": true,
+      "value": 3,
+      "copy_equal": true
+    },
+    {
+      "name": "double-negation",
+      "base": 7,
+      "operations": ["n n"],
+      "operation_results": [2],
+      "valid": true,
+      "value": 7,
+      "copy_equal": true
+    },
+    {
+      "name": "multiple-operands",
+      "base": 0,
+      "operations": ["+ 1 -1", "+ -1 1"],
+      "operation_results": [2, 2],
+      "valid": true,
+      "value": 0,
+      "copy_equal": true
+    },
+    {
+      "name": "identity",
+      "base": 4,
+      "operations": [""],
+      "operation_results": [0],
+      "valid": true,
+      "value": 4,
+      "copy_equal": true
+    },
+    {
+      "name": "expected-operator",
+      "base": 0,
+      "operations": ["44 / 3"],
+      "operation_results": [-3],
+      "valid": false,
+      "copy_equal": true
+    },
+    {
+      "name": "expected-operand",
+      "base": 0,
+      "operations": ["* + 4"],
+      "operation_results": [-4],
+      "valid": false,
+      "copy_equal": true
+    },
+    {
+      "name": "invalid-operator",
+      "base": 0,
+      "operations": ["+ 4 % 4"],
+      "operation_results": [-2],
+      "valid": false,
+      "copy_equal": true
+    },
+    {
+      "name": "negation-needs-operator",
+      "base": 0,
+      "operations": ["n 4 + 1"],
+      "operation_results": [-3],
+      "valid": false,
+      "copy_equal": true
+    },
+    {
+      "name": "divide-zero",
+      "base": 0,
+      "operations": ["/ 0"],
+      "operation_results": [-5],
+      "valid": false,
+      "copy_equal": true
+    },
+    {
+      "name": "divide-zero-later",
+      "base": 0,
+      "operations": ["/ 10 0"],
+      "operation_results": [-5],
+      "valid": false,
+      "copy_equal": true
+    },
+    {
+      "name": "fifty-operations",
+      "base": 0,
+      "operations": ["+ 1 2 3 4 5 6 7 8 9 0", "+ 1 2 3 4 5 6 7 8 9 0", "+ 1 2 3 4 5 6 7 8 9 0", "+ 1 2 3 4 5 6 7 8 9 0", "+ 1 2 3 4 5 6 7 8 9 0"],
+      "operation_results": [10, 10, 10, 10, 10],
+      "valid": true,
+      "value": 225,
+      "copy_equal": true
+    },
+    {
+      "name": "null-input",
+      "base": 0,
+      "operations": [null],
+      "operation_results": [-1],
+      "valid": false,
+      "copy_equal": true
+    },
+    {
+      "name": "null-expression",
+      "result": -1
+    }
+  ]
+}

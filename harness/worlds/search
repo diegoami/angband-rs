@@ -1,0 +1,13 @@
+world 1
+# Secret door east of player.
+legend # PERM
+legend . FLOOR
+legend @ FLOOR player
+legend s SECRET
+map
+#######
+#.....#
+#.@s..#
+#.....#
+#######
+end

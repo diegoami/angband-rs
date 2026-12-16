@@ -1,0 +1,4 @@
+case_file=smoke-mage-overexert-4.case
+case_sha256=669943c37062d666f4b6abfc861d0bf88e715df93b73302f858931c0cc5eb15c
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

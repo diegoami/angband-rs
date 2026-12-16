@@ -1,0 +1,9 @@
+# smoke-borg-rs-defaults/smoke-warrior-1 at the pinned engine
+seed 101
+race Human
+class Warrior
+keys defaults-smoke-warrior-1.keys
+turns 20007
+exact-turns false
+borg-init-draw true
+option pickup_always true

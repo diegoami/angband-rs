@@ -5,3 +5,56 @@ version = 4
 [[package]]
 name = "angband"
 version = "0.0.0"
+
+[[package]]
+name = "angband-gcu"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]
+
+[[package]]
+name = "angband-headless"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]
+
+[[package]]
+name = "angband-parity"
+version = "0.0.0"
+
+[[package]]
+name = "angband-sdl2"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]
+
+[[package]]
+name = "angband-stats"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]
+
+[[package]]
+name = "angband-tools"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]
+
+[[package]]
+name = "angband-win"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]
+
+[[package]]
+name = "angband-x11"
+version = "0.0.0"
+dependencies = [
+ "angband",
+]

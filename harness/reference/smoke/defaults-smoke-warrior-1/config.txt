@@ -1,0 +1,4 @@
+case_file=defaults-smoke-warrior-1.case
+case_sha256=c14fa203554c3e643fe53971d9eb8c9e82a1cbf894259052a9d8dbb1c6d0444d
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

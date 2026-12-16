@@ -25,7 +25,17 @@ src/borg/ — out of scope: the C Borg is not ported (D12)
 # Memory and debug macros: ownership, Vec and String replace them.
 # string_append, the one function of z-virt.c the game uses, is ported by T2.2.
 src/z-virt.c — replaced: the allocators and string_make/string_free: ownership, Vec and String
-src/z-virt.h — replaced: their declarations
+src/z-virt.h:mem_alloc — replaced: ownership, Vec and String; string_append is retained
+src/z-virt.h:mem_zalloc — replaced: ownership, Vec and String; string_append is retained
+src/z-virt.h:mem_free — replaced: ownership, Vec and String; string_append is retained
+src/z-virt.h:mem_realloc — replaced: ownership, Vec and String; string_append is retained
+src/z-virt.h:mem_alloc_alt — replaced: NDS alternate allocation is out of scope
+src/z-virt.h:mem_zalloc_alt — replaced: NDS alternate allocation is out of scope
+src/z-virt.h:mem_free_alt — replaced: NDS alternate allocation is out of scope
+src/z-virt.h:mem_realloc_alt — replaced: NDS alternate allocation is out of scope
+src/z-virt.h:mem_is_alt_alloc — replaced: NDS alternate allocation is out of scope
+src/z-virt.h:string_make — replaced: String ownership; string_append is retained
+src/z-virt.h:string_free — replaced: String ownership; string_append is retained
 src/alloc.h — replaced: the allocators' declarations
 src/z-debug.h — replaced: DUMP and the debug macros: debug assertions and the draw log (feature rng-trace)
 src/z-file.c:safe_setuid_grab — out of scope: the setuid installation mode (a shared scores directory); this game installs per user (T2.10; the M2 review confirms)

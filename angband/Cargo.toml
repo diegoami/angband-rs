@@ -14,14 +14,15 @@ path = "src/lib.rs"
 # The engine uses the standard library only (GOALS D7).
 [dependencies]
 
-# The port's features (ARCHITECTURE §8), empty until M1 wires them (T1.13).
-# The default is none: a build without a feature is the game as the C plays it.
+# The port's features (ARCHITECTURE §9). The default is none: a build without a
+# feature is the game as the C plays it. Wizard mode is runtime C behaviour, not
+# a compile-time feature; the headless driver lives in its own frontend crate.
 [features]
 default = []
-# The headless driver: scripted keys and policy answers, for tests and the
-# headless binary. Never a measured or shipped build.
-headless = []
-# The log of every random draw (debug builds; SPEC.md §4).
+# The log of every random draw (debug builds; SPEC.md §4). Observation only.
 rng-trace = []
-# The debug commands, as upstream's ALLOW_WIZARD.
-wizard = []
+
+[[test]]
+name = "upstream_trivial_trivial"
+path = "tests/upstream/trivial_trivial.rs"
+harness = false

@@ -1,0 +1,21 @@
+# Birth an Elf Warrior through the pinned point-based birth UI.
+seed 1003
+race Elf
+class Warrior
+name T1_8
+--
+key space
+key c
+key c
+key a
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Elf Warrior.
+key space
+player-race?
+player-class?
+dump-player
+quit

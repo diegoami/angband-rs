@@ -74,7 +74,7 @@ The structure exists so that several sessions work in parallel:
 - **The frame comes first (M1).** Before any port, M1 lays down the Rust
   skeleton: every module file, every type of the pin, every function the C
   declares as a stub with its signature (generated from the headers by T1.27,
-  reviewed by eight tasks), the interface's included, and the module map. A port task then fills files that exist and calls functions
+  reviewed by ten domain tasks plus T1.37's correction pass), the interface's included, and the module map. A port task then fills files that exist and calls functions
   whose signatures exist. It never adds a file to another domain's directory,
   and it never waits for another session to write an interface.
 - **A task owns its paths.** Each task's `owns` in the backlog is the only
@@ -107,7 +107,7 @@ The structure exists so that several sessions work in parallel:
 | Milestone | What it delivers | Exit (all must hold) | State |
 | --- | --- | --- | --- |
 | **M0. Foundation** | Research and sources, goals, the spec, the architecture's direction, the rules, this plan, the backlog and its tool, CI on a crate that builds | The owner confirms or amends D1–D15 in [GOALS.md](docs/GOALS.md) | **merged** on 2026-12-15, on the owner's word (#1; `reviewed` starts at that merge, with the tag `m0`). Reviewed twice by MiniMax-M4 (23 findings on 2026-12-14, 16 on 2026-12-15), both processed; asked whether a third review was worth its cost, the reviewer's verdict in chat was to merge, with four defects in the tool, fixed ([the record](docs/reviews/README.md)). The other half of the exit, the owner's word on D1–D15, is #146 (D5's parser exception first) |
-| **M1. The frame and the yardstick** | The oracle: the tree at the pin, the patch series and the trace contract, the headless driver, the harness, the CI container, the reference suites; the Rust frame: the lists and every type, the workspace with every module, every signature as a stub generated from the headers (the interface's included; eight tasks review the generator's output), the module map, the test support; the parity crate; the coverage and name checks | The skeleton builds with CI green; the oracle builds in the container; with the trace on and off it replays the eight smoke games to the reference's whole `state.log`; every reference is recorded twice, identical; the z-layer vectors and the two data dumps are captured; `backlog.py check`, `coverage` and `cnames` pass; the owner has accepted the architecture record (T1.9) before the stub waves merge | **in progress** since M0's merge (2026-12-15): wave 0 is T1.1 and T1.9; #146 says where T1.27 puts a parser's stub, before the stub waves |
+| **M1. The frame and the yardstick** | The oracle: the tree at the pin, the patch series and the trace contract, the headless driver, the harness, the CI container, the reference suites; the Rust frame: the lists and every type, the workspace with every module, every signature as a stub generated from the headers (the interface's included; ten domain tasks plus T1.37 review the generator's output), the module map, the test support; the parity crate; the coverage and name checks | The skeleton builds with CI green; the oracle builds in the container; with the trace on and off it replays the eight smoke games to the reference's whole `state.log`; every reference is recorded twice, identical; the z-layer vectors and the two data dumps are captured; `backlog.py check`, `coverage` and `cnames` pass; the owner has accepted the architecture record (T1.9) before the stub waves merge | **in review** since 2026-12-16: all 37 tasks are merged or in this exit PR, D5 is declared, and the complete merged-result gate passed; the owner names the reviewer and merges the pinned review |
 | **M2. The base and the buses** | `base/`: the random generators, dice, expressions, bit flags, colours, strings, the format macros, quarks, queues, text blocks, files, the error seam; and the two buses: the message buffer and the event bus | Upstream's z suites and its message suite ported and green (of `z-virt`, the `string_append` cases alone); every z vector identical; the C's real-number sites confirmed (the formatter, the burden, the statistics generator, and the two upstream suites that use them) | not started |
 | **M3. Reading the game** | `data/`: the parser, the data files' driver, the 39 data files of the game's tables with every function that loads them (the parsers' hooks and line handlers, whatever C file they live in) and the lookups they call, the options, the graphics modes, `GameData` and `init_angband` | The data dump taken after `store_init` (the last module that reads a data file) is identical to the oracle's for the tables of those 39 files; the options and graphics dumps are identical; 37 of upstream's 38 parse suites ported and green (`ui_knowledge.c` is M10's); `backlog.py path --milestone M3` names nothing unclaimed | not started |
 | **M4. The cave** | `cave/`: the chunk, the square and its 152 functions, sight and the map | The cave vectors are identical: every predicate of a constructed chunk (T4.1's chunks carry no object, no monster and no feeling mark, so each predicate is checked on the grids that can hold one), the light, the view and the seen flags along a scripted walk, `map_info` on every grid; upstream's `cave/scatter.c` ported; `backlog.py path --milestone M4` names nothing unclaimed | not started |
@@ -141,25 +141,26 @@ milestone actually cost.
 
 | Milestone | Lane-days | Waves | Parallel lanes it takes | Calendar, at those lanes |
 | --- | --- | --- | --- | --- |
-| M1 | 41 | 7 | 5 (oracle, types, parity, process, the stub reviews) | about 2 weeks and a half (the oracle chain is serial) |
-| M2 | 19 | 4 | 5 | about 4 days |
-| M3 | 30 | 7 | 6 | about a week |
-| M4 | 15 | 5 | 4 | about 4 days |
-| M5 | 38 | 5 | 7 | about a week |
-| M6 | 39 | 3 | 6 | about a week |
-| M7 | 27 | 7 | 4 | about 2 weeks (the rooms chain is serial) |
+| M1 | 51 | 16 | 15 across the work; six in the largest review wave | implemented 2026-12-15→16; review pending |
+| M2 | 22 | 4 | 5 | about 4–5 days |
+| M3 | 34 | 7 | 6 | about 8–9 days |
+| M4 | 18 | 5 | 4 | about 5 days |
+| M5 | 43 | 5 | 7 | about 8–9 days |
+| M6 | 44 | 3 | 6 | about 8–9 days |
+| M7 | 32 | 7 | 4 | about 2 weeks or more (the rooms chain is serial) |
 | M8 | 47 | 4 | 8 | about 2 weeks |
 | M9 | 43 | 7 | 5 | about 2 weeks |
 | M10 | 50 | 5 | 8 | about 2 weeks |
 | M11 | 17 | 3 | 3 | about a week |
 | M12 | 26 | 2 | 3 | about 2 weeks (optional) |
 | M13 | 6 | 2 | 2 | a few days |
-| **All** | **398** | | | **about three months and a half** at eight lanes, reviews included |
+| **All** | **433** | | | re-estimated at M1's exit; calendar still depends on parallel lanes and reviews |
 
 M1 to M4 and M7 are counted from their tasks; M5, M6 and M8 to M13 from their
-packages and are the less certain half. The signature stubs of M1 (about
-1,900) are generated from the headers (T1.27), as the owner chose after the
-M0 review; the eight stub tasks review the generator's output.
+packages and are the less certain half. The signature stubs of M1 (2,653 unique
+functions after the final inventory corrections) are generated from the headers
+(T1.27), as the owner chose after the M0 review; ten domain tasks review the
+output and T1.37 applies the reviewed corrections across earlier domains.
 
 ## How every milestone starts
 

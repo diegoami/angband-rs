@@ -1,0 +1,6 @@
+# Upstream end-to-end inputs at the engine pin
+trivial-matcher cases/upstream/trivial-matcher.case
+birth-Dw-Pa cases/upstream/birth-Dw-Pa.case
+birth-Hu-Wa cases/upstream/birth-Hu-Wa.case
+birth-new-game-0 cases/upstream/birth-new-game-0.case
+birth-new-game-1 cases/upstream/birth-new-game-1.case

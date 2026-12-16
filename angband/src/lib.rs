@@ -12,8 +12,8 @@
 //! the game loop, the saves and the scores, and the interface logic. It
 //! reproduces upstream Angband at the pin recorded by [`ENGINE_PIN`]: the
 //! same seed, data, options and key stream play the same game, checked
-//! against the C engine at six levels of evidence (vectors, data, levels,
-//! transcripts, saves, frames; `docs/SPEC.md`). The C is the oracle and is
+//! against the C engine at its levels of evidence (vectors, data, cave, levels,
+//! transcripts, saves and frames; `docs/SPEC.md`). The C is the oracle and is
 //! never changed.
 //!
 //! # How the port is organised
@@ -30,13 +30,35 @@
 //! # Features
 //!
 //! None by default: a build without a feature is the game as the C plays it.
-//! `headless` is the scripted driver that replays reference games; `rng-trace`
-//! logs every random draw; `wizard` is the debug commands.
+//! `rng-trace` logs every random draw. The scripted headless driver is a separate
+//! frontend crate, and wizard mode remains runtime behaviour as in the C.
 //!
 //! The modules are laid out by milestone (M1) and filled from M2 on; until
 //! then this crate holds the pin it is held to.
-
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 #![forbid(unsafe_code)]
+// Port-time only: generated signatures intentionally have no users or bodies.
+// Remove these allows when the last stub is filled.
+#![allow(dead_code, unused_variables)]
+
+pub mod base;
+pub mod cave;
+pub mod data;
+pub mod game;
+pub mod gen;
+pub mod headless;
+pub mod list;
+pub mod mon;
+pub mod obj;
+pub mod player;
+pub mod rules;
+pub mod sound;
+pub mod types;
+pub mod ui;
 
 /// The upstream Angband commit this port reproduces, and the oracle's tree
 /// (`engine/angband/`) is that commit's tree byte for byte. It is the `pin`

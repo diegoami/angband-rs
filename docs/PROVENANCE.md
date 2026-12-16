@@ -27,6 +27,17 @@ append-only. A pin of a source is in [pins.json](../pins.json).*
 | The sources refresher | borg-reborn-rs `scripts/refresh-sources.py` | T2.0 |
 | `borg-core/`, borg-rs's decision core vendored at a pin, and its vendor script | diegoami/borg-rs through borg-reborn-rs `borg-core/`, `scripts/borg-core-vendor.py` | P10.2 |
 
+## At M1
+
+| What | From | Licence | Notes |
+| --- | --- | --- | --- |
+| `engine/UPSTREAM`, `engine/apply-patches.sh`, `engine/CMakeLists.txt`, `engine/sources.cmake`, `engine/tests/test_engine.py`, `scripts/setup.sh` | borg-reborn-rs at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 | T1.1: adapted to a Borg-free oracle and this repository's pins; the engine itself came from `git archive` of the upstream pin |
+| `engine/patches/01-frontend-registration.patch` through `07-command-boundary.patch` | borg-reborn-rs at `5adfae90569b0194e9d7deb7383441fabf2bef6a`; their headers identify the borg-rs origins | GPLv2 or the Angband licence, as upstream | T1.2: exact byte copies, verified by SHA-256 |
+| The oracle frontend's inherited driver/virtual-terminal/synthetic-start code (`main-oracle.*`, `main-borgh.h`, `synthetic-build.*`, `11-synthetic-start.patch`) | borg-reborn-rs `engine/frontend/main-borgh.*`, `synthetic-build.*` and `engine/patches/09-synthetic-start.patch` at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 or the Angband licence, as upstream | T1.3: adapted to `-moracle`, scripted/reference replay and no Borg; the oracle command/case/run contract is documented in `engine/frontend/README.md` |
+| The CI container (`ci/Dockerfile`, `check-toolchain.sh`, `run.sh`, `gha-shell.sh`, `image-tag.sh`, `README.md`) and `ci-container` composite action | borg-reborn-rs `ci/` and `.github/actions/ci-container/action.yml` at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 | T1.5: adapted to angband-rs, its oracle and image names; unused bindgen, clang/MinGW and Borg-specific tooling removed |
+| The harness build/run/suite/identity/argument-order scripts and the starting point for `harness/diff` | borg-reborn-rs `harness/` at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 | T1.4: rewritten around the Borg-free oracle case contract, complete observation logs and first-draw diagnostics; no Borg profile/core machinery retained |
+| `engine/upstream-tests.cmake`'s unit-test inventory and object-library/runner arrangement | the pinned `engine/angband/CMakeLists.txt`, `src/tests/run-tests` and `run-tests` | GPLv2 or the Angband licence, as upstream | T1.32: adapted to the wrapper's patched copy and explicit Borg-free source list; upstream sources are unchanged |
+
 ## Copyright
 
 Angband is the work of Ben Harrison, James E. Wilson, Robert A. Koeneke and

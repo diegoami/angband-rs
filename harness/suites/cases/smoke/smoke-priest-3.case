@@ -1,0 +1,9 @@
+# smoke-borg-rs/smoke-priest-3 at the pinned engine
+seed 103
+race Dwarf
+class Priest
+keys smoke-priest-3.keys
+turns 20045
+exact-turns false
+borg-init-draw true
+option pickup_always true

@@ -1,0 +1,4 @@
+case_file=save-quit.case
+case_sha256=324fc91cbd32fa03fc2b283f35372ea72cb5c5a5479200539c67ba679cc06f4c
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

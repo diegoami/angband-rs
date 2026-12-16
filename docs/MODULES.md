@@ -47,6 +47,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/hints.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/history.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/init.rs` | `src/init.c` (T3.11); `src/init.h` (T3.11) |
+| `angband/src/data/lore.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster_base.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster_spell.rs` | `src/mon-init.c` (T3.7) |
@@ -87,7 +88,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/gen/monster.rs` | `src/gen-monster.c` (T7.6) |
 | `angband/src/gen/room.rs` | `src/gen-room.c` (T7.3, T7.4) |
 | `angband/src/gen/util.rs` | `src/gen-util.c` (P6.12, T7.2); `src/tests/cave/find.c` (T7.2) |
-| `angband/src/list/` | `src/list-dun-profiles.h` (T1.10); `src/list-effects.h` (T1.10); `src/list-elements.h` (T1.10); `src/list-equip-slots.h` (T1.10); `src/list-history-types.h` (T1.10); `src/list-ignore-types.h` (T1.10); `src/list-kind-flags.h` (T1.10); `src/list-message.h` (T1.10); `src/list-mon-message.h` (T1.10); `src/list-mon-race-flags.h` (T1.10); `src/list-mon-spells.h` (T1.10); `src/list-mon-temp-flags.h` (T1.10); `src/list-mon-timed.h` (T1.10); `src/list-object-flags.h` (T1.10); `src/list-object-modifiers.h` (T1.10); `src/list-origins.h` (T1.10); `src/list-player-flags.h` (T1.10); `src/list-player-timed.h` (T1.10); `src/list-projections.h` (T1.10); `src/list-randart-properties.h` (T1.10); `src/list-room-flags.h` (T1.10); `src/list-rooms.h` (T1.10); `src/list-square-flags.h` (T1.10); `src/list-stats.h` (T1.10); `src/list-terrain-flags.h` (T1.10); `src/list-terrain.h` (T1.10); `src/list-trap-flags.h` (T1.10); `src/list-tvals.h` (T1.10); `src/list-ui-entry-renderers.h` (T1.10) |
+| `angband/src/list/` | `src/list-dun-profiles.h` (T1.10); `src/list-effects.h` (T1.10); `src/list-elements.h` (T1.10); `src/list-equip-slots.h` (T1.10); `src/list-history-types.h` (T1.10); `src/list-ignore-types.h` (T1.10); `src/list-kind-flags.h` (T1.10); `src/list-message.h` (T1.10); `src/list-mon-message.h` (T1.10); `src/list-mon-race-flags.h` (T1.10); `src/list-mon-spells.h` (T1.10); `src/list-mon-temp-flags.h` (T1.10); `src/list-mon-timed.h` (T1.10); `src/list-object-flags.h` (T1.10); `src/list-object-modifiers.h` (T1.10); `src/list-options.h` (T1.10); `src/list-origins.h` (T1.10); `src/list-parser-errors.h` (T1.10); `src/list-player-flags.h` (T1.10); `src/list-player-timed.h` (T1.10); `src/list-projections.h` (T1.10); `src/list-randart-properties.h` (T1.10); `src/list-room-flags.h` (T1.10); `src/list-rooms.h` (T1.10); `src/list-square-flags.h` (T1.10); `src/list-stats.h` (T1.10); `src/list-terrain-flags.h` (T1.10); `src/list-terrain.h` (T1.10); `src/list-trap-flags.h` (T1.10); `src/list-tvals.h` (T1.10); `src/list-ui-entry-renderers.h` (T1.10) |
 | `angband/src/mon/list.rs` | `src/mon-list.c` (T3.10) |
 | `angband/src/mon/lore.rs` | `src/mon-lore.c` (T3.10, P6.4); `src/mon-lore.h` (P6.4) |
 | `angband/src/mon/make.rs` | `src/mon-make.c` (P6.6); `src/mon-make.h` (P6.6) |
@@ -95,7 +96,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/mon/predicate.rs` | `src/mon-predicate.c` (P6.2); `src/mon-predicate.h` (P6.2) |
 | `angband/src/mon/spell.rs` | `src/mon-spell.c` (T3.10) |
 | `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.10) |
-| `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
+| `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-group.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
 | `angband/src/mon/util.rs` | `src/mon-util.c` (T3.10, P6.2); `src/mon-util.h` (P6.2) |
 | `angband/src/obj/chest.rs` | `src/obj-chest.c` (P5.13, P8.11) |
 | `angband/src/obj/curse.rs` | `src/obj-curse.c` (P5.11); `src/obj-curse.h` (P5.11) |

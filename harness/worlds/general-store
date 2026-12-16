@@ -1,0 +1,12 @@
+world 1
+# General Store entrance.
+legend # PERM
+legend . FLOOR
+legend 1 STORE_GENERAL player
+map
+#####
+#...#
+#.1.#
+#...#
+#####
+end

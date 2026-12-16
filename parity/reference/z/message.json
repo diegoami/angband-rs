@@ -1,0 +1,43 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-message",
+  "build": {
+    "impl": "oracle",
+    "build_name": "oracle-trace-debug",
+    "git_rev": "fe7d6973d6f7880b2b717b64303573fb2c51fd0a",
+    "inputs_dirty": "no",
+    "source_sha256": "7f05db0f6d4fe09ff717b65f53dfc249bfd4888f8b4391e4684a40696de2814c",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/oracle-trace-debug/game/angband",
+    "binary_sha256": "9276c439bfcaf8bbfd1caccd5f9ecb34fb8b70b031eea2c7b06d241a4c817867",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Debug",
+    "angband_trace": "1",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "formatted-repeat-type-and-colour",
+      "lookup_hit": 2,
+      "lookup_hit_sound": 2,
+      "hit_sound": "hit",
+      "hit_type_color": 4,
+      "count": 5,
+      "texts_newest_first": ["Bought", "Hit 3", "Next", "Hit 3", "Hello world"],
+      "types": [18, 2, 0, 2, 0],
+      "repeat_counts": [1, 1, 1, 2, 1],
+      "colors": [3, 4, 1, 4, 1]
+    },
+    {
+      "name": "2048-entry-eviction",
+      "count": 2048,
+      "newest": "message-2049",
+      "oldest": "message-2",
+      "newest_repeat": 1
+    }
+  ]
+}
