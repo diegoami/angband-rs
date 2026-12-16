@@ -55,12 +55,10 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
             total += 1;
         }
     }
-    // Ratchet: the 16 parity references plus 737 T1.8 artifacts at this pin.
-    // Every addition is visited by the same loop; no subset is selected.
-    assert!(
-        total >= 753,
-        "only {total} reference artifacts were visited"
-    );
+    // Exact inventory: 16 parity references plus 735 T1.8 artifacts after
+    // T2.14 removed the two time/uid-dependent death scores. The same loop
+    // visits every remaining file, so neither an omission nor an extra passes.
+    assert_eq!(total, 751, "unexpected reference artifact inventory");
 }
 
 #[test]
