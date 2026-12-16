@@ -16,6 +16,7 @@ use angband::types::cave::{DIR_NONE, DIR_TARGET, SQUARE_SIZE, TF_SIZE};
 use angband::types::event::{GameEventData, EVENT_END, EVENT_HACK_MAP, N_GAME_EVENTS};
 use angband::types::misc::{Loc, MyRational, RandomValue, RF_SIZE, ROOMF_SIZE, RSF_SIZE};
 use angband::types::option::{PlayerOptions, OPT_MAX};
+use angband::types::projection::{Projection, ProjectionId};
 use angband::types::score::HighScore;
 use angband::types::trap::OF_SIZE;
 use angband::types::trap::TRF_SIZE;
@@ -72,6 +73,44 @@ fn event_identity_and_empty_payload_are_explicit() {
     assert_eq!(N_GAME_EVENTS, 66);
     assert_eq!(GameEventData::default(), GameEventData::None);
     assert_eq!(DIR_TARGET, DIR_NONE);
+}
+
+#[test]
+fn projection_record_retains_every_c_field_kind() {
+    let default = Projection::default();
+    assert_eq!(default.index, 0);
+    assert_eq!(default.name, None);
+    assert_eq!(default.denominator, RandomValue::default());
+    assert!(!default.obvious && !default.wake);
+    assert_eq!(default.next, None);
+
+    let record = Projection {
+        index: 3,
+        name: Some("cold".to_owned()),
+        r#type: Some("element".to_owned()),
+        desc: Some("cold".to_owned()),
+        player_desc: Some("cold".to_owned()),
+        blind_desc: Some("cold".to_owned()),
+        lash_desc: Some("cold".to_owned()),
+        numerator: 1,
+        denominator: RandomValue {
+            base: 3,
+            dice: 0,
+            sides: 0,
+            m_bonus: 0,
+        },
+        divisor: 3,
+        damage_cap: 1600,
+        msgt: 0,
+        obvious: true,
+        wake: false,
+        color: 1,
+        next: Some(ProjectionId(2)),
+    };
+    assert_eq!(record.index, 3);
+    assert_eq!(record.denominator.base, 3);
+    assert_eq!(record.damage_cap, 1600);
+    assert_eq!(record.next.unwrap(), ProjectionId(2));
 }
 
 macro_rules! consume {
