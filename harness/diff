@@ -239,6 +239,39 @@ def relative_files(root):
     return result
 
 
+def provenance_values(data):
+    values = {}
+    for line in data.decode("utf-8").splitlines():
+        if not line:
+            continue
+        key, separator, value = line.partition("=")
+        if not separator or not key or key in values:
+            raise ValueError(f"malformed or duplicate line: {line!r}")
+        values[key] = value
+    return values
+
+
+def compare_provenance(case, relative, a, b):
+    """Generated provenance is information; every identity field still decides."""
+    informational = {"git_rev", "source_sha256", "binary_sha256"} if relative == "BUILD_ID" else {"binary_sha256"}
+    try:
+        left, right = provenance_values(a), provenance_values(b)
+    except (UnicodeError, ValueError) as error:
+        print(f"{case}: invalid {relative}: {error}")
+        return False
+    okay = True
+    for key in sorted(set(left) | set(right)):
+        av, bv = left.get(key, "<absent>"), right.get(key, "<absent>")
+        if av == bv:
+            continue
+        if key in informational:
+            print(f"{case}: {relative} {key} differs (informational): A={av} B={bv}")
+        else:
+            print(f"{case}: {relative} identity field {key}: A={av} B={bv}")
+            okay = False
+    return okay
+
+
 def compare_case(name, left, right):
     okay = True
     summaries = {}
@@ -286,6 +319,9 @@ def compare_case(name, left, right):
             print(f"{name}: missing auxiliary output {relative}: "
                   f"A={'missing' if a is None else 'present'} B={'missing' if b is None else 'present'}")
             okay = False
+        elif relative in ("BUILD_ID", "config.txt"):
+            if not compare_provenance(name, relative, a, b):
+                okay = False
         elif a != b:
             print(f"{name}: auxiliary output {relative} differs")
             show_plain_difference(name, relative, a, b)

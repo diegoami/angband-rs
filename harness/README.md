@@ -164,8 +164,14 @@ repository later:
 python3 -m unittest discover -s harness/tests -p 'test_*.py' -v
 ```
 
-The comparator checks auxiliary outputs as well as the principal logs. Only
-reference-only provenance is excluded from content comparison. Scenario checks
+The comparator checks auxiliary outputs as well as the principal logs. `BUILD_ID`
+and `config.txt` are compared as key/value records. Only generated `git_rev`,
+`source_sha256` and `binary_sha256` values are informational (the last is the
+only normalized `config.txt` field); differences are reported without failing
+the replay. Engine pin, compiler, platform, libc, build type, trace flag,
+argument order, every other build field, case hash and extra arguments remain
+strict. Malformed records and missing identity fields fail. A fresh build can
+therefore be compared without editing a committed reference. Scenario checks
 read the committed evidence itself: exact birth identities, state transitions,
 messages, depth/gold/HP changes, map/look invariants and the savefile. Ctrl-S plus
 the driver's declared quit is covered; ordinary Ctrl-X process shutdown is not
