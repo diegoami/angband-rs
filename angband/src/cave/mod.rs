@@ -75,7 +75,6 @@ pub fn cave_connectors_free(join: Option<&mut crate::types::cave::Connector>) {
 /// Free a chunk
 /// Port of `src/cave.c:cave_free:396-432`.
 pub fn cave_free(
-    game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     c: Option<

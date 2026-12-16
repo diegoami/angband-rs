@@ -48,7 +48,7 @@ pub fn finish_parse_body(
     todo!()
 }
 /// Port of `src/init.c:cleanup_body:2444-2459`.
-pub fn cleanup_body(game_data: &mut crate::types::state::GameData) {
+pub fn cleanup_body(game_data: &crate::types::state::GameData) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

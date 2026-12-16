@@ -28,6 +28,7 @@
 /// seed is in effect, so this function is pretty "safe".
 /// Port of `src/obj-util.c:flavor_init:154-247`.
 pub fn flavor_init(
+    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &crate::player::types::Player,
     rng: &mut crate::types::state::Rng,

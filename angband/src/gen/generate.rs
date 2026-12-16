@@ -9,6 +9,7 @@
 
 /// Port of `src/generate.c:run_template_parser:641-659`.
 pub fn run_template_parser(
+    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,

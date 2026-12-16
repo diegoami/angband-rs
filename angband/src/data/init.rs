@@ -77,6 +77,7 @@ pub fn create_needed_dirs(
 /// Assumption: Paths are set up correctly before calling this function.
 /// Port of `src/init.c:init_game_constants:1076-1081`.
 pub fn init_game_constants(
+    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
@@ -116,6 +117,7 @@ pub fn cleanup_arrays() {
 /// if needed, in the first (?) pass through "TERM_XTRA_REACT".
 /// Port of `src/init.c:init_angband:4550-4575`.
 pub fn init_angband(
+    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     event_bus: &mut crate::types::state::EventBus,
