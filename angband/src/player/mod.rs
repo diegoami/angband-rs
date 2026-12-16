@@ -7,5 +7,175 @@
 //! children are `types`, `path`, `birth`, `calcs`, `timed`, `attack`, `spell`,
 //! `util`, `history`, `quest`, `properties`, `race` and `class`; T1.12/T1.18
 //! own their types and signature reviews respectively.
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 
+pub mod attack;
+pub mod birth;
+pub mod calcs;
+pub mod class;
+pub mod history;
+pub mod path;
+pub mod properties;
+pub mod quest;
+pub mod race;
+pub mod spell;
+pub mod timed;
 pub mod types;
+pub mod util;
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// player.c
+/// Port of `src/player.c:stat_name_to_idx:111-120`.
+pub fn stat_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
+    todo!()
+}
+/// Port of `src/player.c:stat_idx_to_name:122-128`.
+pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
+    todo!()
+}
+/// Port of `src/player.c:lookup_realm:130-143`.
+pub fn lookup_realm<'a>(
+    game_state: &'a mut crate::types::state::GameState,
+    log: &'a mut dyn crate::types::state::Log,
+    name: Option<&'a std::ffi::CStr>,
+) -> Option<&'a crate::player::types::MagicRealm> {
+    todo!()
+}
+/// Port of `src/player.c:player_stat_inc:145-169`.
+pub fn player_stat_inc(
+    rng: &mut crate::types::state::Rng,
+    p: Option<&mut crate::player::types::Player>,
+    stat: i32,
+) -> bool {
+    todo!()
+}
+/// Port of `src/player.c:player_stat_dec:171-206`.
+pub fn player_stat_dec(
+    p: Option<&mut crate::player::types::Player>,
+    stat: i32,
+    permanent: bool,
+) -> bool {
+    todo!()
+}
+/// Port of `src/player.c:player_exp_gain:261-282`.
+pub fn player_exp_gain(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    amount: i32,
+) {
+    todo!()
+}
+/// Port of `src/player.c:player_exp_lose:284-298`.
+pub fn player_exp_lose(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+    amount: i32,
+    permanent: bool,
+) {
+    todo!()
+}
+/// Obtain object flags for the player
+/// Port of `src/player.c:player_flags:303-313`.
+pub fn player_flags(
+    p: Option<&mut crate::player::types::Player>,
+    f: Option<&mut crate::types::misc::Bitflag>,
+) {
+    todo!()
+}
+/// Combine any flags due to timed effects on the player into those in f.
+///
+/// Hack:  TMD_TRAPSAFE is excluded so a player's flags can be tested for
+/// OF_TRAP_IMMUNE and know that did not come from a timed effect; that is
+/// used for learning the trap immune rune when working with traps
+/// Port of `src/player.c:player_flags_timed:323-333`.
+pub fn player_flags_timed(
+    game_data: &mut crate::types::state::GameData,
+    p: Option<&mut crate::player::types::Player>,
+    f: Option<&mut crate::types::misc::Bitflag>,
+) {
+    todo!()
+}
+/// Port of `src/player.c:player_hp_attr:336-348`.
+pub fn player_hp_attr(p: Option<&mut crate::player::types::Player>) -> u8 {
+    todo!()
+}
+/// Port of `src/player.c:player_sp_attr:350-362`.
+pub fn player_sp_attr(p: Option<&mut crate::player::types::Player>) -> u8 {
+    todo!()
+}
+/// Port of `src/player.c:player_restore_mana:364-376`.
+pub fn player_restore_mana(
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    p: Option<&mut crate::player::types::Player>,
+    amt: i32,
+) -> bool {
+    todo!()
+}
+/// Construct a random player name appropriate for the setting.
+///
+/// \param buf is the buffer to contain the name.  Must have space for at
+/// least buflen characters.
+/// \param buflen is the maximum number of character that can be written to
+/// buf.
+/// \return the number of characters, excluding the terminating null, written
+/// to the buffer
+/// Port of `src/player.c:player_random_name:388-395`.
+pub fn player_random_name(
+    rng: &mut crate::types::state::Rng,
+    game_state: &mut crate::types::state::GameState,
+    buf: Option<&mut std::ffi::CStr>,
+    buflen: usize,
+) -> usize {
+    todo!()
+}
+/// Return a version of the player's name safe for use in filesystems.
+///
+/// XXX This does not belong here.
+/// Port of `src/player.c:player_safe_name:402-437`.
+pub fn player_safe_name(
+    safe: Option<&mut std::ffi::CStr>,
+    safelen: usize,
+    name: Option<&std::ffi::CStr>,
+    strip_suffix: bool,
+) {
+    todo!()
+}
+/// Release resources allocated for fields in the player structure.
+/// Port of `src/player.c:player_cleanup_members:443-483`.
+pub fn player_cleanup_members(
+    game_data: &crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS
