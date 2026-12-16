@@ -943,7 +943,6 @@ pub fn square_in_bounds_fully(
 pub fn square_isbelievedwall(
     game_data: &crate::types::state::GameData,
     player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
@@ -956,7 +955,6 @@ pub fn square_isbelievedwall(
 pub fn square_isknownpassable(
     game_data: &crate::types::state::GameData,
     player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
@@ -1086,7 +1084,6 @@ pub fn square_excise_object(
 /// Excise an entire floor pile.
 /// Port of `src/cave-square.c:square_excise_pile:1030-1035`.
 pub fn square_excise_pile(
-    game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     c: Option<
@@ -1110,7 +1107,6 @@ pub fn square_excise_pile(
 /// Port of `src/cave-square.c:square_excise_all_imagined:1050-1074`.
 pub fn square_excise_all_imagined(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
@@ -1163,7 +1159,7 @@ pub fn square_sense_pile(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
     c: Option<
@@ -1182,7 +1178,7 @@ pub fn square_know_pile(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,

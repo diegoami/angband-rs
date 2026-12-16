@@ -68,7 +68,6 @@ pub fn los(
 pub fn update_view(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,

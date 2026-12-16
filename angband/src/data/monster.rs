@@ -277,7 +277,7 @@ pub fn parse_monster_mimic(
 }
 /// Port of `src/mon-init.c:parse_monster_shape:1685-1699`.
 pub fn parse_monster_shape(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::types::state::OpaqueParser>,
