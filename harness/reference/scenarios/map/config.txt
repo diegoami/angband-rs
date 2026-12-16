@@ -1,0 +1,4 @@
+case_file=map.case
+case_sha256=08b4af53a5c2964b43602d56f0c008d35a00cd719bbd9eba9ee76a7e7a30d81a
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

@@ -226,6 +226,19 @@ def check_key_state_consistency(case, label, keys, state, summary):
     return okay
 
 
+def relative_files(root):
+    result = set()
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        name = path.relative_to(root).as_posix()
+        if name.endswith(".xz"):
+            name = name[:-3]
+        if name != "REFERENCE":
+            result.add(name)
+    return result
+
+
 def compare_case(name, left, right):
     okay = True
     summaries = {}
@@ -265,6 +278,18 @@ def compare_case(name, left, right):
             for label, summary, pair in (("A", summaries["A"], 0), ("B", summaries["B"], 1)):
                 if not check_key_state_consistency(name, label, keys[pair], states[pair], summary):
                     okay = False
+    covered = {"keys.log", "messages.log", "state.log", "commands.log", "trace.log", "rng.log", "summary.json"}
+    extras = (relative_files(left) | relative_files(right)) - covered
+    for relative in sorted(extras):
+        a, b = read_bytes(left / relative), read_bytes(right / relative)
+        if a is None or b is None:
+            print(f"{name}: missing auxiliary output {relative}: "
+                  f"A={'missing' if a is None else 'present'} B={'missing' if b is None else 'present'}")
+            okay = False
+        elif a != b:
+            print(f"{name}: auxiliary output {relative} differs")
+            show_plain_difference(name, relative, a, b)
+            okay = False
     return okay
 
 

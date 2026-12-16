@@ -1,0 +1,14 @@
+world 1
+# Constructed object and UI room.
+legend # PERM
+legend . FLOOR
+legend @ FLOOR player
+map
+#########
+#.......#
+#.......#
+#...@...#
+#.......#
+#.......#
+#########
+end

@@ -1,0 +1,4 @@
+case_file=birth-human-paladin.case
+case_sha256=132138a55320ccc358c4a7c7307783f0604baf36c0246fc5c33cee8a30b52c9f
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

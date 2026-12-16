@@ -1,0 +1,21 @@
+# Birth a Hobbit Warrior through the pinned point-based birth UI.
+seed 1004
+race Hobbit
+class Warrior
+name T1_8
+--
+key space
+key d
+key d
+key a
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Hobbit Warrior.
+key space
+player-race?
+player-class?
+dump-player
+quit

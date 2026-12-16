@@ -1,0 +1,11 @@
+format=angband-rs/reference@1
+suite=smoke
+suite_sha256=9a6183d0abc6e382b7192272f8c4f9ef6f62fbeaf42de95086f5d20738d8f96a
+recorded_twice=true
+engine_upstream=c14fa18b0c94c29904ce834f243a5d2af1152935
+source_sha256=9645406d180985e05a304759ba4817eb5decea1a9e4b51847c550141362f8469
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+arg_order=rtl
+platform=Linux-x86_64
+libc=ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39

@@ -1,0 +1,4 @@
+case_file=throw.case
+case_sha256=0cdf0b016b447cd2afec5fd844ead2afa60720aa49199d7584560d2b1b491b51
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

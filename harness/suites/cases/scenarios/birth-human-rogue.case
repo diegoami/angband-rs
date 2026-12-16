@@ -1,0 +1,21 @@
+# Birth a Human Rogue through the pinned point-based birth UI.
+seed 1107
+race Human
+class Rogue
+name T1_8
+--
+key space
+key a
+key g
+key g
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Human Rogue.
+key space
+player-race?
+player-class?
+dump-player
+quit

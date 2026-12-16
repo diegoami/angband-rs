@@ -1,0 +1,4 @@
+case_file=birth-dunadan-warrior.case
+case_sha256=c86df712e5f905a613e434bf1180a64e43c8b5616d474a5108002ff1872b1820
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

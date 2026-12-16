@@ -1,0 +1,9 @@
+# smoke-borg-rs-defaults/smoke-mage-2 at the pinned engine
+seed 102
+race Elf
+class Mage
+keys defaults-smoke-mage-2.keys
+turns 20593
+exact-turns false
+borg-init-draw true
+option pickup_always true

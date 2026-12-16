@@ -144,6 +144,33 @@ T1.8 records every reference case twice in the pinned container, preserves its
 build identity and option-set provenance, and never overwrites a reference merely
 to make a difference pass (RULES 12, 18).
 
+Committed suites use `harness/suites/<name>` and cases beneath
+`harness/suites/cases/<name>/`: five `upstream` cases, 39 `scenarios` cases (19
+births cover all 11 races/all 9 classes, plus 20 actions), and eight `smoke`
+replays. There is no `full` gate at this pin. Constructed maps live in
+`harness/worlds/`.
+
+Each reference case includes its summary, compressed keys/messages/state/commands,
+and every auxiliary output (player/level dumps, stdout/stderr, run status and an
+isolated save where produced). Its `REFERENCE` names the case and option hashes,
+all log hashes, auxiliary hashes, and the oracle build identity. Smoke cases also
+name the original pinned source case and source keys/state/messages/options/
+final-RNG hashes. Keys/state/options/final RNG match; the source message hash and
+relation are retained because the source also includes Borg notes and this oracle
+runs no Borg. The integrity tests verify this boundary without needing the other
+repository later:
+
+```sh
+python3 -m unittest discover -s harness/tests -p 'test_*.py' -v
+```
+
+The comparator checks auxiliary outputs as well as the principal logs. Only
+reference-only provenance is excluded from content comparison. Scenario checks
+read the committed evidence itself: exact birth identities, state transitions,
+messages, depth/gold/HP changes, map/look invariants and the savefile. Ctrl-S plus
+the driver's declared quit is covered; ordinary Ctrl-X process shutdown is not
+thereby claimed.
+
 | File | Role |
 | --- | --- |
 | `build.sh` | Build the oracle and write `BUILD_ID` |

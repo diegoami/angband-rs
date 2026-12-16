@@ -1,0 +1,12 @@
+world 1
+# The player starts on a down staircase.
+legend # PERM
+legend . FLOOR
+legend > MORE player
+map
+#####
+#...#
+#.>.#
+#...#
+#####
+end

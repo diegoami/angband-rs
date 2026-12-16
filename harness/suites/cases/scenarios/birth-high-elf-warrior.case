@@ -1,0 +1,21 @@
+# Birth a High-Elf Warrior through the pinned point-based birth UI.
+seed 1010
+race High-Elf
+class Warrior
+name T1_8
+--
+key space
+key n
+key n
+key a
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born High-Elf Warrior.
+key space
+player-race?
+player-class?
+dump-player
+quit

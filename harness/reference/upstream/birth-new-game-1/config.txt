@@ -1,0 +1,4 @@
+case_file=birth-new-game-1.case
+case_sha256=9692f9d3343f2d2646d4a75afccdf1df9bf113418eb05bfd83a54efdb8ec019f
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

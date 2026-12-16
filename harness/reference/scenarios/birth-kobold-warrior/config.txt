@@ -1,0 +1,4 @@
+case_file=birth-kobold-warrior.case
+case_sha256=00114899da745d5d664fe2a2ecaec5d099999078efbbda875cca54cf396345f1
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''

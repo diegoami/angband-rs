@@ -1,0 +1,21 @@
+# Birth a Half-Orc Warrior through the pinned point-based birth UI.
+seed 1007
+race Half-Orc
+class Warrior
+name T1_8
+--
+key space
+key g
+key g
+key a
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Half-Orc Warrior.
+key space
+player-race?
+player-class?
+dump-player
+quit

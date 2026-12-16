@@ -1,0 +1,9 @@
+{
+race: "Human",
+class: "Warrior",
+mapName: "Angband",
+dLvl: "1",
+cLvl: "1",
+isDead: "0",
+killedBy: "(saved)"
+}

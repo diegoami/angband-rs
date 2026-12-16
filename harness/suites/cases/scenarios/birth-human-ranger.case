@@ -1,0 +1,22 @@
+# Birth a Human Ranger through the pinned point-based birth UI.
+seed 1108
+race Human
+class Ranger
+name T1_8
+--
+key space
+key a
+# all_letters_nohjkl skips h, so Ranger is class menu letter i.
+key i
+key i
+key a
+key enter
+key enter
+key enter
+key enter
+# Intended observation: summary/player dump identify the born Human Ranger.
+key space
+player-race?
+player-class?
+dump-player
+quit

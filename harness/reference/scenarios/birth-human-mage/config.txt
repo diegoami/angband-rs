@@ -1,0 +1,4 @@
+case_file=birth-human-mage.case
+case_sha256=725e561a9b5cbaf7093dd6d62e13e8209d63085064318e1953a72ec89f0ee502
+binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+extra_args=''
