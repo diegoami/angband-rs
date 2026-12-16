@@ -1,0 +1,7 @@
+{"record":"graphics","id":1,"alphablend":0,"overdrawRow":0,"overdrawMax":0,"cell_width":8,"cell_height":8,"path":"./lib/tiles/old","pref":"graf-xxx.prf","file":"8x8.png","menuname":"Original Tiles"}
+{"record":"graphics","id":2,"alphablend":0,"overdrawRow":0,"overdrawMax":0,"cell_width":16,"cell_height":16,"path":"./lib/tiles/adam-bolt","pref":"graf-new.prf","file":"16x16.png","menuname":"Adam Bolt's tiles"}
+{"record":"graphics","id":3,"alphablend":0,"overdrawRow":0,"overdrawMax":0,"cell_width":32,"cell_height":32,"path":"./lib/tiles/gervais","pref":"graf-dvg.prf","file":"32x32.png","menuname":"David Gervais' tiles"}
+{"record":"graphics","id":4,"alphablend":0,"overdrawRow":0,"overdrawMax":0,"cell_width":16,"cell_height":16,"path":"./lib/tiles/nomad","pref":"graf-nmd.prf","file":"8x16.png","menuname":"Nomad's tiles"}
+{"record":"graphics","id":5,"alphablend":1,"overdrawRow":27,"overdrawMax":31,"cell_width":64,"cell_height":64,"path":"./lib/tiles/shockbolt","pref":"graf-shb-dark.prf","file":"64x64.png","menuname":"Shockbolt Dark"}
+{"record":"graphics","id":6,"alphablend":1,"overdrawRow":27,"overdrawMax":31,"cell_width":64,"cell_height":64,"path":"./lib/tiles/shockbolt","pref":"graf-shb-light.prf","file":"64x64.png","menuname":"Shockbolt Light"}
+{"record":"graphics","id":0,"alphablend":0,"overdrawRow":0,"overdrawMax":0,"cell_width":0,"cell_height":0,"path":"","pref":"none","file":"","menuname":"None"}

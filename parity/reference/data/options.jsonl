@@ -1,0 +1,46 @@
+{"record":"option","index":0,"name":"none","description":"","kind":"special","default":false,"page":4}
+{"record":"option","index":1,"name":"rogue_like_commands","description":"Use the roguelike command keyset","kind":"interface","default":false,"page":0}
+{"record":"option","index":2,"name":"autoexplore_commands","description":"Use autoexplore commands","kind":"interface","default":false,"page":0}
+{"record":"option","index":3,"name":"use_sound","description":"Use sound","kind":"interface","default":false,"page":0}
+{"record":"option","index":4,"name":"show_damage","description":"Show damage player deals to monsters","kind":"interface","default":false,"page":0}
+{"record":"option","index":5,"name":"use_old_target","description":"Use old target by default","kind":"interface","default":false,"page":0}
+{"record":"option","index":6,"name":"pickup_always","description":"Always pickup items","kind":"interface","default":false,"page":0}
+{"record":"option","index":7,"name":"pickup_inven","description":"Always pickup items matching inventory","kind":"interface","default":true,"page":0}
+{"record":"option","index":8,"name":"show_flavors","description":"Show flavors in object descriptions","kind":"interface","default":false,"page":0}
+{"record":"option","index":9,"name":"show_target","description":"Highlight target with cursor","kind":"interface","default":true,"page":0}
+{"record":"option","index":10,"name":"highlight_player","description":"Highlight player with cursor between turns","kind":"interface","default":false,"page":0}
+{"record":"option","index":11,"name":"disturb_near","description":"Disturb whenever viewable monster moves","kind":"interface","default":true,"page":0}
+{"record":"option","index":12,"name":"solid_walls","description":"Show walls as solid blocks","kind":"interface","default":false,"page":0}
+{"record":"option","index":13,"name":"hybrid_walls","description":"Show walls with shaded background","kind":"interface","default":false,"page":0}
+{"record":"option","index":14,"name":"view_yellow_light","description":"Color: Illuminate torchlight in yellow","kind":"interface","default":false,"page":0}
+{"record":"option","index":15,"name":"animate_flicker","description":"Color: Shimmer multi-colored things","kind":"interface","default":false,"page":0}
+{"record":"option","index":16,"name":"center_player","description":"Center map continuously","kind":"interface","default":false,"page":0}
+{"record":"option","index":17,"name":"purple_uniques","description":"Color: Show unique monsters in purple","kind":"interface","default":false,"page":0}
+{"record":"option","index":18,"name":"auto_more","description":"Automatically clear '-more-' prompts","kind":"interface","default":false,"page":0}
+{"record":"option","index":19,"name":"hp_changes_color","description":"Color: Player color indicates % hit points","kind":"interface","default":true,"page":0}
+{"record":"option","index":20,"name":"mouse_movement","description":"Allow mouse clicks to move the player","kind":"interface","default":true,"page":0}
+{"record":"option","index":21,"name":"notify_recharge","description":"Notify on object recharge","kind":"interface","default":false,"page":0}
+{"record":"option","index":22,"name":"effective_speed","description":"Show effective speed as multiplier","kind":"interface","default":false,"page":0}
+{"record":"option","index":23,"name":"cheat_hear","description":"Cheat: Peek into monster creation","kind":"cheat","default":false,"page":2}
+{"record":"option","index":24,"name":"score_hear","description":"Score: Peek into monster creation","kind":"score","default":false,"page":3}
+{"record":"option","index":25,"name":"cheat_room","description":"Cheat: Peek into dungeon creation","kind":"cheat","default":false,"page":2}
+{"record":"option","index":26,"name":"score_room","description":"Score: Peek into dungeon creation","kind":"score","default":false,"page":3}
+{"record":"option","index":27,"name":"cheat_xtra","description":"Cheat: Peek into something else","kind":"cheat","default":false,"page":2}
+{"record":"option","index":28,"name":"score_xtra","description":"Score: Peek into something else","kind":"score","default":false,"page":3}
+{"record":"option","index":29,"name":"cheat_live","description":"Cheat: Allow player to avoid death","kind":"cheat","default":false,"page":2}
+{"record":"option","index":30,"name":"score_live","description":"Score: Allow player to avoid death","kind":"score","default":false,"page":3}
+{"record":"option","index":31,"name":"birth_randarts","description":"Generate a new, random artifact set","kind":"birth","default":false,"page":1}
+{"record":"option","index":32,"name":"birth_connect_stairs","description":"Generate connected stairs","kind":"birth","default":true,"page":1}
+{"record":"option","index":33,"name":"birth_force_descend","description":"Force player descent (never make up stairs)","kind":"birth","default":false,"page":1}
+{"record":"option","index":34,"name":"birth_no_recall","description":"Word of Recall has no effect","kind":"birth","default":false,"page":1}
+{"record":"option","index":35,"name":"birth_no_artifacts","description":"Restrict creation of artifacts","kind":"birth","default":false,"page":1}
+{"record":"option","index":36,"name":"birth_stacking","description":"Stack objects on the floor","kind":"birth","default":true,"page":1}
+{"record":"option","index":37,"name":"birth_lose_arts","description":"Lose artifacts when leaving level","kind":"birth","default":false,"page":1}
+{"record":"option","index":38,"name":"birth_feelings","description":"Show level feelings","kind":"birth","default":true,"page":1}
+{"record":"option","index":39,"name":"birth_no_selling","description":"Increase gold drops but disable selling","kind":"birth","default":true,"page":1}
+{"record":"option","index":40,"name":"birth_start_kit","description":"Start with a kit of useful gear","kind":"birth","default":true,"page":1}
+{"record":"option","index":41,"name":"birth_ai_learn","description":"Monsters learn from their mistakes","kind":"birth","default":true,"page":1}
+{"record":"option","index":42,"name":"birth_know_runes","description":"Know all runes on birth","kind":"birth","default":false,"page":1}
+{"record":"option","index":43,"name":"birth_know_flavors","description":"Know all flavors on birth","kind":"birth","default":false,"page":1}
+{"record":"option","index":44,"name":"birth_levels_persist","description":"Persistent levels (experimental)","kind":"birth","default":false,"page":1}
+{"record":"option","index":45,"name":"birth_percent_damage","description":"To-damage is a percentage of dice (experimental)","kind":"birth","default":false,"page":1}
