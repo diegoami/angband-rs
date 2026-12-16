@@ -9,7 +9,9 @@ module never writes into engine/angband.
 Run: python3 -m unittest discover -s engine/tests -p 'test_trace.py'
 """
 
+import concurrent.futures
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -346,6 +348,253 @@ class TraceReplayTest(unittest.TestCase):
         self.assertEqual((output / "state.log").read_bytes(), b"".join(expected_state[:408]))
         for line in (output / "trace.log").read_text().splitlines():
             self.assertTrue(line.startswith("ANGBAND_TRACE 1 "), line)
+
+
+class ConfiguredDriver(frontend.Driver):
+    """A Driver with an explicit binary, avoiding process-global ORACLE_BIN."""
+
+    def __init__(self, binary):
+        super().__init__(binary=binary)
+
+
+def result_error(label, result):
+    stdout = result.stdout.decode("utf-8", "replace")
+    stderr = result.stderr.decode("utf-8", "replace")
+    return (
+        f"{label}: process status {result.returncode}; "
+        f"stdout={stdout!r}\nstderr={stderr!r}"
+    )
+
+
+def validate_run(label, result, output, reference, traced, complete_reference=True):
+    if result.returncode != 0:
+        raise AssertionError(result_error(label, result))
+    value = frontend.summary(output)
+    if value["status"] != 0 or value["stop_reason"] != reference["stop_reason"]:
+        raise AssertionError(f"{label}: unsuccessful summary {value}")
+    for name in ("keys.log", "messages.log", "state.log", "commands.log"):
+        if not (output / name).is_file():
+            raise AssertionError(f"{label}: missing {name}")
+    if traced:
+        for name in ("trace.log", "rng.log"):
+            if not (output / name).is_file() or (output / name).stat().st_size == 0:
+                raise AssertionError(f"{label}: missing or empty {name}")
+    keys = ("game_turns", "keys", "game_rng", "game_options") if complete_reference else ("game_options",)
+    for key in keys:
+        if value[key] != reference[key]:
+            raise AssertionError(f"{label}: {key} differs from the pinned reference")
+    return value
+
+
+def assert_same_bytes(label, first, second, names):
+    for name in names:
+        left = first / name
+        right = second / name
+        if not left.is_file() or not right.is_file():
+            raise AssertionError(f"{label}: missing {name}")
+        if left.read_bytes() != right.read_bytes():
+            raise AssertionError(f"{label}: {name} differs")
+
+
+def compare_without_trace_provenance(label, off, traced):
+    assert_same_bytes(
+        label,
+        off,
+        traced,
+        ("keys.log", "messages.log", "state.log", "commands.log"),
+    )
+    left = frontend.summary(off)
+    right = frontend.summary(traced)
+    keys = (set(left) | set(right)) - {"trace", "trace_dir", "wall_seconds"}
+    for key in sorted(keys):
+        if left.get(key) != right.get(key):
+            raise AssertionError(f"{label}: summary field {key} changed with tracing")
+
+
+class CompleteTraceMatrixTest(unittest.TestCase):
+    """The complete T1.29 gate. No case is skipped when this class is enabled."""
+
+    @classmethod
+    def setUpClass(cls):
+        if os.environ.get("ANGBAND_TRACE_FULL") != "1":
+            raise unittest.SkipTest(
+                "set ANGBAND_TRACE_FULL=1 for the complete eight-case T1.29 gate"
+            )
+        cls.off_binary = Path(
+            os.environ.get("ORACLE_TRACE_OFF_BIN", str(ROOT / "build/oracle/game/angband"))
+        ).resolve()
+        cls.debug_binary = Path(
+            os.environ.get(
+                "ORACLE_TRACE_DEBUG_BIN",
+                os.environ.get(
+                    "ORACLE_TRACE_BIN", str(ROOT / "build/oracle-trace-debug/game/angband")
+                ),
+            )
+        ).resolve()
+        for binary in (cls.off_binary, cls.debug_binary):
+            if not binary.is_file():
+                raise AssertionError(f"complete trace gate requires {binary}")
+
+    def run_case(self, suite, name):
+        label = f"{suite}/{name}"
+        off_driver = ConfiguredDriver(self.off_binary)
+        debug_driver = ConfiguredDriver(self.debug_binary)
+        try:
+            reference = json.loads(frontend.read_reference(suite, name, "summary.json"))
+            case, _ = off_driver.replay_case(
+                suite, name, turns=reference["game_turns"], exact=False
+            )
+            off_result, off_output = off_driver.run(case=case, timeout=1200)
+            validate_run(label + " trace-off", off_result, off_output, reference, False)
+            for log in ("keys.log", "state.log"):
+                expected = frontend.read_reference(suite, name, log + ".xz")
+                actual = (off_output / log).read_bytes()
+                if actual != expected:
+                    raise AssertionError(f"{label}: trace-off {log} differs from the reference")
+
+            first_result, first_output = debug_driver.run(case=case, timeout=1200)
+            validate_run(label + " debug first", first_result, first_output, reference, True)
+            compare_without_trace_provenance(label + " off/debug first", off_output, first_output)
+            second_result, second_output = debug_driver.run(case=case, timeout=1200)
+            validate_run(label + " debug second", second_result, second_output, reference, True)
+            compare_without_trace_provenance(label + " off/debug second", off_output, second_output)
+
+            comparison_root = debug_driver.root / "diff"
+            comparison_root.mkdir()
+            left = comparison_root / "left"
+            right = comparison_root / "right"
+            left.mkdir()
+            right.mkdir()
+            for source, destination in ((first_output, left), (second_output, right)):
+                for path in source.iterdir():
+                    if path.is_file():
+                        destination.joinpath(path.name).write_bytes(path.read_bytes())
+            comparison = subprocess.run(
+                [str(ROOT / "harness/diff"), str(left), str(right)],
+                capture_output=True,
+                text=True,
+            )
+            if comparison.returncode != 0:
+                raise AssertionError(
+                    f"{label}: repeat-run difference\n{comparison.stdout}{comparison.stderr}"
+                )
+            return f"{label}: trace-off and two Debug trace/RNG runs passed"
+        except subprocess.TimeoutExpired as error:
+            raise AssertionError(f"{label}: timeout after {error.timeout} seconds") from error
+        finally:
+            off_driver.close()
+            debug_driver.close()
+
+    def test_all_eight_cases_replay_and_two_debug_runs_are_deterministic(self):
+        work = []
+        for suite in ("smoke-borg-rs", "smoke-borg-rs-defaults"):
+            suite_root = frontend.reference_root() / "harness/reference" / suite
+            names = sorted(path.name for path in suite_root.iterdir() if path.is_dir())
+            if len(names) != 4:
+                raise AssertionError(f"{suite}: expected four cases, found {names}")
+            work.extend((suite, name) for name in names)
+        failures = []
+        # Independent ConfiguredDriver roots make this safe. Two workers avoid
+        # oversubscribing the four-CPU CI runner while retaining every full case.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(self.run_case, suite, name) for suite, name in work]
+            for future in concurrent.futures.as_completed(futures):
+                try:
+                    print(future.result(), flush=True)
+                except Exception as error:
+                    failures.append(str(error))
+        if failures:
+            self.fail("\n\n".join(failures))
+
+    def test_one_c_field_mutation_changes_only_its_player_digest(self):
+        with tempfile.TemporaryDirectory(prefix="oracle-field-mutation-") as temporary:
+            build = Path(temporary) / "build"
+            configure = subprocess.run(
+                [
+                    "cmake",
+                    "-S",
+                    str(ENGINE),
+                    "-B",
+                    str(build),
+                    "-DCMAKE_BUILD_TYPE=Debug",
+                    "-DCMAKE_C_FLAGS=-DANGBAND_TRACE",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            self.assertEqual(configure.returncode, 0, configure.stderr)
+            source = build / "tree/src/angband-trace-impl.h"
+            original = 'TRACE_I16(&h, "chp", player->chp);'
+            text = source.read_text()
+            self.assertEqual(text.count(original), 1)
+            source.write_text(text.replace(original, 'TRACE_I16(&h, "chp", player->chp + 1);'))
+            compiled = subprocess.run(
+                ["cmake", "--build", str(build), "-j2"],
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr + compiled.stdout[-4000:])
+
+            normal_driver = ConfiguredDriver(self.debug_binary)
+            mutated_driver = ConfiguredDriver(build / "game/angband")
+            try:
+                case, reference = normal_driver.replay_case(
+                    "smoke-borg-rs", "smoke-warrior-1", turns=1, exact=True
+                )
+                normal_result, normal_output = normal_driver.run(case=case, timeout=120)
+                validate_run(
+                    "normal one-turn", normal_result, normal_output, reference, True, False
+                )
+                mutated_result, mutated_output = mutated_driver.run(case=case, timeout=120)
+                validate_run(
+                    "mutated one-turn", mutated_result, mutated_output, reference, True, False
+                )
+                assert_same_bytes(
+                    "field mutation leaves play unchanged",
+                    normal_output,
+                    mutated_output,
+                    ("keys.log", "messages.log", "state.log", "commands.log", "rng.log"),
+                )
+                normal_lines = (normal_output / "trace.log").read_text().splitlines()
+                mutated_lines = (mutated_output / "trace.log").read_text().splitlines()
+                self.assertEqual(len(normal_lines), len(mutated_lines))
+                differences = 0
+                for index, (left, right) in enumerate(zip(normal_lines, mutated_lines), 1):
+                    if left == right:
+                        continue
+                    left_fields = left.split()
+                    right_fields = right.split()
+                    self.assertEqual(len(left_fields), 11)
+                    self.assertEqual(len(right_fields), 11)
+                    for field in list(range(5)) + list(range(6, 11)):
+                        self.assertEqual(
+                            left_fields[field], right_fields[field],
+                            f"observation {index}: non-player field {field} changed",
+                        )
+                    self.assertNotEqual(left_fields[5], right_fields[5])
+                    differences += 1
+                self.assertGreater(differences, 0, "the chp mutation changed no observation")
+
+                left = Path(temporary) / "left"
+                right = Path(temporary) / "right"
+                for directory, output in ((left, normal_output), (right, mutated_output)):
+                    directory.mkdir()
+                    for path in output.iterdir():
+                        if path.is_file():
+                            directory.joinpath(path.name).write_bytes(path.read_bytes())
+                comparison = subprocess.run(
+                    [str(ROOT / "harness/diff"), str(left), str(right)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(comparison.returncode, 1)
+                self.assertIn("first observation differs", comparison.stdout)
+                self.assertIn("player: A=", comparison.stdout)
+            finally:
+                normal_driver.close()
+                mutated_driver.close()
 
 
 if __name__ == "__main__":
