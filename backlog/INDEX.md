@@ -28,7 +28,6 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.4 | task | 5 | oracle | 2d | T1.3 | open | [#12](https://github.com/diegoami/angband-rs/issues/12) The harness |
 | T1.6 | task | 5 | parity | 2d | T1.3 | open | [#13](https://github.com/diegoami/angband-rs/issues/13) The Z-layer vectors from the oracle |
 | T1.22 | task | 6 | parity | 2d | T1.6, T1.10, T1.13 | open | [#15](https://github.com/diegoami/angband-rs/issues/15) The parity crate |
-| T1.23 | task | 6 | ci | 1d | T1.4, T1.5, T1.13, T1.31 | open | [#16](https://github.com/diegoami/angband-rs/issues/16) The CI workflow |
 | T1.25 | task | 6 | parity | 2d | T1.12, T1.13 | open | [#17](https://github.com/diegoami/angband-rs/issues/17) The test support: the unit-test framework and the test data |
 | T1.27 | task | 6 | process | 3d | T1.12, T1.13 | open | [#18](https://github.com/diegoami/angband-rs/issues/18) The signature generator |
 | T1.7 | task | 6 | parity | 1d | T1.3, T1.6, T1.30 | open | [#14](https://github.com/diegoami/angband-rs/issues/14) The data dump from the oracle |
@@ -42,9 +41,11 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.20 | task | 7 | game | 1d | T1.10, T1.13, T1.27 | open | [#26](https://github.com/diegoami/angband-rs/issues/26) Signature stubs: the game |
 | T1.21 | task | 7 | ui | 1d | T1.13, T1.27 | open | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
 | T1.29 | task | 7 | oracle | 1d | T1.2, T1.4, T1.8, T1.30 | open | [#154](https://github.com/diegoami/angband-rs/issues/154) Trace replay and mutation checks |
-| T1.26 | task | 8 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
+| T1.32 | task | 7 | oracle | 1d | T1.1, T1.6, T1.7, T1.31 | open | [#171](https://github.com/diegoami/angband-rs/issues/171) Build upstream tests without the C Borg |
+| T1.23 | task | 8 | ci | 1d | T1.4, T1.5, T1.13, T1.31, T1.32 | open | [#16](https://github.com/diegoami/angband-rs/issues/16) The CI workflow |
+| T1.26 | task | 9 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32 | open | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
 
-Open: 31 items, about 45 lane-days.
+Open: 32 items, about 46 lane-days.
 
 ## M2. The base and the buses
 
@@ -246,4 +247,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 402 lane-days.
+All open work: about 403 lane-days.

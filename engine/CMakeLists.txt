@@ -11,6 +11,7 @@ project(angband-oracle C)
 set(ENGINE "${CMAKE_CURRENT_SOURCE_DIR}")
 set(TREE "${CMAKE_BINARY_DIR}/tree")
 option(ORACLE_HARNESS "Build the deterministic -moracle frontend and hooks" ON)
+option(ORACLE_UPSTREAM_TESTS "Build and run upstream tests without the C Borg" OFF)
 
 # Remake the patched copy whenever an input changes. apply-patches.sh refuses
 # to overwrite an existing destination, so configuration starts clean.
@@ -76,3 +77,7 @@ add_custom_target(game_lib ALL
         "${CMAKE_BINARY_DIR}/game" "${TREE}/lib"
         Makefile .deps .gitignore
     VERBATIM)
+
+if(ORACLE_UPSTREAM_TESTS)
+    include("${ENGINE}/upstream-tests.cmake")
+endif()
