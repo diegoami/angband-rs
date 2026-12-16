@@ -1,0 +1,881 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Chooses a vault of a particular kind at random.
+/// \param depth the current depth, for vault boun checking
+/// \param typ vault type
+/// \return a pointer to the vault template
+/// Port of `src/gen-room.c:random_vault:76-90`.
+pub fn random_vault<'a>(
+    game_data: &'a crate::types::state::GameData,
+    rng: &'a mut crate::types::state::Rng,
+    depth: i32,
+    typ: Option<&'a std::ffi::CStr>,
+) -> Option<&'a mut crate::types::misc::Vault> {
+    todo!()
+}
+/// Mark a rectangle with a sqinfo flag
+/// \param c the current chunk
+/// \param y1 inclusive room boundaries
+/// \param x1 inclusive room boundaries
+/// \param y2 inclusive room boundaries
+/// \param x2 inclusive room boundaries
+/// \param flag the SQUARE_* flag we are marking with
+/// Port of `src/gen-room.c:generate_mark:168-176`.
+pub fn generate_mark(
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    y1: i32,
+    x1: i32,
+    y2: i32,
+    x2: i32,
+    flag: i32,
+) {
+    todo!()
+}
+/// Fill a rectangle with a feature.
+/// \param c the current chunk
+/// \param y1 inclusive room boundaries
+/// \param x1 inclusive room boundaries
+/// \param y2 inclusive room boundaries
+/// \param x2 inclusive room boundaries
+/// \param feat the terrain feature
+/// \param flag the SQUARE_* flag we are marking with
+/// Port of `src/gen-room.c:fill_rectangle:188-196`.
+pub fn fill_rectangle(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    y1: i32,
+    x1: i32,
+    y2: i32,
+    x2: i32,
+    feat: i32,
+    flag: i32,
+) {
+    todo!()
+}
+/// Fill the edges of a rectangle with a feature.
+/// \param c the current chunk
+/// \param y1 inclusive room boundaries
+/// \param x1 inclusive room boundaries
+/// \param y2 inclusive room boundaries
+/// \param x2 inclusive room boundaries
+/// \param feat the terrain feature
+/// \param flag the SQUARE_* flag we are marking with
+/// \param overwrite_perm whether to overwrite features already marked as
+/// permanent
+/// Port of `src/gen-room.c:draw_rectangle:210-239`.
+pub fn draw_rectangle(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    y1: i32,
+    x1: i32,
+    y2: i32,
+    x2: i32,
+    feat: i32,
+    flag: i32,
+    overwrite_perm: bool,
+) {
+    todo!()
+}
+/// Place a square of granite with a flag
+/// \param c the current chunk
+/// \param grid is the coordinates for the grid to be modified
+/// \param flag the SQUARE_* flag we are marking with
+/// Port of `src/gen-room.c:set_marked_granite:425-429`.
+pub fn set_marked_granite(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    grid: crate::types::misc::Loc,
+    flag: i32,
+) {
+    todo!()
+}
+/// Make a starburst room. -LM-
+///
+/// \param c the current chunk
+/// \param y1 boundaries which will contain the starburst
+/// \param x1 boundaries which will contain the starburst
+/// \param y2 boundaries which will contain the starburst
+/// \param x2 boundaries which will contain the starburst
+/// \param light lit or not
+/// \param feat the terrain feature to make the starburst of
+/// \param special_ok allow wacky cloverleaf rooms
+/// \return success
+///
+/// Starburst rooms are made in three steps:
+/// 1: Choose a room size-dependent number of arcs.  Large rooms need to
+/// look less granular and alter their shape more often, so they need
+/// more arcs.
+/// 2: For each of the arcs, calculate the portion of the full circle it
+/// includes, and its maximum effect range (how far in that direction
+/// we can change features in).  This depends on room size, shape, and
+/// the maximum effect range of the previous arc.
+/// 3: Use the table "get_angle_to_grid" to supply angles to each grid in
+/// the room.  If the distance to that grid is not greater than the
+/// maximum effect range that applies at that angle, change the feature
+/// if appropriate (this depends on feature type).
+///
+/// Usage notes:
+/// - This function uses a table that cannot handle distances larger than
+/// 20, so it calculates a distance conversion factor for larger rooms.
+/// - This function is not good at handling rooms much longer along one axis
+/// than the other, so it divides such rooms up, and calls itself to handle
+/// each section.
+/// - It is safe to call this function on areas that might contain vaults or
+/// pits, because "icky" and occupied grids are left untouched.
+///
+/// - Mixing these rooms (using normal floor) with rectangular ones on a
+/// regular basis produces a somewhat chaotic looking dungeon.  However,
+/// this code does works well for lakes, etc.
+/// Port of `src/gen-room.c:generate_starburst_room:569-893`.
+pub fn generate_starburst_room(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    y1: i32,
+    x1: i32,
+    y2: i32,
+    x2: i32,
+    light: bool,
+    feat: i32,
+    special_ok: bool,
+) -> bool {
+    todo!()
+}
+/// Hook for picking monsters appropriate to a nest/pit or region.
+/// \param race the race being tested for inclusion
+/// \return the race is acceptable
+/// Requires dun->pit_type to be set.
+/// Port of `src/gen-room.c:mon_pit_hook:901-954`.
+pub fn mon_pit_hook(
+    dun: &crate::types::state::Dun,
+    race: Option<&mut crate::mon::types::MonsterRace>,
+) -> bool {
+    todo!()
+}
+/// Pick a type of monster for pits (or other purposes), based on the level.
+///
+/// We scan through all pit profiles, and for each one generate a random depth
+/// using a normal distribution, with the mean given in pit.txt, and a
+/// standard deviation of 10. Then we pick the profile that gave us a depth that
+/// is closest to the player's actual depth.
+///
+/// Sets dun->pit_type, which is required for mon_pit_hook.
+/// \param depth is the pit profile depth to aim for in selection
+/// \param type is 1 for pits, 2 for nests, 0 for any profile
+/// Port of `src/gen-room.c:set_pit_type:968-994`.
+pub fn set_pit_type(
+    game_data: &mut crate::types::state::GameData,
+    dun: &mut crate::types::state::Dun,
+    rng: &mut crate::types::state::Rng,
+    depth: i32,
+    r#type: i32,
+) {
+    todo!()
+}
+/// Build a vault from its string representation.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param v pointer to the vault template
+/// \return success
+/// Port of `src/gen-room.c:build_vault:1370-1709`.
+pub fn build_vault(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    v: Option<&mut crate::types::misc::Vault>,
+) -> bool {
+    todo!()
+}
+/// Build a staircase to connect with a previous staircase on the level one up
+/// or (occasionally) one down
+/// Port of `src/gen-room.c:build_staircase:1887-1956`.
+pub fn build_staircase(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a circular room (interior radius 4-7).
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_circular:1965-2013`.
+pub fn build_circular(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Builds a normal rectangular room.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_simple:2023-2124`.
+pub fn build_simple(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Builds an overlapping rectangular room.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_overlap:2134-2201`.
+pub fn build_overlap(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Builds a cross-shaped room.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+///
+/// Room "a" runs north/south, and Room "b" runs east/east
+/// So a "central pillar" would run from x1a,y1b to x2a,y2b.
+///
+/// Note that currently, the "center" is always 3x3, but I think that the code
+/// below will work for 5x5 (and perhaps even for unsymetric values like 4x3 or
+/// 5x3 or 3x4 or 3x5).
+/// Port of `src/gen-room.c:build_crossed:2218-2377`.
+pub fn build_crossed(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a large room with an inner room.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+///
+/// Possible sub-types:
+/// 1 - An inner room
+/// 2 - An inner room with a small inner room
+/// 3 - An inner room with a pillar or pillars
+/// 4 - An inner room with a checkerboard
+/// 5 - An inner room with four compartments
+/// Port of `src/gen-room.c:build_large:2394-2621`.
+pub fn build_large(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk_list: &mut crate::types::state::ChunkList,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a monster nest
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+///
+/// A monster nest consists of a rectangular moat around a room containing
+/// monsters of a given type.
+///
+/// The monsters are chosen from a set of 64 randomly selected monster races,
+/// to allow the nest creation to fail instead of having "holes".
+///
+/// Note the use of the "get_mon_num_prep()" function to prepare the
+/// "monster allocation table" in such a way as to optimize the selection
+/// of "appropriate" non-unique monsters for the nest.
+///
+/// The available monster nests are specified in edit/pit.txt.
+///
+/// Note that get_mon_num() function can fail, in which case the nest will be
+/// empty, and will not affect the level rating.
+///
+/// Monster nests will never contain unique monsters.
+/// Port of `src/gen-room.c:build_nest:2648-2743`.
+pub fn build_nest(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a monster pit
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+///
+/// Monster pits are laid-out similarly to monster nests.
+///
+/// The available monster pits are specified in edit/pit.txt.
+///
+/// The inside room in a monster pit appears as shown below, where the
+/// actual monsters in each location depend on the type of the pit
+///
+/// #############
+/// #11000000011#
+/// #01234543210#
+/// #01236763210#
+/// #01234543210#
+/// #11000000011#
+/// #############
+///
+/// Note that the monsters in the pit are chosen by using get_mon_num() to
+/// request 16 "appropriate" monsters, sorting them by level, and using the
+/// "even" entries in this sorted list for the contents of the pit.
+///
+/// Note the use of get_mon_num_prep() to prepare the monster allocation
+/// table in such a way as to optimize the selection of appropriate non-unique
+/// monsters for the pit.
+///
+/// The get_mon_num() function can fail, in which case the pit will be empty,
+/// and will not effect the level rating.
+///
+/// Like monster nests, monster pits will never contain unique monsters.
+/// Port of `src/gen-room.c:build_pit:2780-2970`.
+pub fn build_pit(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a template room
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating template room rating to select
+/// \return success
+/// Port of `src/gen-room.c:build_template:2979-2983`.
+pub fn build_template(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    chunk_list: &mut crate::types::state::ChunkList,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build an interesting room.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_interesting:2995-2998`.
+pub fn build_interesting(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a lesser vault.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_lesser_vault:3008-3011`.
+pub fn build_lesser_vault(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a lesser new-style vault.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_lesser_new_vault:3021-3024`.
+pub fn build_lesser_new_vault(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a medium vault.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_medium_vault:3034-3037`.
+pub fn build_medium_vault(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a medium new-style vault.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_medium_new_vault:3047-3050`.
+pub fn build_medium_new_vault(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a greater vault.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_greater_vault:3119-3122`.
+pub fn build_greater_vault(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Build a greater new-style vault.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_greater_new_vault:3132-3135`.
+pub fn build_greater_new_vault(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Moria room (from Oangband).  Uses the "starburst room" code.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+/// Port of `src/gen-room.c:build_moria:3145-3217`.
+pub fn build_moria(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Rooms of chambers
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+///
+/// Build a room, varying in size between 22x22 and 44x66, consisting of
+/// many smaller, irregularly placed, chambers all connected by doors or
+/// short tunnels. -LM-
+///
+/// Plop down an area-dependent number of magma-filled chambers, and remove
+/// blind doors and tiny rooms.
+///
+/// Hollow out a chamber near the center, connect it to new chambers, and
+/// hollow them out in turn.  Continue in this fashion until there are no
+/// remaining chambers within two squares of any cleared chamber.
+///
+/// Clean up doors.  Neaten up the wall types.  Turn floor grids into rooms,
+/// illuminate if requested.
+///
+/// Fill the room with up to 35 (sometimes up to 50) monsters of a creature
+/// race or type that offers a challenge at the character's depth.  This is
+/// similar to monster pits, except that we choose among a wider range of
+/// monsters.
+/// Port of `src/gen-room.c:build_room_of_chambers:3246-3525`.
+pub fn build_room_of_chambers(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// A single starburst-shaped room of extreme size, usually dotted or
+/// even divided with irregularly-shaped fields of rubble. No special
+/// monsters.  Appears deeper than level 40.
+/// \param c the chunk the room is being built in
+/// \param centre the room centre; out of chunk centre invokes find_space()
+/// \param rating is not used for this room type
+/// \return success
+///
+/// These are the largest, most difficult to position, and thus highest-
+/// priority rooms in the dungeon.  They should be rare, so as not to
+/// interfere with greater vaults.
+/// Port of `src/gen-room.c:build_huge:3540-3613`.
+pub fn build_huge(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    dun: &mut crate::types::state::Dun,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    centre: crate::types::misc::Loc,
+    rating: i32,
+) -> bool {
+    todo!()
+}
+/// Attempt to build a room of the given type at the given block
+///
+/// \param c the chunk the room is being built in
+/// \param by0 block co-ordinates of the top left block
+/// \param bx0 block co-ordinates of the top left block
+/// \param profile the profile of the rooom we're trying to build
+/// \param finds_own_space whether we are allowing the room to place itself
+/// \return success
+///
+/// Note that this code assumes that profile height and width are the maximum
+/// possible grid sizes, and then allocates a number of blocks that will always
+/// contain them.
+///
+/// Note that we restrict the number of pits/nests to reduce
+/// the chance of overflowing the monster list during level creation.
+/// Port of `src/gen-room.c:room_build:3632-3701`.
+pub fn room_build(
+    game_data: &crate::types::state::GameData,
+    dun: &mut crate::types::state::Dun,
+    event_bus: &mut crate::types::state::EventBus,
+    c: Option<
+        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    >,
+    by0: i32,
+    bx0: i32,
+    profile: crate::types::misc::RoomProfile,
+    finds_own_space: bool,
+) -> bool {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS
