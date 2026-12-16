@@ -1,0 +1,581 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Clear all the terminals.
+/// Port of `src/ui-term.c:Term_clear_all:444-463`.
+pub fn term_clear_all(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Make requested changes on all terminals.
+/// Port of `src/ui-term.c:Term_fresh_all:468-487`.
+pub fn term_fresh_all(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Redraw all the terminals.
+///
+/// Checks term_global_clear to avoid extra clearing operations for the front
+/// ends where it is true.
+/// Port of `src/ui-term.c:Term_redraw_all:495-520`.
+pub fn term_redraw_all(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Execute the "Term->xtra_hook" hook, if available (see above).
+/// Port of `src/ui-term.c:Term_xtra:531-538`.
+pub fn term_xtra(
+    terminals: &mut crate::types::state::Terminals,
+    n: i32,
+    v: i32,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Mentally draw an attr/char at a given location
+///
+/// Assumes given location and values are valid.
+/// Port of `src/ui-term.c:Term_queue_char:609-684`.
+pub fn term_queue_char(
+    game_state: &crate::types::state::GameState,
+    t: Option<&mut crate::ui::types::Term>,
+    x: i32,
+    y: i32,
+    a: i32,
+    c: crate::types::misc::Wchar,
+    ta: i32,
+    tc: crate::types::misc::Wchar,
+) {
+    todo!()
+}
+/// Queue a large-sized tile.
+/// \param t Is the terminal to modify.
+/// \param x Is the column for the upper left corner of the tile.
+/// \param y Is the row for the upper left corner of the tile.
+/// \param clipy Is the lower bound for rows that should not be modified when
+/// writing the large-sized tile.
+/// \param a Is the foreground attribute.
+/// \param c Is the foreground character.
+/// \param a1 Is the background attribute.
+/// \param c1 Is the background character.
+/// Port of `src/ui-term.c:Term_big_queue_char:698-741`.
+pub fn term_big_queue_char(
+    game_state: &crate::types::state::GameState,
+    t: Option<&mut crate::ui::types::Term>,
+    x: i32,
+    y: i32,
+    clipy: i32,
+    a: i32,
+    c: crate::types::misc::Wchar,
+    a1: i32,
+    c1: crate::types::misc::Wchar,
+) {
+    todo!()
+}
+/// Mentally draw some attr/chars at a given location
+///
+/// Assumes that (x,y) is a valid location, that the first "n" characters
+/// of the string "s" are all valid (non-zero), and that (x+n-1,y) is also
+/// a valid location, so the first "n" characters of "s" can all be added
+/// starting at (x,y) without causing any illegal operations.
+/// Port of `src/ui-term.c:Term_queue_chars:751-794`.
+pub fn term_queue_chars(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    n: i32,
+    a: i32,
+    s: Option<&crate::types::misc::Wchar>,
+) {
+    todo!()
+}
+/// Mark a spot as needing refresh (see "Term_fresh")
+/// Port of `src/ui-term.c:Term_mark:1627-1652`.
+pub fn term_mark(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Actually perform all requested changes to the window
+///
+/// If absolutely nothing has changed, not even temporarily, or if the
+/// current "Term" is not mapped, then this function will return 1 and
+/// do absolutely nothing.
+///
+/// Note that when "soft_cursor" is true, we erase the cursor (if needed)
+/// whenever anything has changed, and redraw it (if needed) after all of
+/// the screen updates are complete.  This will induce a small amount of
+/// "cursor flicker" but only when the screen has been updated.  If the
+/// screen is updated and then restored, you may still get this flicker.
+///
+/// When "soft_cursor" is not true, we make the cursor invisible before
+/// doing anything else if it is supposed to be invisible by the time we
+/// are done, and we make it visible after moving it to its final location
+/// after all of the screen updates are complete.
+///
+/// Note that "Term_xtra(TERM_XTRA_CLEAR,0)" must erase the entire screen,
+/// including the cursor, if needed, and may place the cursor anywhere.
+///
+/// Note that "Term_xtra(TERM_XTRA_FROSH,y)" will be always be called
+/// after any row "y" has been "flushed", unless the "Term->never_frosh"
+/// flag is set, and "Term_xtra(TERM_XTRA_FRESH,0)" will be called after
+/// all of the rows have been "flushed".
+///
+/// Note the use of three different functions to handle the actual flush,
+/// based on the settings of the "Term->always_pict" and "Term->higher_pict"
+/// flags (see below).
+///
+/// The three helper functions (above) work by collecting similar adjacent
+/// grids into stripes, and then sending each stripe to "Term->pict_hook",
+/// "Term->text_hook", or "Term->wipe_hook", based on the settings of the
+/// "Term->always_pict" and "Term->higher_pict" flags, which select which
+/// of the helper functions to call to flush each row.
+///
+/// The helper functions currently "skip" any grids which already contain
+/// the desired contents.  This may or may not be the best method, especially
+/// when the desired content fits nicely into the current stripe.  For example,
+/// it might be better to go ahead and queue them while allowed, but keep a
+/// count of the "trailing skipables", then, when time to flush, or when a
+/// "non skippable" is found, force a flush if there are too many skippables.
+///
+/// Perhaps an "initialization" stage, where the "text" (and "attr")
+/// buffers are "filled" with information, converting "blanks" into
+/// a convenient representation, and marking "skips" with "zero chars",
+/// and then some "processing" is done to determine which chars to skip.
+///
+/// Currently, the helper functions are optimal for systems which prefer
+/// to "print a char + move a char + print a char" to "print three chars",
+/// and for applications that do a lot of "detailed" color printing.
+///
+/// In the two "queue" functions, total "non-changes" are "pre-skipped".
+/// The helper functions must also handle situations in which the contents
+/// of a grid are changed, but then changed back to the original value,
+/// and situations in which two grids in the same row are changed, but
+/// the grids between them are unchanged.
+///
+/// If the "Term->always_pict" flag is set, then "Term_fresh_row_pict()"
+/// will be used instead of "Term_fresh_row_text()".  This allows all the
+/// modified grids to be collected into stripes of attr/char pairs, which
+/// are then sent to the "Term->pict_hook" hook, which can draw these pairs
+/// in whatever way it would like.
+///
+/// If the "Term->higher_pict" flag is set, then "Term_fresh_row_both()"
+/// will be used instead of "Term_fresh_row_text()".  This allows all the
+/// "special" attr/char pairs (in which both the attr and char have the
+/// high-bit set) to be sent (one pair at a time) to the "Term->pict_hook"
+/// hook, which can draw these pairs in whatever way it would like.
+///
+/// Normally, the "Term_wipe()" function is used only to display "blanks" that
+/// were induced by "Term_clear()" or "Term_erase()". Actually, the
+/// "Term_wipe()" function is used to display all "black" text, such as the
+/// default "spaces" created by "Term_clear()" and "Term_erase()".
+///
+/// Note that the "Term->always_text" flag will disable the use of the
+/// "Term_wipe()" function hook entirely, and force all text, even text
+/// drawn in the color "black", to be explicitly drawn.  This is useful
+/// for machines which implement "Term_wipe()" by just drawing spaces.
+///
+/// Note that the "Term->always_pict" flag will disable the use of the
+/// "Term_wipe()" function entirely, and force everything, even text
+/// drawn in the attr "black", to be explicitly drawn.
+///
+/// This function does nothing unless the "Term" is "mapped", which allows
+/// certain systems to optimize the handling of "closed" windows.
+///
+/// On systems with a "soft" cursor, we must explicitly erase the cursor
+/// before flushing the output, if needed, to prevent a "jumpy" refresh.
+/// The actual method for this is horrible, but there is very little that
+/// we can do to simplify it efficiently.  XXX XXX XXX
+///
+/// On systems with a "hard" cursor, we will "hide" the cursor before
+/// flushing the output, if needed, to avoid a "flickery" refresh.  It
+/// would be nice to *always* hide the cursor during the refresh, but
+/// this might be expensive (and/or ugly) on some machines.
+///
+/// The "Term->icky_corner" flag is used to avoid calling "Term_wipe()"
+/// or "Term_pict()" or "Term_text()" on the bottom right corner of the
+/// window, which might induce "scrolling" or other nasty stuff on old
+/// dumb terminals.  This flag is handled very efficiently.  We assume
+/// that the "Term_curs()" call will prevent placing the cursor in the
+/// corner, if needed, though I doubt such placement is ever a problem.
+/// Currently, the use of "Term->icky_corner" and "Term->soft_cursor"
+/// together may result in undefined behavior.
+/// Port of `src/ui-term.c:Term_fresh:1770-2046`.
+pub fn term_fresh(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Set the cursor visibility
+/// Port of `src/ui-term.c:Term_set_cursor:2059-2069`.
+pub fn term_set_cursor(
+    terminals: &mut crate::types::state::Terminals,
+    v: bool,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Place the cursor at a given location
+///
+/// Note -- "illegal" requests do not move the cursor.
+/// Port of `src/ui-term.c:Term_gotoxy:2077-2095`.
+pub fn term_gotoxy(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// At a given location, place an attr/char
+/// Do not change the cursor position
+/// No visual changes until "Term_fresh()".
+/// Port of `src/ui-term.c:Term_draw:2103-2120`.
+pub fn term_draw(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    a: i32,
+    c: crate::types::misc::Wchar,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Using the given attr, add the given char at the cursor.
+///
+/// We return "-2" if the character is "illegal". XXX XXX
+///
+/// We return "-1" if the cursor is currently unusable.
+///
+/// We queue the given attr/char for display at the current
+/// cursor location, and advance the cursor to the right,
+/// marking it as unusable and returning "1" if it leaves
+/// the screen, and otherwise returning "0".
+///
+/// So when this function, or the following one, return a
+/// positive value, future calls to either function will
+/// return negative ones.
+/// Port of `src/ui-term.c:Term_addch:2139-2163`.
+pub fn term_addch(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    a: i32,
+    c: crate::types::misc::Wchar,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// At the current location, using an attr, add a string
+///
+/// We also take a length "n", using negative values to imply
+/// the largest possible value, and then we use the minimum of
+/// this length and the "actual" length of the string as the
+/// actual number of characters to attempt to display, never
+/// displaying more characters than will actually fit, since
+/// we do NOT attempt to "wrap" the cursor at the screen edge.
+///
+/// We return "-1" if the cursor is currently unusable.
+/// We return "N" if we were "only" able to write "N" chars,
+/// even if all of the given characters fit on the screen,
+/// and mark the cursor as unusable for future attempts.
+///
+/// So when this function, or the preceding one, return a
+/// positive value, future calls to either function will
+/// return negative ones.
+/// Port of `src/ui-term.c:Term_addstr:2185-2230`.
+pub fn term_addstr(
+    terminals: &mut crate::types::state::Terminals,
+    n: i32,
+    a: i32,
+    buf: Option<&std::ffi::CStr>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Move to a location and, using an attr, add a char
+/// Port of `src/ui-term.c:Term_putch:2236-2248`.
+pub fn term_putch(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    a: i32,
+    c: crate::types::misc::Wchar,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Move to a location and, using an attr, add a big tile
+/// Port of `src/ui-term.c:Term_big_putch:2254-2292`.
+pub fn term_big_putch(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    a: i32,
+    c: crate::types::misc::Wchar,
+) {
+    todo!()
+}
+/// Move to a location and, using an attr, add a string
+/// Port of `src/ui-term.c:Term_putstr:2298-2313`.
+pub fn term_putstr(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    n: i32,
+    a: i32,
+    s: Option<&std::ffi::CStr>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Place cursor at (x,y), and clear the next "n" chars
+/// Port of `src/ui-term.c:Term_erase:2320-2384`.
+pub fn term_erase(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    n: i32,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Clear the terminal's contents, and move to the top left corner
+/// Port of `src/ui-term.c:Term_clear:2390-2430`.
+pub fn term_clear(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Redraw (and refresh) the whole window.
+/// Port of `src/ui-term.c:Term_redraw:2439-2447`.
+pub fn term_redraw(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Redraw part of a window.
+/// Port of `src/ui-term.c:Term_redraw_section:2453-2492`.
+pub fn term_redraw_section(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Extract the cursor visibility
+/// Port of `src/ui-term.c:Term_get_cursor:2507-2514`.
+pub fn term_get_cursor(
+    terminals: &mut crate::types::state::Terminals,
+    v: Option<&mut bool>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Extract the current window size
+/// Port of `src/ui-term.c:Term_get_size:2520-2525`.
+pub fn term_get_size(
+    terminals: &mut crate::types::state::Terminals,
+    w: Option<&mut i32>,
+    h: Option<&mut i32>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Extract the current cursor location
+/// Port of `src/ui-term.c:Term_locate:2531-2542`.
+pub fn term_locate(
+    terminals: &mut crate::types::state::Terminals,
+    x: Option<&mut i32>,
+    y: Option<&mut i32>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// At a given location, determine the "current" attr and char
+/// Note that this refers to what will be on the window after the
+/// next call to "Term_fresh()".  It may or may not already be there.
+/// Port of `src/ui-term.c:Term_what:2550-2565`.
+pub fn term_what(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    a: Option<&mut i32>,
+    c: Option<&mut crate::types::misc::Wchar>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Flush and forget the input
+/// Port of `src/ui-term.c:Term_flush:2578-2591`.
+pub fn term_flush(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Add a keypress to the "queue"
+/// Port of `src/ui-term.c:Term_keypress:2611-2653`.
+pub fn term_keypress(
+    terminals: &mut crate::types::state::Terminals,
+    k: crate::ui::types::Keycode,
+    mods: u8,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Add a mouse event to the "queue"
+/// Port of `src/ui-term.c:Term_mousepress:2658-2687`.
+pub fn term_mousepress(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    button: i8,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Add a keypress to the FRONT of the "queue"
+/// Port of `src/ui-term.c:Term_key_push:2693-2700`.
+pub fn term_key_push(
+    terminals: &mut crate::types::state::Terminals,
+    k: crate::ui::types::Keycode,
+    mods: u8,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Port of `src/ui-term.c:Term_event_push:2702-2719`.
+pub fn term_event_push(
+    terminals: &mut crate::types::state::Terminals,
+    ke: Option<&crate::ui::types::UiEvent>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Check for a pending event on the active terminal's input queue.
+///
+/// Store the event, if any, in "ch", and return "0".
+/// Otherwise store "zero" in "ch", and return "1".
+///
+/// If terms_disconnecting is nonzero, the returned value is "0".  This
+/// function will never wait in that case or request more input events
+/// from the underlying terminal driver.  When disconnecting, ch->type will be
+/// set to EVT_DISCONNECT if there is no pending input in the terminal's queue.
+///
+/// If "wait" is true, terms_disconnecting is zero, and the terminal has no
+/// queued input events, more input events will be requested from the
+/// underlying terminal driver and this function will wait until there is
+/// something in the terminal's input queue.
+///
+/// Remove the input event if "take" is true.
+/// Port of `src/ui-term.c:Term_inkey:2740-2787`.
+pub fn term_inkey(
+    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    ch: Option<&mut crate::ui::types::UiEvent>,
+    wait: bool,
+    take: bool,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Save the "requested" screen into the "memorized" screen
+///
+/// Every "Term_save()" should match exactly one "Term_load()" or
+/// "Term_load_all()"
+/// Port of `src/ui-term.c:Term_save:2802-2827`.
+pub fn term_save(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Restore the "requested" contents (see above).
+///
+/// Every "Term_save()" should match exactly one "Term_load()" or
+/// "Term_load_all()"
+/// Port of `src/ui-term.c:Term_load:2836-2879`.
+pub fn term_load(
+    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Restore the "requested" contents (see above).  Differs from Term_load() in
+/// that all the previous saves are replayed from earliest to latest with a
+/// redraw for each.  That is useful for accurately restoring the display if
+/// the saves include partially overwritten big tiles.
+///
+/// Every "Term_save()" should match exactly one "Term_load()" or
+/// "Term_load_all()"
+/// Port of `src/ui-term.c:Term_load_all:2891-2940`.
+pub fn term_load_all(
+    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// React to a new physical window size.
+/// Port of `src/ui-term.c:Term_resize:2946-3113`.
+pub fn term_resize(
+    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    w: i32,
+    h: i32,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Activate a new Term (and deactivate the current Term)
+///
+/// This function is extremely important, and also somewhat bizarre.
+/// It is the only function that should "modify" the value of "Term".
+///
+/// To "create" a valid "term", one should do "term_init(t)", then
+/// set the various flags and hooks, and then do "Term_activate(t)".
+/// Port of `src/ui-term.c:Term_activate:3126-3154`.
+pub fn term_activate(
+    terminals: &mut crate::types::state::Terminals,
+    t: Option<&mut crate::ui::types::Term>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Nuke a term
+/// Port of `src/ui-term.c:term_nuke:3161-3215`.
+pub fn term_nuke(
+    game_state: &mut crate::types::state::GameState,
+    t: Option<&mut crate::ui::types::Term>,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Initialize a term, using a window of the given size.
+/// Also prepare the "input queue" for "k" keypresses
+/// By default, the cursor starts out "invisible"
+/// By default, we "erase" using "black spaces"
+/// Port of `src/ui-term.c:term_init:3224-3283`.
+pub fn term_init(
+    game_state: &crate::types::state::GameState,
+    t: Option<&mut crate::ui::types::Term>,
+    w: i32,
+    h: i32,
+    k: i32,
+) -> crate::types::misc::Errr {
+    todo!()
+}
+/// Emit a 'graphical' symbol and a padding character if appropriate
+/// Port of `src/ui-term.c:big_pad:3288-3296`.
+pub fn big_pad(
+    game_state: &crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
+    col: i32,
+    row: i32,
+    a: u8,
+    c: crate::types::misc::Wchar,
+) -> i32 {
+    todo!()
+}
+/// For the given terminal, return the first row where tiles may be rendered.
+/// \param t Is the terminal to be queried.
+/// Port of `src/ui-term.c:Term_get_first_tile_row:3302-3347`.
+pub fn term_get_first_tile_row(
+    terminals: &mut crate::types::state::Terminals,
+    t: Option<&mut crate::ui::types::Term>,
+) -> i32 {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS
