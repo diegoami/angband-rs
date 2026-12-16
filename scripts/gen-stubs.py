@@ -1370,6 +1370,7 @@ def task_module_paths(paths):
 
 def build_inventory(task=None):
     items = backlog_items()
+    _, not_ported_functions = import_backlog().not_ported()
     owned = {path for item in items.values() for path in item["owns"]}
     source_texts = {}
     all_definitions = []
@@ -1398,7 +1399,9 @@ def build_inventory(task=None):
     internal_keys = set()
     candidates = [
         function for function in all_definitions
-        if function.path in internal_files and function.name not in declaration_names
+        if function.path in internal_files
+        and function.name not in declaration_names
+        and function.name not in not_ported_functions.get(function.path, {})
     ]
     candidate_names = {function.name for function in candidates}
     references = defaultdict(set)
@@ -1445,6 +1448,9 @@ def build_inventory(task=None):
                 function = dataclasses.replace(
                     declaration, declaration_path=header,
                 )
+            if function.name in not_ported_functions.get(function.path, {}):
+                excluded.add(pair)
+                continue
             selected[function.key] = function
             declaration_pairs[pair] = function.key
     for key in internal_keys:

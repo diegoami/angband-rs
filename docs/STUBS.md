@@ -27,9 +27,9 @@ The inventory is not every C definition:
    ambiguous definition, unknown parser destination, or unrouted output is a hard
    error.
 
-At the current pin the audit has **1,940 declaration sites**, of which **18 are
-explicitly excluded**, leaving **1,922 declared stubs**. The internal rule adds
-**733** definitions, for **2,655 unique stubs**: **2,640 source-backed** and **15
+At the current pin the audit has **1,940 declaration sites**, of which **20 are
+explicitly excluded**, leaving **1,920 declared stubs**. The internal rule adds
+**733** definitions, for **2,653 unique stubs**: **2,638 source-backed** and **15
 declaration-only**. `scripts/count-stubs.py` recomputes this inventory; it does
 not hardcode those totals. It compares exact `(module, file:function:lines)`
 citation sets and rejects missing, invented, duplicate, malformed, and unlinked
@@ -45,7 +45,9 @@ statistics, and spoiler initializers remain. C-only top-level routines named
 `z-virt.h` retains only `string_append`. `mem_alloc`, `mem_zalloc`, `mem_free`,
 `mem_realloc`, `string_make`, and `string_free` are replaced by Rust ownership,
 as `not-ported.txt` already declares. Their allocation/fatal-exit policy is not
-propagated into unrelated signatures.
+propagated into unrelated signatures. Function-level exclusions are applied
+generically: `z-file.c:safe_setuid_grab` and `safe_setuid_drop` are out of scope
+with the setuid installation mode, so their declarations are not stubbed.
 
 The 15 declarations without a C definition at the pin are `cave_forget_flow`,
 `cave_update_flow`, `get_attack_colors`, `init_curse_knowledge`, `item_test`,
