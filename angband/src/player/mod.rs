@@ -7,3 +7,5 @@
 //! children are `types`, `path`, `birth`, `calcs`, `timed`, `attack`, `spell`,
 //! `util`, `history`, `quest`, `properties`, `race` and `class`; T1.12/T1.18
 //! own their types and signature reviews respectively.
+
+pub mod types;

@@ -292,6 +292,34 @@ RECORDS = {
         "mon_group_list_entry": ("../mon/types.rs", "MonGroupListEntry"),
         "monster_group": ("../mon/types.rs", "MonsterGroup"),
     },
+    "player.h": {
+        "quest": ("../player/types.rs", "Quest"),
+        "equip_slot": ("../player/types.rs", "EquipSlot"),
+        "player_body": ("../player/types.rs", "PlayerBody"),
+        "player_race": ("../player/types.rs", "PlayerRace"),
+        "player_blow": ("../player/types.rs", "PlayerBlow"),
+        "player_shape": ("../player/types.rs", "PlayerShape"),
+        "start_item": ("../player/types.rs", "StartItem"),
+        "magic_realm": ("../player/types.rs", "MagicRealm"),
+        "class_spell": ("../player/types.rs", "ClassSpell"),
+        "class_book": ("../player/types.rs", "ClassBook"),
+        "class_magic": ("../player/types.rs", "ClassMagic"),
+        "player_class": ("../player/types.rs", "PlayerClass"),
+        "player_ability": ("../player/types.rs", "PlayerAbility"),
+        "history_entry": ("../player/types.rs", "HistoryEntry"),
+        "history_chart": ("../player/types.rs", "HistoryChart"),
+        "player_history": ("../player/types.rs", "PlayerHistory"),
+        "player_state": ("../player/types.rs", "PlayerState"),
+        "player_upkeep": ("../player/types.rs", "PlayerUpkeep"),
+        "player": ("../player/types.rs", "Player"),
+    },
+    "player-history.h": {"history_info": ("../player/types.rs", "HistoryInfo")},
+    "player-timed.h": {
+        "timed_grade": ("../player/types.rs", "TimedGrade"),
+        "timed_failure": ("../player/types.rs", "TimedFailure"),
+        "timed_effect_data": ("../player/types.rs", "TimedEffectData"),
+        "timed_effect_parse_state": ("../player/types.rs", "TimedEffectParseState"),
+    },
 }
 
 PRIMITIVES = {
@@ -407,6 +435,11 @@ def expected_type(record, field, base, pointers, array):
         ("MonsterLore", "blows"): "Vec<MonsterBlow>",
         ("MonsterRace", "blow"): "Vec<MonsterBlow>",
         ("Object", "curses"): "Vec<CurseData>",
+        ("ClassBook", "spells"): "Vec<ClassSpell>",
+        ("ClassMagic", "books"): "Vec<ClassBook>",
+        ("PlayerHistory", "entries"): "Vec<HistoryInfo>",
+        ("PlayerUpkeep", "quiver"): "Vec<Option<ObjectId>>",
+        ("PlayerUpkeep", "inven"): "Vec<Option<ObjectId>>",
     }
     if (record, field) in overrides:
         return overrides[(record, field)]
