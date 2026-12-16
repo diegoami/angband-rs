@@ -1,4 +1,4 @@
 case_file=defaults-smoke-priest-3.case
 case_sha256=fad5d64cd301657d1d07408898cc436affba37b7d7f025c15fb439a45c937f92
-binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+binary_sha256=764ad5672bcf3e73fbdd5d92c97ef6d282b489e05136ee1811b8ad4cb1885b45
 extra_args=''
