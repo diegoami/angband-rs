@@ -35,7 +35,11 @@
 //!
 //! The modules are laid out by milestone (M1) and filled from M2 on; until
 //! then this crate holds the pin it is held to.
-
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 #![forbid(unsafe_code)]
 // Port-time only: generated signatures intentionally have no users or bodies.
 // Remove these allows when the last stub is filled.
@@ -52,6 +56,7 @@ pub mod mon;
 pub mod obj;
 pub mod player;
 pub mod rules;
+pub mod sound;
 pub mod types;
 pub mod ui;
 
