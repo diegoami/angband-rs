@@ -50,7 +50,7 @@ pub fn pile_last_item<'a>(
     paths: &'a crate::types::state::Paths,
     game_state: &'a mut crate::types::state::GameState,
     log: &'a mut dyn crate::types::state::Log,
-    pile: Option<&'a crate::obj::types::Object>,
+    pile: Option<&'a mut crate::obj::types::Object>,
 ) -> Option<&'a mut crate::obj::types::Object> {
     todo!()
 }

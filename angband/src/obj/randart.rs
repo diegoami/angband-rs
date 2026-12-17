@@ -34,7 +34,7 @@ pub fn artifact_gen_name<'a>(
     rng: &'a mut crate::types::state::Rng,
     game_state: &'a mut crate::types::state::GameState,
     a: Option<&'a mut crate::obj::types::Artifact>,
-    words: Option<&'a Option<&'a Option<&'a std::ffi::CStr>>>,
+    words: Option<&'a mut Option<&'a mut Option<&'a std::ffi::CStr>>>,
 ) -> Option<&'a mut std::ffi::CStr> {
     todo!()
 }

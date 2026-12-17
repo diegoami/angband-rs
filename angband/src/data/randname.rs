@@ -21,7 +21,7 @@ pub fn randname_make(
     max: usize,
     word_buf: &mut [u8],
     buflen: usize,
-    sections: &[&[Option<&std::ffi::CStr>]],
+    sections: &mut [&mut [Option<&std::ffi::CStr>]],
 ) -> usize {
     todo!()
 }

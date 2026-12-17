@@ -12,14 +12,14 @@
 pub fn quark_add(
     game_state: &mut crate::types::state::GameState,
     str: Option<&std::ffi::CStr>,
-) -> crate::types::state::OpaqueQuarkT {
+) -> crate::obj::types::Quark {
     todo!()
 }
 /// Return the string corresponding to the quark
 /// Port of `src/z-quark.c:quark_str:51-54`.
 pub fn quark_str(
     game_state: &crate::types::state::GameState,
-    q: crate::types::state::OpaqueQuarkT,
+    q: crate::obj::types::Quark,
 ) -> Option<&std::ffi::CStr> {
     todo!()
 }

@@ -55,7 +55,7 @@ pub fn rune_desc<'a>(
 pub fn rune_note(
     game_state: &crate::types::state::GameState,
     i: usize,
-) -> crate::types::state::OpaqueQuarkT {
+) -> crate::obj::types::Quark {
     todo!()
 }
 /// Set an autoinscription on a rune
