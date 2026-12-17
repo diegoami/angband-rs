@@ -1,5 +1,6 @@
 """Synthetic contract tests for harness/diff (T1.4)."""
 import json
+import os
 import lzma
 from pathlib import Path
 import subprocess
@@ -251,6 +252,64 @@ class DiffTest(unittest.TestCase):
         result = self.run_diff()
         self.assertEqual(result.returncode, 1)
         self.assertIn("summary options", result.stdout)
+
+    def test_c_flags_are_identity_and_a_legacy_build_id_means_empty(self):
+        legacy = dict(BUILD_ID)
+        modern = dict(BUILD_ID, c_flags="")
+        cases = [
+            # (left, right, passes)
+            (legacy, modern, True),  # absent is empty
+            (modern, legacy, True),
+            (modern, dict(modern), True),
+            (legacy, dict(modern, c_flags="-DOTHER"), False),
+            (dict(modern, c_flags="-O0"), dict(modern, c_flags="-O2"), False),
+            (dict(modern, c_flags="-DANGBAND_TRACE"), modern, False),
+        ]
+        for left, right, passes in cases:
+            with self.subTest(left=left.get("c_flags"), right=right.get("c_flags")):
+                for root, fields in ((self.left, left), (self.right, right)):
+                    shutil.rmtree(root)
+                    root.mkdir()
+                    make_case(root)
+                    add_provenance(root)
+                    write_fields(root / "case/BUILD_ID", fields)
+                result = self.run_diff()
+                self.assertEqual(result.returncode, 0 if passes else 1, result.stdout)
+                self.assertEqual("identity field c_flags" in result.stdout, not passes, result.stdout)
+
+    def test_build_sh_records_the_effective_c_flags(self):
+        """Two real builds that differ only in CFLAGS differ in BUILD_ID; the rest is identical."""
+        root = Path(__file__).resolve().parents[2]
+        ids = {}
+        for label, flags in (("none", ""), ("flag", "-DT233_FLAG_PROBE=1")):
+            name = f"t233-{label}-{os.getpid()}"
+            build = root / "build" / name
+            environment = dict(os.environ, BUILD_NAME=name, CFLAGS=flags)
+            try:
+                result = subprocess.run(
+                    [str(root / "harness/build.sh")], cwd=root, env=environment,
+                    capture_output=True, text=True, timeout=600,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                text = (build / "BUILD_ID").read_text()
+                ids[label] = dict(line.split("=", 1) for line in text.splitlines())
+                self.assertEqual(
+                    ids[label]["c_flags"], flags,
+                    f"BUILD_ID {text!r}",
+                )
+                # config.txt (the cache key) and BUILD_ID agree
+                self.assertIn(f"c_flags={flags}\n", (build / "config.txt").read_text())
+            finally:
+                shutil.rmtree(build, ignore_errors=True)
+                for suffix in (".cmake.log", ".make.log", ".config.expected"):
+                    (root / "build" / (name + suffix)).unlink(missing_ok=True)
+        self.assertEqual(ids["none"]["c_flags"], "")
+        differing = {
+            key for key in ids["none"]
+            if ids["none"][key] != ids["flag"].get(key)
+        }
+        self.assertIn("c_flags", differing)
+        self.assertLessEqual(differing, {"build_name", "binary", "binary_sha256", "c_flags"})
 
     def test_provenance_cannot_hide_missing_identity_or_malformed_input(self):
         make_case(self.left)
