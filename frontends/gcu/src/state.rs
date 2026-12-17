@@ -102,10 +102,6 @@ pub struct OpaqueParserState;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaquePfdistances;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaquePriorityQueue;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueQueue;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueRandnameType;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueRuneVariety;
