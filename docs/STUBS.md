@@ -256,7 +256,7 @@ A C typedef `foo_t` resolves to the frame's `Foo` when the frame defines one:
 `quark_t` is `obj::types::Quark` and `melee_effect_handler_context_t` is
 `mon::types::MeleeEffectHandlerContext`. Before, only the snake-cased Rust
 name matched, so both received empty `Opaque…T` markers. Any other `foo_t`
-without a frame type keeps its marker (`dice_t`, `expression_t`, ...).
+without a frame type keeps its marker (`ang_dir`, `textblock`, ... until their port defines the type).
 
 ## Macros that look like functions
 
