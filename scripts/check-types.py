@@ -438,6 +438,12 @@ def expected_type(record, field, base, pointers, array):
         ("ClassBook", "spells"): "Vec<ClassSpell>",
         ("ClassMagic", "books"): "Vec<ClassBook>",
         ("PlayerHistory", "entries"): "Vec<HistoryInfo>",
+        # T2.24: one owned upkeep and one owned rune-knowledge object per player,
+        # and an object reference that may point into any container
+        ("Player", "upkeep"): "Box<PlayerUpkeep>",
+        ("Player", "obj_k"): "Option<Box<Object>>",
+        ("PlayerUpkeep", "object"): "Option<ObjectRef>",
+        ("EventMissile", "obj"): "Option<ObjectRef>",
         ("PlayerUpkeep", "quiver"): "Vec<Option<ObjectId>>",
         ("PlayerUpkeep", "inven"): "Vec<Option<ObjectId>>",
     }
