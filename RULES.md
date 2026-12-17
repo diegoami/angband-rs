@@ -167,7 +167,9 @@ gate at each milestone.
 22. **One writer per path.** A task edits only the paths its backlog entry
    owns (`owns:`), its own backlog file, its own handover note, and the shared
    registries anyone may append to (`docs/PROVENANCE.md`, `docs/DEFECTS.md`,
-   `docs/DIVERGENCES.md`, `backlog/not-ported.txt`) or regenerate
+   `docs/DIVERGENCES.md`, `backlog/not-ported.txt`, and `angband/Cargo.toml` for
+   the `[[test]]` target of the upstream suite the task itself ports and nothing
+   else in the manifest) or regenerate
    (`backlog/INDEX.md`, `docs/MODULES.md`). CI's `scope` check fails a PR that
    changes anything else, with what the rules ask a session to do allowed:
    a backlog file the PR's base does not have yet (rules 23 and 25); for a
