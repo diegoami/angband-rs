@@ -1,3 +1,4 @@
+#![allow(clippy::ptr_arg)]
 #![allow(dead_code, unused_variables)]
 #![allow(
     clippy::too_many_arguments,
@@ -23,8 +24,8 @@ pub fn same_monsters_slain(
 /// Port of `src/obj-slays.c:copy_slays:56-83`.
 pub fn copy_slays(
     game_data: &mut crate::types::state::GameData,
-    dest: Option<&mut Option<&mut bool>>,
-    source: Option<&mut bool>,
+    dest: &mut Vec<bool>,
+    source: Option<&mut [bool]>,
 ) {
     todo!()
 }
@@ -35,8 +36,8 @@ pub fn copy_slays(
 /// Port of `src/obj-slays.c:copy_brands:91-117`.
 pub fn copy_brands(
     game_data: &crate::types::state::GameData,
-    dest: Option<&mut Option<&mut bool>>,
-    source: Option<&mut bool>,
+    dest: &mut Vec<bool>,
+    source: Option<&mut [bool]>,
 ) {
     todo!()
 }
@@ -54,7 +55,7 @@ pub fn copy_brands(
 /// Port of `src/obj-slays.c:append_brand:132-165`.
 pub fn append_brand(
     game_data: &mut crate::types::state::GameData,
-    current: Option<&mut Option<&mut bool>>,
+    current: &mut Vec<bool>,
     pick: i32,
 ) -> bool {
     todo!()
@@ -73,7 +74,7 @@ pub fn append_brand(
 /// Port of `src/obj-slays.c:append_slay:180-215`.
 pub fn append_slay(
     game_data: &mut crate::types::state::GameData,
-    current: Option<&mut Option<&mut bool>>,
+    current: &mut Vec<bool>,
     pick: i32,
 ) -> bool {
     todo!()
@@ -83,7 +84,7 @@ pub fn append_slay(
 /// \param brands_on is an array of z_info->brand_max booleans indicating
 /// whether each brand is present
 /// Port of `src/obj-slays.c:brand_count:223-235`.
-pub fn brand_count(game_data: &crate::types::state::GameData, brands_on: Option<&bool>) -> i32 {
+pub fn brand_count(game_data: &crate::types::state::GameData, brands_on: &[bool]) -> i32 {
     todo!()
 }
 /// Return the number of slays present
@@ -91,7 +92,7 @@ pub fn brand_count(game_data: &crate::types::state::GameData, brands_on: Option<
 /// \param slays_on is an array of z_info->slay_max booleans indicating whether
 /// each slay is present
 /// Port of `src/obj-slays.c:slay_count:244-256`.
-pub fn slay_count(game_data: &crate::types::state::GameData, slays_on: Option<&bool>) -> i32 {
+pub fn slay_count(game_data: &crate::types::state::GameData, slays_on: &[bool]) -> i32 {
     todo!()
 }
 /// Player has a temporary brand
@@ -145,7 +146,7 @@ pub fn improve_attack_modifier(
     mon: Option<&crate::mon::types::Monster>,
     brand_used: Option<&mut i32>,
     slay_used: Option<&mut i32>,
-    verb: Option<&mut std::ffi::CStr>,
+    verb: &mut [u8],
     range: bool,
 ) {
     todo!()

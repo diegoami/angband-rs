@@ -17,7 +17,7 @@ pub mod util;
 /// Port of `src/score.c:highscore_read:37-66`.
 pub fn highscore_read(
     paths: &crate::types::state::Paths,
-    scores: Option<&mut crate::types::score::HighScore>,
+    scores: &mut [crate::types::score::HighScore],
     sz: usize,
 ) -> usize {
     todo!()
@@ -26,7 +26,7 @@ pub fn highscore_read(
 /// Port of `src/score.c:highscore_add:72-82`.
 pub fn highscore_add(
     entry: Option<&crate::types::score::HighScore>,
-    scores: Option<&mut crate::types::score::HighScore>,
+    scores: &mut [crate::types::score::HighScore],
     sz: usize,
 ) -> usize {
     todo!()

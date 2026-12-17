@@ -14,11 +14,7 @@
 /// \param len is the length of buf
 /// \return whether the user accepted the entered value or escaped
 /// Port of `src/game-input.c:get_string:59-66`.
-pub fn get_string(
-    prompt: Option<&std::ffi::CStr>,
-    buf: Option<&mut std::ffi::CStr>,
-    len: usize,
-) -> bool {
+pub fn get_string(prompt: Option<&std::ffi::CStr>, buf: &mut [u8], len: usize) -> bool {
     todo!()
 }
 /// Request a quantity from the user
@@ -153,7 +149,7 @@ pub fn get_curse(
     ui: &mut dyn crate::types::state::Ui,
     choice: Option<&mut i32>,
     obj: Option<&mut crate::obj::types::Object>,
-    dice_string: Option<&mut std::ffi::CStr>,
+    dice_string: &mut [u8],
 ) -> bool {
     todo!()
 }
@@ -212,7 +208,7 @@ pub fn map_is_visible(ui: &mut dyn crate::types::state::Ui) -> bool {
 /// Port of `src/game-input.c:view_ability_menu:334-340`.
 pub fn view_ability_menu(
     ui: &mut dyn crate::types::state::Ui,
-    ability_list: Option<&mut crate::player::types::PlayerAbility>,
+    ability_list: &mut [crate::player::types::PlayerAbility],
     num_abilities: i32,
 ) {
     todo!()

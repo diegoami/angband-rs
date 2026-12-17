@@ -54,9 +54,9 @@ pub fn stat_grid_counter(
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
-    gpreds: Option<&mut crate::types::state::OpaqueGridCounterPred>,
+    gpreds: &mut [crate::types::state::OpaqueGridCounterPred],
     n_gpred: i32,
-    npreds: Option<&mut crate::types::state::OpaqueNeighborCounterPred>,
+    npreds: &mut [crate::types::state::OpaqueNeighborCounterPred],
     n_npred: i32,
 ) {
     todo!()
@@ -80,7 +80,7 @@ pub fn stat_grid_counter_simple(
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
-    counts: Option<&mut crate::types::state::OpaqueGridCounts>,
+    counts: &mut [crate::types::state::OpaqueGridCounts],
 ) {
     todo!()
 }

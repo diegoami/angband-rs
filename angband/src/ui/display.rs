@@ -9,7 +9,7 @@
 
 /// Converts stat num into a six-char (right justified) string
 /// Port of `src/ui-display.c:cnv_stat:115-130`.
-pub fn cnv_stat(val: i32, out_val: Option<&mut std::ffi::CStr>, out_len: usize) {
+pub fn cnv_stat(val: i32, out_val: &mut [u8], out_len: usize) {
     todo!()
 }
 /// Calculate the monster bar color separately, for ports.
@@ -60,7 +60,7 @@ pub fn toggle_inven_equip(
 pub fn subwindows_set_flags(
     game_state: &crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-    new_flags: Option<&mut u32>,
+    new_flags: &mut [u32],
     n_subwindows: usize,
 ) {
     todo!()

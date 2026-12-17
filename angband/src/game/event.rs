@@ -55,7 +55,7 @@ pub fn event_remove_all_handlers(event_bus: &mut crate::types::state::EventBus) 
 /// Port of `src/game-event.c:event_add_handler_set:121-127`.
 pub fn event_add_handler_set(
     event_bus: &mut crate::types::state::EventBus,
-    r#type: Option<&mut crate::types::event::GameEventType>,
+    r#type: &mut [crate::types::event::GameEventType],
     n_types: usize,
     r#fn: Option<
         &dyn Fn(
@@ -71,7 +71,7 @@ pub fn event_add_handler_set(
 /// Port of `src/game-event.c:event_remove_handler_set:129-135`.
 pub fn event_remove_handler_set(
     event_bus: &mut crate::types::state::EventBus,
-    r#type: Option<&mut crate::types::event::GameEventType>,
+    r#type: &mut [crate::types::event::GameEventType],
     n_types: usize,
     r#fn: Option<
         &dyn Fn(
@@ -135,8 +135,8 @@ pub fn event_signal_message(
 /// Port of `src/game-event.c:event_signal_birthpoints:192-202`.
 pub fn event_signal_birthpoints(
     event_bus: &mut crate::types::state::EventBus,
-    points: Option<&i32>,
-    inc_points: Option<&i32>,
+    points: &[i32],
+    inc_points: &[i32],
     remaining: i32,
 ) {
     todo!()
@@ -147,10 +147,10 @@ pub fn event_signal_blast(
     r#type: crate::types::event::GameEventType,
     proj_type: i32,
     num_grids: i32,
-    distance_to_grid: Option<&mut i32>,
+    distance_to_grid: &mut [i32],
     drawing: bool,
-    player_sees_grid: Option<&mut bool>,
-    blast_grid: Option<&mut crate::types::misc::Loc>,
+    player_sees_grid: &mut [bool],
+    blast_grid: &mut [crate::types::misc::Loc],
     centre: crate::types::misc::Loc,
 ) {
     todo!()

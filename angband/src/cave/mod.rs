@@ -172,7 +172,7 @@ pub fn scatter_ext(
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
-    places: Option<&mut crate::types::misc::Loc>,
+    places: &mut [crate::types::misc::Loc],
     n: i32,
     grid: crate::types::misc::Loc,
     d: i32,

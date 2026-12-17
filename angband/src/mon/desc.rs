@@ -9,7 +9,7 @@
 
 /// Perform simple English pluralization on a monster name.
 /// Port of `src/mon-desc.c:plural_aux:27-36`.
-pub fn plural_aux(name: Option<&mut std::ffi::CStr>, max: usize) {
+pub fn plural_aux(name: &mut [u8], max: usize) {
     todo!()
 }
 /// Helper function for display monlist.  Prints the number of creatures,
@@ -17,7 +17,7 @@ pub fn plural_aux(name: Option<&mut std::ffi::CStr>, max: usize) {
 /// appropriate.
 /// Port of `src/mon-desc.c:get_mon_name:44-64`.
 pub fn get_mon_name(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     buflen: usize,
     race: Option<&crate::mon::types::MonsterRace>,
     num: i32,
@@ -68,7 +68,7 @@ pub fn get_mon_name(
 pub fn monster_desc(
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    desc: Option<&mut std::ffi::CStr>,
+    desc: &mut [u8],
     max: usize,
     mon: Option<&crate::mon::types::Monster>,
     mode: i32,

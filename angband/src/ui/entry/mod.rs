@@ -113,7 +113,7 @@ pub fn get_ui_entry_label(
     entry: Option<&crate::types::state::OpaqueUiEntry>,
     length: i32,
     pad_left: bool,
-    label: Option<&mut crate::types::misc::Wchar>,
+    label: &mut [crate::types::misc::Wchar],
 ) {
     todo!()
 }

@@ -110,7 +110,7 @@ pub fn show_floor(
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-    floor_list: Option<&mut Option<&mut crate::obj::types::Object>>,
+    floor_list: &mut [Option<&mut crate::obj::types::Object>],
     floor_num: i32,
     mode: i32,
     tester: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,

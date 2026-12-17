@@ -19,9 +19,9 @@ pub fn randname_make(
     name_type: crate::types::state::OpaqueRandnameType,
     min: usize,
     max: usize,
-    word_buf: Option<&mut std::ffi::CStr>,
+    word_buf: &mut [u8],
     buflen: usize,
-    sections: Option<&Option<&Option<&std::ffi::CStr>>>,
+    sections: &[&[Option<&std::ffi::CStr>]],
 ) -> usize {
     todo!()
 }

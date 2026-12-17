@@ -1,3 +1,4 @@
+#![allow(clippy::ptr_arg)]
 #![allow(dead_code, unused_variables)]
 #![allow(
     clippy::too_many_arguments,
@@ -55,7 +56,7 @@ pub fn spell_by_index(
 pub fn spell_collect_from_book(
     p: Option<&crate::player::types::Player>,
     obj: Option<&crate::obj::types::Object>,
-    spells: Option<&mut Option<&mut i32>>,
+    spells: &mut Vec<i32>,
 ) -> i32 {
     todo!()
 }
@@ -73,7 +74,7 @@ pub fn spell_book_count_spells(
 pub fn spell_okay_list(
     p: Option<&crate::player::types::Player>,
     spell_test: Option<&dyn Fn(Option<&crate::player::types::Player>, i32) -> bool>,
-    spells: Option<&i32>,
+    spells: &[i32],
     n_spells: i32,
 ) -> bool {
     todo!()
@@ -144,7 +145,7 @@ pub fn get_spell_info(
     player: &crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
     spell_index: i32,
-    p: Option<&mut std::ffi::CStr>,
+    p: &mut [u8],
     len: usize,
 ) {
     todo!()

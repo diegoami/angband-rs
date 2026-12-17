@@ -44,7 +44,7 @@ pub fn effect_get_menu_name(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     e: Option<&crate::obj::types::Effect>,
 ) -> usize {
