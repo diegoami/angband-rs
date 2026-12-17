@@ -59,8 +59,8 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // T2.14 removed the two time/uid-dependent death scores, The same loop
     // visits every remaining file, so neither an omission nor an extra passes.
     // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
-    // root files.
-    assert_eq!(total, 889, "unexpected reference artifact inventory");
+    // root files; T2.35 adds the post-textui data dump.
+    assert_eq!(total, 890, "unexpected reference artifact inventory");
 }
 
 #[test]
@@ -102,7 +102,7 @@ fn every_z_vector_and_initialized_data_dump_has_its_typed_schema() {
         assert_eq!(reparsed, vector);
     }
     assert_eq!(total_cases, 149);
-    for kind in DataKind::ALL {
+    for kind in DataKind::ALL.into_iter().chain([DataKind::AfterTextuiInit]) {
         let dump = DataFile::load(kind, &root.join("data").join(kind.filename())).unwrap();
         assert!(!dump.records.is_empty());
         if let Some(header) = dump.records.first() {
@@ -117,20 +117,41 @@ fn every_z_vector_and_initialized_data_dump_has_its_typed_schema() {
 }
 
 #[test]
-fn streaming_data_check_compares_all_200873_records() {
+fn streaming_data_check_compares_all_the_checked_dumps_record_for_record() {
     let root = repository_root();
     let repository = Repository::new(&root);
+    let reference = root.join("parity/reference/data");
+    // A candidate holds BUILD_ID and the four dumps `--data` compares, no more: the
+    // reference directory also holds the post-textui dump, which no check selects yet.
+    let temp = common::TempDir::new("data-all");
+    let mut files = vec!["BUILD_ID"];
+    files.extend(DataKind::ALL.iter().map(|kind| kind.filename()));
+    for file in &files {
+        std::fs::copy(reference.join(file), temp.path().join(file)).unwrap();
+    }
     let outcome = repository
-        .check(
-            &Check::Data(None),
-            Some(&root.join("parity/reference/data")),
-        )
+        .check(&Check::Data(None), Some(temp.path()))
         .unwrap();
     match outcome {
         CheckOutcome::Match(summary) => {
-            assert_eq!(summary, "data all: 200873 records")
+            assert_eq!(summary, "data all: 200563 records")
         }
         CheckOutcome::Different(difference) => panic!("unexpected difference: {difference}"),
+    }
+    // and the whole reference directory, with its fifth dump, is not that candidate
+    match repository
+        .check(&Check::Data(None), Some(&reference))
+        .unwrap()
+    {
+        CheckOutcome::Different(difference) => {
+            assert!(
+                difference
+                    .to_string()
+                    .contains("data-after-textui-init.jsonl"),
+                "{difference}"
+            );
+        }
+        CheckOutcome::Match(summary) => panic!("accepted an extra dump: {summary}"),
     }
 }
 
@@ -244,28 +265,43 @@ fn table_entries<'a>(records: &'a [JsonValue], table: &str) -> Vec<&'a JsonValue
 }
 
 /// T2.15 (M1 review finding F2): a replayed key goes through the keymap, so the
-/// keymap is a replay input and the data dump captures it.
+/// keymap is a replay input and the data dump captures it. T2.35 (F22): it is loaded by
+/// `textui_init()`, so it is in the dump taken after that, not at the end of
+/// `init_angband`.
 #[test]
 fn replay_keymap_is_captured_after_textui_init_and_matches_pref_prf() {
     let root = repository_root();
     let data = root.join("parity/reference/data");
-    let before = DataFile::load(
-        DataKind::AfterStoreInit,
-        &data.join("data-after-store-init.jsonl"),
+    let pref = std::fs::read_to_string(root.join("engine/angband/lib/customize/pref.prf")).unwrap();
+
+    // textui_init() has not run at either boundary of init_angband: nothing is loaded.
+    for (kind, file) in [
+        (DataKind::AfterStoreInit, "data-after-store-init.jsonl"),
+        (DataKind::AfterInit, "data-after-init.jsonl"),
+    ] {
+        let before = DataFile::load(kind, &data.join(file)).unwrap();
+        let state = &table_entries(&before.records, "keymap_state")[0];
+        assert_eq!(
+            field(state, "initialized"),
+            &JsonValue::Bool(false),
+            "{file}"
+        );
+        assert_eq!(
+            number(field(state, "n_orig")) + number(field(state, "n_rogue")),
+            0,
+            "{file}"
+        );
+        assert!(
+            table_entries(&before.records, "keymaps").is_empty(),
+            "{file}"
+        );
+    }
+
+    let after = DataFile::load(
+        DataKind::AfterTextuiInit,
+        &data.join("data-after-textui-init.jsonl"),
     )
     .unwrap();
-    let after = DataFile::load(DataKind::AfterInit, &data.join("data-after-init.jsonl")).unwrap();
-
-    // textui_init() has not run at the first boundary: nothing is loaded.
-    let state = &table_entries(&before.records, "keymap_state")[0];
-    assert_eq!(field(state, "initialized"), &JsonValue::Bool(false));
-    assert_eq!(
-        number(field(state, "n_orig")) + number(field(state, "n_rogue")),
-        0
-    );
-    assert!(table_entries(&before.records, "keymaps").is_empty());
-
-    let pref = std::fs::read_to_string(root.join("engine/angband/lib/customize/pref.prf")).unwrap();
     let lines = |mode: &str| {
         pref.lines()
             .filter(|line| line.starts_with(&format!("keymap-input:{mode}:")))
@@ -312,8 +348,8 @@ fn replay_keymap_is_captured_after_textui_init_and_matches_pref_prf() {
 fn the_recorded_first_key_still_means_a_walk_through_the_captured_keymap() {
     let root = repository_root();
     let after = DataFile::load(
-        DataKind::AfterInit,
-        &root.join("parity/reference/data/data-after-init.jsonl"),
+        DataKind::AfterTextuiInit,
+        &root.join("parity/reference/data/data-after-textui-init.jsonl"),
     )
     .unwrap();
     let case = root.join("harness/reference/smoke/smoke-warrior-1");

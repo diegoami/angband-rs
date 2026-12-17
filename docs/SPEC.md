@@ -61,9 +61,9 @@ of `smoke-warrior-1` is `3`; the keymap turns it into `;3`, `;` is Walk
 south-east. A driver that replays "key for key" without the table diverges at the
 first key and the difference looks like an engine bug. So the effective keymap
 (both modes, `original` and `roguelike`) is a **replay input** of the same rank as
-the option set: it is captured in the `after-init` data dump as the tables
-`keymap_state` and `keymaps` (§3, VECTORS.md), it is empty at `after-store-init`
-because `textui_init()` has not run, and a Rust driver reproduces it from
+the option set: it is captured in the `after-textui-init` data dump as the tables
+`keymap_state` and `keymaps` (§3, VECTORS.md), it is empty at `after-store-init` and
+`after-init` because `textui_init()` has not run, and a Rust driver reproduces it from
 `pref.prf` and is checked against that capture.
 
 **The option set is an input.** A recorded game was played with options that
@@ -94,7 +94,7 @@ and Rust check (`parity check <level>`):
 | Level | The oracle gives | The Rust engine must | Checked from |
 | --- | --- | --- | --- |
 | **vector** | a function's outputs on fixed inputs (`parity/reference/<domain>/*.json`) | agree on every case | every port task |
-| **data** | every static table, dumped twice: after `store_init`, the last initialisation module that reads a data file, and after `init_angband` completes; the options; the graphics modes | produce the same dump | M3 (the first dump, for its 39 files), M5 and M6 (the second) |
+| **data** | every static table, dumped at three named boundaries: `after-store-init` (after `store_init`, the last initialisation module that reads a data file), `after-init` (the end of `init_angband`, where `main.c` calls `textui_init`) and `after-textui-init` (a script position after `textui_init`, with the pref files' visuals, the knowledge menus and the keymap loaded: the recorded one is before birth); the options; the graphics modes | produce the same dump | M3 (the first dump, for its 39 files), M5 and M6 (the second); the third when the interface that loads the prefs exists (M10) |
 | **cave** | every predicate of constructed chunks (T4.1's carry no object, no monster and no feeling mark), the light, the view, the map | agree on every grid and step | M4; the paths (`vec-path`, recorded with the cave vectors, checked by P6.12) from M6 |
 | **levels** | every level of the matrix (the town; depths 1 to 10, 20, 50 and 100; 20 seeds), grid by grid with its objects, monsters and traps | generate the same levels | M7 |
 | **transcript** | the observation line at every command boundary of every reference game (§4) | replay every game key for key, with its option set, to identical lines | M9, G1 |

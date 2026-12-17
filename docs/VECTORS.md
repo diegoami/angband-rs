@@ -128,11 +128,26 @@ their absence in this task is not presented as parity.
 
 ## Initialized static-data dumps
 
-T1.7 adds canonical JSON Lines files, `data-after-store-init.jsonl` and
-`data-after-init.jsonl`. The first is emitted immediately after `store_init`, the
-last module that reads a data file; the second is emitted after all of
-`init_angband`, including the later object/monster/player/UI mutations. They are
-separate captures, not two names for the same state.
+T1.7 adds canonical JSON Lines files, one per named boundary (the M1 review's F22
+separated the last two):
+
+| Boundary | File | Taken |
+| --- | --- | --- |
+| `after-store-init` | `data-after-store-init.jsonl` | immediately after `store_init`, the last module that reads a data file |
+| `after-init` | `data-after-init.jsonl` | the end of `init_angband()`: the first status event of `textui_init()`, which `main.c` calls right after it, before it loads a pref file |
+| `after-textui-init` | `data-after-textui-init.jsonl` | where the script's `dump-data after-textui-init` stands: after `textui_init()`, so with the pref files, the knowledge menus and the keymap loaded; the recorded one is before birth |
+
+`after-store-init` and `after-init` are captured at their boundary, wherever the script
+names them; `after-textui-init` is taken at the script position, so a dump taken later in a
+script holds whatever the game has changed since (kind awareness, lore, ignore lists), and
+only the one taken before the first key is initial data. **At the pin the first two hold the
+same tables**: nothing between `store_init` and the end of `init_angband` changes a dumped
+table. `textui_init()` then adds the knowledge menus (`ui_monster_categories`) and the
+keymap (`keymaps`) and rewrites seven tables: the five `visual_*` tables the pref files set
+and the two state tables `ui_knowledge_state` and `keymap_state`. `engine/tests/test_data_dump.py`
+and `parity/tests/references.rs` check these relations, so a pin that changes them fails there.
+The Rust side checks the first two with `parity check --data`; the third is loadable
+(`DataKind::AfterTextuiInit`) and has no comparison command until a producer can emit it.
 
 Every file starts with:
 
@@ -157,7 +172,8 @@ loads it from `pref.prf` after `init_angband()`, and `inkey_ex` applies it to ev
 key, replayed ones included (SPEC.md §2). Two tables carry it. `keymap_state` has one
 entry: `initialized`, `modes` (2), `n_orig`, `n_rogue`, and the probe domain
 (`probe_codes` 65536, `probe_mods` 32). It is `initialized: false` at
-`after-store-init`, where no `keymaps` table follows, and true at `after-init`.
+`after-store-init` and `after-init`, where no `keymaps` table follows, and true at
+`after-textui-init`.
 `keymaps` has one entry per trigger and mode, ordered by mode (`original` 0,
 `roguelike` 1), `trigger_code`, `trigger_mods`: `trigger_text`, `n_actions`,
 `actions` (each `{type, code, mods}`, in order) and `action_text`. Upstream keeps the

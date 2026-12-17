@@ -145,7 +145,7 @@ The literal birth defaults are Human and Warrior. Extensions are:
 ```text
 gen DEPTH
 dump-level
-dump-data after-store-init|after-init
+dump-data after-store-init|after-init|after-textui-init
 dump-options
 dump-graphics
 dump-player
@@ -229,7 +229,10 @@ A normal run writes:
 with zero observations. A Debug traced build also writes sequential `rng.log`.
 
 Dumps are `options.jsonl`, `graphics.jsonl`, `data-after-store-init.jsonl`,
-`data-after-init.jsonl`, `level-001.jsonl`, ... and `player-001.jsonl`, ... .
+`data-after-init.jsonl`, `data-after-textui-init.jsonl`, `level-001.jsonl`, ... and
+`player-001.jsonl`, ... . `after-store-init` and `after-init` (the end of `init_angband`,
+captured at the first status event of `textui_init`) are taken at their boundary wherever
+the script names them; `after-textui-init` is taken where its command stands.
 Fixed-name dumps refuse accidental overwrite; level/player sequences are
 independent. The current data files use `oracle-data-index@1`; T1.7 supplies the
 exhaustive all-field static-table serializer. The final exhaustive level/player

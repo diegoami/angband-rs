@@ -3674,8 +3674,8 @@ static void dump_cave_profiles(struct data_dump *out)
  * keys included, so a recorded key means what the keymap table says: pref.prf
  * maps "3" to ";3", and ";" is Walk. textui_init() loads that table (main.c runs
  * it after init_angband()), so it is empty at the after-store-init and after-init
- * boundaries and complete at after-textui-init. upstream keeps the list private and offers only
- * keymap_find(), so the table is enumerated by asking it for every trigger in a
+ * boundaries and complete at after-textui-init. upstream keeps the list private and
+ * offers only keymap_find(), so the table is enumerated by asking it for every trigger in a
  * stated domain. Entries are ordered by mode, code, mods, not by the C list,
  * which keymap_add() keeps free of duplicate triggers: lookup is by exact
  * (code, mods) and does not depend on list order. "user" is not observable. */
