@@ -1,4 +1,4 @@
-use angband_parity::check::{Check, CheckOutcome};
+use angband_parity::check::{Check, CheckError, CheckOutcome};
 use angband_parity::reference::DataKind;
 use angband_parity::{ParityError, Repository, Result};
 use std::path::PathBuf;
@@ -58,7 +58,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<Option<CheckOutcome>> {
+fn run() -> std::result::Result<Option<CheckOutcome>, CheckError> {
     let Some(arguments) = parse_arguments()? else {
         return Ok(None);
     };

@@ -53,6 +53,39 @@ impl Check {
     }
 }
 
+/// Why a check produced no outcome. The CLI's exit status follows the kind: a
+/// question that cannot be answered yet is not the same as a wrongly asked one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckError {
+    /// A wrong command: a bad selector, a missing or malformed reference or
+    /// candidate.
+    Invalid(ParityError),
+    /// A well-formed check with no Rust producer, or no recorded reference, yet.
+    Unavailable(ParityError),
+}
+
+impl CheckError {
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable(_))
+    }
+}
+
+impl fmt::Display for CheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(error) | Self::Unavailable(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CheckError {}
+
+impl From<ParityError> for CheckError {
+    fn from(error: ParityError) -> Self {
+        Self::Invalid(error)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckOutcome {
     Match(String),
@@ -116,16 +149,24 @@ impl Repository {
     /// Run one check. `actual` is a file for `--vector`, a case directory for
     /// `--transcript`, and an output directory for the other levels. Omitting it
     /// is an explicit unavailable-producer error, never a reference self-check.
-    pub fn check(&self, check: &Check, actual: Option<&Path>) -> Result<CheckOutcome> {
+    pub fn check(
+        &self,
+        check: &Check,
+        actual: Option<&Path>,
+    ) -> std::result::Result<CheckOutcome, CheckError> {
         let Some(actual) = actual else {
             // A malformed question is an error of its own, whatever the producer's
             // state: validate the selector and the reference first.
             self.validate_reference(check)?;
-            return Err(ParityError::unavailable(
+            return Err(CheckError::Unavailable(ParityError::unavailable(
                 &check.name(),
                 check.producer_milestone(),
-            ));
+            )));
         };
+        Ok(self.compare(check, actual)?)
+    }
+
+    fn compare(&self, check: &Check, actual: &Path) -> Result<CheckOutcome> {
         match check {
             Check::Vector(name) => self.check_vector(name, actual),
             Check::Data(selection) => self.check_data(*selection, actual),
@@ -163,7 +204,7 @@ impl Repository {
     /// Everything that can be wrong with the question itself: a selector that
     /// names nothing, a reference that is missing or malformed. A reference of a
     /// level whose milestone has not recorded one yet is "unavailable", not wrong.
-    fn validate_reference(&self, check: &Check) -> Result<()> {
+    fn validate_reference(&self, check: &Check) -> std::result::Result<(), CheckError> {
         match check {
             Check::Vector(name) => {
                 validate_component(name, "vector")?;
@@ -182,7 +223,7 @@ impl Repository {
                 for kind in kinds {
                     let path = root.join(kind.filename());
                     if !path.is_file() {
-                        return Err(ParityError::at(&path, "no such data reference"));
+                        return Err(ParityError::at(&path, "no such data reference").into());
                     }
                 }
             }
@@ -194,13 +235,13 @@ impl Repository {
                 };
                 let reference = self.root.join(directory);
                 if !reference.exists() {
-                    return Err(ParityError::reference_unavailable(
-                        name,
-                        check.producer_milestone(),
-                    ));
+                    return Err(CheckError::Unavailable(ParityError::new(format!(
+                        "{name}: no reference is recorded yet (owned by {})",
+                        check.producer_milestone()
+                    ))));
                 }
                 if relative_files(&reference)?.is_empty() {
-                    return Err(ParityError::at(&reference, "no reference files selected"));
+                    return Err(ParityError::at(&reference, "no reference files selected").into());
                 }
             }
             Check::Transcript { suite, case } => {
@@ -211,7 +252,7 @@ impl Repository {
             Check::Save(reference) => {
                 let files = relative_files(reference)?;
                 if files.is_empty() {
-                    return Err(ParityError::at(reference, "no reference files selected"));
+                    return Err(ParityError::at(reference, "no reference files selected").into());
                 }
                 for relative in files {
                     SaveFile::load(&reference.join(relative))?;
