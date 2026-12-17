@@ -17,6 +17,17 @@ Usage:
 `--actual` names a separately produced Rust candidate. During M1 the engine
 producers are not wired: omitting it reports the owning future milestone and
 fails; it never compares the C reference with itself as a substitute.
+
+The references are those of the checkout the command runs in (the nearest
+ancestor of the working directory with pins.json and parity/reference), or of
+ANGBAND_RS_ROOT; never those of the tree the binary was built in.
+
+Exit status:
+  0  the candidate matches (`OK ...`), or help was asked for
+  1  the candidate differs (the first difference is printed)
+  2  the command is wrong: bad arguments or selector, a missing or malformed
+     reference or candidate, or no checkout found
+  3  the check is well formed but has no producer (or no reference) yet
 ";
 
 struct Arguments {
@@ -35,6 +46,10 @@ fn main() -> ExitCode {
             println!("{difference}");
             ExitCode::from(1)
         }
+        Err(error) if error.is_unavailable() => {
+            eprintln!("parity: {error}");
+            ExitCode::from(3)
+        }
         Err(error) => {
             eprintln!("parity: {error}");
             eprintln!("Try `parity check --help` for usage.");
@@ -47,7 +62,7 @@ fn run() -> Result<Option<CheckOutcome>> {
     let Some(arguments) = parse_arguments()? else {
         return Ok(None);
     };
-    Repository::from_parity_manifest()
+    Repository::discover()?
         .check(&arguments.check, arguments.actual.as_deref())
         .map(Some)
 }
@@ -56,9 +71,17 @@ fn parse_arguments() -> Result<Option<Arguments>> {
     let mut arguments = std::env::args().skip(1).peekable();
     match arguments.next().as_deref() {
         Some("check") => {}
-        Some("-h" | "--help") | None => {
+        Some("-h" | "--help") => {
             print!("{USAGE}");
             return Ok(None);
+        }
+        // Nothing asked for is a usage error, not a pass: show the usage on
+        // stderr and fail, so that a script that forgot its arguments notices.
+        None => {
+            return Err(ParityError::new(format!(
+                "no command given\n{}",
+                USAGE.trim_end()
+            )));
         }
         Some(command) => {
             return Err(ParityError::new(format!(

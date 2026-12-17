@@ -152,6 +152,13 @@ impl SaveFile {
 }
 
 fn parse_name(bytes: &[u8]) -> Result<String> {
+    // savefile.c:next_blockheader rejects a header whose sixteenth byte is not
+    // NUL, so a name may use at most fifteen bytes.
+    if bytes.len() == 16 && bytes[15] != 0 {
+        return Err(ParityError::new(
+            "save block name is not NUL-terminated within its 16 bytes",
+        ));
+    }
     let end = bytes
         .iter()
         .position(|&byte| byte == 0)
@@ -200,6 +207,22 @@ mod tests {
         let difference = reference.difference("save/Test", &actual).unwrap();
         assert!(difference.field.contains("description"));
         assert!(difference.field.contains("payload byte 2"));
+    }
+
+    #[test]
+    fn a_block_name_needs_its_nul_within_sixteen_bytes() {
+        // savefile.c:next_blockheader: `savefile_head[15] != 0` is an error.
+        let name_at = MAGIC.len();
+        let mut full = save(b"abc");
+        full[name_at..name_at + 16].copy_from_slice(b"abcdefghijklmnop");
+        let error = SaveFile::parse(&full).unwrap_err();
+        assert!(error.to_string().contains("NUL-terminated"), "{error}");
+        let mut longest = save(b"abc");
+        longest[name_at..name_at + 16].copy_from_slice(b"abcdefghijklmno\0");
+        assert_eq!(
+            SaveFile::parse(&longest).unwrap().blocks[0].name,
+            "abcdefghijklmno"
+        );
     }
 
     #[test]

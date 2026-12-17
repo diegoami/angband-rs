@@ -246,6 +246,8 @@ impl TranscriptCase {
                 }
                 Ok(None)
             }
+            // Two cases that both lack config.txt have nothing to differ in.
+            (None, None) => Ok(None),
             (reference, found) => Ok(Some(Difference::new(
                 format!("{context}: config.txt"),
                 "presence",
@@ -619,6 +621,29 @@ mod tests {
                 sha256,
             }),
         }
+    }
+
+    #[test]
+    fn two_cases_without_config_txt_compare_equal_and_one_without_differs() {
+        let mut reference = synthetic("", None);
+        let mut actual = synthetic("", None);
+        reference.files.remove("config.txt");
+        actual.files.remove("config.txt");
+        assert_eq!(reference.compare_config(&actual, "x").unwrap(), None);
+        assert_eq!(reference.compare(&actual, "x").unwrap(), None);
+        let difference = reference
+            .compare_config(&synthetic("", None), "x")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (difference.field.as_str(), difference.reference.as_str()),
+            ("presence", "missing")
+        );
+        let difference = synthetic("", None)
+            .compare_config(&actual, "x")
+            .unwrap()
+            .unwrap();
+        assert_eq!(difference.actual, "missing");
     }
 
     #[test]

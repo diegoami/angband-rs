@@ -20,4 +20,4 @@ pub mod transcript;
 
 pub use check::{Check, CheckOutcome, Repository};
 pub use diff::Difference;
-pub use error::{ParityError, Result};
+pub use error::{ErrorKind, ParityError, Result};

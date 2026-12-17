@@ -21,31 +21,251 @@ fn stderr(output: &Output) -> String {
 
 #[test]
 fn help_is_not_reported_as_a_parity_pass() {
-    for arguments in [vec![], vec!["--help"], vec!["check", "--help"]] {
+    for arguments in [vec!["--help"], vec!["check", "--help"]] {
         let output = parity(&arguments);
         assert!(output.status.success());
         assert!(stdout(&output).contains("Usage:"));
-        assert!(!stdout(&output).contains("OK "));
+        assert!(stdout(&output).contains("Exit status:"));
+        assert!(!stdout(&output).lines().any(|line| line.starts_with("OK ")));
     }
+    // Asking for nothing is a usage error with the usage on stderr, not a pass.
+    let output = parity(&[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("no command given"));
+    assert!(stderr(&output).contains("Usage:"));
+    assert!(stdout(&output).is_empty());
 }
 
 #[test]
-fn producer_only_commands_fail_closed_and_name_their_milestone() {
+fn producer_only_commands_fail_closed_with_their_own_exit_status() {
+    let saves = repository_root().join("harness/reference/scenarios/save-quit/save");
+    let saves = saves.to_str().unwrap();
     for (selector, milestone) in [
         (vec!["check", "--vector", "rng"], "M2"),
         (vec!["check", "--data", "options"], "M3"),
         (vec!["check", "--cave"], "M4"),
         (vec!["check", "--levels"], "M7"),
         (vec!["check", "--transcript", "scenarios/walk"], "M9"),
-        (vec!["check", "--save", "unused"], "M9"),
+        (vec!["check", "--save", saves], "M9"),
         (vec!["check", "--frames"], "M10"),
     ] {
         let output = parity(&selector);
-        assert_eq!(output.status.code(), Some(2), "{selector:?}");
-        assert!(stderr(&output).contains("no Rust producer"), "{selector:?}");
+        // 3: well formed, nothing to check it with yet; 2 is for a wrong command
+        assert_eq!(output.status.code(), Some(3), "{selector:?}");
         assert!(stderr(&output).contains(milestone), "{selector:?}");
+        assert!(!stderr(&output).contains("Try `parity"), "{selector:?}");
         assert!(!stdout(&output).contains("OK "), "{selector:?}");
     }
+}
+
+/// F5: a question that names nothing is an error of its own, not the owning
+/// milestone's message (`--save unused` used to print the M9 text and exit 2).
+#[test]
+fn a_wrong_selector_or_reference_is_reported_before_the_producer_is_missed() {
+    let temp = TempDir::new("invalid");
+    let empty = temp.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let junk = temp.path().join("junk");
+    fs::create_dir(&junk).unwrap();
+    fs::write(junk.join("T1"), "not a save").unwrap();
+    for (arguments, expected) in [
+        (vec!["check", "--save", "unused"], "unused"),
+        (
+            vec!["check", "--save", empty.to_str().unwrap()],
+            "no reference files",
+        ),
+        (vec!["check", "--save", junk.to_str().unwrap()], "T1"),
+        (
+            vec!["check", "--vector", "no-such-vector"],
+            "no-such-vector",
+        ),
+        (
+            vec!["check", "--transcript", "scenarios/no-such-case"],
+            "no-such-case",
+        ),
+        (
+            vec!["check", "--transcript", "no-such-suite/walk"],
+            "no-such-suite",
+        ),
+        (
+            vec!["check", "--transcript", "scenarios/walk..x"],
+            "invalid case",
+        ),
+    ] {
+        let output = parity(&arguments);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{arguments:?}: {}",
+            stderr(&output)
+        );
+        assert!(
+            stderr(&output).contains(expected),
+            "{arguments:?}: {}",
+            stderr(&output)
+        );
+        assert!(
+            !stderr(&output).contains("no Rust producer"),
+            "{arguments:?}"
+        );
+        assert!(stderr(&output).contains("Try `parity"), "{arguments:?}");
+    }
+}
+
+/// F5: the references are those of the tree the command runs in, not of the tree
+/// the binary was built in.
+#[test]
+fn the_reference_root_is_found_at_run_time() {
+    let root = repository_root();
+    let temp = TempDir::new("runtime-root");
+    let tree = temp.path().join("tree");
+    fs::create_dir_all(tree.join("parity/reference/z")).unwrap();
+    fs::write(tree.join("pins.json"), "{}").unwrap();
+    let vector = root.join("parity/reference/z/bitflag.json");
+    fs::copy(&vector, tree.join("parity/reference/z/bitflag.json")).unwrap();
+    let outside = temp.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    let run = |directory: &std::path::Path, root_variable: Option<&std::path::Path>| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_parity"));
+        command
+            .current_dir(directory)
+            .args([
+                "check",
+                "--vector",
+                "bitflag",
+                "--actual",
+                vector.to_str().unwrap(),
+            ])
+            .env_remove("ANGBAND_RS_ROOT");
+        if let Some(variable) = root_variable {
+            command.env("ANGBAND_RS_ROOT", variable);
+        }
+        command.output().unwrap()
+    };
+
+    // a stand-in checkout selected by ANGBAND_RS_ROOT, from a directory in no checkout
+    let output = run(&outside, Some(&tree));
+    assert!(
+        output.status.success(),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    assert!(stdout(&output).contains("OK vector bitflag"));
+    // ... whose reference is now a different one: the candidate differs
+    let reference = tree.join("parity/reference/z/bitflag.json");
+    let text = fs::read_to_string(&reference).unwrap();
+    let changed = text.replacen(
+        "\"name\": \"vec-bitflag\"",
+        "\"name\": \"vec-bitflag\",\n  \"x\": 1",
+        1,
+    );
+    assert_ne!(
+        text, changed,
+        "the vector's name is not where the test expects it"
+    );
+    fs::write(&reference, changed).unwrap();
+    let output = run(&outside, Some(&tree));
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    // no checkout and no variable: an error, not the build tree's references
+    let output = run(&outside, None);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("cannot find the angband-rs checkout"));
+    // a variable that names no checkout
+    let output = run(&outside, Some(&outside));
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("ANGBAND_RS_ROOT"));
+    // inside a checkout, the working directory finds it without the variable
+    let output = run(&root.join("parity"), None);
+    assert!(
+        output.status.success(),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+}
+
+/// F5: a data candidate holds exactly BUILD_ID and the selected dumps.
+#[test]
+fn data_candidates_with_missing_or_extra_files_differ() {
+    let root = repository_root();
+    let reference = root.join("parity/reference/data");
+    let candidate = |label: &str, files: &[&str]| {
+        let temp = TempDir::new(label);
+        for file in files {
+            fs::copy(reference.join(file), temp.path().join(file)).unwrap();
+        }
+        temp
+    };
+    let check = |selection: &str, directory: &TempDir| {
+        parity(&[
+            "check",
+            "--data",
+            selection,
+            "--actual",
+            directory.path().to_str().unwrap(),
+        ])
+    };
+
+    let exact = candidate("data-exact", &["BUILD_ID", "options.jsonl"]);
+    let output = check("options", &exact);
+    assert!(
+        output.status.success(),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+
+    let missing = candidate("data-missing", &["BUILD_ID"]);
+    let output = check("options", &missing);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("file options.jsonl"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(stdout(&output).contains("missing"));
+
+    let no_build = candidate("data-no-build", &["options.jsonl"]);
+    let output = check("options", &no_build);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stdout(&output).contains("file BUILD_ID"),
+        "{}",
+        stdout(&output)
+    );
+
+    let extra = candidate(
+        "data-extra",
+        &["BUILD_ID", "options.jsonl", "graphics.jsonl"],
+    );
+    let output = check("options", &extra);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stdout(&output).contains("file graphics.jsonl"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(stdout(&output).contains("unexpected output"));
+
+    fs::write(extra.path().join("notes.txt"), "x").unwrap();
+    let all = candidate(
+        "data-all-missing-one",
+        &["BUILD_ID", "options.jsonl", "graphics.jsonl"],
+    );
+    let output = parity(&["check", "--data", "--actual", all.path().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stdout(&output).contains("file data-after-"),
+        "{}",
+        stdout(&output)
+    );
 }
 
 #[test]
