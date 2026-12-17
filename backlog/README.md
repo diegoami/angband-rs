@@ -43,7 +43,16 @@ modules: ["angband/src/data/parser.rs <- src/parser.c, src/parser.h"]
   With `backlog/not-ported.txt` it covers every file of the engine tree:
   `python3 scripts/backlog.py coverage --engine-root engine/angband` fails on
   a file nobody claims, and `--through M<n>` shows the coverage as it stands
-  at the end of one milestone.
+  at the end of one milestone. Only an item of a port lane (a `base`, `data`,
+  `world`, `object`, `monster`, `player`, `rules`, `game`, `save`, `ui`,
+  `frontend` or `borg` lane, a lane `types` item, a signature-stub task and
+  T1.25) ports; a file only an `oracle`, `parity`, `ci` or `process` item
+  claims is counted **read** (it is claimed, not ported). When a claim and a
+  line of `backlog/not-ported.txt` both cover a file, the more specific path
+  decides: a line for one file of a directory an item claims is an explicit
+  exclusion from that claim (`tests/README` is *kept* although `tests/` is
+  claimed), and a line for a directory does not override a claim inside it.
+  The same path claimed whole and listed is an error.
 - **`owns:`** is what only it edits (RULES 22).
 - **`modules:`** pairs each Rust file with the C files ported into it; the
   module map ([../docs/MODULES.md](../docs/MODULES.md)) is generated from
@@ -231,7 +240,8 @@ backlog.py waves [-m M2]               the parallel groups with their lane-days
 backlog.py index [--write]             INDEX.md
 backlog.py modules [--write]           docs/MODULES.md: module -> C files -> owner
 backlog.py coverage --engine-root DIR [--through M3]
-                                       every upstream file ported, partially ported, or declared not ported
+                                       every upstream file ported, partially ported, read (claimed by a
+                                       reader lane only) or declared not ported
 backlog.py cnames --engine-root DIR    every C name a port task cites: defined at the pin, claimed in time
                                        (an excuse holds for its own line)
 backlog.py path --milestone M3 --engine-root DIR
