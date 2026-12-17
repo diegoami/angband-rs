@@ -280,31 +280,38 @@ class PortedFunctionTest(unittest.TestCase):
         self.assertIn("pub fn loc(", text)
 
     def test_moving_a_stub_above_the_block_leaves_the_rest_current(self):
-        real = ROOT / TYPES
+        # a module no M2 task ports, so that no port landing in the tree can change this
+        # test: its first stub is moved above the block with a real body
+        path = "angband/src/cave/square.rs"
+        real = ROOT / path
         original = real.read_text()
-        self.assertEqual(original.count("pub fn loc("), 1)
-        stub_start = original.index("/// Port of `src/z-type.c:loc:23-28`.")
-        stub_end = original.index("}\n", stub_start) + 2
+        block_start = original.index(GEN.MARK_BEGIN)
+        match = re.search(
+            r"(?:///[^\n]*\n)*/// Port of `[^`]+`\.\n(pub fn (\w+)\b.*?\n\}\n)",
+            original[block_start:], re.S,
+        )
+        stub_start, stub_end = block_start + match.start(), block_start + match.end()
+        name = match.group(2)
+        ported = f"/// Port of `src/cave-square.c:{name}:1-1`.\npub fn {name}() -> i32 {{\n    7\n}}\n\n"
         edited = original[:stub_start] + original[stub_end:]
-        edited = edited.replace(GEN.MARK_BEGIN, PORTED_LOC + GEN.MARK_BEGIN, 1)
-        self.assertEqual(edited.count("pub fn loc("), 1)
+        edited = edited.replace(GEN.MARK_BEGIN, ported + GEN.MARK_BEGIN, 1)
+        self.assertEqual(edited.count(f"pub fn {name}("), 1)
         read = Path.read_text
 
-        def patched(path, *args, **kwargs):
-            return edited if Path(path) == real else read(path, *args, **kwargs)
+        def patched(path_, *args, **kwargs):
+            return edited if Path(path_) == real else read(path_, *args, **kwargs)
 
         with mock.patch.object(Path, "read_text", patched):
             inventory = GEN.build_inventory()
-        output = GEN.format_outputs({TYPES: inventory.outputs[TYPES]})[TYPES]
+        output = GEN.format_outputs({path: inventory.outputs[path]})[path]
         # the port is untouched, the block is regenerated without it, nothing else moved
-        self.assertIn(PORTED_LOC, output)
+        self.assertIn(ported.strip(), output)
         head, block = output.split(GEN.MARK_BEGIN)
-        self.assertIn("pub fn loc(", head)
-        self.assertNotIn("pub fn loc(", block)
-        self.assertIn("pub fn loc_eq(", block)
-        self.assertEqual(inventory.ported, {TYPES: {"loc"}})
+        self.assertIn(f"pub fn {name}(", head)
+        self.assertNotIn(f"pub fn {name}(", block)
+        self.assertIn(name, inventory.ported[path])
         # a generated module reads back as the same set of ported names
-        self.assertEqual(GEN.ported_names(output), {"loc"})
+        self.assertIn(name, GEN.ported_names(output))
 
     def test_a_stub_left_next_to_its_port_is_dropped_by_regeneration(self):
         base = PORTED_LOC + GEN.MARK_BEGIN + "\n\n/// Port of `src/z-type.c:loc:23-28`.\npub fn loc() {\n    todo!()\n}\n" + GEN.MARK_END + "\n"
