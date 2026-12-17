@@ -47,7 +47,7 @@ pub fn mon_spell_is_innate(index: i32) -> bool {
 /// \param f is the set of spell flags we're testing
 /// \param types is the spell type(s) we're looking for
 /// Port of `src/mon-spell.c:test_spells:434-443`.
-pub fn test_spells(f: Option<&mut crate::types::misc::Bitflag>, types: i32) -> bool {
+pub fn test_spells(f: &mut [crate::types::misc::Bitflag], types: i32) -> bool {
     todo!()
 }
 /// Set a spell bitflag to ignore a specific set of spell types.
@@ -55,7 +55,7 @@ pub fn test_spells(f: Option<&mut crate::types::misc::Bitflag>, types: i32) -> b
 /// \param f is the set of spell flags we're pruning
 /// \param types is the spell type(s) we're ignoring
 /// Port of `src/mon-spell.c:ignore_spells:451-458`.
-pub fn ignore_spells(f: Option<&mut crate::types::misc::Bitflag>, types: i32) {
+pub fn ignore_spells(f: &mut [crate::types::misc::Bitflag], types: i32) {
     todo!()
 }
 /// Turn off spells with a side effect or a proj_type that is resisted by
@@ -70,10 +70,10 @@ pub fn ignore_spells(f: Option<&mut crate::types::misc::Bitflag>, types: i32) {
 pub fn unset_spells(
     game_data: &crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
-    spells: Option<&mut crate::types::misc::Bitflag>,
-    flags: Option<&mut crate::types::misc::Bitflag>,
-    pflags: Option<&mut crate::types::misc::Bitflag>,
-    el: Option<&mut crate::obj::types::ElementInfo>,
+    spells: &mut [crate::types::misc::Bitflag],
+    flags: &mut [crate::types::misc::Bitflag],
+    pflags: &mut [crate::types::misc::Bitflag],
+    el: &mut [crate::obj::types::ElementInfo],
     mon: Option<&crate::mon::types::Monster>,
 ) {
     todo!()
@@ -97,7 +97,7 @@ pub fn breath_dam(game_data: &mut crate::types::state::GameData, r#type: i32, hp
 /// N.B. RST_NONE must be the last item in the ... list
 /// Port of `src/mon-spell.c:create_mon_spell_mask:660-682`.
 pub fn create_mon_spell_mask(
-    f: Option<&mut crate::types::misc::Bitflag>,
+    f: &mut [crate::types::misc::Bitflag],
     args: &[crate::types::state::VariadicArg],
 ) {
     todo!()

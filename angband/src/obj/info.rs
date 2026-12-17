@@ -41,8 +41,8 @@ pub fn obj_known_damage(
     game_state: &mut crate::types::state::GameState,
     obj: Option<&crate::obj::types::Object>,
     normal_damage: Option<&mut i32>,
-    brand_damage: Option<&mut i32>,
-    slay_damage: Option<&mut i32>,
+    brand_damage: &mut [i32],
+    slay_damage: &mut [i32],
     nonweap_slay: Option<&mut bool>,
     throw: bool,
 ) -> bool {
@@ -81,8 +81,8 @@ pub fn o_obj_known_damage(
     game_state: &mut crate::types::state::GameState,
     obj: Option<&crate::obj::types::Object>,
     normal_damage: Option<&mut i32>,
-    brand_damage: Option<&mut i32>,
-    slay_damage: Option<&mut i32>,
+    brand_damage: &mut [i32],
+    slay_damage: &mut [i32],
     nonweap_slay: Option<&mut bool>,
     throw: bool,
 ) -> bool {

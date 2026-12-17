@@ -27,7 +27,7 @@ pub fn describe_race_flag<'a>(flag: i32) -> Option<&'a std::ffi::CStr> {
 /// N.B. RFT_MAX must be the last item in the ... list
 /// Port of `src/mon-util.c:create_mon_flag_mask:90-110`.
 pub fn create_mon_flag_mask(
-    f: Option<&mut crate::types::misc::Bitflag>,
+    f: &mut [crate::types::misc::Bitflag],
     args: &[crate::types::state::VariadicArg],
 ) {
     todo!()

@@ -12,14 +12,14 @@
 /// true is returned when `flag` is on in `flags`, and false otherwise.
 /// The flagset size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_has:28-40`.
-pub fn flag_has(flags: Option<&crate::types::misc::Bitflag>, size: usize, flag: i32) -> bool {
+pub fn flag_has(flags: &[crate::types::misc::Bitflag], size: usize, flag: i32) -> bool {
     todo!()
 }
 /// Port of `src/z-bitflag.c:flag_has_dbg:43-59`.
 pub fn flag_has_dbg(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    flags: Option<&crate::types::misc::Bitflag>,
+    flags: &[crate::types::misc::Bitflag],
     size: usize,
     flag: i32,
     fi: Option<&std::ffi::CStr>,
@@ -34,14 +34,14 @@ pub fn flag_has_dbg(
 /// Iteration will start at the beginning of the flag set when `flag` is
 /// FLAG_END. The bitfield size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_next:70-83`.
-pub fn flag_next(flags: Option<&crate::types::misc::Bitflag>, size: usize, flag: i32) -> i32 {
+pub fn flag_next(flags: &[crate::types::misc::Bitflag], size: usize, flag: i32) -> i32 {
     todo!()
 }
 /// Counts the flags which are "on" in a bitflag set.
 ///
 /// The bitfield size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_count:91-105`.
-pub fn flag_count(flags: Option<&crate::types::misc::Bitflag>, size: usize) -> i32 {
+pub fn flag_count(flags: &[crate::types::misc::Bitflag], size: usize) -> i32 {
     todo!()
 }
 /// Tests a bitfield for emptiness.
@@ -49,7 +49,7 @@ pub fn flag_count(flags: Option<&crate::types::misc::Bitflag>, size: usize) -> i
 /// true is returned when no flags are set in `flags`, and false otherwise.
 /// The bitfield size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_is_empty:114-122`.
-pub fn flag_is_empty(flags: Option<&crate::types::misc::Bitflag>, size: usize) -> bool {
+pub fn flag_is_empty(flags: &[crate::types::misc::Bitflag], size: usize) -> bool {
     todo!()
 }
 /// Tests a bitfield for fullness.
@@ -57,7 +57,7 @@ pub fn flag_is_empty(flags: Option<&crate::types::misc::Bitflag>, size: usize) -
 /// true is returned when all flags are set in `flags`, and false otherwise.
 /// The bitfield size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_is_full:131-139`.
-pub fn flag_is_full(flags: Option<&crate::types::misc::Bitflag>, size: usize) -> bool {
+pub fn flag_is_full(flags: &[crate::types::misc::Bitflag], size: usize) -> bool {
     todo!()
 }
 /// Tests two bitfields for intersection.
@@ -66,8 +66,8 @@ pub fn flag_is_full(flags: Option<&crate::types::misc::Bitflag>, size: usize) ->
 /// false otherwise. The size of the bitfields is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_is_inter:148-157`.
 pub fn flag_is_inter(
-    flags1: Option<&crate::types::misc::Bitflag>,
-    flags2: Option<&crate::types::misc::Bitflag>,
+    flags1: &[crate::types::misc::Bitflag],
+    flags2: &[crate::types::misc::Bitflag],
     size: usize,
 ) -> bool {
     todo!()
@@ -78,8 +78,8 @@ pub fn flag_is_inter(
 /// and false otherwise. The size of the bitfields is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_is_subset:166-175`.
 pub fn flag_is_subset(
-    flags1: Option<&crate::types::misc::Bitflag>,
-    flags2: Option<&crate::types::misc::Bitflag>,
+    flags1: &[crate::types::misc::Bitflag],
+    flags2: &[crate::types::misc::Bitflag],
     size: usize,
 ) -> bool {
     todo!()
@@ -90,8 +90,8 @@ pub fn flag_is_subset(
 /// and false otherwise. the size of the bitfields is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_is_equal:184-188`.
 pub fn flag_is_equal(
-    flags1: Option<&crate::types::misc::Bitflag>,
-    flags2: Option<&crate::types::misc::Bitflag>,
+    flags1: &[crate::types::misc::Bitflag],
+    flags2: &[crate::types::misc::Bitflag],
     size: usize,
 ) -> bool {
     todo!()
@@ -102,14 +102,14 @@ pub fn flag_is_equal(
 /// supplied in `size`.  true is returned when changes were made, false
 /// otherwise.
 /// Port of `src/z-bitflag.c:flag_on:198-210`.
-pub fn flag_on(flags: Option<&mut crate::types::misc::Bitflag>, size: usize, flag: i32) -> bool {
+pub fn flag_on(flags: &mut [crate::types::misc::Bitflag], size: usize, flag: i32) -> bool {
     todo!()
 }
 /// Port of `src/z-bitflag.c:flag_on_dbg:213-229`.
 pub fn flag_on_dbg(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
     size: usize,
     flag: i32,
     fi: Option<&std::ffi::CStr>,
@@ -123,28 +123,28 @@ pub fn flag_on_dbg(
 /// is supplied in `size`.  true is returned when changes were made, false
 /// otherwise.
 /// Port of `src/z-bitflag.c:flag_off:239-251`.
-pub fn flag_off(flags: Option<&mut crate::types::misc::Bitflag>, size: usize, flag: i32) -> bool {
+pub fn flag_off(flags: &mut [crate::types::misc::Bitflag], size: usize, flag: i32) -> bool {
     todo!()
 }
 /// Clears all flags in a bitfield.
 ///
 /// All flags in `flags` are cleared. The bitfield size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_wipe:259-262`.
-pub fn flag_wipe(flags: Option<&mut crate::types::misc::Bitflag>, size: usize) {
+pub fn flag_wipe(flags: &mut [crate::types::misc::Bitflag], size: usize) {
     todo!()
 }
 /// Sets all flags in a bitfield.
 ///
 /// All flags in `flags` are set. The bitfield size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_setall:270-273`.
-pub fn flag_setall(flags: Option<&mut crate::types::misc::Bitflag>, size: usize) {
+pub fn flag_setall(flags: &mut [crate::types::misc::Bitflag], size: usize) {
     todo!()
 }
 /// Negates all flags in a bitfield.
 ///
 /// All flags in `flags` are toggled. The bitfield size is supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_negate:281-287`.
-pub fn flag_negate(flags: Option<&mut crate::types::misc::Bitflag>, size: usize) {
+pub fn flag_negate(flags: &mut [crate::types::misc::Bitflag], size: usize) {
     todo!()
 }
 /// Copies one bitfield into another.
@@ -153,8 +153,8 @@ pub fn flag_negate(flags: Option<&mut crate::types::misc::Bitflag>, size: usize)
 /// supplied in `size`.
 /// Port of `src/z-bitflag.c:flag_copy:296-299`.
 pub fn flag_copy(
-    flags1: Option<&mut crate::types::misc::Bitflag>,
-    flags2: Option<&crate::types::misc::Bitflag>,
+    flags1: &mut [crate::types::misc::Bitflag],
+    flags2: &[crate::types::misc::Bitflag],
     size: usize,
 ) {
     todo!()
@@ -166,8 +166,8 @@ pub fn flag_copy(
 /// changes were made, and false otherwise.
 /// Port of `src/z-bitflag.c:flag_union:309-322`.
 pub fn flag_union(
-    flags1: Option<&mut crate::types::misc::Bitflag>,
-    flags2: Option<&crate::types::misc::Bitflag>,
+    flags1: &mut [crate::types::misc::Bitflag],
+    flags2: &[crate::types::misc::Bitflag],
     size: usize,
 ) -> bool {
     todo!()
@@ -179,8 +179,8 @@ pub fn flag_union(
 /// when changes were made, and false otherwise.
 /// Port of `src/z-bitflag.c:flag_inter:332-346`.
 pub fn flag_inter(
-    flags1: Option<&mut crate::types::misc::Bitflag>,
-    flags2: Option<&crate::types::misc::Bitflag>,
+    flags1: &mut [crate::types::misc::Bitflag],
+    flags2: &[crate::types::misc::Bitflag],
     size: usize,
 ) -> bool {
     todo!()
@@ -192,8 +192,8 @@ pub fn flag_inter(
 /// when changes were made, and false otherwise.
 /// Port of `src/z-bitflag.c:flag_diff:356-369`.
 pub fn flag_diff(
-    flags1: Option<&mut crate::types::misc::Bitflag>,
-    flags2: Option<&crate::types::misc::Bitflag>,
+    flags1: &mut [crate::types::misc::Bitflag],
+    flags2: &[crate::types::misc::Bitflag],
     size: usize,
 ) -> bool {
     todo!()
@@ -206,7 +206,7 @@ pub fn flag_diff(
 /// WARNING: FLAG_END must be the final argument in the `...` list.
 /// Port of `src/z-bitflag.c:flags_test:383-410`.
 pub fn flags_test(
-    flags: Option<&crate::types::misc::Bitflag>,
+    flags: &[crate::types::misc::Bitflag],
     size: usize,
     args: &[crate::types::state::VariadicArg],
 ) -> bool {
@@ -220,7 +220,7 @@ pub fn flags_test(
 /// WARNING: FLAG_END must be the final argument in the `...` list.
 /// Port of `src/z-bitflag.c:flags_test_all:421-448`.
 pub fn flags_test_all(
-    flags: Option<&crate::types::misc::Bitflag>,
+    flags: &[crate::types::misc::Bitflag],
     size: usize,
     args: &[crate::types::state::VariadicArg],
 ) -> bool {
@@ -235,7 +235,7 @@ pub fn flags_test_all(
 /// WARNING: FLAG_END must be the final argument in the `...` list.
 /// Port of `src/z-bitflag.c:flags_clear:460-487`.
 pub fn flags_clear(
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
     size: usize,
     args: &[crate::types::state::VariadicArg],
 ) -> bool {
@@ -250,7 +250,7 @@ pub fn flags_clear(
 /// WARNING: FLAG_END must be the final argument in the `...` list.
 /// Port of `src/z-bitflag.c:flags_set:499-526`.
 pub fn flags_set(
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
     size: usize,
     args: &[crate::types::state::VariadicArg],
 ) -> bool {
@@ -264,7 +264,7 @@ pub fn flags_set(
 /// WARNING: FLAG_END must be the final argument in the `...` list.
 /// Port of `src/z-bitflag.c:flags_init:537-551`.
 pub fn flags_init(
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
     size: usize,
     args: &[crate::types::state::VariadicArg],
 ) {
@@ -279,7 +279,7 @@ pub fn flags_init(
 /// WARNING: FLAG_END must be the final argument in the `...` list.
 /// Port of `src/z-bitflag.c:flags_mask:563-589`.
 pub fn flags_mask(
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
     size: usize,
     args: &[crate::types::state::VariadicArg],
 ) -> bool {

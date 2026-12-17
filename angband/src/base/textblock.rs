@@ -1,3 +1,4 @@
+#![allow(clippy::ptr_arg)]
 #![allow(dead_code, unused_variables)]
 #![allow(
     clippy::too_many_arguments,
@@ -81,8 +82,8 @@ pub fn textblock_attrs(tb: Option<&mut crate::types::state::OpaqueTextblock>) ->
 /// Port of `src/z-textblock.c:textblock_calculate_lines:247-325`.
 pub fn textblock_calculate_lines(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
-    line_starts: Option<&mut Option<&mut usize>>,
-    line_lengths: Option<&mut Option<&mut usize>>,
+    line_starts: Option<&mut Vec<usize>>,
+    line_lengths: Option<&mut Vec<usize>>,
     width: usize,
 ) -> usize {
     todo!()

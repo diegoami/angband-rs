@@ -11,7 +11,7 @@
 /// Port of `src/obj-desc.c:object_base_name:31-38`.
 pub fn object_base_name(
     game_data: &mut crate::types::state::GameData,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     tval: i32,
     plural: bool,
@@ -25,7 +25,7 @@ pub fn object_base_name(
 /// Just truncates if the buffer isn't big enough.
 /// Port of `src/obj-desc.c:object_kind_name:48-58`.
 pub fn object_kind_name(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     kind: Option<&crate::obj::types::ObjectKind>,
     easy_know: bool,
@@ -43,7 +43,7 @@ pub fn object_kind_name(
 /// formats given above).
 /// Port of `src/obj-desc.c:obj_desc_name_format:231-293`.
 pub fn obj_desc_name_format(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     end: usize,
     fmt: Option<&std::ffi::CStr>,
@@ -82,7 +82,7 @@ pub fn object_desc(
     game_data: &crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     obj: Option<&crate::obj::types::Object>,
     mode: u32,

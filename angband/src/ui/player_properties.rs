@@ -17,7 +17,7 @@ pub fn textui_view_ability_menu(
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
     ui: &mut dyn crate::types::state::Ui,
-    ability_list: Option<&mut crate::player::types::PlayerAbility>,
+    ability_list: &mut [crate::player::types::PlayerAbility],
     num_abilities: i32,
 ) {
     todo!()

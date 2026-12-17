@@ -27,7 +27,7 @@ pub fn i_to_grid(i: i32, w: i32, grid: Option<&mut crate::types::misc::Loc>) {
 /// \param arr array
 /// \param n number of shuffle moves
 /// Port of `src/gen-util.c:shuffle:137-146`.
-pub fn shuffle(rng: &mut crate::types::state::Rng, arr: Option<&mut i32>, n: i32) {
+pub fn shuffle(rng: &mut crate::types::state::Rng, arr: &mut [i32], n: i32) {
     todo!()
 }
 /// Set up to locate a square in a rectangular region of a chunk.
@@ -48,7 +48,7 @@ pub fn cave_find_init<'a>(
 ///
 /// \param state is the search state created by cave_find_init().
 /// Port of `src/gen-util.c:cave_find_reset:187-191`.
-pub fn cave_find_reset(state: Option<&mut i32>) {
+pub fn cave_find_reset(state: &mut [i32]) {
     todo!()
 }
 /// Get the next grid for a search created by cave_find_init().
@@ -62,7 +62,7 @@ pub fn cave_find_reset(state: Option<&mut i32>) {
 pub fn cave_find_get_grid(
     rng: &mut crate::types::state::Rng,
     grid: Option<&mut crate::types::misc::Loc>,
-    state: Option<&mut i32>,
+    state: &mut [i32],
 ) -> bool {
     todo!()
 }
@@ -603,7 +603,7 @@ pub fn dump_level(
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
-    dist: Option<&mut Option<&mut i32>>,
+    dist: Option<&mut [&mut [i32]]>,
 ) {
     todo!()
 }
@@ -645,7 +645,7 @@ pub fn dump_level_body(
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
-    dist: Option<&mut Option<&mut i32>>,
+    dist: Option<&mut [&mut [i32]]>,
 ) {
     todo!()
 }

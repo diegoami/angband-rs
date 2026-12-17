@@ -13,7 +13,7 @@
 /// directory, complicating things a little, but better now than later.
 /// Port of `src/z-file.c:path_build:176-219`.
 pub fn path_build(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     len: usize,
     base: Option<&std::ffi::CStr>,
     leaf: Option<&std::ffi::CStr>,
@@ -42,7 +42,7 @@ pub fn path_build(
 /// On Unixes, deals with a leading tilde to represent a home directory.
 /// Port of `src/z-file.c:path_normalize:221-775`.
 pub fn path_normalize(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     len: usize,
     path_in: Option<&std::ffi::CStr>,
     trailing_sep: bool,
@@ -78,7 +78,7 @@ pub fn file_exists(fname: Option<&std::ffi::CStr>) -> bool {
 /// Port of `src/z-file.c:file_get_savefile:909-930`.
 pub fn file_get_savefile(
     rng: &mut crate::types::state::Rng,
-    filename: Option<&mut std::ffi::CStr>,
+    filename: &mut [u8],
     max: usize,
     base: Option<&std::ffi::CStr>,
     ext: Option<&std::ffi::CStr>,
@@ -90,7 +90,7 @@ pub fn file_get_savefile(
 /// maximum length.
 /// Port of `src/z-file.c:file_get_tempfile:937-947`.
 pub fn file_get_tempfile(
-    filename: Option<&mut std::ffi::CStr>,
+    filename: &mut [u8],
     max: usize,
     base: Option<&std::ffi::CStr>,
     ext: Option<&std::ffi::CStr>,
@@ -146,7 +146,7 @@ pub fn file_writec(f: Option<&mut crate::types::state::OpaqueAngFile>, b: u8) ->
 /// Port of `src/z-file.c:file_read:1119-1127`.
 pub fn file_read(
     f: Option<&mut crate::types::state::OpaqueAngFile>,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     n: usize,
 ) -> i32 {
     todo!()
@@ -155,7 +155,7 @@ pub fn file_read(
 /// Port of `src/z-file.c:file_write:1132-1135`.
 pub fn file_write(
     f: Option<&mut crate::types::state::OpaqueAngFile>,
-    buf: Option<&std::ffi::CStr>,
+    buf: &[u8],
     n: usize,
 ) -> bool {
     todo!()
@@ -170,7 +170,7 @@ pub fn file_write(
 /// Port of `src/z-file.c:file_getl:1149-1202`.
 pub fn file_getl(
     f: Option<&mut crate::types::state::OpaqueAngFile>,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     len: usize,
 ) -> bool {
     todo!()
@@ -260,7 +260,7 @@ pub fn alter_ang_dir_only_files(
 /// Port of `src/z-file.c:my_dread:1472-1503`.
 pub fn my_dread(
     dir: Option<&mut crate::types::state::OpaqueAngDir>,
-    fname: Option<&mut std::ffi::CStr>,
+    fname: &mut [u8],
     len: usize,
 ) -> bool {
     todo!()

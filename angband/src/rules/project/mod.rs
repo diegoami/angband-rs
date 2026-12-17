@@ -73,7 +73,7 @@ pub fn project_path(
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
-    gp: Option<&mut crate::types::misc::Loc>,
+    gp: &mut [crate::types::misc::Loc],
     range: i32,
     grid1: crate::types::misc::Loc,
     grid2: crate::types::misc::Loc,

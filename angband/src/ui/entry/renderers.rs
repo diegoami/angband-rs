@@ -102,10 +102,10 @@ pub fn ui_entry_renderer_query_combiner(
 pub fn ui_entry_renderer_apply(
     game_state: &crate::types::state::GameState,
     ind: i32,
-    label: Option<&crate::types::misc::Wchar>,
+    label: &[crate::types::misc::Wchar],
     nlabel: i32,
-    vals: Option<&i32>,
-    auxvals: Option<&i32>,
+    vals: &[i32],
+    auxvals: &[i32],
     n: i32,
     details: Option<&crate::ui::types::UiEntryDetails>,
 ) {

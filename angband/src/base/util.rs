@@ -17,7 +17,7 @@ pub fn utf8_strlen(s: Option<&std::ffi::CStr>) -> usize {
 /// Clip a null-terminated UTF-8 string 's' to 'n' unicode characters.
 /// e.g. utf8_clipto("example", 4) will clip after 'm', resulting in 'exam'.
 /// Port of `src/z-util.c:utf8_clipto:80-101`.
-pub fn utf8_clipto(s: Option<&mut std::ffi::CStr>, n: usize) {
+pub fn utf8_clipto(s: &mut [u8], n: usize) {
     todo!()
 }
 /// Advance a pointer to a UTF-8 buffer by a given number of Unicode code points.
@@ -32,7 +32,7 @@ pub fn utf8_clipto(s: Option<&mut std::ffi::CStr>, n: usize) {
 /// point to the start of the next code point.
 /// Port of `src/z-util.c:utf8_fskip:115-134`.
 pub fn utf8_fskip<'a>(
-    s: Option<&'a mut std::ffi::CStr>,
+    s: &'a mut [u8],
     n: usize,
     lim: Option<&'a mut std::ffi::CStr>,
 ) -> Option<&'a mut std::ffi::CStr> {
@@ -51,7 +51,7 @@ pub fn utf8_fskip<'a>(
 /// NULL, if the start of a code point could not be found before reaching lim.
 /// Port of `src/z-util.c:utf8_rskip:149-164`.
 pub fn utf8_rskip<'a>(
-    s: Option<&'a mut std::ffi::CStr>,
+    s: &'a mut [u8],
     n: usize,
     lim: Option<&'a mut std::ffi::CStr>,
 ) -> Option<&'a mut std::ffi::CStr> {
@@ -73,9 +73,9 @@ pub fn utf8_rskip<'a>(
 /// be less than n_out if n_out is greater than zero.
 /// Port of `src/z-util.c:utf32_to_utf8:182-254`.
 pub fn utf32_to_utf8(
-    out: Option<&mut std::ffi::CStr>,
+    out: &mut [u8],
     n_out: usize,
-    r#in: Option<&u32>,
+    r#in: &[u32],
     n_in: usize,
     pn_cnvt: Option<&mut usize>,
 ) -> usize {
@@ -125,11 +125,7 @@ pub fn my_stristr<'a>(
 ///
 /// This function should be equivalent to the strlcpy() function in BSD.
 /// Port of `src/z-util.c:my_strcpy:480-497`.
-pub fn my_strcpy(
-    buf: Option<&mut std::ffi::CStr>,
-    src: Option<&std::ffi::CStr>,
-    bufsize: usize,
-) -> usize {
+pub fn my_strcpy(buf: &mut [u8], src: Option<&std::ffi::CStr>, bufsize: usize) -> usize {
     todo!()
 }
 /// The my_strcat() tries to append a string to an existing NUL-terminated
@@ -143,16 +139,12 @@ pub fn my_strcpy(
 ///
 /// This function should be equivalent to the strlcat() function in BSD.
 /// Port of `src/z-util.c:my_strcat:512-524`.
-pub fn my_strcat(
-    buf: Option<&mut std::ffi::CStr>,
-    src: Option<&std::ffi::CStr>,
-    bufsize: usize,
-) -> usize {
+pub fn my_strcat(buf: &mut [u8], src: Option<&std::ffi::CStr>, bufsize: usize) -> usize {
     todo!()
 }
 /// Capitalise the first letter of string 'str'.
 /// Port of `src/z-util.c:my_strcap:529-533`.
-pub fn my_strcap(buf: Option<&mut std::ffi::CStr>) {
+pub fn my_strcap(buf: Option<&mut [u8]>) {
     todo!()
 }
 /// Test equality, prefix, suffix
@@ -183,13 +175,13 @@ pub fn prefix_i(s: Option<&std::ffi::CStr>, t: Option<&std::ffi::CStr>) -> bool 
 /// Rewrite string s in-place "skipping" every occurrence of character c except
 /// those preceded by character e
 /// Port of `src/z-util.c:strskip:620-646`.
-pub fn strskip(s: Option<&mut std::ffi::CStr>, c: i8, e: i8) {
+pub fn strskip(s: &mut [u8], c: i8, e: i8) {
     todo!()
 }
 /// Rewrite string s in-place removing escape character c
 /// note that pairs of c will leave one instance of c in out
 /// Port of `src/z-util.c:strescape:652-667`.
-pub fn strescape(s: Option<&mut std::ffi::CStr>, c: i8) {
+pub fn strescape(s: &mut [u8], c: i8) {
     todo!()
 }
 /// Gives the integer value of a hexadecimal string
@@ -203,7 +195,7 @@ pub fn hex_str_to_int(s: Option<&std::ffi::CStr>) -> i32 {
 /// ("\\r", etc.) with their literal character counterparts.
 /// This does only handle escape sequences visible on the ascii manpage (and "\e" and "\x").
 /// Port of `src/z-util.c:strunescape:706-796`.
-pub fn strunescape(s: Option<&mut std::ffi::CStr>) {
+pub fn strunescape(s: &mut [u8]) {
     todo!()
 }
 /// returns true if string only contains spaces
@@ -219,7 +211,7 @@ pub fn is_a_vowel(ch: i32) -> bool {
 /// Allow override of the multi-byte to wide char conversion
 /// Port of `src/z-util.c:text_mbstowcs:831-837`.
 pub fn text_mbstowcs(
-    dest: Option<&mut crate::types::misc::Wchar>,
+    dest: Option<&mut [crate::types::misc::Wchar]>,
     src: Option<&std::ffi::CStr>,
     n: i32,
 ) -> usize {
@@ -235,7 +227,7 @@ pub fn text_mbstowcs(
 /// Port of `src/z-util.c:text_wctomb:848-852`.
 pub fn text_wctomb(
     game_state: &crate::types::state::GameState,
-    s: Option<&mut std::ffi::CStr>,
+    s: &mut [u8],
     wchar: crate::types::misc::Wchar,
 ) -> i32 {
     todo!()
@@ -255,14 +247,14 @@ pub fn text_iswprint(game_state: &crate::types::state::GameState, wc: u32) -> i3
 /// string.
 /// Port of `src/z-util.c:text_wcschr:875-882`.
 pub fn text_wcschr(
-    wcs: Option<&crate::types::misc::Wchar>,
+    wcs: &[crate::types::misc::Wchar],
     wc: crate::types::misc::Wchar,
 ) -> Option<&mut crate::types::misc::Wchar> {
     todo!()
 }
 /// Return the number of wide characters in s.
 /// Port of `src/z-util.c:text_wcslen:887-890`.
-pub fn text_wcslen(s: Option<&crate::types::misc::Wchar>) -> usize {
+pub fn text_wcslen(s: &[crate::types::misc::Wchar]) -> usize {
     todo!()
 }
 /// Print (or log) a "warning" message (ala "perror()")
@@ -304,11 +296,7 @@ pub fn sub_guardi16(a: i16, b: i16) -> i32 {
 /// equal to the true value and *frac is set to the fractional difference
 /// between the true value and returned result.
 /// Port of `src/z-util.c:mean:1392-1505`.
-pub fn mean(
-    nums: Option<&i32>,
-    size: i32,
-    frac: Option<&mut crate::types::misc::MyRational>,
-) -> i32 {
+pub fn mean(nums: &[i32], size: i32, frac: Option<&mut crate::types::misc::MyRational>) -> i32 {
     todo!()
 }
 /// Variance of the first 'size' entries of the array 'nums'
@@ -323,7 +311,7 @@ pub fn mean(
 /// the returned result is INT_MAX and *frac, if frac is not NULL, will be zero.
 /// Port of `src/z-util.c:variance:1519-1677`.
 pub fn variance(
-    nums: Option<&i32>,
+    nums: &[i32],
     size: i32,
     unbiased: bool,
     of_mean: bool,

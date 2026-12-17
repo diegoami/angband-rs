@@ -1,8 +1,10 @@
 """Focused regression tests for the M1 signature generator."""
 
 import importlib.util
+import re
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("gen_stubs", ROOT / "scripts/gen-stubs.py")
@@ -38,6 +40,134 @@ class GeneratorTest(unittest.TestCase):
         self.assertEqual(routes[(path, "init_parse_pit")], "pit")
         self.assertEqual(routes[(path, "parse_lore_name")], "lore")
         self.assertNotIn("pits", set(routes.values()))
+
+
+class ArrayParameterTest(unittest.TestCase):
+    """T2.22 (#205): a C array parameter is a slice, never a reference to one element."""
+
+    def parameters(self, text, function="f", body=""):
+        resolver = GEN.TypeResolver()
+        return resolver.parameters(text, function=function, body=body), resolver
+
+    def test_brackets_bitflags_and_buffers_are_slices(self):
+        result, _ = self.parameters(
+            "bitflag flags[OF_SIZE], const bitflag *known, char *buf, size_t len, "
+            "const char *text, const int values[], struct loc grids[4]"
+        )
+        self.assertEqual(
+            [(p.name, p.rust_type) for p in result],
+            [
+                ("flags", "&mut [crate::types::misc::Bitflag]"),
+                ("known", "&[crate::types::misc::Bitflag]"),
+                ("buf", "&mut [u8]"),
+                ("len", "usize"),
+                ("text", "Option<&std::ffi::CStr>"),
+                ("values", "&[i32]"),
+                ("grids", "&mut [crate::types::misc::Loc]"),
+            ],
+        )
+
+    def test_levels_nullable_and_out_arrays(self):
+        with mock.patch.dict(GEN.ARRAY_PARAMETERS, {
+            "f": {
+                "names": GEN._array("nul"),
+                "sections": GEN._fixed("N", levels=2),
+                "maybe": GEN._by("n", nullable=True),
+                "grown": GEN._fixed("m", out=True),
+                "objs": GEN._by("n"),
+            }
+        }):
+            result, _ = self.parameters(
+                "const char **names, const char ***sections, int *maybe, int n, "
+                "bool **grown, struct object **objs"
+            )
+        self.assertEqual(
+            [p.rust_type for p in result],
+            [
+                "&[Option<&std::ffi::CStr>]",
+                "&[&[Option<&std::ffi::CStr>]]",
+                "Option<&mut [i32]>",
+                "i32",
+                "&mut Vec<bool>",
+                "&mut [Option<&mut crate::obj::types::Object>]",
+            ],
+        )
+
+    def test_a_pointer_beside_a_length_must_be_reviewed(self):
+        result, resolver = self.parameters("int *values, int n", function="unreviewed")
+        self.assertEqual(result[0].rust_type, "Option<&mut i32>")
+        self.assertEqual(resolver.unreviewed, {("unreviewed", "values")})
+        # a single object the table has reviewed is not an array and is not a suspect
+        with mock.patch.dict(GEN.NOT_ARRAY_PARAMETERS, {"single": {"value": "one object"}}):
+            result, resolver = self.parameters("int *value, int n", function="single")
+        self.assertEqual(result[0].rust_type, "Option<&mut i32>")
+        self.assertFalse(resolver.unreviewed)
+        # an indexed parameter is a suspect even beside no length
+        _, resolver = self.parameters("int *table", function="indexed", body="return table[2];")
+        self.assertEqual(resolver.unreviewed, {("indexed", "table")})
+
+    def test_a_malformed_entry_is_an_error(self):
+        with mock.patch.dict(GEN.ARRAY_PARAMETERS, {"f": {"p": GEN._by("missing")}}):
+            with self.assertRaisesRegex(ValueError, "names no parameter"):
+                self.parameters("int *p, int n")
+        with mock.patch.dict(GEN.ARRAY_PARAMETERS, {"f": {"p": GEN._fixed("N", levels=2)}}):
+            with self.assertRaisesRegex(ValueError, "cannot be"):
+                self.parameters("int *p, int n")
+
+    def test_null_evidence(self):
+        body = "if (!source) return;\nx = *in == 0;\ny = (dist == NULL || z);\nout[n] = a;"
+        self.assertEqual(GEN.null_evidence(body, "source"), ["if (!source) return;"])
+        self.assertEqual(GEN.null_evidence(body, "in"), [])
+        self.assertEqual(GEN.null_evidence(body, "dist"), ["y = (dist == NULL || z);"])
+        self.assertEqual(GEN.null_evidence(body, "out"), [])
+
+
+class GeneratedArrayFrameTest(unittest.TestCase):
+    """The whole tree at the pin: classified, current and free of one-element arrays."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.inventory = GEN.build_inventory()
+
+    def test_generated_files_are_current(self):
+        outputs = GEN.format_outputs(self.inventory.outputs)
+        self.assertEqual(GEN.write_outputs(outputs, write=False), [])
+
+    def test_every_nonnull_array_is_never_tested_against_null_by_the_c(self):
+        for (function, parameter), spec in self.inventory.arrays.items():
+            if spec["evidence"]:
+                self.assertTrue(
+                    spec["nullable"], f"{function}({parameter}) is tested for NULL: {spec['evidence'][0]}"
+                )
+
+    def test_all_z_bitflag_functions_take_slices(self):
+        text = (ROOT / "angband/src/base/bitflag.rs").read_text()
+        self.assertNotIn("Option<&crate::types::misc::Bitflag>", text)
+        self.assertNotIn("Option<&mut crate::types::misc::Bitflag>", text)
+        header = (ROOT / "engine/angband/src/z-bitflag.h").read_text()
+        for name in re.findall(r"(?m)^\w+\s+(flags?_\w+)\s*\(", header):
+            self.assertIn(name, {key[0] for key in self.inventory.arrays}, name)
+
+    def test_no_stub_in_the_tree_types_an_array_as_one_element(self):
+        # Every C bitflag pointer, every writable char buffer and every named
+        # array is a slice or Vec in the generated Rust.
+        roots = [ROOT / "angband/src"] + sorted((ROOT / "frontends").glob("*/src"))
+        stubs = "\n".join(path.read_text() for root in roots for path in root.rglob("*.rs"))
+        matched = 0
+        for (function, parameter), spec in self.inventory.arrays.items():
+            pattern = re.compile(r"pub fn %s\b[^{]*?\b%s: ([^,]*?)(?=,|\s*\))" % (re.escape(GEN.snake(function)), re.escape(GEN.rust_identifier(parameter))), re.S)
+            for match in pattern.finditer(stubs):
+                matched += 1
+                self.assertTrue(
+                    "[" in match.group(1) or "Vec<" in match.group(1),
+                    f"{function}({parameter}) is {match.group(1)}",
+                )
+        self.assertGreaterEqual(matched, len(self.inventory.arrays))
+
+    def test_reviewed_tables_name_only_real_parameters(self):
+        # build_inventory raises for a table entry no stub matches; reaching
+        # here means every entry is used.
+        self.assertGreater(len(self.inventory.arrays), 150)
 
 
 if __name__ == "__main__":

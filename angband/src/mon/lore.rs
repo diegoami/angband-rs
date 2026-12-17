@@ -301,7 +301,7 @@ pub fn lore_treasure(
 pub fn monster_flags_known(
     lore: Option<&crate::mon::types::MonsterLore>,
     race: Option<&crate::mon::types::MonsterRace>,
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -319,7 +319,7 @@ pub fn lore_append_kills(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&crate::types::misc::Bitflag>,
+    known_flags: &[crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -350,7 +350,7 @@ pub fn lore_append_movement(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -370,7 +370,7 @@ pub fn lore_append_toughness(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -389,7 +389,7 @@ pub fn lore_append_exp(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -408,7 +408,7 @@ pub fn lore_append_drop(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -429,7 +429,7 @@ pub fn lore_append_abilities(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -445,7 +445,7 @@ pub fn lore_append_awareness(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -462,7 +462,7 @@ pub fn lore_append_friends(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -489,7 +489,7 @@ pub fn lore_append_spells(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -510,7 +510,7 @@ pub fn lore_append_attack(
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: Option<&mut crate::types::misc::Bitflag>,
+    known_flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -538,7 +538,7 @@ pub fn lore_save(
     todo!()
 }
 /// Port of `src/mon-lore.h:get_attack_colors:77-77`.
-pub fn get_attack_colors(melee_colors: Option<&mut i32>) {
+pub fn get_attack_colors(melee_colors: &mut [i32]) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

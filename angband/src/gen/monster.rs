@@ -128,7 +128,7 @@ pub fn get_vault_monsters(
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
-    racial_symbol: Option<&mut std::ffi::CStr>,
+    racial_symbol: &mut [u8],
     vault_type: Option<&mut std::ffi::CStr>,
     data: Option<&std::ffi::CStr>,
     y1: i32,

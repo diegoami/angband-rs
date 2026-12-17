@@ -85,8 +85,9 @@ This is why `data/lore.rs` and `data/room_template.rs` are explicit backlog path
   as C `self` receive an `_arg` suffix. A same-module name collision receives a
   deterministic defining-file suffix.
 - C integer widths follow ARCHITECTURE §8, including `s16b/u16b/s32b/u32b`.
-  Arrays in parameters decay to pointers. `struct chunk` is
-  `Chunk<Object, Monster>`, not an uninstantiated generic.
+  A C array parameter is a slice (see *C array parameters* below), not a
+  pointer to one element. `struct chunk` is `Chunk<Object, Monster>`, not an
+  uninstantiated generic.
 - Existing M1 records are resolved from the Rust type frame. A C type not yet
   represented receives a named empty `Opaque…` marker in `types/state.rs`; this
   is an ownership placeholder, not a claim that its fields have been ported.
@@ -130,6 +131,78 @@ Generated modules allow only the lint categories inherent to this frame:
 `clippy::type_complexity`, and `clippy::doc_lazy_continuation`. The last preserves
 C doc text rather than silently rewriting it. These allows do not suppress unsafe
 code or ordinary compiler errors.
+
+
+## C array parameters
+
+C passes an array as a pointer to its first element, so a declaration alone
+cannot tell one object from many. A frame that typed every `T *` as
+`Option<&T>` made 203 parameters unimplementable in safe Rust (the M1 review's
+F9; `flag_has(flags: Option<&Bitflag>, size, flag)` cannot read `size` bytes of
+one byte). T2.22 (#205) fixes the generator, not the stubs: `scripts/gen-stubs.py`
+decides, per parameter, and `python3 scripts/gen-stubs.py --arrays` lists every
+decision with the C's evidence.
+
+A parameter is an array when:
+
+1. it is declared with brackets (`bitflag flags[OF_SIZE]`, `const char *names[]`);
+2. it points to `bitflag`: every one in the tree is a flag set (z-bitflag.h,
+   the monster, object and player flag masks);
+3. it is a writable `char *`: a buffer, or a string edited in place, typed as
+   bytes (`&mut [u8]`, ARCHITECTURE §8); or
+4. `ARRAY_PARAMETERS` names it, after reading the C: the pointer beside its
+   length (`mean(nums, size, frac)`), a terminated list (`lookup_flag`'s
+   `flag_table`), an array of object pointers (`scan_floor`'s `items`), a fixed
+   table (`get_attack_colors`' `melee_colors[RBE_MAX]`).
+
+At the pin that is **203 parameters in 176 functions**: 73 named in
+`ARRAY_PARAMETERS`, 60 bitflag pointers, 54 writable character buffers and 16
+declared with brackets. The review's "about 90" counted the typed arrays; this
+count adds the writable buffers and the bracket-declared ones.
+
+**Representation.**
+
+| C | Rust |
+| --- | --- |
+| `const T *p` (array) | `&[T]` |
+| `T *p` (array) | `&mut [T]` |
+| the pointer may be NULL and the C tests it | `Option<&[T]>`, `Option<&mut [T]>` |
+| `T **p` (array of arrays, `levels` 2) | `&[&[T]]`, `&mut [&mut [T]]` |
+| `struct object **items` (array of pointers) | `&mut [Option<&mut Object>]` |
+| `const char **names` (NULL-terminated list) | `&[Option<&CStr>]` |
+| `char *buf` (buffer) | `&mut [u8]` |
+| `T **p` the callee sets to an array it allocates or points to | `&mut Vec<T>` (`Option<&mut Vec<T>>` when the C tests it), the empty Vec standing for NULL |
+
+The slice carries the memory-safety length. The C length parameter, when there
+is one, stays in the signature: the C's order and arity are kept (RULES 11), and
+the length is a value the port still reads (`flag_has`'s `size` is bytes of the
+flag set, `shuffle`'s `n` may be less than the array). A NULL array is the empty
+slice unless the C tests the pointer; `text_mbstowcs`'s NULL `dest` asks for a
+count and differs from an empty one, so it is nullable too. The generator
+records the C's NULL tests (`null_evidence`) and a test fails if a non-nullable
+array is tested against NULL.
+
+**Reviewed, not guessed.** Every other pointer parameter beside a length-like
+parameter (`size`, `len`, `n`, `count`, `max`, `n_...`) or indexed in the C body
+is a suspect: it must be in `ARRAY_PARAMETERS`, or in `NOT_ARRAY_PARAMETERS`
+with its reason (40 entries: `struct effect *effect, int count` is a linked
+list, `size_t *curs` is one cursor), or the generator stops. A table entry that
+names no stub is also an error.
+
+**What this does not cover.**
+
+- An array with no length parameter and no indexing in its own function (it is
+  only passed on) is not a suspect; the typed set above came from reading the
+  prototypes of every pointer parameter at the pin, not from a proof.
+- `Vec` for an out-array is a placeholder for ownership. `history_get_list`
+  points `*list` at the player's own entries rather than allocating one; a port
+  that borrows instead of copying files a signature fix (RULES 23).
+- Positions into a string (`utf8_fskip`'s `lim`) and the owned heap string of
+  `string_append` stay `CStr` references; they are not arrays, and a port will
+  need an index or a `String` there.
+- Const depth (`const char **`) is the generator's separate finding, F10 (T2.23).
+- Arrays as arguments of callback typedefs follow rules 1 and 2 only; no stub
+  has one at the pin.
 
 ## Macros that look like functions
 

@@ -30,7 +30,7 @@ pub fn lookup_obj_property<'a>(
 pub fn create_obj_flag_mask(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
-    f: Option<&mut crate::types::misc::Bitflag>,
+    f: &mut [crate::types::misc::Bitflag],
     id: i32,
     args: &[crate::types::state::VariadicArg],
 ) {
@@ -47,7 +47,7 @@ pub fn flag_message(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     flag: i32,
-    name: Option<&mut std::ffi::CStr>,
+    name: &mut [u8],
 ) {
     todo!()
 }

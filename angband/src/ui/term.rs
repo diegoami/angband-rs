@@ -93,7 +93,7 @@ pub fn term_queue_chars(
     y: i32,
     n: i32,
     a: i32,
-    s: Option<&crate::types::misc::Wchar>,
+    s: &[crate::types::misc::Wchar],
 ) {
     todo!()
 }

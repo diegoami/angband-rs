@@ -60,7 +60,7 @@ pub fn init_spoil(
     ui: &mut dyn crate::state::Ui,
     log: &mut dyn crate::state::Log,
     argc: i32,
-    argv: Option<&mut Option<&mut std::ffi::CStr>>,
+    argv: &mut [Option<&mut std::ffi::CStr>],
 ) -> angband::types::misc::Errr {
     todo!()
 }

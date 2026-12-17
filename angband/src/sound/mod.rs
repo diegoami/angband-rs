@@ -34,7 +34,7 @@ pub fn init_sound(
     game_state: &mut crate::types::state::GameState,
     soundstr: Option<&std::ffi::CStr>,
     argc: i32,
-    argv: Option<&mut Option<&mut std::ffi::CStr>>,
+    argv: &mut [Option<&mut std::ffi::CStr>],
 ) -> crate::types::misc::Errr {
     todo!()
 }

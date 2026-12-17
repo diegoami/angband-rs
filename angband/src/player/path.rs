@@ -1,3 +1,4 @@
+#![allow(clippy::ptr_arg)]
 #![allow(dead_code, unused_variables)]
 #![allow(
     clippy::too_many_arguments,
@@ -68,7 +69,7 @@ pub fn pfdistances_to_turncount(
 pub fn pfdistances_to_path(
     a: Option<&crate::types::state::OpaquePfdistances>,
     grid: crate::types::misc::Loc,
-    step_dirs: Option<&mut Option<&mut i16>>,
+    step_dirs: Option<&mut Vec<i16>>,
 ) -> i32 {
     todo!()
 }
@@ -146,7 +147,7 @@ pub fn path_nearest_unknown(
     p: Option<&mut crate::player::types::Player>,
     start: crate::types::misc::Loc,
     dest_grid: Option<&mut crate::types::misc::Loc>,
-    step_dirs: Option<&mut Option<&mut i16>>,
+    step_dirs: Option<&mut Vec<i16>>,
 ) -> i32 {
     todo!()
 }
@@ -180,7 +181,7 @@ pub fn find_path(
     p: Option<&mut crate::player::types::Player>,
     start: crate::types::misc::Loc,
     dest: crate::types::misc::Loc,
-    step_dirs: Option<&mut Option<&mut i16>>,
+    step_dirs: Option<&mut Vec<i16>>,
 ) -> i32 {
     todo!()
 }

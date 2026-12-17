@@ -49,7 +49,7 @@ pub fn calc_inventory(
 /// Port of `src/player-calcs.c:calc_digging_chances:1651-1665`.
 pub fn calc_digging_chances(
     state: Option<&mut crate::player::types::PlayerState>,
-    chances: Option<&mut i32>,
+    chances: &mut [i32],
 ) {
     todo!()
 }

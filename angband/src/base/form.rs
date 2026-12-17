@@ -59,7 +59,7 @@
 /// The contents of "buf", except for "buf[0]", may then be undefined.
 /// Port of `src/z-form.c:vstrnfmt:185-533`.
 pub fn vstrnfmt(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     fmt: Option<&std::ffi::CStr>,
     vp: Option<&mut crate::types::state::VaList>,
@@ -69,7 +69,7 @@ pub fn vstrnfmt(
 /// Add a formatted string to the end of a string
 /// Port of `src/z-form.c:strnfcat:539-559`.
 pub fn strnfcat(
-    str: Option<&mut std::ffi::CStr>,
+    str: &mut [u8],
     max: usize,
     end: Option<&mut usize>,
     fmt: Option<&std::ffi::CStr>,
@@ -95,7 +95,7 @@ pub fn vformat_kill(game_state: &mut crate::types::state::GameState) {
 /// Do a vstrnfmt (see above) into a buffer of a given size.
 /// Port of `src/z-form.c:strnfmt:613-630`.
 pub fn strnfmt(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     fmt: Option<&std::ffi::CStr>,
     args: &[crate::types::state::VariadicArg],

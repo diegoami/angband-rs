@@ -26,7 +26,7 @@ pub fn do_cmd_options_birth(
 pub fn ego_item_name(
     game_data: &mut crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     buf_size: usize,
     desc: Option<&mut crate::types::state::OpaqueEgoDesc>,
 ) -> i32 {
