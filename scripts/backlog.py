@@ -1311,7 +1311,10 @@ def cmd_scope(args):
                 or git("merge-base", "main", "HEAD").stdout).strip() or "main"
     # NUL delimiters preserve every legal pathname byte except NUL itself;
     # split() would turn spaces/newlines into apparent additional paths (#149).
-    diff = git("diff", "--name-only", "-z", base, head)
+    # --no-renames lists both sides of a rename: by default only the new path
+    # is printed, so a PR could delete an unowned file by renaming it into an
+    # owned path (M1 review F7). It also overrides a configured diff.renames.
+    diff = git("diff", "--name-only", "--no-renames", "-z", base, head)
     if diff.returncode:
         print("backlog: git diff %s..%s failed: %s" % (base, head, diff.stderr.strip()))
         return 2
