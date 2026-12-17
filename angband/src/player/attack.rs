@@ -76,11 +76,7 @@ pub fn test_hit(rng: &mut crate::types::state::Rng, to_hit: i32, ac: i32) -> boo
 /// \param to_hit The to-hit value to use
 /// \param ac The AC to roll against
 /// Port of `src/player-attack.c:hit_chance:196-220`.
-pub fn hit_chance(
-    chance: Option<&mut crate::types::state::OpaqueRandomChance>,
-    to_hit: i32,
-    ac: i32,
-) {
+pub fn hit_chance(chance: Option<&mut crate::base::rand::RandomChance>, to_hit: i32, ac: i32) {
     todo!()
 }
 /// Deadliness multiplies the damage done by a percentage, which varies
