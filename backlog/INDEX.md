@@ -90,12 +90,12 @@ Open: 1 items, about 1 lane-days.
 | T2.6 | task | 11 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#35](https://github.com/diegoami/angband-rs/issues/35) Port z-color.c |
 | T2.7 | task | 11 | base | 2d | T2.2, T2.23, T2.28, T2.34 | open | [#36](https://github.com/diegoami/angband-rs/issues/36) Port z-form.c: the format macros |
 | T2.8 | task | 11 | base | 1d | T2.2, T2.23, T2.28, T2.34, T2.39 | open | [#37](https://github.com/diegoami/angband-rs/issues/37) Port z-quark.c and z-queue.c |
-| T2.10 | task | 12 | base | 2d | T2.2, T2.7, T2.23, T2.28, T2.34, T2.39 | open | [#38](https://github.com/diegoami/angband-rs/issues/38) Port z-file.c |
 | T2.11 | task | 12 | base | 2d | T2.2, T2.8, T2.23, T2.28, T2.34, T2.37, T2.39 | open | [#39](https://github.com/diegoami/angband-rs/issues/39) Port message.c: the message buffer |
 | T2.4 | task | 12 | base | 1d | T2.1, T2.3, T2.23, T2.28, T2.34, T2.37, T2.39 | open | [#40](https://github.com/diegoami/angband-rs/issues/40) Port z-dice.c |
-| T2.9 | task | 12 | base | 1d | T2.7, T2.8, T2.23, T2.28, T2.34, T2.39 | open | [#41](https://github.com/diegoami/angband-rs/issues/41) Port z-textblock.c |
-| T2.36 | task | 13 | types | 2d | T2.1, T2.2, T2.3, T2.4, T2.5, T2.8, T2.9, T2.10, T2.11, T2.25, T2.27, T2.29, T2.34, T2.35, T2.37, T2.38 | open | [#219](https://github.com/diegoami/angband-rs/issues/219) Resolve the smaller type, driver and upstream-test items |
-| T2.13 | task | 14 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.20, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31, T2.32, T2.33, T2.34, T2.35, T2.36, T2.37, T2.38 | open | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
+| T2.10 | task | 13 | base | 2d | T2.2, T2.7, T2.23, T2.28, T2.34, T2.39, T2.3, T2.4 | open | [#38](https://github.com/diegoami/angband-rs/issues/38) Port z-file.c |
+| T2.9 | task | 14 | base | 1d | T2.7, T2.8, T2.23, T2.28, T2.34, T2.39, T2.10 | open | [#41](https://github.com/diegoami/angband-rs/issues/41) Port z-textblock.c |
+| T2.36 | task | 15 | types | 2d | T2.1, T2.2, T2.3, T2.4, T2.5, T2.8, T2.9, T2.10, T2.11, T2.25, T2.27, T2.29, T2.34, T2.35, T2.37, T2.38 | open | [#219](https://github.com/diegoami/angband-rs/issues/219) Resolve the smaller type, driver and upstream-test items |
+| T2.13 | task | 16 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.20, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31, T2.32, T2.33, T2.34, T2.35, T2.36, T2.37, T2.38 | open | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
 
 Open: 40 items, about 61 lane-days.
 
