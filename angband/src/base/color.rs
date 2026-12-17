@@ -601,8 +601,8 @@ pub fn color_char_to_attr(colors: &Colors, c: i8) -> i32 {
         return i32::from(COLOUR_DARK);
     }
     // Search the color table
-    for a in 0..BASIC_COLORS {
-        if colors.color_table[a].index_char == c {
+    for (a, entry) in colors.color_table.iter().enumerate().take(BASIC_COLORS) {
+        if entry.index_char == c {
             return a as i32;
         }
     }
@@ -613,9 +613,8 @@ pub fn color_char_to_attr(colors: &Colors, c: i8) -> i32 {
 /// Converts a string to a terminal color byte.
 /// Port of `src/z-color.c:color_text_to_attr:191-202`.
 pub fn color_text_to_attr(colors: &Colors, name: &std::ffi::CStr) -> i32 {
-    for a in 0..MAX_COLORS {
-        let table_name =
-            CString::new(colors.color_table[a].name.as_str()).expect("a colour name holds no NUL");
+    for (a, entry) in colors.color_table.iter().enumerate().take(MAX_COLORS) {
+        let table_name = CString::new(entry.name.as_str()).expect("a colour name holds no NUL");
         if my_stricmp(name, &table_name) == 0 {
             return a as i32;
         }
