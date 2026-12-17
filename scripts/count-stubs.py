@@ -20,7 +20,7 @@ There are two kinds of evidence here and they must not be confused (T2.25):
 
 A function the port task has moved above the generated block and given a body is
 counted by its citation like a stub, must be well formed and not ``todo!()``, and
-is cross-checked against the compiler like a stub (docs/STUBS.md, T2.37).
+is cross-checked against the compiler like a stub (docs/STUBS.md, T2.38).
 
 ``--task`` restricts both the expected and actual sets to the modules that review
 owns; without it, check M1's complete generated frame.
@@ -132,7 +132,7 @@ def split_module(text):
 
 
 def audit_module(text):
-    """([citations of the module], [problems]) for one generated module (T2.37).
+    """([citations of the module], [problems]) for one generated module (T2.38).
 
     Inside the generated block every public function is a stub: one citation, a
     ``todo!()`` body. Outside it a function that cites the C is a port: its

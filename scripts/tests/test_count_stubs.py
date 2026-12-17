@@ -66,7 +66,7 @@ def module(*parts, block=""):
 
 
 class AuditTest(unittest.TestCase):
-    """T2.37: stubs inside the generated block, ports above it."""
+    """T2.38: stubs inside the generated block, ports above it."""
 
     def test_a_module_of_stubs_is_clean_as_before(self):
         citations, problems = COUNT.audit_module(module(block=STUB_TEXT))

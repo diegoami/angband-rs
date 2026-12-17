@@ -246,7 +246,6 @@ class ConstDepthTest(unittest.TestCase):
         self.assertIn("str: Option<&mut Option<&std::ffi::CStr>>", core)
 
 
-<<<<<<< HEAD
 PORTED_LOC = """/// Port of `src/z-type.c:loc:23-28`.
 pub fn loc(x: i32, y: i32) -> crate::types::misc::Loc {
     crate::types::misc::Loc { x, y }
@@ -257,7 +256,7 @@ TYPES = "angband/src/base/types.rs"
 
 
 class PortedFunctionTest(unittest.TestCase):
-    """T2.37: a ported function lives above the generated block and is left alone."""
+    """T2.38: a ported function lives above the generated block and is left alone."""
 
     def test_the_definitions_outside_the_block_are_the_ported_names(self):
         text = (
@@ -311,7 +310,6 @@ class PortedFunctionTest(unittest.TestCase):
         base = PORTED_LOC + GEN.MARK_BEGIN + "\n\n/// Port of `src/z-type.c:loc:23-28`.\npub fn loc() {\n    todo!()\n}\n" + GEN.MARK_END + "\n"
         self.assertEqual(GEN.ported_names(base), {"loc"})
 
-=======
 
 class StateHomeTest(unittest.TestCase):
     """T2.37 (#248): a state part is defined by its owning module and re-exported."""
@@ -379,7 +377,6 @@ class StateHomeTest(unittest.TestCase):
         rust = (ROOT / "angband/src/types/misc.rs").read_text()
         body = re.search(r"pub enum Aspect \{(.*?)\n\}", rust, re.S).group(1)
         self.assertEqual(re.findall(r"\b([A-Z]{5,})\b", re.sub(r"#\[[^\]]*\]", "", body)), c_names)
->>>>>>> origin/main
 
 if __name__ == "__main__":
     unittest.main()

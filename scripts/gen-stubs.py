@@ -1521,7 +1521,7 @@ def rust_identifier(name):
 
 
 def ported_names(base):
-    """The public functions a module defines outside its generated block (T2.37).
+    """The public functions a module defines outside its generated block (T2.38).
 
     A port moves a function above ``// BEGIN GENERATED SIGNATURE STUBS`` and gives
     it a body; from then on the generator leaves its name alone. The block is cut
