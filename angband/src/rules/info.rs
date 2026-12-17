@@ -79,7 +79,7 @@ pub fn effect_damages(
 pub fn effect_avg_damage(
     rng: &mut crate::types::state::Rng,
     effect: Option<&crate::obj::types::Effect>,
-    shared_dice: Option<&crate::types::state::OpaqueDiceT>,
+    shared_dice: Option<&crate::base::dice::Dice>,
 ) -> i32 {
     todo!()
 }
