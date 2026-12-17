@@ -121,7 +121,9 @@ git worktree add .worktrees/<short-name> -b task/T3.10-<short-name> origin/main
 A PR has one task issue and says `Closes #N`; it changes only the task's
 `owns`, its own backlog file (its `status`, `issue`, `pr`), its handover
 note, and the shared registries (`docs/PROVENANCE.md`, `docs/DEFECTS.md`,
-`docs/DIVERGENCES.md`, `backlog/not-ported.txt` appended to;
+`docs/DIVERGENCES.md`, `backlog/not-ported.txt` appended to, and
+`angband/Cargo.toml` for the `[[test]]` target of the upstream suite the
+task itself ports (nothing else in the manifest);
 `backlog/INDEX.md` and `docs/MODULES.md` regenerated); CI's `scope` check
 fails it otherwise, judging a stacked PR against its own base. `scope` also
 passes what the rules ask for: a backlog file the PR's base does not have

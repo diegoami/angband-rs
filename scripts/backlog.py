@@ -60,8 +60,10 @@ STATUSES = ["open", "in progress", "merged", "broken", "dropped"]
 VERIFIED = ["self-check", "owner", "upstream-test", "vector", "data-dump", "level-dump", "transcript",
             "save-roundtrip", "frame-dump", "spoiler", "scenario"]
 # Registries more than one task may append to in its PR.
+# angband/Cargo.toml is shared for one purpose (T2.39): each port that ports an upstream
+# suite appends its own `[[test]]` target (angband/tests/upstream/README.md).
 SHARED = ["docs/PROVENANCE.md", "backlog/INDEX.md", "docs/MODULES.md", "docs/DEFECTS.md",
-          "docs/DIVERGENCES.md", "backlog/not-ported.txt"]
+          "docs/DIVERGENCES.md", "backlog/not-ported.txt", "angband/Cargo.toml"]
 # The lanes whose `ports` are ports. An oracle, parity, types, ci or process
 # task cites the C it reads or checks; that is not a port.
 PORT_LANES = {"base", "data", "world", "object", "monster", "player", "rules", "game", "save", "ui",
