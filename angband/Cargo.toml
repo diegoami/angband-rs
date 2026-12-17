@@ -31,3 +31,8 @@ harness = false
 name = "upstream_z_util"
 path = "tests/upstream/z_util.rs"
 harness = false
+
+[[test]]
+name = "upstream_z_bitflag"
+path = "tests/upstream/z_bitflag.rs"
+harness = false
