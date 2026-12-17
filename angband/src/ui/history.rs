@@ -26,7 +26,7 @@ pub fn history_display(
 pub fn dump_history(
     player: &crate::player::types::Player,
     game_state: &mut crate::types::state::GameState,
-    file: Option<&mut crate::types::state::OpaqueAngFile>,
+    file: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }

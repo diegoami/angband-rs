@@ -131,7 +131,7 @@ pub fn object_info_chardump(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    f: Option<&mut crate::types::state::OpaqueAngFile>,
+    f: Option<&mut crate::base::file::AngFile>,
     obj: Option<&crate::obj::types::Object>,
     indent: i32,
     wrap: i32,
@@ -151,7 +151,7 @@ pub fn object_info_spoil(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    f: Option<&mut crate::types::state::OpaqueAngFile>,
+    f: Option<&mut crate::base::file::AngFile>,
     obj: Option<&crate::obj::types::Object>,
     wrap: i32,
 ) {
