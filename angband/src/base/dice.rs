@@ -442,19 +442,14 @@ pub fn dice_parse_string(dice: Option<&mut Dice>, string: Option<&CStr>) -> bool
         // number, where it is set directly as a value.
         let length = token_len(&token);
         if flush && length > 0 {
-            let value;
-            let is_variable;
-
-            if token[0].is_ascii_uppercase() {
+            let (value, is_variable) = if token[0].is_ascii_uppercase() {
                 let name = CStr::from_bytes_with_nul(&token[..=length])
                     .expect("a token holds no interior NUL");
-                value = dice_add_variable(dice, name);
-                is_variable = true;
+                (dice_add_variable(dice, name), true)
             } else {
                 // `(int) strtol(token, NULL, 0)`
-                value = strtol_base_0(&token[..length]) as i32;
-                is_variable = false;
-            }
+                (strtol_base_0(&token[..length]) as i32, false)
+            };
 
             match last_seen {
                 DICE_SEEN_BASE => {
