@@ -35,7 +35,7 @@ pub fn classic_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -65,7 +65,7 @@ pub fn labyrinth_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -121,7 +121,7 @@ pub fn cavern_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -156,7 +156,7 @@ pub fn town_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -206,7 +206,7 @@ pub fn modified_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -247,7 +247,7 @@ pub fn moria_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -279,7 +279,7 @@ pub fn hard_centre_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -312,7 +312,7 @@ pub fn lair_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()
@@ -346,7 +346,7 @@ pub fn gauntlet_gen<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     min_height: i32,
     min_width: i32,
-    p_error: Option<&'a Option<&'a std::ffi::CStr>>,
+    p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
     todo!()

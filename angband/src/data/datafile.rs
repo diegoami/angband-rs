@@ -55,14 +55,14 @@ pub fn cleanup_parser(fp: Option<&mut crate::types::state::OpaqueFileParser>) {
 }
 /// Port of `src/datafile.c:lookup_flag:149-159`.
 pub fn lookup_flag(
-    flag_table: &[Option<&std::ffi::CStr>],
+    flag_table: &mut [Option<&std::ffi::CStr>],
     flag_name: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
 }
 /// Port of `src/datafile.c:code_index_in_array:161-173`.
 pub fn code_index_in_array(
-    code_name: &[Option<&std::ffi::CStr>],
+    code_name: &mut [Option<&std::ffi::CStr>],
     code: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
@@ -77,7 +77,7 @@ pub fn code_index_in_array(
 pub fn grab_rand_value(
     game_state: &mut crate::types::state::GameState,
     value: &mut [crate::types::misc::RandomValue],
-    value_type: Option<&Option<&std::ffi::CStr>>,
+    value_type: Option<&mut Option<&std::ffi::CStr>>,
     name_and_value: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -91,7 +91,7 @@ pub fn grab_rand_value(
 /// Port of `src/datafile.c:grab_int_value:287-308`.
 pub fn grab_int_value(
     value: &mut [i32],
-    value_type: Option<&Option<&std::ffi::CStr>>,
+    value_type: Option<&mut Option<&std::ffi::CStr>>,
     name_and_value: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -128,7 +128,7 @@ pub fn grab_int_range(
 pub fn grab_index_and_int(
     value: Option<&mut i32>,
     index: Option<&mut i32>,
-    value_type: Option<&Option<&std::ffi::CStr>>,
+    value_type: Option<&mut Option<&std::ffi::CStr>>,
     prefix: Option<&std::ffi::CStr>,
     name_and_value: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
@@ -154,7 +154,7 @@ pub fn grab_name(
     event_bus: &mut crate::types::state::EventBus,
     from: Option<&std::ffi::CStr>,
     what: Option<&std::ffi::CStr>,
-    list: &[Option<&std::ffi::CStr>],
+    list: &mut [Option<&std::ffi::CStr>],
     max: i32,
     num: Option<&mut i32>,
 ) -> crate::types::misc::Errr {
@@ -164,7 +164,7 @@ pub fn grab_name(
 pub fn grab_flag(
     flags: &mut [crate::types::misc::Bitflag],
     size: usize,
-    flag_table: &[Option<&std::ffi::CStr>],
+    flag_table: &mut [Option<&std::ffi::CStr>],
     flag_name: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -173,7 +173,7 @@ pub fn grab_flag(
 pub fn remove_flag(
     flags: &mut [crate::types::misc::Bitflag],
     size: usize,
-    flag_table: &[Option<&std::ffi::CStr>],
+    flag_table: &mut [Option<&std::ffi::CStr>],
     flag_name: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -185,7 +185,7 @@ pub fn write_flags(
     intro_text: Option<&std::ffi::CStr>,
     flags: &[crate::types::misc::Bitflag],
     flag_size: i32,
-    names: &[Option<&std::ffi::CStr>],
+    names: &mut [Option<&std::ffi::CStr>],
 ) {
     todo!()
 }

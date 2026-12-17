@@ -84,8 +84,8 @@ class ArrayParameterTest(unittest.TestCase):
         self.assertEqual(
             [p.rust_type for p in result],
             [
-                "&[Option<&std::ffi::CStr>]",
-                "&[&[Option<&std::ffi::CStr>]]",
+                "&mut [Option<&std::ffi::CStr>]",
+                "&mut [&mut [Option<&std::ffi::CStr>]]",
                 "Option<&mut [i32]>",
                 "i32",
                 "&mut Vec<bool>",
@@ -168,6 +168,82 @@ class GeneratedArrayFrameTest(unittest.TestCase):
         # build_inventory raises for a table entry no stub matches; reaching
         # here means every entry is used.
         self.assertGreater(len(self.inventory.arrays), 150)
+
+
+class ConstDepthTest(unittest.TestCase):
+    """T2.23 (#206): const is kept per pointer level, and the frame's own types are found."""
+
+    def resolve(self, c_type):
+        return GEN.TypeResolver().resolve(c_type)
+
+    def test_const_applies_only_to_the_level_it_qualifies(self):
+        # the string pointer is writable, the characters are not (cmd_get_arg_string)
+        self.assertEqual(
+            self.resolve("const char **"), "Option<&mut Option<&std::ffi::CStr>>"
+        )
+        self.assertEqual(
+            self.resolve("const char ***"),
+            "Option<&mut Option<&mut Option<&std::ffi::CStr>>>",
+        )
+        self.assertEqual(
+            self.resolve("const char *const *"), "Option<&Option<&std::ffi::CStr>>"
+        )
+        self.assertEqual(
+            self.resolve("char *const *"), "Option<&Option<&mut std::ffi::CStr>>"
+        )
+        self.assertEqual(self.resolve("const char *"), "Option<&std::ffi::CStr>")
+
+    def test_a_const_pointer_does_not_make_its_target_const(self):
+        # pile_last_item(struct object *const pile) returns a writable object
+        self.assertEqual(
+            self.resolve("struct object *const"), "Option<&mut crate::obj::types::Object>"
+        )
+        self.assertEqual(
+            self.resolve("const struct object *"), "Option<&crate::obj::types::Object>"
+        )
+
+    def test_const_depth_in_array_levels(self):
+        resolver = GEN.TypeResolver()
+        cases = {
+            "const char *names[]": "&mut [Option<&std::ffi::CStr>]",
+            "const char *const names[]": "&[Option<&std::ffi::CStr>]",
+            "char *const names[]": "&[Option<&mut std::ffi::CStr>]",
+        }
+        with mock.patch.dict(GEN.ARRAY_PARAMETERS, {"f": {"names": GEN._array("nul")}}):
+            for c_type, expected in cases.items():
+                with self.subTest(c_type=c_type):
+                    self.assertEqual(
+                        resolver.parameters(c_type, function="f")[0].rust_type, expected
+                    )
+
+    def test_a_typedef_finds_the_frame_type_it_is_named_for(self):
+        self.assertEqual(self.resolve("quark_t"), "crate::obj::types::Quark")
+        self.assertEqual(
+            self.resolve("struct melee_effect_handler_context_t *"),
+            "Option<&mut crate::mon::types::MeleeEffectHandlerContext>",
+        )
+
+    def test_a_typedef_without_a_frame_type_stays_an_opaque_marker(self):
+        resolver = GEN.TypeResolver()
+        self.assertEqual(
+            resolver.resolve("dice_t *"), "Option<&mut crate::types::state::OpaqueDiceT>"
+        )
+        self.assertIn("DiceT", resolver.opaque)
+
+    def test_no_generated_signature_uses_the_markers_for_frame_types(self):
+        state = (ROOT / "angband/src/types/state.rs").read_text()
+        self.assertNotIn("OpaqueQuarkT", state)
+        self.assertNotIn("OpaqueMeleeEffectHandlerContextT", state)
+        sources = "".join(p.read_text() for p in (ROOT / "angband/src").rglob("*.rs"))
+        self.assertNotIn("OpaqueQuarkT", sources)
+        self.assertNotIn("OpaqueMeleeEffectHandlerContextT", sources)
+
+    def test_the_const_char_double_pointers_are_writable_at_the_outer_level(self):
+        text = (ROOT / "angband/src/gen/cave.rs").read_text()
+        self.assertIn("p_error: Option<&'a mut Option<&'a std::ffi::CStr>>", text)
+        self.assertNotIn("p_error: Option<&'a Option<", text)
+        core = (ROOT / "angband/src/game/cmd/core.rs").read_text()
+        self.assertIn("str: Option<&mut Option<&std::ffi::CStr>>", core)
 
 
 if __name__ == "__main__":

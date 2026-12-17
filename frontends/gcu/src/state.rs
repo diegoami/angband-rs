@@ -79,8 +79,6 @@ pub struct OpaqueIgnoreTypeT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueLevel;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueMeleeEffectHandlerContextT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueMonMessages;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueMonsterListEntryT;
@@ -108,8 +106,6 @@ pub struct OpaqueParserState;
 pub struct OpaquePfdistances;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaquePriorityQueue;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueQuarkT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueQueue;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
