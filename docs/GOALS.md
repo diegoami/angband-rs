@@ -163,9 +163,10 @@ Each cites the evidence behind it.
 
 ## Owner decisions
 
-**Proposed (2026-12-14), for the owner to confirm or amend at the milestone 0
-review.** Once confirmed, a session does not reopen them (RULES 3); the
-owner may amend them.
+**Proposed on 2026-12-14; confirmed by the owner on 2026-12-16 (#146, closed),
+with one amendment: D5's declared parser exception. "No other D1-D15 change was
+requested."** A session does not reopen them (RULES 3); the owner may amend
+them. The table below keeps the wording as proposed, D5 as amended.
 
 | # | Decision | Proposed |
 | --- | --- | --- |
