@@ -244,7 +244,7 @@ pub fn mon_create_mimicked_object(
 pub fn mon_hp(
     rng: &mut crate::types::state::Rng,
     race: Option<&crate::mon::types::MonsterRace>,
-    hp_aspect: crate::types::state::OpaqueAspect,
+    hp_aspect: crate::types::misc::Aspect,
 ) -> i32 {
     todo!()
 }

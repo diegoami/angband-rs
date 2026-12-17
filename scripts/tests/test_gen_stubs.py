@@ -246,5 +246,73 @@ class ConstDepthTest(unittest.TestCase):
         self.assertIn("str: Option<&mut Option<&std::ffi::CStr>>", core)
 
 
+
+class StateHomeTest(unittest.TestCase):
+    """T2.37 (#248): a state part is defined by its owning module and re-exported."""
+
+    def test_a_homed_part_is_reexported_and_the_rest_stay_markers(self):
+        text = GEN.state_file(set())
+        self.assertIn("pub use crate::base::rand::Rng;", text)
+        self.assertIn("pub use crate::game::message::Messages;", text)
+        self.assertIn("pub use crate::game::event::EventBus;", text)
+        self.assertNotIn("pub struct Rng;", text)
+        self.assertIn("pub struct Paths;", text)
+        self.assertIn("pub struct CommandQueue;", text)
+
+    def test_a_frontend_reexports_through_the_engine_crate(self):
+        text = GEN.state_file(set(), frontend=True)
+        self.assertIn("pub use angband::base::rand::Rng;", text)
+        self.assertNotIn("crate::base", text)
+
+    def test_every_state_part_is_declared_once(self):
+        text = GEN.state_file(set())
+        for part in GEN.STATE_PARTS:
+            declared = len(re.findall(rf"(?m)^pub (?:struct {part};|use [\w:]+::{part};)$", text))
+            self.assertEqual(declared, 1, part)
+
+    def test_a_home_without_its_struct_is_an_error(self):
+        with mock.patch.dict(GEN.STATE_HOMES, {"Lore": "base/rand.rs"}):
+            with self.assertRaisesRegex(ValueError, "Lore's home .* defines no hand-written"):
+                GEN.state_file(set())
+
+    def test_a_struct_inside_the_generated_block_is_not_a_home(self):
+        # the generator rewrites its block, so a struct there is not hand-written
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in GEN.STATE_HOMES.values():
+                path = root / "angband/src" / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("pub struct Rng {}\npub struct Messages {}\npub struct EventBus {}\n")
+            hidden = root / "angband/src/base/rand.rs"
+            hidden.write_text(f"{GEN.MARK_BEGIN}\npub struct Rng {{}}\n{GEN.MARK_END}\n")
+            with mock.patch.object(GEN, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "Rng's home .* defines no hand-written"):
+                    GEN.check_state_homes()
+                hidden.write_text("pub struct Rng {}\n" + f"{GEN.MARK_BEGIN}\n{GEN.MARK_END}\n")
+                GEN.check_state_homes()
+
+    def test_an_unknown_part_is_an_error(self):
+        with mock.patch.dict(GEN.STATE_HOMES, {"NoSuchPart": "base/rand.rs"}):
+            with self.assertRaisesRegex(ValueError, "not a state part"):
+                GEN.state_file(set())
+
+    def test_the_generated_frame_has_the_real_structs(self):
+        for relative, name in (("base/rand.rs", "Rng"), ("game/message.rs", "Messages"), ("game/event.rs", "EventBus")):
+            text = (ROOT / "angband/src" / relative).read_text()
+            outside = re.sub(
+                re.escape(GEN.MARK_BEGIN) + r".*?" + re.escape(GEN.MARK_END), "", text, flags=re.S,
+            )
+            self.assertRegex(outside, rf"(?m)^pub struct {name}\b")
+        self.assertNotIn("OpaqueAspect", (ROOT / "angband/src/types/state.rs").read_text())
+
+    def test_aspect_is_the_c_enum_in_the_c_order(self):
+        header = (ROOT / "engine/angband/src/z-rand.h").read_text()
+        match = re.search(r"typedef enum \{([^}]*)\} aspect;", header)
+        c_names = re.findall(r"[A-Z]+", match.group(1))
+        rust = (ROOT / "angband/src/types/misc.rs").read_text()
+        body = re.search(r"pub enum Aspect \{(.*?)\n\}", rust, re.S).group(1)
+        self.assertEqual(re.findall(r"\b([A-Z]{5,})\b", re.sub(r"#\[[^\]]*\]", "", body)), c_names)
+
 if __name__ == "__main__":
     unittest.main()
