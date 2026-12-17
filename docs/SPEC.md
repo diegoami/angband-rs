@@ -78,7 +78,12 @@ options that differ from the defaults of `list-options.h`; at the pin
 `option_set` returns false for options the game no longer has, which some of
 the Borgs still set. In the eight smoke references the differences are
 `pickup_always` in all eight and `birth_force_descend` and `birth_no_recall`
-in the synthetic case.
+in the synthetic case. The synthetic start needs those two, so a case with
+`start-depth` must declare them: the driver fails without them rather than set them
+(the M1 review, finding F14). The option set is applied before any key is delivered,
+a scripted one included, and a vector capture (`vec-*`) restores the random state,
+the quarks and the messages it replaced, so that a case which captures and then plays
+is the game that only plays (`engine/frontend/README.md`).
 
 ## 3. Parity and its evidence
 

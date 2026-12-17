@@ -1,6 +1,8 @@
 /* Deterministic Z-layer vector capture (T1.6). No game rule is implemented here. */
 #include "vec_z.h"
 
+#include "game-world.h"
+#include "main-borgh.h"
 #include "message.h"
 #include "z-bitflag.h"
 #include "z-color.h"
@@ -981,7 +983,131 @@ bool oracle_vec_z_supported(const char *command)
 	return false;
 }
 
-bool oracle_vec_z(const char *command, const char *output_directory)
+/* The Z-layer state a capture overwrites (T2.27, the M1 review's finding F14).
+ *
+ * A vector replaces the RNG, the quarks and the message buffer with its own
+ * (vec_z.c:capture_rng_mode, capture_quark, capture_message_case) and used to leave
+ * them so, which made a case that captured and then played a different game from
+ * one that only played. oracle_vec_z() now takes a copy first and puts it back, so
+ * the game that follows sees exactly the state it would have seen without the
+ * capture. What a capture cannot undo is said where it matters:
+ *  - rng.log (a trace Debug build) is a log of draws, and keeps the capture's;
+ *    the state, and so every observation line's random digest, is restored;
+ *  - the trace's list of messages for the next observation has no reset, so
+ *    vec-message refuses to run after birth in a trace build.
+ * messages.log is silenced for the capture: borgh_message_hook is set aside. */
+struct z_state {
+	bool quick;
+	uint32_t value;
+	uint32_t index;
+	uint32_t state[RAND_DEG];
+	size_t n_quarks;
+	char **quarks; /* quarks 1 .. n_quarks; quark 0 is reserved */
+	size_t n_messages;
+	struct { char *text; uint16_t type; uint16_t count; } *messages; /* oldest first */
+	uint8_t colors[MSG_MAX];
+};
+
+static void z_state_save(struct z_state *saved)
+{
+	size_t i;
+	memset(saved, 0, sizeof(*saved));
+	saved->quick = Rand_quick;
+	saved->value = Rand_value;
+	saved->index = state_i;
+	memcpy(saved->state, STATE, sizeof(saved->state));
+	while (quark_str(saved->n_quarks + 1)) saved->n_quarks++;
+	saved->quarks = mem_zalloc((saved->n_quarks + 1) * sizeof(*saved->quarks));
+	for (i = 1; i <= saved->n_quarks; i++) saved->quarks[i] = string_make(quark_str(i));
+	saved->n_messages = messages_num();
+	saved->messages = mem_zalloc((saved->n_messages + 1) * sizeof(*saved->messages));
+	for (i = 0; i < saved->n_messages; i++) {
+		uint16_t age = (uint16_t)(saved->n_messages - 1 - i); /* oldest first */
+		saved->messages[i].text = string_make(message_str(age));
+		saved->messages[i].type = message_type(age);
+		saved->messages[i].count = message_count(age);
+	}
+	for (i = 0; i < MSG_MAX; i++) saved->colors[i] = message_type_color((uint16_t)i);
+}
+
+static void z_state_free(struct z_state *saved)
+{
+	size_t i;
+	for (i = 1; i <= saved->n_quarks; i++) string_free(saved->quarks[i]);
+	for (i = 0; i < saved->n_messages; i++) string_free(saved->messages[i].text);
+	mem_free(saved->quarks);
+	mem_free(saved->messages);
+}
+
+static bool z_rng_equal(const struct z_state *a, const struct z_state *b)
+{
+	return a->quick == b->quick && a->value == b->value && a->index == b->index &&
+		!memcmp(a->state, b->state, sizeof(a->state));
+}
+
+static bool z_quarks_equal(const struct z_state *a, const struct z_state *b)
+{
+	size_t i;
+	if (a->n_quarks != b->n_quarks) return false;
+	for (i = 1; i <= a->n_quarks; i++)
+		if (!streq(a->quarks[i], b->quarks[i])) return false;
+	return true;
+}
+
+static bool z_messages_equal(const struct z_state *a, const struct z_state *b)
+{
+	size_t i;
+	if (a->n_messages != b->n_messages || memcmp(a->colors, b->colors, sizeof(a->colors)))
+		return false;
+	for (i = 0; i < a->n_messages; i++)
+		if (!streq(a->messages[i].text, b->messages[i].text) ||
+			a->messages[i].type != b->messages[i].type ||
+			a->messages[i].count != b->messages[i].count)
+			return false;
+	return true;
+}
+
+/* Everything the capture may have changed is the same again, field for field. */
+static bool z_state_equal(const struct z_state *a, const struct z_state *b)
+{
+	return z_rng_equal(a, b) && z_quarks_equal(a, b) && z_messages_equal(a, b);
+}
+
+static void z_restore_rng(const struct z_state *saved)
+{
+	Rand_quick = saved->quick;
+	Rand_value = saved->value;
+	state_i = saved->index;
+	memcpy(STATE, saved->state, sizeof(saved->state));
+}
+
+static void z_restore_quarks(const struct z_state *saved)
+{
+	size_t i;
+	quarks_free();
+	quarks_init();
+	for (i = 1; i <= saved->n_quarks; i++) (void)quark_add(saved->quarks[i]);
+}
+
+/* Only a capture that changed the buffer needs this: each message_add() reaches
+ * the trace's pending list in a trace build, so an unchanged buffer is left alone. */
+static void z_restore_messages(const struct z_state *saved)
+{
+	size_t i;
+	uint16_t n;
+	messages_free();
+	messages_init();
+	for (i = 0; i < MSG_MAX; i++)
+		if (saved->colors[i] != COLOUR_WHITE) message_color_define((uint16_t)i, saved->colors[i]);
+	for (i = 0; i < saved->n_messages; i++) {
+		message_add(saved->messages[i].text, saved->messages[i].type);
+		/* a repeat of the newest message only raises its count */
+		for (n = 1; n < saved->messages[i].count; n++)
+			message_add(saved->messages[i].text, saved->messages[i].type);
+	}
+}
+
+static bool capture_command(const char *command, const char *output_directory)
 {
 	struct vector v;
 	bool okay = false;
@@ -999,5 +1125,50 @@ bool oracle_vec_z(const char *command, const char *output_directory)
 	else if (streq(command, "vec-util")) capture_util(&v);
 	else if (streq(command, "vec-message")) capture_message(&v);
 	okay = vector_close(&v);
+	return okay;
+}
+
+bool oracle_vec_z(const char *command, const char *output_directory)
+{
+	bool okay;
+	if (!oracle_vec_z_supported(command)) return false;
+	/* vec-message is a capture for a case that does not play. Its msg() calls reach
+	 * the live display, whose -more- prompt would take a key meant for the game, and,
+	 * in a trace build, the trace's pending message list, which the next observation
+	 * prints and which cannot be emptied from here (the message_add() calls that
+	 * restore the buffer go there too, so a trace build also needs an empty buffer). */
+	if (streq(command, "vec-message") && character_generated) {
+		fprintf(stderr, "vec-message cannot run after birth: its messages would reach the display "
+			"and the trace; capture it in a case that does not play\n");
+		return false;
+	}
+#ifdef ANGBAND_TRACE
+	if (streq(command, "vec-message") && messages_num() > 0) {
+		fprintf(stderr, "vec-message cannot run in a trace build with messages already in the "
+			"buffer: restoring them would repeat them in the next observation line\n");
+		return false;
+	}
+#endif
+	{
+		struct z_state saved, after;
+		void (*message_hook)(const char *str, uint16_t type) = borgh_message_hook;
+		z_state_save(&saved);
+		borgh_message_hook = NULL; /* the capture's messages are not the game's */
+		okay = capture_command(command, output_directory);
+		z_state_save(&after);
+		if (!z_rng_equal(&saved, &after)) z_restore_rng(&saved);
+		if (!z_quarks_equal(&saved, &after)) z_restore_quarks(&saved);
+		if (!z_messages_equal(&saved, &after)) z_restore_messages(&saved);
+		z_state_free(&after);
+		borgh_message_hook = message_hook;
+		/* The restoration is checked every time, not assumed. */
+		z_state_save(&after);
+		if (!z_state_equal(&saved, &after)) {
+			fprintf(stderr, "%s did not restore the RNG, quark or message state\n", command);
+			okay = false;
+		}
+		z_state_free(&after);
+		z_state_free(&saved);
+	}
 	return okay;
 }

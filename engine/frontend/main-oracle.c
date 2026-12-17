@@ -784,9 +784,14 @@ static void prepare_replay(void)
 		if (opt_start_depth >= z_info->max_depth)
 			oracle_fail("start-depth must be between 1 and max_depth-1");
 		if (opt_start_build) synthetic_build_apply(opt_start_build, start_build_sha256);
+		/* The synthetic start is only meaningful with these two one-way options
+		 * (main-borgh's transition sets them). The case must declare them: this
+		 * used to set them silently after the case's own option set, so a case
+		 * could say one thing and be played with another (T2.27, finding F14). */
+		if (!OPT(player, birth_force_descend) || !OPT(player, birth_no_recall))
+			oracle_fail("start-depth requires the case to declare `option birth_force_descend true` "
+				"and `option birth_no_recall true`; the synthetic start does not set them for it");
 		player->max_depth = player->recall_depth = opt_start_depth;
-		option_set("birth_force_descend", true);
-		option_set("birth_no_recall", true);
 		dungeon_change_level(player, opt_start_depth);
 		auto_more = OPT(player, auto_more);
 		option_set("auto_more", true);
@@ -1736,17 +1741,19 @@ static void term_event(bool wait)
 {
 	if (!wait) return;
 	if (player && player->is_dead) oracle_finish("death", 0);
+	if (options_pending) {
+		/* The option set is applied before any key is delivered, a queued scripted
+		 * key included (SPEC section 2; this used to come second, T2.27).  Replay
+		 * options precede the automatic birth keys, except the synthetic
+		 * transition's two one-way options.  prepare_replay() applies the complete
+		 * set after birth, before setup and the first recorded key. */
+		apply_options(true);
+		return;
+	}
 	if (pending_key_valid) {
 		struct keypress key = pending_key;
 		pending_key_valid = false;
 		queue_key(key, !opt_keys && character_generated && character_dungeon);
-		return;
-	}
-	if (options_pending) {
-		/* Replay options precede the automatic birth keys, except the synthetic
-		 * transition's two one-way options.  prepare_replay() applies the complete
-		 * set after birth, before setup and the first recorded key. */
-		apply_options(true);
 		return;
 	}
 	if (opt_keys) {
