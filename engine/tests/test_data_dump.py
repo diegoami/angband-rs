@@ -14,9 +14,16 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUTS = (
-    "data-after-store-init.jsonl", "data-after-init.jsonl",
+    "data-after-store-init.jsonl", "data-after-init.jsonl", "data-after-textui-init.jsonl",
     "options.jsonl", "graphics.jsonl",
 )
+# What textui_init() adds to the end of init_angband(): the pref files' visuals, the
+# knowledge menus and the keymap (T2.35, the M1 review's finding F22).
+TEXTUI_TABLES = {
+    "visual_monsters", "visual_objects", "visual_features", "visual_traps",
+    "visual_flavors", "ui_knowledge_state", "keymap_state",
+}
+TEXTUI_ONLY = {"keymaps", "ui_monster_categories"}
 
 
 class DataDumpTest(unittest.TestCase):
@@ -40,6 +47,7 @@ class DataDumpTest(unittest.TestCase):
             "seed 1\n--\n"
             "dump-data after-store-init\n"
             "dump-data after-init\n"
+            "dump-data after-textui-init\n"
             "dump-options\ndump-graphics\nquit\n"
         )
         output = self.root / suffix
@@ -83,10 +91,19 @@ class DataDumpTest(unittest.TestCase):
         self.assertGreaterEqual(len(tables), 60)
         self.assertTrue(all(count > 0 for count in tables.values()))
         ui_state = next(row for row in rows if row.get("record") == "entry" and row.get("table") == "ui_knowledge_state")
-        if boundary == "after-init":
+        keymap_state = next(row for row in rows if row.get("record") == "entry" and row.get("table") == "keymap_state")
+        if boundary == "after-textui-init":
             self.assertTrue(ui_state["fields"]["initialized"])
             self.assertIn("ui_monster_categories", tables)
             self.assertGreater(tables["ui_monster_categories"], 0)
+            self.assertTrue(keymap_state["fields"]["initialized"])
+            self.assertEqual(tables["keymaps"], 259)
+        else:
+            # textui_init() has not run: no knowledge menus, no keymap
+            self.assertFalse(ui_state["fields"]["initialized"])
+            self.assertNotIn("ui_monster_categories", tables)
+            self.assertFalse(keymap_state["fields"]["initialized"])
+            self.assertNotIn("keymaps", tables)
         for table, count in tables.items():
             entries = [row for row in rows if row.get("record") == "entry" and row.get("table") == table]
             self.assertEqual(len(entries), count, table)
@@ -103,12 +120,49 @@ class DataDumpTest(unittest.TestCase):
         ):
             self.assertEqual(tables[table], z_info[field], (table, field))
 
+    def entries(self, data):
+        tables = {}
+        for row in self.jsonl(data)[1:]:
+            if row.get("record") == "entry":
+                tables.setdefault(row["table"], []).append(row["fields"])
+        return tables
+
+    def check_boundaries_relate(self, outputs):
+        """What each boundary adds to the one before it, at the pin."""
+        store = self.entries(outputs["data-after-store-init.jsonl"])
+        init = self.entries(outputs["data-after-init.jsonl"])
+        textui = self.entries(outputs["data-after-textui-init.jsonl"])
+        # nothing between store_init and the end of init_angband changes a dumped table
+        self.assertEqual(init, store)
+        # textui_init() adds the knowledge menus and the keymap and rewrites the visuals
+        self.assertEqual(set(textui) - set(init), TEXTUI_ONLY)
+        self.assertEqual(set(init) - set(textui), set())
+        changed = {table for table in init if init[table] != textui[table]}
+        self.assertEqual(changed, TEXTUI_TABLES)
+
+    def test_the_true_init_boundary_is_where_main_c_calls_textui_init(self):
+        """The after-init hook is the first status event of textui_init(); this fails if
+        upstream's order, or that first message, ever changes."""
+        main = (ROOT / "engine/angband/src/main.c").read_text()
+        self.assertRegex(main, r"init_angband\(\);\s*textui_init\(\);")
+        init = (ROOT / "engine/angband/src/ui-init.c").read_text()
+        body = init[init.index("void textui_init(void)"):]
+        first_event = body[body.index("event_signal_message"):]
+        self.assertTrue(
+            first_event.startswith('event_signal_message(EVENT_INITSTATUS, 0, "Loading basic pref file...")'),
+            first_event[:120],
+        )
+        source = (ROOT / "engine/frontend/main-oracle.c").read_text()
+        self.assertIn('#define ORACLE_TEXTUI_FIRST_STATUS "Loading basic pref file..."', source)
+
     def test_both_boundaries_twice_and_options_graphics(self):
         first = self.capture("a")
         second = self.capture("b")
         self.assertEqual(first, second)
         self.check_data(first["data-after-store-init.jsonl"], "after-store-init")
         self.check_data(first["data-after-init.jsonl"], "after-init")
+        self.check_data(first["data-after-textui-init.jsonl"], "after-textui-init")
+        self.check_boundaries_relate(first)
         options = self.jsonl(first["options.jsonl"])
         self.assertTrue(options)
         self.assertTrue(all(row["record"] == "option" for row in options))

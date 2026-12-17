@@ -123,6 +123,7 @@ static char start_build_sha256[65];
 static char failure_text[1024];
 static int level_dump_sequence, player_dump_sequence;
 static bool dump_store_requested, dump_store_done;
+static bool dump_init_requested, dump_init_done;
 static bool case_has_command_section;
 static bool verbose;
 
@@ -1164,6 +1165,24 @@ static void dump_data_command(const char *boundary)
 		oracle_fail("writing exhaustive data dump for %s failed", boundary);
 }
 
+/* The true end of init_angband() (T2.35, the M1 review's finding F22).  main.c runs
+ * init_angband() and then textui_init(), and textui_init() begins with this status
+ * event, before it loads a pref file, builds the keymap, the command list or the
+ * knowledge menus.  No game state is touched between the two calls, so the first
+ * such event is the boundary; a test checks that textui_init() still opens with it. */
+#define ORACLE_TEXTUI_FIRST_STATUS "Loading basic pref file..."
+
+static void oracle_init_status(game_event_type type, game_event_data *data, void *user)
+{
+	(void)type;
+	(void)user;
+	if (!dump_init_requested || dump_init_done) return;
+	if (!data || !data->message.msg || !streq(data->message.msg, ORACLE_TEXTUI_FIRST_STATUS))
+		return;
+	dump_data_command("after-init");
+	dump_init_done = true;
+}
+
 void oracle_after_store_init(void)
 {
 	if (!dump_store_requested || dump_store_done) return;
@@ -1599,9 +1618,14 @@ static void execute_line(const char *text, int source_line)
 		if (streq(argv[1], "after-store-init")) {
 			if (!dump_store_done) oracle_fail("after-store-init dump was not captured at its boundary");
 		} else if (streq(argv[1], "after-init")) {
-			dump_data_command("after-init");
+			if (!dump_init_done) oracle_fail("after-init dump was not captured at its boundary");
+		} else if (streq(argv[1], "after-textui-init")) {
+			/* Wherever this command stands in the script: after textui_init(), so with
+			 * the pref files, the keymap and the knowledge menus loaded, and before
+			 * birth unless the script has played it. */
+			dump_data_command("after-textui-init");
 		} else {
-			oracle_fail("dump-data boundary must be after-store-init or after-init");
+			oracle_fail("dump-data boundary must be after-store-init, after-init or after-textui-init");
 		}
 	} else if (streq(cmd, "dump-options")) {
 		require_args(argc, 1, "dump-options");
@@ -1733,8 +1757,11 @@ static void scan_data_boundary_requests(void)
 		int argc = tokenize(copy, argv, 32);
 		if (argc == 2 && streq(argv[0], "dump-data") && streq(argv[1], "after-store-init"))
 			dump_store_requested = true;
+		if (argc == 2 && streq(argv[0], "dump-data") && streq(argv[1], "after-init"))
+			dump_init_requested = true;
 		string_free(copy);
 	}
+	if (dump_init_requested) event_add_handler(EVENT_INITSTATUS, oracle_init_status, NULL);
 }
 
 static void term_event(bool wait)
