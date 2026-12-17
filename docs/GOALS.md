@@ -1,7 +1,7 @@
 # Goals
 
 *What we build, what "the same game" means, and the decisions the owner
-confirms or amends at the milestone 0 review (RULES 3). The contract itself is
+confirmed or amended at the milestone 0 review (RULES 3; see *Owner decisions*). The contract itself is
 in [SPEC.md](SPEC.md); where this file and the spec differ, this file wins,
 and the PR that finds the difference proposes a fix to whichever is wrong.*
 
