@@ -67,6 +67,9 @@ SRC_AFTER=$("$ID" source-hash oracle)
     echo "platform=$(uname -s)-$(uname -m)"
     echo "libc=$(ldd --version 2>/dev/null | head -1)"
     echo "cc=$($CC_BIN --version | head -1)"
+    # The effective CMAKE_C_FLAGS: CFLAGS, plus -DANGBAND_TRACE for a traced
+    # build. Empty is recorded as empty (T2.33).
+    echo "c_flags=$C_FLAGS"
     echo "arg_order=$ARG_ORDER"
     echo "allow_other_games=${ALLOW_OTHER_GAMES:-0}"
     echo "build_type=$TYPE"
