@@ -53,6 +53,39 @@ impl Check {
     }
 }
 
+/// Why a check produced no outcome. The CLI's exit status follows the kind: a
+/// question that cannot be answered yet is not the same as a wrongly asked one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckError {
+    /// A wrong command: a bad selector, a missing or malformed reference or
+    /// candidate.
+    Invalid(ParityError),
+    /// A well-formed check with no Rust producer, or no recorded reference, yet.
+    Unavailable(ParityError),
+}
+
+impl CheckError {
+    pub fn is_unavailable(&self) -> bool {
+        matches!(self, Self::Unavailable(_))
+    }
+}
+
+impl fmt::Display for CheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(error) | Self::Unavailable(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CheckError {}
+
+impl From<ParityError> for CheckError {
+    fn from(error: ParityError) -> Self {
+        Self::Invalid(error)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CheckOutcome {
     Match(String),
@@ -78,14 +111,35 @@ impl Repository {
         Self { root: root.into() }
     }
 
-    pub fn from_parity_manifest() -> Self {
-        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        Self::new(
-            manifest
-                .parent()
-                .expect("parity crate has a repository parent")
-                .to_path_buf(),
-        )
+    /// The repository this process runs in, found at run time: `ANGBAND_RS_ROOT`
+    /// if set, else the nearest ancestor of the working directory that holds
+    /// `pins.json` and `parity/reference`. Neither the tree the binary was built
+    /// in nor the binary's own location is consulted: a binary copied elsewhere,
+    /// or built in another worktree, reads the references of the tree it is run on.
+    pub fn discover() -> Result<Self> {
+        if let Some(root) = std::env::var_os("ANGBAND_RS_ROOT") {
+            let root = PathBuf::from(root);
+            return if is_repository(&root) {
+                Ok(Self::new(root))
+            } else {
+                Err(ParityError::at(
+                    &root,
+                    "ANGBAND_RS_ROOT is not an angband-rs checkout (no pins.json and parity/reference)",
+                ))
+            };
+        }
+        let directory = std::env::current_dir().map_err(|error| {
+            ParityError::new(format!("cannot read the working directory: {error}"))
+        })?;
+        directory
+            .ancestors()
+            .find(|path| is_repository(path))
+            .map(Self::new)
+            .ok_or_else(|| {
+                ParityError::new(
+                    "cannot find the angband-rs checkout: run inside it or set ANGBAND_RS_ROOT",
+                )
+            })
     }
 
     pub fn root(&self) -> &Path {
@@ -95,13 +149,24 @@ impl Repository {
     /// Run one check. `actual` is a file for `--vector`, a case directory for
     /// `--transcript`, and an output directory for the other levels. Omitting it
     /// is an explicit unavailable-producer error, never a reference self-check.
-    pub fn check(&self, check: &Check, actual: Option<&Path>) -> Result<CheckOutcome> {
+    pub fn check(
+        &self,
+        check: &Check,
+        actual: Option<&Path>,
+    ) -> std::result::Result<CheckOutcome, CheckError> {
         let Some(actual) = actual else {
-            return Err(ParityError::unavailable(
+            // A malformed question is an error of its own, whatever the producer's
+            // state: validate the selector and the reference first.
+            self.validate_reference(check)?;
+            return Err(CheckError::Unavailable(ParityError::unavailable(
                 &check.name(),
                 check.producer_milestone(),
-            ));
+            )));
         };
+        Ok(self.compare(check, actual)?)
+    }
+
+    fn compare(&self, check: &Check, actual: &Path) -> Result<CheckOutcome> {
         match check {
             Check::Vector(name) => self.check_vector(name, actual),
             Check::Data(selection) => self.check_data(*selection, actual),
@@ -134,6 +199,67 @@ impl Repository {
                 compare_frames_tree(&reference, actual)
             }
         }
+    }
+
+    /// Everything that can be wrong with the question itself: a selector that
+    /// names nothing, a reference that is missing or malformed. A reference of a
+    /// level whose milestone has not recorded one yet is "unavailable", not wrong.
+    fn validate_reference(&self, check: &Check) -> std::result::Result<(), CheckError> {
+        match check {
+            Check::Vector(name) => {
+                validate_component(name, "vector")?;
+                VectorFile::load(
+                    &self
+                        .root
+                        .join("parity/reference/z")
+                        .join(format!("{name}.json")),
+                )?;
+            }
+            Check::Data(selection) => {
+                let root = self.root.join("parity/reference/data");
+                KeyValues::load(&root.join("BUILD_ID"))?;
+                let kinds: Vec<DataKind> =
+                    selection.map_or_else(|| DataKind::ALL.to_vec(), |kind| vec![kind]);
+                for kind in kinds {
+                    let path = root.join(kind.filename());
+                    if !path.is_file() {
+                        return Err(ParityError::at(&path, "no such data reference").into());
+                    }
+                }
+            }
+            Check::Cave | Check::Levels | Check::Frames => {
+                let (name, directory) = match check {
+                    Check::Cave => ("cave", "parity/reference/cave"),
+                    Check::Levels => ("levels", "parity/reference/levels"),
+                    _ => ("frames", "harness/reference/frames"),
+                };
+                let reference = self.root.join(directory);
+                if !reference.exists() {
+                    return Err(CheckError::Unavailable(ParityError::new(format!(
+                        "{name}: no reference is recorded yet (owned by {})",
+                        check.producer_milestone()
+                    ))));
+                }
+                if relative_files(&reference)?.is_empty() {
+                    return Err(ParityError::at(&reference, "no reference files selected").into());
+                }
+            }
+            Check::Transcript { suite, case } => {
+                validate_component(suite, "suite")?;
+                validate_component(case, "case")?;
+                TranscriptCase::load(&self.root.join("harness/reference").join(suite).join(case))?;
+            }
+            Check::Save(reference) => {
+                let files = relative_files(reference)?;
+                if files.is_empty() {
+                    return Err(ParityError::at(reference, "no reference files selected").into());
+                }
+                for relative in files {
+                    SaveFile::load(&reference.join(relative))?;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn check_vector(&self, name: &str, actual: &Path) -> Result<CheckOutcome> {
@@ -175,6 +301,17 @@ impl Repository {
 
     fn check_data(&self, selection: Option<DataKind>, actual: &Path) -> Result<CheckOutcome> {
         let reference_root = self.root.join("parity/reference/data");
+        let kinds: Vec<DataKind> =
+            selection.map_or_else(|| DataKind::ALL.to_vec(), |kind| vec![kind]);
+        // The candidate holds exactly BUILD_ID and the selected dumps, as the tree
+        // checks require of theirs: a missing dump or an unexpected file differs.
+        let mut expected_files = vec![PathBuf::from("BUILD_ID")];
+        expected_files.extend(kinds.iter().map(|kind| PathBuf::from(kind.filename())));
+        if let Some(difference) =
+            file_set_difference("data", &expected_files, &relative_files(actual)?)
+        {
+            return Ok(CheckOutcome::Different(difference));
+        }
         let expected_build = KeyValues::load(&reference_root.join("BUILD_ID"))?;
         let found_build = KeyValues::load(&actual.join("BUILD_ID"))?;
         if expected_build.require("engine_upstream")? != found_build.require("engine_upstream")? {
@@ -185,8 +322,6 @@ impl Repository {
                 found_build.require("engine_upstream")?,
             )));
         }
-        let kinds: Vec<DataKind> =
-            selection.map_or_else(|| DataKind::ALL.to_vec(), |kind| vec![kind]);
         let mut records = 0usize;
         for kind in kinds {
             match compare_data_file(
@@ -406,6 +541,10 @@ fn file_set_difference(
     })
 }
 
+fn is_repository(path: &Path) -> bool {
+    path.join("pins.json").is_file() && path.join("parity/reference").is_dir()
+}
+
 fn validate_component(value: &str, kind: &str) -> Result<()> {
     if value.is_empty()
         || value == "."
@@ -427,10 +566,12 @@ mod tests {
 
     #[test]
     fn no_producer_is_not_a_passing_self_check() {
-        let repository = Repository::from_parity_manifest();
+        let repository =
+            Repository::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().unwrap());
         let error = repository
             .check(&Check::Vector("rng".to_owned()), None)
             .unwrap_err();
+        assert!(error.is_unavailable());
         assert!(error.to_string().contains("no Rust producer"));
         assert!(error.to_string().contains("M2"));
         assert!(error.to_string().contains("--actual"));
