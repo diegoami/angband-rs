@@ -9,11 +9,15 @@ use angband::base::expression::*;
 use angband_parity::{Check, CheckOutcome, Repository};
 use common::{repository_root, TempDir};
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::Mutex;
 
 const PIN: &str = "c14fa18b0c94c29904ce834f243a5d2af1152935";
 
 /// `static int expression_base` and `vector_expression_base` of the capture.
 static EXPRESSION_BASE: AtomicI32 = AtomicI32::new(0);
+/// The base is a global of the capture, as in the C; the tests of this file share it, so a
+/// candidate is built under this lock.
+static CAPTURE: Mutex<()> = Mutex::new(());
 
 fn vector_expression_base() -> i32 {
     EXPRESSION_BASE.load(Ordering::SeqCst)
@@ -56,6 +60,9 @@ fn case(name: &str, base: i32, operations: &[Option<&str>]) -> String {
 }
 
 fn candidate() -> String {
+    let _capture = CAPTURE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let many: Vec<Option<&str>> = vec![Some("+ 1 2 3 4 5 6 7 8 9 0"); 5];
     let cases = vec![
         case("add", 0, &[Some("+ 1 2 3")]),
