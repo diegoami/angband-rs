@@ -588,6 +588,111 @@ class CompleteTraceMatrixTest(unittest.TestCase):
                 normal_driver.close()
                 mutated_driver.close()
 
+    # T2.30 (M1 review finding F17): the one-field player check above is one field,
+    # one domain, one turn. This one changes a field of each digest, and three of the
+    # running-only state the savefile does not write (SPEC section 4), in one build
+    # tree, and requires that exactly that digest of the observation moves.
+    MUTATIONS = (
+        # (label, file in the patched tree, the C text, its mutation, observation field)
+        ("player: current hit points", "angband-trace-impl.h",
+         'TRACE_I16(&h, "chp", player->chp);', 'TRACE_I16(&h, "chp", player->chp + 1);', 5),
+        ("level: the chunk's reproduction count", "angband-trace-impl.h",
+         'TRACE_I32(h, "num_repro", c->num_repro);', 'TRACE_I32(h, "num_repro", c->num_repro + 1);', 6),
+        ("monsters: a race's maximum number", "angband-trace-impl.h",
+         'TRACE_U8(&h, "race.max_num", r_info[i].max_num);',
+         'TRACE_U8(&h, "race.max_num", (uint8_t)(r_info[i].max_num + 1));', 7),
+        ("objects: an object's stack size", "angband-trace-impl.h",
+         'TRACE_U8(h, "number", obj->number);', 'TRACE_U8(h, "number", (uint8_t)(obj->number + 1));', 8),
+        ("rng: Rand_value", "z-rand.c",
+         'angband_trace_hash_u32(h, Rand_value);', 'angband_trace_hash_u32(h, Rand_value + 1);', 9),
+        ("running-only: a square's light", "angband-trace-impl.h",
+         'TRACE_I32(h, "square.light", s->light);', 'TRACE_I32(h, "square.light", s->light + 1);', 6),
+        ("running-only: the command queue's repeat count", "cmd-core.c",
+         'trace_cmd_i32(h, "command.nrepeats", cmd->nrepeats);',
+         'trace_cmd_i32(h, "command.nrepeats", cmd->nrepeats + 1);', 5),
+        ("running-only: the target's monster", "target.c",
+         'angband_trace_hash_i32(h, value->midx);', 'angband_trace_hash_i32(h, value->midx + 1);', 5),
+    )
+
+    def test_one_field_of_every_digest_and_of_the_running_only_state_moves_only_its_digest(self):
+        names = {5: "player", 6: "level", 7: "monsters", 8: "objects", 9: "rng"}
+        with tempfile.TemporaryDirectory(prefix="oracle-field-matrix-") as temporary:
+            build = Path(temporary) / "build"
+            configure = subprocess.run(
+                ["cmake", "-S", str(ENGINE), "-B", str(build), "-DCMAKE_BUILD_TYPE=Debug",
+                 "-DCMAKE_C_FLAGS=-DANGBAND_TRACE"],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(configure.returncode, 0, configure.stderr)
+
+            def compile_tree():
+                compiled = subprocess.run(
+                    ["cmake", "--build", str(build), "-j2"],
+                    capture_output=True, text=True, timeout=300,
+                )
+                self.assertEqual(compiled.returncode, 0, compiled.stderr + compiled.stdout[-4000:])
+
+            normal_driver = ConfiguredDriver(self.debug_binary)
+            try:
+                case, reference = normal_driver.replay_case(
+                    "smoke-warrior-1", turns=1, exact=True
+                )
+                normal_result, normal_output = normal_driver.run(case=case, timeout=120)
+                validate_run(
+                    "normal one-turn", normal_result, normal_output, reference, True, False
+                )
+                normal_lines = (normal_output / "trace.log").read_text().splitlines()
+                self.assertGreaterEqual(len(normal_lines), 2)
+                moved_fields = set()
+                for label, name, original, mutated, field in self.MUTATIONS:
+                    with self.subTest(mutation=label):
+                        source = build / "tree/src" / name
+                        text = source.read_text()
+                        self.assertEqual(text.count(original), 1, f"{name}: {original}")
+                        source.write_text(text.replace(original, mutated))
+                        try:
+                            compile_tree()
+                            mutated_driver = ConfiguredDriver(build / "game/angband")
+                            try:
+                                result, output = mutated_driver.run(case=case, timeout=120)
+                                validate_run(
+                                    label, result, output, reference, True, False
+                                )
+                                # the trace reads the game, it never changes it
+                                assert_same_bytes(
+                                    f"{label}: play is unchanged", normal_output, output,
+                                    ("keys.log", "messages.log", "state.log", "commands.log", "rng.log"),
+                                )
+                                lines = (output / "trace.log").read_text().splitlines()
+                            finally:
+                                mutated_driver.close()
+                        finally:
+                            source.write_text(text)
+                            compile_tree()
+                        self.assertEqual(len(lines), len(normal_lines))
+                        differing = 0
+                        for index, (left, right) in enumerate(zip(normal_lines, lines), 1):
+                            if left == right:
+                                continue
+                            left_fields, right_fields = left.split(), right.split()
+                            self.assertEqual(len(left_fields), 11)
+                            self.assertEqual(len(right_fields), 11)
+                            changed = [
+                                position for position in range(11)
+                                if left_fields[position] != right_fields[position]
+                            ]
+                            self.assertEqual(
+                                changed, [field],
+                                f"{label}: observation {index} changed fields {changed}, "
+                                f"expected only the {names[field]} digest",
+                            )
+                            differing += 1
+                        self.assertGreater(differing, 0, f"{label}: no observation moved")
+                        moved_fields.add(field)
+                self.assertEqual(moved_fields, set(names), "every digest was moved by a field")
+            finally:
+                normal_driver.close()
+
 
 # vec-form is left out: its format strings take more arguments than its calls pass,
 # so inside a running game it reads whatever the stack holds and can crash (the
