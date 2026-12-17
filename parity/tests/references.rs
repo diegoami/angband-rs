@@ -115,7 +115,7 @@ fn every_z_vector_and_initialized_data_dump_has_its_typed_schema() {
 }
 
 #[test]
-fn streaming_data_check_compares_all_200609_records() {
+fn streaming_data_check_compares_all_200873_records() {
     let root = repository_root();
     let repository = Repository::new(&root);
     let outcome = repository
@@ -126,7 +126,7 @@ fn streaming_data_check_compares_all_200609_records() {
         .unwrap();
     match outcome {
         CheckOutcome::Match(summary) => {
-            assert_eq!(summary, "data all: 200609 records")
+            assert_eq!(summary, "data all: 200873 records")
         }
         CheckOutcome::Different(difference) => panic!("unexpected difference: {difference}"),
     }
@@ -217,4 +217,145 @@ fn all_52_reference_cases_have_consistent_logs_options_and_identity() {
         }
     }
     assert_eq!(cases, 52);
+}
+
+fn number(value: &JsonValue) -> u64 {
+    match value {
+        JsonValue::Number(text) => text.parse().unwrap(),
+        other => panic!("not a number: {other:?}"),
+    }
+}
+
+fn field<'a>(record: &'a JsonValue, name: &str) -> &'a JsonValue {
+    record.get("fields").unwrap().get(name).unwrap()
+}
+
+fn table_entries<'a>(records: &'a [JsonValue], table: &str) -> Vec<&'a JsonValue> {
+    records
+        .iter()
+        .filter(|record| {
+            record.get("record").and_then(JsonValue::as_str) == Some("entry")
+                && record.get("table").and_then(JsonValue::as_str) == Some(table)
+        })
+        .collect()
+}
+
+/// T2.15 (M1 review finding F2): a replayed key goes through the keymap, so the
+/// keymap is a replay input and the data dump captures it.
+#[test]
+fn replay_keymap_is_captured_after_textui_init_and_matches_pref_prf() {
+    let root = repository_root();
+    let data = root.join("parity/reference/data");
+    let before = DataFile::load(
+        DataKind::AfterStoreInit,
+        &data.join("data-after-store-init.jsonl"),
+    )
+    .unwrap();
+    let after = DataFile::load(DataKind::AfterInit, &data.join("data-after-init.jsonl")).unwrap();
+
+    // textui_init() has not run at the first boundary: nothing is loaded.
+    let state = &table_entries(&before.records, "keymap_state")[0];
+    assert_eq!(field(state, "initialized"), &JsonValue::Bool(false));
+    assert_eq!(
+        number(field(state, "n_orig")) + number(field(state, "n_rogue")),
+        0
+    );
+    assert!(table_entries(&before.records, "keymaps").is_empty());
+
+    let pref = std::fs::read_to_string(root.join("engine/angband/lib/customize/pref.prf")).unwrap();
+    let lines = |mode: &str| {
+        pref.lines()
+            .filter(|line| line.starts_with(&format!("keymap-input:{mode}:")))
+            .count() as u64
+    };
+    let state = &table_entries(&after.records, "keymap_state")[0];
+    assert_eq!(field(state, "initialized"), &JsonValue::Bool(true));
+    assert_eq!(number(field(state, "probe_codes")), 0x10000);
+    assert_eq!(number(field(state, "probe_mods")), 0x20);
+    // Completeness, checked outside the C: every keymap-input line of pref.prf
+    // (259, no two of them for one trigger) is one probed entry, per mode.
+    assert_eq!(number(field(state, "n_orig")), lines("0"));
+    assert_eq!(number(field(state, "n_rogue")), lines("1"));
+    let entries = table_entries(&after.records, "keymaps");
+    assert_eq!(entries.len() as u64, lines("0") + lines("1"));
+    assert_eq!(entries.len(), 259);
+
+    let mut previous = None;
+    for (index, entry) in entries.iter().enumerate() {
+        assert_eq!(number(entry.get("index").unwrap()), index as u64);
+        let key = (
+            number(field(entry, "mode")),
+            number(field(entry, "trigger_code")),
+            number(field(entry, "trigger_mods")),
+        );
+        assert!(
+            previous < Some(key),
+            "keymaps are ordered by mode, code, mods"
+        );
+        previous = Some(key);
+        let actions = field(entry, "actions").as_array().unwrap();
+        assert!(!actions.is_empty());
+        assert_eq!(number(field(entry, "n_actions")), actions.len() as u64);
+        for action in actions {
+            assert_eq!(number(action.get("type").unwrap()), 1, "EVT_KBRD");
+        }
+    }
+}
+
+/// The first key of `smoke-warrior-1` is `3`. The keymap maps it to `;3`, `;` is
+/// Walk, and the reference's next observation is one step to the south-east
+/// ten game turns later: the recorded key still means the same walk.
+#[test]
+fn the_recorded_first_key_still_means_a_walk_through_the_captured_keymap() {
+    let root = repository_root();
+    let after = DataFile::load(
+        DataKind::AfterInit,
+        &root.join("parity/reference/data/data-after-init.jsonl"),
+    )
+    .unwrap();
+    let case = root.join("harness/reference/smoke/smoke-warrior-1");
+    let keys = String::from_utf8(read_bytes(&case.join("keys.log.xz")).unwrap()).unwrap();
+    let first: Vec<&str> = keys.lines().next().unwrap().split(' ').collect();
+    // keys.log: <game turn> <type> <code, hex> <mods>
+    assert_eq!(first[1], "1", "EVT_KBRD");
+    let code = u64::from_str_radix(first[2], 16).unwrap();
+    let mods: u64 = first[3].parse().unwrap();
+    assert_eq!((code, mods), (u64::from(b'3'), 0));
+
+    let entries = table_entries(&after.records, "keymaps");
+    let entry = entries
+        .iter()
+        .find(|entry| {
+            number(field(entry, "mode")) == 0
+                && number(field(entry, "trigger_code")) == code
+                && number(field(entry, "trigger_mods")) == mods
+        })
+        .expect("the original keyset maps the recorded key");
+    assert_eq!(field(entry, "action_text").as_str(), Some(";3"));
+    let actions: Vec<(u64, u64)> = field(entry, "actions")
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| {
+            (
+                number(action.get("code").unwrap()),
+                number(action.get("mods").unwrap()),
+            )
+        })
+        .collect();
+    assert_eq!(actions, vec![(u64::from(b';'), 0), (u64::from(b'3'), 0)]);
+
+    // state.log: <game turn> <x>,<y> ...; ddgrid[3] is (+1, +1) and a walk at
+    // normal speed takes ten game turns.
+    let state = String::from_utf8(read_bytes(&case.join("state.log.xz")).unwrap()).unwrap();
+    let mut lines = state.lines();
+    let parse = |line: &str| {
+        let mut fields = line.split(' ');
+        let turn: i64 = fields.next().unwrap().parse().unwrap();
+        let (x, y) = fields.next().unwrap().split_once(',').unwrap();
+        (turn, x.parse::<i64>().unwrap(), y.parse::<i64>().unwrap())
+    };
+    let (turn0, x0, y0) = parse(lines.next().unwrap());
+    let (turn1, x1, y1) = parse(lines.next().unwrap());
+    assert_eq!((turn1 - turn0, x1 - x0, y1 - y0), (10, 1, 1));
 }
