@@ -58,6 +58,8 @@ exact-turns false
 stop-level 0
 stop-depth 0
 option pickup_always true
+option birth_force_descend true   # a start-depth case declares these two
+option birth_no_recall true
 start-depth 2
 start-build start.build
 start-monsters kobold:2:4
@@ -75,8 +77,24 @@ absolute paths remain absolute. A header-only replay needs no command section.
 In replay mode, inline commands are setup commands after synthetic construction
 and before the first replay key; `key` and `player-birth` are rejected there.
 
+A case with `start-depth` must declare `option birth_force_descend true` and
+`option birth_no_recall true`: the synthetic start needs both and the driver no
+longer sets them for it (it failed to say so before, T2.27); a case that omits or
+declares either false fails with that message.
+
+Vector commands (`vec-rng` ... `vec-message`, docs/VECTORS.md) take a copy of the
+random state (`Rand_quick`, `Rand_value`, the generator), the quark table and the
+message buffer with its colours, silence `messages.log`, capture, and put the copy
+back, then check that it is back and fail the command if not; a case that captures
+and then plays is the game that only plays, key for key and observation for
+observation. Limits: `rng.log` (a trace Debug build) is a log of draws and keeps the
+capture's; `vec-message` runs only before birth (its `msg()` calls reach the display,
+whose `-more-` prompt would take a replay key, and in a trace build the trace's
+pending message list), and in a trace build only with an empty buffer; `vec-form`
+passes fewer arguments than its formats take and can crash in a running game.
+
 Options are applied before automatic birth and again before setup/the first
-replay key. Duplicate assignments, unknown option names, malformed values and
+replay key, and before any scripted key is delivered. Duplicate assignments, unknown option names, malformed values and
 removed upstream option names fail. Booleans are exactly `true`, `false`, `1` or
 `0`. A case's options are input state, not a hard-coded frontend preference.
 

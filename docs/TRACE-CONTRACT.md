@@ -224,6 +224,11 @@ flavour assignment, and player option values.
 
 ## 5. RNG draw log
 
+A vector capture (`vec-*`, docs/VECTORS.md) restores the random state it replaced, so
+the observation lines after it are those of a game without it, but it draws from the
+generator and its draws are in this log. A log meant to be compared with another
+producer's comes from a case with no vector command.
+
 `09-rng-trace.patch` is enabled only by an `ANGBAND_TRACE` build without
 `NDEBUG`. Every actual advancement of the C random state is logged exactly once,
 in execution order; a wrapper around an instrumented lower-level draw does not

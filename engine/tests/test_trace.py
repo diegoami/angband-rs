@@ -589,5 +589,170 @@ class CompleteTraceMatrixTest(unittest.TestCase):
                 mutated_driver.close()
 
 
+# vec-form is left out: its format strings take more arguments than its calls pass,
+# so inside a running game it reads whatever the stack holds and can crash (the
+# committed form vector holds such bytes); vec-message cannot run after birth.
+VECTOR_COMMANDS = (
+    "vec-rng", "vec-dice", "vec-expr", "vec-bitflag", "vec-queue", "vec-quark",
+    "vec-textblock", "vec-color", "vec-util",
+)
+
+
+def with_setup(case_path, *commands):
+    """The case's text with setup commands after its `--`, which a replay runs after
+    birth and before its first key."""
+    return case_path.read_text() + "--\n" + "".join(command + "\n" for command in commands)
+
+
+class VectorStateAndOptionOrderTest(unittest.TestCase):
+    """T2.27 (M1 review finding F14): three differences between the driver and SPEC §2."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.driver = frontend.Driver()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.driver.close()
+
+    def play(self, *commands, case_name="smoke-warrior-1"):
+        case, _ = self.driver.replay_case(case_name, turns=1000, exact=True)
+        text = with_setup(case, *commands) if commands else case.read_text()
+        result, output = self.driver.run(case=self.driver.case(text), timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        return output, frontend.summary(output)
+
+    def test_a_capture_leaves_the_game_that_follows_unchanged(self):
+        plain_output, plain = self.play()
+        captured_output, captured = self.play(*VECTOR_COMMANDS)
+        for name in ("rng", "dice", "expr", "bitflag", "queue", "quark", "textblock", "color", "util"):
+            self.assertTrue((captured_output / f"{name}.json").is_file(), name)
+        # the same keys, the same states, the same random state, the same messages
+        for name in ("keys.log", "state.log", "messages.log", "commands.log"):
+            if name == "commands.log":
+                continue  # it lists the setup commands that were run
+            self.assertEqual(
+                (captured_output / name).read_bytes(), (plain_output / name).read_bytes(), name
+            )
+        self.assertEqual(captured["game_rng"], plain["game_rng"])
+        self.assertEqual(captured["game_turns"], plain["game_turns"])
+        self.assertEqual(captured["keys"], plain["keys"])
+        listed = (captured_output / "commands.log").read_text()
+        self.assertIn("vec-quark", listed)
+
+    def test_vec_message_after_birth_is_refused_in_every_build(self):
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1000, exact=True)
+        text = with_setup(case, "vec-message")
+        result, _ = self.driver.run(case=self.driver.case(text), timeout=120)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("vec-message cannot run after birth", result.stderr.decode(errors="replace"))
+
+    def test_the_old_behaviour_is_what_the_check_would_have_caught(self):
+        # Without the restoration the random state after vec-rng is the vector's.
+        # The driver checks it itself after every capture and fails the command, so a
+        # capture that does not restore cannot pass silently: its failure path is
+        # reported by the command, which is what this reads.
+        source = (ROOT / "engine/frontend/vec_z.c").read_text()
+        self.assertIn("did not restore the RNG, quark or message state", source)
+        self.assertIn("z_state_equal(&saved, &after)", source)
+
+    def test_a_vector_command_still_captures_before_any_game(self):
+        case = self.driver.case("seed 1\n--\nvec-message\nvec-quark\nvec-rng\nquit\n")
+        result, output = self.driver.run(case=case, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        for name in ("message", "quark", "rng"):
+            self.assertTrue((output / f"{name}.json").is_file(), name)
+
+    def test_the_synthetic_start_needs_its_options_declared(self):
+        case, _ = self.driver.replay_case("smoke-mage-overexert-4", turns=20000)
+        text = case.read_text()
+        self.assertIn("option birth_force_descend true", text)
+        stripped = "\n".join(
+            line for line in text.splitlines()
+            if not line.startswith("option birth_force_descend")
+        ) + "\n"
+        result, _ = self.driver.run(case=self.driver.case(stripped), timeout=120)
+        self.assertEqual(result.returncode, 2, result.stderr.decode(errors="replace"))
+        self.assertIn(
+            "start-depth requires the case to declare `option birth_force_descend true`",
+            result.stderr.decode(errors="replace"),
+        )
+        # declared false is no better than absent
+        result, _ = self.driver.run(
+            case=self.driver.case(text + "option birth_no_recall false\n"), timeout=120
+        )
+        self.assertEqual(result.returncode, 2)
+        # declared, as the committed cases do, it plays (a case file of its own: the
+        # driver names its case files by run number)
+        result, output = self.driver.run(case=self.driver.case(text), timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        self.assertEqual(frontend.summary(output)["stop_reason"], "death")
+
+    def test_the_option_set_is_applied_before_a_queued_key_is_delivered(self):
+        source = (ROOT / "engine/frontend/main-oracle.c").read_text()
+        body = source[source.index("static void term_event(bool wait)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertLess(
+            body.index("if (options_pending)"), body.index("if (pending_key_valid)"),
+            "term_event must apply the option set before it delivers a pending key",
+        )
+        # and a scripted game with an option set and keys from its first line plays it
+        case = self.driver.case(
+            "seed 4242\noption pickup_always true\n--\n"
+            "key space\nkey a\nkey a\nkey a\nkey enter\nkey enter\nkey enter\nkey enter\n"
+            "dump-options\nquit\n"
+        )
+        result, output = self.driver.run(case=case, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        options = [
+            json.loads(line) for line in (output / "options.jsonl").read_text().splitlines()
+        ]
+        self.assertTrue(options)
+        self.assertEqual(frontend.summary(output)["options"], {"pickup_always": True})
+
+
+class TraceVectorStateTest(unittest.TestCase):
+    """The trace build: the observation lines of a captured game are the played game's."""
+
+    def setUp(self):
+        binary = os.environ.get("ORACLE_TRACE_BIN")
+        if not binary:
+            self.skipTest("set ORACLE_TRACE_BIN to a Debug ANGBAND_TRACE build")
+        with mock.patch.dict(os.environ, {"ORACLE_BIN": binary}):
+            self.driver = frontend.Driver()
+
+    def tearDown(self):
+        self.driver.close()
+
+    def play(self, *commands):
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1000, exact=True)
+        text = with_setup(case, *commands) if commands else case.read_text()
+        return self.driver.run(case=self.driver.case(text), timeout=300)
+
+    def test_every_observation_line_of_a_captured_game_is_the_played_games(self):
+        plain_result, plain = self.play()
+        captured_result, captured = self.play(*VECTOR_COMMANDS)
+        self.assertEqual(plain_result.returncode, 0, plain_result.stderr)
+        self.assertEqual(captured_result.returncode, 0, captured_result.stderr.decode(errors="replace"))
+        for name in ("trace.log", "keys.log", "state.log", "messages.log"):
+            self.assertEqual(
+                (captured / name).read_bytes(), (plain / name).read_bytes(), name
+            )
+        # rng.log is a log of draws, and keeps the capture's: it is the state, not the
+        # log, that is restored
+        self.assertGreater((captured / "rng.log").stat().st_size, (plain / "rng.log").stat().st_size)
+
+    def test_vec_message_after_birth_is_refused_not_leaked_into_the_trace(self):
+        result, _ = self.play("vec-message")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("vec-message cannot run after birth", result.stderr.decode(errors="replace"))
+
+    def test_vec_message_before_any_game_still_runs(self):
+        case = self.driver.case("seed 1\n--\nvec-message\nquit\n")
+        result, output = self.driver.run(case=case, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        self.assertTrue((output / "message.json").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
