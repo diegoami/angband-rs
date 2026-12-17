@@ -87,6 +87,20 @@ class VectorCaptureTest(unittest.TestCase):
                 elif command == "vec-bitflag":
                     self.assertEqual([case["name"] for case in value["cases"]],
                         ["size-0", "size-1", "size-2", "size-3"])
+                elif command == "vec-util":
+                    # utf32_to_utf8 with a limit of 0 writes nothing, not even a
+                    # terminator: the 31 'a's are the buffer as the driver set it
+                    # (its last byte is NUL), not the bytes beyond the array (T2.26)
+                    conversion = next(
+                        case for case in value["cases"] if case["name"] == "utf32-to-utf8-limits-and-invalid"
+                    )
+                    self.assertEqual(conversion["valid-limit-0-text"], "a" * 31)
+                    self.assertIs(conversion["valid-limit-0-untouched"], True)
+                    self.assertEqual(conversion["valid-limit-0-written"], 0)
+                    self.assertEqual(conversion["valid-limit-0-converted"], 0)
+                    # the committed reference holds exactly these cases
+                    reference = json.loads((ROOT / "parity/reference/z/util.json").read_text())
+                    self.assertEqual(value["cases"], reference["cases"])
                 elif command == "vec-message":
                     eviction = next(case for case in value["cases"] if case["name"] == "2048-entry-eviction")
                     self.assertEqual(eviction["count"], 2048)
