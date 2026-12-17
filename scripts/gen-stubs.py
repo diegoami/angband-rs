@@ -1999,6 +1999,10 @@ bool duplicate(void) { return true; }
     assert resolver.parameters(parsed[0].parameters)[1].rust_type == "&mut [i32]"
     assert resolver.parameters(parsed[1].parameters)[0].rust_type == "Option<&std::ffi::CStr>"
     assert "Option<&dyn Fn(" in resolver.parameters(parsed[2].parameters)[0].rust_type
+    assert resolver.resolve("const char **") == "Option<&mut Option<&std::ffi::CStr>>"
+    assert resolver.resolve("const char *const *") == "Option<&Option<&std::ffi::CStr>>"
+    assert resolver.resolve("struct object *const") == "Option<&mut crate::obj::types::Object>"
+    assert resolver.resolve("quark_t") == "crate::obj::types::Quark"
     assert "Chunk<crate::obj::types::Object" in resolver.resolve("struct chunk *")
     assert resolver.resolve("struct random") == "crate::types::misc::RandomValue"
     resolver.add_callbacks(
