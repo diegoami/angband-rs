@@ -320,9 +320,7 @@ class TraceReplayTest(unittest.TestCase):
         return value
 
     def test_unused_slot_never_dereferences_a_stale_item(self):
-        case, _ = self.driver.replay_case(
-            "smoke-borg-rs", "smoke-warrior-1", turns=1, exact=True
-        )
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1, exact=True)
         with mock.patch.dict(os.environ, {"ANGBAND_TRACE_TEST_STALE_COMMAND": "1"}):
             result, output = self.driver.run(case=case, timeout=120)
         self.assert_success(result, output, "turns")
@@ -331,18 +329,16 @@ class TraceReplayTest(unittest.TestCase):
         self.assertIn(b"ANGBAND_TRACE_TEST_STALE_COMMAND slot=", result.stderr)
 
     def test_traced_1000_turn_walk_matches_keys_state_and_summary(self):
-        case, _ = self.driver.replay_case(
-            "smoke-borg-rs", "smoke-warrior-1", turns=1000, exact=True
-        )
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1000, exact=True)
         result, output = self.driver.run(case=case, timeout=120)
         value = self.assert_success(result, output, "turns")
         self.assertEqual(value["game_turns"], 1000)
         self.assertEqual(value["keys"], 408)
         expected_keys = frontend.read_reference(
-            "smoke-borg-rs", "smoke-warrior-1", "keys.log.xz"
+            "smoke-warrior-1", "keys.log.xz"
         ).splitlines(keepends=True)
         expected_state = frontend.read_reference(
-            "smoke-borg-rs", "smoke-warrior-1", "state.log.xz"
+            "smoke-warrior-1", "state.log.xz"
         ).splitlines(keepends=True)
         self.assertEqual((output / "keys.log").read_bytes(), b"".join(expected_keys[:408]))
         self.assertEqual((output / "state.log").read_bytes(), b"".join(expected_state[:408]))
@@ -435,19 +431,19 @@ class CompleteTraceMatrixTest(unittest.TestCase):
             if not binary.is_file():
                 raise AssertionError(f"complete trace gate requires {binary}")
 
-    def run_case(self, suite, name):
-        label = f"{suite}/{name}"
+    def run_case(self, name):
+        label = name
         off_driver = ConfiguredDriver(self.off_binary)
         debug_driver = ConfiguredDriver(self.debug_binary)
         try:
-            reference = json.loads(frontend.read_reference(suite, name, "summary.json"))
+            reference = json.loads(frontend.read_reference(name, "summary.json"))
             case, _ = off_driver.replay_case(
-                suite, name, turns=reference["game_turns"], exact=False
+                name, turns=reference["game_turns"], exact=False
             )
             off_result, off_output = off_driver.run(case=case, timeout=1200)
             validate_run(label + " trace-off", off_result, off_output, reference, False)
             for log in ("keys.log", "state.log"):
-                expected = frontend.read_reference(suite, name, log + ".xz")
+                expected = frontend.read_reference(name, log + ".xz")
                 actual = (off_output / log).read_bytes()
                 if actual != expected:
                     raise AssertionError(f"{label}: trace-off {log} differs from the reference")
@@ -486,18 +482,14 @@ class CompleteTraceMatrixTest(unittest.TestCase):
             debug_driver.close()
 
     def test_all_eight_cases_replay_and_two_debug_runs_are_deterministic(self):
-        work = []
-        for suite in ("smoke-borg-rs", "smoke-borg-rs-defaults"):
-            suite_root = frontend.reference_root() / "harness/reference" / suite
-            names = sorted(path.name for path in suite_root.iterdir() if path.is_dir())
-            if len(names) != 4:
-                raise AssertionError(f"{suite}: expected four cases, found {names}")
-            work.extend((suite, name) for name in names)
+        work = frontend.smoke_cases()
+        if len(work) != 8:
+            raise AssertionError(f"expected eight smoke cases, found {work}")
         failures = []
         # Independent ConfiguredDriver roots make this safe. Two workers avoid
         # oversubscribing the four-CPU CI runner while retaining every full case.
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            futures = [executor.submit(self.run_case, suite, name) for suite, name in work]
+            futures = [executor.submit(self.run_case, name) for name in work]
             for future in concurrent.futures.as_completed(futures):
                 try:
                     print(future.result(), flush=True)
@@ -541,7 +533,7 @@ class CompleteTraceMatrixTest(unittest.TestCase):
             mutated_driver = ConfiguredDriver(build / "game/angband")
             try:
                 case, reference = normal_driver.replay_case(
-                    "smoke-borg-rs", "smoke-warrior-1", turns=1, exact=True
+                    "smoke-warrior-1", turns=1, exact=True
                 )
                 normal_result, normal_output = normal_driver.run(case=case, timeout=120)
                 validate_run(

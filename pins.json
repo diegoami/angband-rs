@@ -1,6 +1,6 @@
 {
   "schema": "angband-rs/pins@1",
-  "note": "Every related repository at the commit this repository read it (RULES 7). The engine pin is the oracle's (GOALS D2) and moves only on the owner's word; the others move in a source refresh (RULES 21). read_on is the date a pin was last read. recordings rules make the refresher compare reference-game groups and classify their declared engine revision. Update a pin in its own PR, saying why.",
+  "note": "Every related repository at the commit this repository read it (RULES 7). The engine pin is the oracle's (GOALS D2) and moves only on the owner's word; the others move in a source refresh (RULES 21). read_on is the date a pin was last read. recordings rules make the refresher compare reference-game groups and classify their declared engine revision. A pin marked historical is provenance only: setup.sh and refresh-sources.py never touch it. Update a pin in its own PR, saying why.",
   "pins": {
     "angband": {
       "repository": "angband/angband",
@@ -14,19 +14,9 @@
       "repository": "diegoami/Parametrized-Borg",
       "formerly": "diegoami/borg-reborn-rs",
       "commit": "edf654a36b09ee21d0b5628b4352a9ce8a19647c",
-      "role": "The engine integration this repository copies (patches, headless frontend, harness, CI container), the reference suites at the same engine pin, borg-core and docs/ENGINE-READS.md for M11 (SOURCES S2).",
-      "read_on": "2026-12-16",
-      "issues": true,
-      "recordings": [
-        {
-          "path": "harness/reference",
-          "depth": 2
-        },
-        {
-          "path": "reference/deaths",
-          "depth": 2
-        }
-      ]
+      "historical": true,
+      "role": "HISTORICAL PROVENANCE ONLY (owner decision 2026-12-17, #225): never cloned, read, refreshed or consulted by any build, test, setup, CI, parity or runtime command. What was copied from it is recorded once in docs/PROVENANCE.md and is canonical here (the smoke corpus is harness/suites/smoke and harness/reference/smoke/). A future `full` reference is imported once into canonical angband-rs data, never read from there.",
+      "read_on": "2026-12-16"
     },
     "borg-rs": {
       "repository": "diegoami/borg-rs",

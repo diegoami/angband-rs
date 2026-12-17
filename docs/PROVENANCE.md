@@ -44,6 +44,12 @@ append-only. A pin of a source is in [pins.json](../pins.json).*
 | --- | --- | --- | --- |
 | `scripts/refresh-sources.py` and its synthetic-repository test approach | borg-reborn-rs `scripts/refresh-sources.py`, `scripts/tests/test_refresh_sources.py` at `5adfae90569b0194e9d7deb7383441fabf2bef6a` (refresher last changed there in `95c28592743a0fd3c5abbdf85a35ec961d625950`) | GPLv2 | T2.0: retained branch-aware source resolution, reporting and atomic pin updates; removed Borg death-index/reference-copy machinery, added recording watches, engine-move cost and a hard engine-pin guard |
 
+## At #225 (2026-12-17)
+
+| What | From | Licence | Notes |
+| --- | --- | --- | --- |
+| `harness/suites/smoke`, `harness/suites/cases/smoke/*.case` and `*.keys`, and the eight `harness/reference/smoke/*/` references | The key streams, seeds, identities, stop turns, synthetic starts and option sets of Parametrized-Borg's (borg-reborn-rs's) `harness/reference/smoke-borg-rs` and `smoke-borg-rs-defaults` at the engine pin `c14fa18b`, as read at `5adfae90569b0194e9d7deb7383441fabf2bef6a` | GPLv2 | T1.8 copied the key streams once and recorded every reference with this repository's oracle (`harness/reference/smoke/*/REFERENCE`). **#225 (2026-12-17): this corpus is canonical here.** Parametrized-Borg is historical provenance only (`pins.json`: `historical`): no build, test, setup, CI, parity or runtime command reads it, and the pin's later commit `edf654a36b09` (which changed all eight of its own smoke groups, T2.0) is never consulted. A future `full` reference is imported once into canonical angband-rs data, with its exact provenance recorded here, and is never read from there |
+
 ## Copyright
 
 Angband is the work of Ben Harrison, James E. Wilson, Robert A. Koeneke and

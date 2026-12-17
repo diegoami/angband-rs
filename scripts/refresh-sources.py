@@ -14,7 +14,9 @@ The report covers commits since each pin, new or changed reference-game groups
 named by a pin's ``recordings`` rules, and issues updated since ``read_on``.
 An engine section lists upstream file changes and the committed evidence that
 an engine move would re-record. Network and GitHub failures are reported, never
-hidden. --update is atomic and never moves the ``angband`` engine pin: that
+hidden. A pin marked ``"historical": true`` is provenance only (#225): it is
+never cloned, fetched, reported or updated, and naming it is an error.
+--update is atomic and never moves the ``angband`` engine pin: that
 needs the owner's explicit word and its own re-recording work (RULES 21).
 Standard library only.
 """
@@ -439,6 +441,11 @@ def update(root, pins, fetch=True, today=None, out=sys.stdout):
     return [(name, old, new) for name, old, new in moved if old != new]
 
 
+def active_pins(data):
+    """The pins a refresh reads: every one not marked historical."""
+    return [name for name, pin in data["pins"].items() if not pin.get("historical")]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -450,10 +457,13 @@ def main(argv=None):
     parser.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     data = json.loads((args.root / "pins.json").read_text())
-    pins = args.pins or list(data["pins"])
+    pins = args.pins or active_pins(data)
     unknown = [name for name in pins if name not in data["pins"]]
     if unknown:
         parser.error(f"unknown pins: {unknown}")
+    historical = [name for name in pins if data["pins"][name].get("historical")]
+    if historical:
+        parser.error(f"historical pins are provenance only and never read: {historical}")
     if args.update:
         if args.no_issues:
             parser.error("--update always reports issues; use the read-only report to skip them")
