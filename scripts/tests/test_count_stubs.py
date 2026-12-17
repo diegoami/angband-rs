@@ -105,9 +105,11 @@ class CrossCheckTest(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_a_function_declared_not_ported_is_not_a_problem(self):
-        problems, summary = self.check(stubs_of("angband/src/base/file.rs"), reverse=True)
+        # z-virt.c's allocators are replaced by ownership (not-ported.txt); only
+        # string_append has a stub (the setuid functions of z-file.c are in scope, T2.34)
+        problems, summary = self.check(stubs_of("angband/src/base/util.rs"), reverse=True)
         self.assertEqual(problems, [])
-        self.assertGreaterEqual(summary["declared_not_ported"], 2)  # safe_setuid_grab, safe_setuid_drop
+        self.assertGreaterEqual(summary["declared_not_ported"], 6)
 
 
 class DocumentationTest(unittest.TestCase):
