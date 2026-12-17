@@ -1,7 +1,7 @@
 # Goals
 
 *What we build, what "the same game" means, and the decisions the owner
-confirms or amends at the milestone 0 review (RULES 3). The contract itself is
+confirmed or amended at the milestone 0 review (RULES 3; see *Owner decisions*). The contract itself is
 in [SPEC.md](SPEC.md); where this file and the spec differ, this file wins,
 and the PR that finds the difference proposes a fix to whichever is wrong.*
 
@@ -163,9 +163,10 @@ Each cites the evidence behind it.
 
 ## Owner decisions
 
-**Proposed (2026-12-14), for the owner to confirm or amend at the milestone 0
-review.** Once confirmed, a session does not reopen them (RULES 3); the
-owner may amend them.
+**Proposed on 2026-12-14; confirmed by the owner on 2026-12-16 (#146, closed),
+with one amendment: D5's declared parser exception. "No other D1-D15 change was
+requested."** A session does not reopen them (RULES 3); the owner may amend
+them. The table below keeps the wording as proposed, D5 as amended.
 
 | # | Decision | Proposed |
 | --- | --- | --- |

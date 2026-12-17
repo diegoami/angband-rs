@@ -18,13 +18,14 @@ infrastructure. A claim comes from a task/package's `ports:` and may be:
 - a directory ending in `/` (`src/borg/` is instead an exclusion);
 - a `file:function` claim for only part of a file.
 
-The total line has four columns:
+The total line has five columns:
 
 | Column | Meaning |
 | --- | --- |
-| `ported` | A whole path/directory claim covers the file. It says nothing about whether the implementation has landed. |
+| `ported` | A whole path/directory claim by a port item (a port lane, the `types` lane, a signature-stub task or T1.25) covers the file, and no more specific not-ported line carves it out. It says nothing about whether the implementation has landed. |
 | `partial` | Only named functions are claimed. The other functions still need an owner or a declared function-level exclusion; this is not permission to ignore a path reached by a milestone. |
-| `not ported` | `backlog/not-ported.txt` deliberately covers the file with evidence. |
+| `read` | Only an `oracle`, `parity`, `ci` or `process` item claims the file: it is read, checked or shipped, not ported (T2.21). |
+| `not ported` | `backlog/not-ported.txt` deliberately covers the file with evidence; a line for one file of a claimed directory (`tests/README`) is an explicit exclusion from that claim. |
 | `UNCLAIMED` | No task/package and no valid exclusion owns it. This fails the full check and prints the filename. |
 
 Use `--verbose` to see the owning task(s) and function-level exclusions.
@@ -32,8 +33,9 @@ Use `--verbose` to see the owning task(s) and function-level exclusions.
 and later unclaimed files are reported diagnostically rather than failing the
 check. It is not the milestone's exit gate.
 
-At the current pin, the full command reports **832 ported, 1 partial, 295 not
-ported, 0 unclaimed** (1,128 files total). These are coverage counts, not a parity
+At the current pin, the full command reports **541 ported, 1 partial, 289 read,
+297 not ported, 0 unclaimed** (1,128 files total; before T2.21 the same files were
+counted 833 ported, 1 partial, 294 not ported, with no *read* column). These are coverage counts, not a parity
 score.
 
 ## The four exclusion kinds

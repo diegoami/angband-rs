@@ -489,6 +489,8 @@ This record answers all seven architecture questions; none is deferred to a
 stub review. The owner explicitly accepted the record and authorised T1.9's
 merge on 2026-12-15. The M1 review still judges its consequences.
 
-The separate D5 parser-routing question remains **#146** and is intentionally
-not decided here. It must be answered before T1.27 chooses parser destinations.
-No other owner decision is reopened by this record.
+The separate D5 parser-routing question was **#146**; the owner declared it on
+2026-12-16 (section 2: data-file parsers live in `data/`, one module per data
+file), before T1.27 chose parser destinations, and closed #146 the same day.
+This record does not decide it. No other owner decision is reopened by this
+record.

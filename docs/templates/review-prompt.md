@@ -5,9 +5,25 @@
 # Review prompt: milestone <N>, <title>
 
 **Pinned commit:** `<full sha of main, the head of this PR>`. **Review PR:**
-#<number> (`main` → `reviewed`). **Written mostly by:** <model family, or
-"the owner">. **Reviewer:** the owner names it (RULES 6): the owner, or a
-model of another family from the one that wrote most of the milestone.
+#<number> (`main` → `reviewed`). **Reviewer:** the owner names it (RULES 6):
+the owner, or a model of another family from the one that wrote most of the
+milestone.
+
+**Who wrote the milestone** (fill in from the handover notes, the task PRs and
+the owner; one row per model family and tool, with the tasks it wrote; a
+family nobody recorded is a row that says **unrecorded** with its tasks, and
+is never guessed):
+
+| Family and tool | Tasks (or share of the milestone) | Where recorded |
+| --- | --- | --- |
+| <e.g. "Kimi K3.1 Pro in OpenCode"> | <task ids> | <handover note, PR or the owner's word> |
+| unrecorded (when any) | <task ids> | none |
+
+**Written mostly by:** <the family of the largest row, or "unrecorded" when
+the unrecorded rows are the largest or the table cannot say>. The
+different-family rule (RULES 6) can be applied only to the recorded rows: when
+**unrecorded** is the largest, the prompt says so, and the owner names the
+reviewer knowing that the rule cannot be shown to hold from the PR.
 
 **To the reviewer.** Post your review on this PR yourself, however you were
 launched: a **conversation comment**, never a GitHub review body, *approve*

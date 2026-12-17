@@ -19,6 +19,21 @@
 | M1. The frame and the yardstick | [M1 report](M1-report.md): complete gate, all 37 tasks, limitations and re-estimate | [MiniMax-M4 in OpenCode, 2026-12-16](M1-REVIEW-MiniMax-M4.md), on `fdb3883`: 23 findings; [posted on PR #196](https://github.com/diegoami/angband-rs/pull/196#issuecomment-7784338199) and [filed as M2 issues](https://github.com/diegoami/angband-rs/pull/196#issuecomment-7785716743) | merged 2026-12-16 on the owner's word; `reviewed` at `cd0ad7b`, tag `m1` |
 | M0. Foundation | the PR #1 body and `handover/2026-12-14-T0-foundation.md` | [MiniMax-M4, 2026-12-14](M0-REVIEW-MiniMax-M4.md), on `aec04cd`: 23 findings, processed 2026-12-15 ([the record](#m0-the-findings-and-what-was-done)); [MiniMax-M4 again, 2026-12-15](M0-REREVIEW-MiniMax-M4.md), on `0232b58`: 16 findings, 14 of the 23 closed, 9 partly; processed the same day ([the record](#m0-the-re-review)); then [its verdict on a third review, 2026-12-15](M0-THIRDPASS-MiniMax-M4.md), given in chat on `2f972b2` (not a delivered review, RULES 6): merge, with four defects in the tool, all fixed ([the record](#m0-the-third-pass)) | merged 2026-12-15 on the owner's word; `reviewed` and the tag `m0` start at that merge |
 
+## Who wrote and who reviewed
+
+RULES 6 asks for a reviewer of a different family from the one that wrote most of
+the milestone. The record below says what the repository can show; a family nobody
+recorded is **unrecorded**, not guessed.
+
+| Milestone | Authors, as recorded | Reviewer |
+| --- | --- | --- |
+| M0. Foundation | Not recorded in `docs/` (this task did not search PR #1's comments or the M0 handover for a family). | MiniMax-M4 in OpenCode, twice (the review and the re-review), and in chat on a third pass |
+| M1. The frame and the yardstick | The review prompt posted on PR #196 names Kimi K3.1 Pro in OpenCode for the continued generator, signature and exit execution and says "multiple sessions": the family of the earlier sessions is **unrecorded**, and which family wrote most of M1 cannot be read from the PR. | MiniMax-M4 in OpenCode (`minimax-coding-plan/MiniMax-M4#Code Mode`), named by the owner |
+| M2. The base and the buses | to be filled in by T2.13 with the review prompt (the template's table) | named by the owner |
+
+The review template ([../templates/review-prompt.md](../templates/review-prompt.md))
+now asks for this table in every prompt.
+
 ## M0: the findings and what was done
 
 The review is by MiniMax-M4 (minimax-coding-plan) in OpenCode, launched by

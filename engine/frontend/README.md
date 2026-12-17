@@ -239,6 +239,7 @@ exhaustive all-field static-table serializer. The final exhaustive level/player
 canonical forms belong to T7.1/P6.1. Do not treat an initial JSONL format as a
 completed parity vector.
 
-**Known blocker:** #157/T1.30 fixes a reproduced stale object pointer in an
-unused command-ring slot which crashes a long traced replay. Untraced replay is
-unaffected; no full traced-suite pass is claimed until that task and #154 pass.
+**Resolved (T1.30, #157; T1.29, #154):** a stale object pointer in an unused
+command-ring slot crashed a long traced replay. T1.30 fixed it and T1.29's full
+trace gate passed (14/14, no skips; see `docs/reviews/M1-report.md`). Untraced
+replay was never affected.
