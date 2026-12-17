@@ -12,7 +12,8 @@ method; this page says how the backlog works. Revised after the M0 review of
 backlog/
   tasks/M1/T1.1-the-oracle-tree.md         a task: one PR, one issue, one session (M1 to M4, M7)
   packages/M5/P5.1-the-object-vectors-...  a package: a work unit of M5, M6, M8 to M13, broken into tasks later
-                                         (file issues, like tasks: 71 tasks and 72 packages, #2 to #145)
+                                         (file issues, like tasks: 104 tasks and 72 packages, as `backlog.py check`
+                                         reports; INDEX.md links each issue)
   not-ported.txt                           what is not ported, and which of four things it is
   INDEX.md                                 generated: every item by milestone and wave
 ```
