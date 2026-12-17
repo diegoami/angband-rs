@@ -83,7 +83,7 @@ Open: 1 items, about 1 lane-days.
 | T2.38 | task | 8 | process | 1d | T2.23, T2.25, T2.28, T2.34, T2.35, T2.37 | open | [#249](https://github.com/diegoami/angband-rs/issues/249) Let the generator and the count leave ported functions alone |
 | T2.1 | task | 9 | base | 2d | T1.6, T1.13, T2.23, T2.28, T2.34, T2.37, T2.38 | open | [#30](https://github.com/diegoami/angband-rs/issues/30) Port z-rand.c: the generators and every draw |
 | T2.39 | task | 9 | process | 1d | T2.19, T2.20, T2.21, T2.34, T2.37, T2.38 | open | [#254](https://github.com/diegoami/angband-rs/issues/254) Make the engine's Cargo manifest a shared registry for test targets |
-| T2.2 | task | 10 | base | 2d | T1.13, T2.23, T2.28, T2.34, T2.37, T2.38, T2.39 | open | [#31](https://github.com/diegoami/angband-rs/issues/31) Port the base: z-util, z-type, h-basic and the error seam |
+| T2.2 | task | 10 | base | 2d | T1.13, T2.1, T2.23, T2.28, T2.34, T2.37, T2.38, T2.39 | open | [#31](https://github.com/diegoami/angband-rs/issues/31) Port the base: z-util, z-type, h-basic and the error seam |
 | T2.3 | task | 10 | base | 1d | T2.1, T2.23, T2.28, T2.34, T2.39 | open | [#33](https://github.com/diegoami/angband-rs/issues/33) Port z-expression.c |
 | T2.12 | task | 11 | base | 1d | T2.2, T2.23, T2.28, T2.34, T2.37 | open | [#32](https://github.com/diegoami/angband-rs/issues/32) Port game-event.c: the event bus |
 | T2.4 | task | 11 | base | 1d | T2.1, T2.3, T2.23, T2.28, T2.34, T2.37, T2.39 | open | [#40](https://github.com/diegoami/angband-rs/issues/40) Port z-dice.c |

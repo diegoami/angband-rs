@@ -1597,9 +1597,18 @@ STATE_HOMES = {
 }
 
 
-def state_home_module(part):
+# The module that defines a state *trait* (T2.2). A trait with a home is not an empty
+# marker in state.rs either: state.rs re-exports the hand-written `pub trait` of its
+# home. `Log` is the frontend's `plog_aux`/`quit_aux`/`argv0` adapter, defined with
+# `plog` and `quit` in `z-util.c`'s module.
+TRAIT_HOMES = {
+    "Log": "base/util.rs",
+}
+
+
+def state_home_module(part, homes=None):
     """`base::rand` for the home `base/rand.rs` of a part."""
-    return STATE_HOMES[part].removesuffix(".rs").replace("/", "::")
+    return (STATE_HOMES if homes is None else homes)[part].removesuffix(".rs").replace("/", "::")
 
 
 def check_state_homes():
@@ -1619,8 +1628,24 @@ def check_state_homes():
             )
 
 
+def check_trait_homes():
+    """Every trait home defines its trait by hand, outside the generated block."""
+    for trait, relative in TRAIT_HOMES.items():
+        path = ROOT / "angband/src" / relative
+        text = path.read_text() if path.exists() else ""
+        outside = re.sub(
+            re.escape(MARK_BEGIN) + r".*?" + re.escape(MARK_END), "", text, flags=re.S,
+        )
+        if not re.search(rf"(?m)^pub trait {trait}\b", outside):
+            raise ValueError(
+                f"{trait}'s home angband/src/{relative} defines no hand-written `pub trait {trait}` "
+                "outside its generated block (T2.2)"
+            )
+
+
 def state_file(opaque, frontend=False):
     check_state_homes()
+    check_trait_homes()
     lines = [
         "//! Explicit state views used by generated M1 signatures.",
         "//!",
@@ -1629,7 +1654,14 @@ def state_file(opaque, frontend=False):
         "//! that has a home module is re-exported from it (STATE_HOMES, T2.37).",
         "",
         "pub trait Ui {}",
-        "pub trait Log {}",
+    ]
+    for trait in ("Log",):
+        if trait in TRAIT_HOMES:
+            root = "angband" if frontend else "crate"
+            lines.append(f"pub use {root}::{state_home_module(trait, TRAIT_HOMES)}::{trait};")
+        else:
+            lines.append(f"pub trait {trait} {{}}")
+    lines += [
         "",
     ]
     for part in STATE_PARTS:

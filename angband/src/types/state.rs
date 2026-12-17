@@ -5,7 +5,7 @@
 //! that has a home module is re-exported from it (STATE_HOMES, T2.37).
 
 pub trait Ui {}
-pub trait Log {}
+pub use crate::base::util::Log;
 
 pub struct Paths;
 pub struct GameData;
