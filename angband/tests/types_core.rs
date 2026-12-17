@@ -221,3 +221,30 @@ fn a_source_refresh_that_moves_a_list_length_moves_the_sizes() {
         (3, 4, 2, 5, 11, 12, 1)
     );
 }
+
+#[test]
+fn widths_aliases_and_defaults_are_the_c_zero() {
+    use angband::player::types::{Player, PY_MAX_LEVEL};
+    use angband::types::misc::{Bitflag, Errr, StrBuf, Wchar};
+    // T2.29: scripts/check-types.py compares these with the C compiler's values;
+    // these are the same facts as executable pins.
+    assert_eq!(size_of::<Bitflag>(), 1, "z-bitflag.h: bitflag is a uint8_t");
+    assert_eq!(size_of::<Errr>(), 4, "h-basic.h: errr is an int");
+    assert_eq!(size_of::<Wchar>(), 4, "the oracle's wchar_t is 32-bit");
+    assert_eq!(PY_MAX_LEVEL, 50);
+    // a C record is zero-initialised (mem_zalloc); the hand-written Defaults are zero
+    assert_eq!(StrBuf::<8>::default().0, [0u8; 8]);
+    assert!(PlayerOptions::default().opt.iter().all(|&on| !on));
+    let player = Player::default();
+    assert_eq!(
+        (player.lev, player.hitdie, player.chp, player.au),
+        (0, 0, 0, 0)
+    );
+    assert!(player.player_hp.iter().all(|&hp| hp == 0));
+    assert_eq!(player.player_hp.len(), PY_MAX_LEVEL);
+    assert!(player.gear.is_none() && player.obj_k.is_none() && player.race.is_none());
+    assert_eq!(
+        *player.upkeep,
+        angband::player::types::PlayerUpkeep::default()
+    );
+}
