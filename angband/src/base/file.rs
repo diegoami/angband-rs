@@ -7,6 +7,16 @@
 
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Drop permissions
+/// Port of `src/z-file.c:safe_setuid_drop:77-92`.
+pub fn safe_setuid_drop() {
+    todo!()
+}
+/// Grab permissions
+/// Port of `src/z-file.c:safe_setuid_grab:98-113`.
+pub fn safe_setuid_grab() {
+    todo!()
+}
 /// Create a new path string by appending a 'leaf' to 'base'.
 ///
 /// On Unixes, we convert a tidle at the beginning of a basename to mean the

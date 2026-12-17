@@ -27,10 +27,11 @@ The inventory is not every C definition:
    ambiguous definition, unknown parser destination, or unrouted output is a hard
    error.
 
-At the current pin the audit has **1,940 declaration sites**, of which **20 are
-explicitly excluded**, leaving **1,920 declared stubs**. The internal rule adds
-**733** definitions, for **2,653 unique stubs**: **2,638 source-backed** and **15
-declaration-only**. `scripts/count-stubs.py` recomputes this inventory; it does
+At the current pin the audit has **1,940 declaration sites**, of which **18 are
+explicitly excluded**, leaving **1,922 declared stubs**. The internal rule adds
+**733** definitions, for **2,655 unique stubs**: **2,640 source-backed** and **15
+declaration-only** (the 2 more than before T2.34 are `safe_setuid_grab` and
+`safe_setuid_drop`, brought back into scope by the owner's decision of 2026-12-17). `scripts/count-stubs.py` recomputes this inventory; it does
 not hardcode those totals. It compares exact `(module, file:function:lines)`
 citation sets and rejects missing, invented, duplicate, malformed, and unlinked
 modules.
@@ -45,7 +46,7 @@ compiler sees at the cited lines, with the C's parameter count and, for a
 definition, the C's parameter names in order (the generator adds state parameters
 among them and snake-cases the names); and every non-static function a stubbed
 `.c` file defines must have a stub or be named in `backlog/not-ported.txt` (the
-eight at the pin: `safe_setuid_*` and the `z-virt.c` allocators). Two frontend
+six at the pin: the `z-virt.c` allocators and `string_make`/`string_free`). Two frontend
 units (`main-sdl2.c`, `snd-sdl.c`) need SDL headers the container lacks and are
 judged by their header declarations alone. It does **not** check parameter or
 return *types* (the audited mapping), static helpers outside the inventory, or
@@ -63,8 +64,10 @@ statistics, and spoiler initializers remain. C-only top-level routines named
 `mem_realloc`, `string_make`, and `string_free` are replaced by Rust ownership,
 as `not-ported.txt` already declares. Their allocation/fatal-exit policy is not
 propagated into unrelated signatures. Function-level exclusions are applied
-generically: `z-file.c:safe_setuid_grab` and `safe_setuid_drop` are out of scope
-with the setuid installation mode, so their declarations are not stubbed.
+generically. At M1 `z-file.c:safe_setuid_grab` and `safe_setuid_drop` were listed
+there as out of scope, with the setuid installation mode; the owner decided on
+2026-12-17 (T2.34) that the mode is **in scope**, so the two are stubbed in
+`base/file.rs` and ported by T2.10.
 
 The 15 declarations without a C definition at the pin are `cave_forget_flow`,
 `cave_update_flow`, `get_attack_colors`, `init_curse_knowledge`, `item_test`,
