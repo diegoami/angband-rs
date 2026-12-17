@@ -30,7 +30,7 @@ pub fn dice_free(dice: Option<&mut crate::types::state::OpaqueDiceT>) {
 pub fn dice_bind_expression(
     dice: Option<&mut crate::types::state::OpaqueDiceT>,
     name: Option<&std::ffi::CStr>,
-    expression: Option<&crate::types::state::OpaqueExpressionT>,
+    expression: Option<&crate::base::expression::Expression>,
 ) -> i32 {
     todo!()
 }
