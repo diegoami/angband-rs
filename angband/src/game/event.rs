@@ -9,6 +9,11 @@
     clippy::doc_lazy_continuation
 )]
 
+/// The event bus: the handler table of `game-event.c`, which T2.12 adds. Defined here
+/// so that `crate::types::state::EventBus` is this struct (STATE_HOMES, T2.37).
+#[derive(Debug, Default)]
+pub struct EventBus {}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Port of `src/game-event.c:event_add_handler:48-62`.

@@ -5,6 +5,12 @@
     clippy::doc_lazy_continuation
 )]
 
+/// The message buffer: the C's `messages`, `message_head` and the rest of
+/// `message.c`'s state, which T2.11 adds. Defined here so that
+/// `crate::types::state::Messages` is this struct (STATE_HOMES, T2.37).
+#[derive(Debug, Default)]
+pub struct Messages {}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Initialise the messages package.  Should be called before using any other
