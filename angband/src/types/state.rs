@@ -32,10 +32,6 @@ pub enum VariadicArg {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueAngDir;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueAngFile;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueAttackResult;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueCachedObjectData;
@@ -58,11 +54,7 @@ pub struct OpaqueEffectObjectProperty;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueEgoDesc;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueFileMode;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueFileParser;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueFileType;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueGridCounterPred;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

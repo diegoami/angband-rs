@@ -181,7 +181,7 @@ pub fn remove_flag(
 /// Write the flag lines for a set of flags.
 /// Port of `src/datafile.c:write_flags:484-532`.
 pub fn write_flags(
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
     intro_text: Option<&std::ffi::CStr>,
     flags: &[crate::types::misc::Bitflag],
     flag_size: i32,
@@ -191,13 +191,13 @@ pub fn write_flags(
 }
 /// Write value lines for a set of modifiers.
 /// Port of `src/datafile.c:write_mods:537-602`.
-pub fn write_mods(fff: Option<&mut crate::types::state::OpaqueAngFile>, values: &[i32]) {
+pub fn write_mods(fff: Option<&mut crate::base::file::AngFile>, values: &[i32]) {
     todo!()
 }
 /// Write value lines for a set of resistances.
 /// Port of `src/datafile.c:write_elements:607-672`.
 pub fn write_elements(
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
     el_info: &[crate::obj::types::ElementInfo],
 ) {
     todo!()

@@ -15,7 +15,7 @@ pub fn object_power(
     game_state: &mut crate::types::state::GameState,
     obj: Option<&crate::obj::types::Object>,
     verbose: bool,
-    log_file: Option<&mut crate::types::state::OpaqueAngFile>,
+    log_file: Option<&mut crate::base::file::AngFile>,
 ) -> i32 {
     todo!()
 }
