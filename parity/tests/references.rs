@@ -6,7 +6,7 @@ use angband_parity::reference::{
     ReferenceArtifact, VectorFile,
 };
 use angband_parity::save::SaveFile;
-use angband_parity::transcript::TranscriptCase;
+use angband_parity::transcript::{sha256_hex, TranscriptCase};
 use angband_parity::{Check, CheckOutcome, Repository};
 use common::repository_root;
 
@@ -56,9 +56,11 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
         }
     }
     // Exact inventory: 16 parity references plus 735 T1.8 artifacts after
-    // T2.14 removed the two time/uid-dependent death scores. The same loop
+    // T2.14 removed the two time/uid-dependent death scores, The same loop
     // visits every remaining file, so neither an omission nor an extra passes.
-    assert_eq!(total, 751, "unexpected reference artifact inventory");
+    // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
+    // root files.
+    assert_eq!(total, 889, "unexpected reference artifact inventory");
 }
 
 #[test]
@@ -133,7 +135,7 @@ fn streaming_data_check_compares_all_200873_records() {
 }
 
 #[test]
-fn all_27_saved_games_have_valid_block_structure_and_checksums() {
+fn every_recorded_saved_game_has_valid_block_structure_and_checksums() {
     let root = repository_root().join("harness/reference");
     let expected_blocks = [
         "description",
@@ -175,7 +177,8 @@ fn all_27_saved_games_have_valid_block_structure_and_checksums() {
         }
         saves += 1;
     }
-    assert_eq!(saves, 27);
+    // 27 recorded by T1.8, plus the eight of `smoke-trace` (T2.16).
+    assert_eq!(saves, 35);
 }
 
 #[test]
@@ -358,4 +361,154 @@ fn the_recorded_first_key_still_means_a_walk_through_the_captured_keymap() {
     let (turn0, x0, y0) = parse(lines.next().unwrap());
     let (turn1, x1, y1) = parse(lines.next().unwrap());
     assert_eq!((turn1 - turn0, x1 - x0, y1 - y0), (10, 1, 1));
+}
+
+const SMOKE_CASES: [&str; 8] = [
+    "smoke-mage-2",
+    "smoke-mage-overexert-4",
+    "smoke-priest-3",
+    "smoke-warrior-1",
+    "defaults-smoke-mage-2",
+    "defaults-smoke-mage-overexert-4",
+    "defaults-smoke-priest-3",
+    "defaults-smoke-warrior-1",
+];
+
+/// T2.16 (M1 review finding F3): the transcript level has a committed corpus.
+/// Every case of `smoke-trace` carries its observation lines and the start of
+/// its RNG log, whose integrity and identity with `smoke` are checked here.
+#[test]
+fn smoke_trace_references_carry_the_observation_lines_and_match_the_smoke_games() {
+    let root = repository_root();
+    let suite = root.join("harness/reference/smoke-trace");
+    let smoke = root.join("harness/reference/smoke");
+
+    let suite_file = std::fs::read(root.join("harness/suites/smoke-trace")).unwrap();
+    let rows: Vec<String> = String::from_utf8(suite_file.clone())
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split('#').next().unwrap().split_whitespace().next())
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(rows, SMOKE_CASES);
+    let root_reference = KeyValues::load(&suite.join("REFERENCE")).unwrap();
+    assert_eq!(root_reference.require("suite").unwrap(), "smoke-trace");
+    assert_eq!(
+        root_reference.require("suite_sha256").unwrap(),
+        sha256_hex(&suite_file)
+    );
+    assert_eq!(root_reference.require("recorded_twice").unwrap(), "true");
+    assert_eq!(root_reference.require("angband_trace").unwrap(), "1");
+    assert_eq!(root_reference.require("build_type").unwrap(), "Debug");
+    let pin = KeyValues::load(&root.join("engine/UPSTREAM")).unwrap();
+    assert_eq!(
+        root_reference.require("engine_upstream").unwrap(),
+        pin.require("commit").unwrap()
+    );
+    // the other suites' case files are the very files the suite file names
+    let same_suite = std::fs::read_to_string(root.join("harness/suites/smoke")).unwrap();
+    for name in SMOKE_CASES {
+        assert!(
+            same_suite.contains(&format!("{name} cases/smoke/{name}.case")),
+            "{name}"
+        );
+    }
+
+    for name in SMOKE_CASES {
+        let case_root = suite.join(name);
+        let case = TranscriptCase::load(&case_root).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let reference = case.reference.as_ref().unwrap();
+        assert_eq!(reference.require("suite").unwrap(), "smoke-trace");
+        assert_eq!(reference.require("case").unwrap(), name);
+        assert_eq!(case.build.require("angband_trace").unwrap(), "1", "{name}");
+        assert_eq!(case.build.require("build_type").unwrap(), "Debug", "{name}");
+        assert_eq!(
+            case.summary.value.get("trace"),
+            Some(&JsonValue::Bool(true)),
+            "{name}"
+        );
+
+        // every recorded log is the one REFERENCE hashes
+        for log in ["keys", "messages", "state", "commands", "trace"] {
+            let bytes = &case.files[&format!("{log}.log")];
+            assert_eq!(
+                reference.require(&format!("{log}_log_sha256")).unwrap(),
+                sha256_hex(bytes),
+                "{name} {log}.log"
+            );
+        }
+        let trace = String::from_utf8(case.files["trace.log"].clone()).unwrap();
+        let observations = angband_parity::trace::parse_observations(&trace).unwrap();
+        assert_eq!(
+            reference.require("trace_lines").unwrap(),
+            observations.len().to_string(),
+            "{name}"
+        );
+        assert!(!observations.is_empty());
+
+        // the prefix and what it is a prefix of
+        let prefix = case.rng_prefix.as_ref().unwrap();
+        assert_eq!(
+            reference.require("rng_prefix_sha256").unwrap(),
+            sha256_hex(&case.files["rng.log"]),
+            "{name}"
+        );
+        assert!(prefix.prefix_draws == 100_000 || prefix.prefix_draws == prefix.total_draws);
+        assert!(prefix.total_draws >= 40_000, "{name}");
+
+        // the trace build plays the same game as the smoke reference
+        let plain = TranscriptCase::load(&smoke.join(name)).unwrap();
+        for log in ["keys.log", "messages.log", "state.log", "commands.log"] {
+            assert_eq!(case.files[log], plain.files[log], "{name} {log}");
+        }
+        for (key, smoke_key) in [
+            ("smoke_keys_sha256", "keys_log_sha256"),
+            ("smoke_state_sha256", "state_log_sha256"),
+            ("smoke_messages_sha256", "messages_log_sha256"),
+        ] {
+            assert_eq!(
+                reference.require(key).unwrap(),
+                plain
+                    .reference
+                    .as_ref()
+                    .unwrap()
+                    .require(smoke_key)
+                    .unwrap(),
+                "{name} {key}"
+            );
+        }
+        for field in [
+            "seed",
+            "calendar",
+            "stop_reason",
+            "game_turns",
+            "keys",
+            "player_turns",
+            "player_energy",
+            "race",
+            "class",
+            "clevel",
+            "depth",
+            "hp",
+            "dead",
+            "game_rng",
+            "options",
+            "game_options",
+        ] {
+            assert_eq!(
+                case.summary.value.get(field),
+                plain.summary.value.get(field),
+                "{name} summary {field}"
+            );
+        }
+        assert_eq!(
+            reference.require("case_sha256").unwrap(),
+            plain
+                .reference
+                .as_ref()
+                .unwrap()
+                .require("case_sha256")
+                .unwrap()
+        );
+    }
 }
