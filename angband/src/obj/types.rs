@@ -123,8 +123,10 @@ pub use ObjPropertyType::*;
 /// Effect (`object.h:effect:49-62`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Effect {
+    /// The next link of the chain (`struct effect *next`). An `EffectId` names a
+    /// record of the chain, never an effect kind.
     pub next: Option<EffectId>,
-    /// The effect index.
+    /// The effect kind (`effect.index`, an `EF_*` value), not an identity.
     pub index: u16,
     /// Dice expression used in the effect (`z-dice.h:dice_t:27`).
     pub dice: Option<DiceId>,
@@ -458,7 +460,10 @@ pub struct CurseData {
 
 /// Object information for a specific object (`object.h:object:396-473`).
 ///
-/// A square or monster owns only the head `ObjectId` of a pile or inventory.
+/// A square or monster owns only the head `ObjectId` of a pile; the gear of
+/// the character and the stock of a store each own their own arena and head
+/// (`Player::gear`, `Store::stock`). An `ObjectId` is a slot of the arena of the container that holds
+/// the object (`ObjectContainer`); it is not `oidx`, which only the list of the chunk uses.
 /// `prev` and `next` are the C doubly linked list links. `held_m_idx` identifies
 /// the holder: zero means no monster holder (floor, gear, store, or detached),
 /// and a positive value is a monster ID; there is no negative store convention.
@@ -477,13 +482,15 @@ pub struct Object {
     pub ego: Option<EgoItemId>,
     /// Artifact info of the object, if any.
     pub artifact: Option<ArtifactId>,
-    /// Previous object in a pile.
+    /// Previous object in a pile: a slot of the arena of the same container as this object.
     pub prev: Option<ObjectId>,
-    /// Next object in a pile.
+    /// Next object in a pile: a slot of the arena of the same container as this object.
     pub next: Option<ObjectId>,
-    /// Known version of this object, separately owned.
+    /// Known version of this object, separately owned: a slot of the known
+    /// list of the container (the known list of the chunk is aligned with the real one by `oidx`).
     pub known: Option<ObjectId>,
-    /// Item list index, if any; zero is the no-index sentinel.
+    /// `object.oidx`, the slot in the object list of the chunk; zero is the no-index
+    /// sentinel and is what gear and store stock keep. It is not an `ObjectId`.
     pub oidx: u16,
     /// Position on map, or `(0, 0)`.
     pub grid: Loc,

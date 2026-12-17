@@ -35,6 +35,23 @@ not hardcode those totals. It compares exact `(module, file:function:lines)`
 citation sets and rejects missing, invented, duplicate, malformed, and unlinked
 modules.
 
+That comparison is **self-consistency**: the stubs against what `gen-stubs.py`
+itself would write. "Zero missing, zero invented" cannot show that the generator's
+inventory matches the C. The **source evidence** is the second half of
+`count-stubs.py` (T2.25, #208, on by default; `--no-c-check` skips it and says so):
+GCC's own prototypes (`gcc -fsyntax-only -aux-info`) for every cited file, which
+the generator's text scanner does not feed. Every stub must name a function the
+compiler sees at the cited lines, with the C's parameter count and, for a
+definition, the C's parameter names in order (the generator adds state parameters
+among them and snake-cases the names); and every non-static function a stubbed
+`.c` file defines must have a stub or be named in `backlog/not-ported.txt` (the
+eight at the pin: `safe_setuid_*` and the `z-virt.c` allocators). Two frontend
+units (`main-sdl2.c`, `snd-sdl.c`) need SDL headers the container lacks and are
+judged by their header declarations alone. It does **not** check parameter or
+return *types* (the audited mapping), static helpers outside the inventory, or
+bodies. A `--task` run skips the "defined without a stub" half, because a file's
+stubs can belong to several reviews.
+
 The twelve excluded `main.h` declarations are `init_lfb`, `init_xpj`, `init_cap`,
 `init_dos`, `init_ibm`, `init_emx`, `init_sla`, `init_lsl`, `init_ami`,
 `init_vme`, `init_vcs`, and `init_sdl`: their platforms are absent or excluded by
@@ -166,10 +183,11 @@ count adds the writable buffers and the bracket-declared ones.
 | --- | --- |
 | `const T *p` (array) | `&[T]` |
 | `T *p` (array) | `&mut [T]` |
+| `const T *names[]` (array of non-const pointers to const T) | `&mut [Option<&T>]`, see *Const depth* |
 | the pointer may be NULL and the C tests it | `Option<&[T]>`, `Option<&mut [T]>` |
 | `T **p` (array of arrays, `levels` 2) | `&[&[T]]`, `&mut [&mut [T]]` |
 | `struct object **items` (array of pointers) | `&mut [Option<&mut Object>]` |
-| `const char **names` (NULL-terminated list) | `&[Option<&CStr>]` |
+| `const char **names` (NULL-terminated list) | `&mut [Option<&CStr>]`; `const char *const *` is `&[Option<&CStr>]` |
 | `char *buf` (buffer) | `&mut [u8]` |
 | `T **p` the callee sets to an array it allocates or points to | `&mut Vec<T>` (`Option<&mut Vec<T>>` when the C tests it), the empty Vec standing for NULL |
 
@@ -200,9 +218,41 @@ names no stub is also an error.
 - Positions into a string (`utf8_fskip`'s `lim`) and the owned heap string of
   `string_append` stay `CStr` references; they are not arrays, and a port will
   need an index or a `String` there.
-- Const depth (`const char **`) is the generator's separate finding, F10 (T2.23).
+- Const depth is kept per level (next section); the table's array levels are the
+  C declaration's, so a read-only name table the C declares `const char **` is a
+  writable slice of const strings until a port tightens it (RULES 23).
 - Arrays as arguments of callback typedefs follow rules 1 and 2 only; no stub
   has one at the pin.
+
+## Const depth and the frame's own types
+
+T2.23 (#206), the M1 review's F10. The generator once kept one `is_const` flag
+for a whole declarator, so every level of `const char **p` was shared and
+`struct object *const pile` (a const *pointer*) was a const object. Now each
+level has its own qualifier (`TypeResolver.const_levels`): the C reads from the
+base type outwards, and the reference of level *k* is `&mut` unless the thing it
+points at (level *k-1*) is `const`.
+
+| C | Rust |
+| --- | --- |
+| `const char *s` | `Option<&CStr>` |
+| `const char **p` (`cmd_get_arg_string`'s `str`, a level builder's `p_error`) | `Option<&mut Option<&CStr>>` |
+| `const char ***words` (`artifact_gen_name`) | `Option<&mut Option<&mut Option<&CStr>>>` |
+| `const char *const *p` | `Option<&Option<&CStr>>` |
+| `char *const *p` | `Option<&Option<&mut CStr>>` |
+| `struct object *const pile` | `Option<&mut Object>` (the pointer is const, the object is not) |
+| `const char *names[]`, `const char *const names[]` (arrays) | `&mut [Option<&CStr>]`, `&[Option<&CStr>]` |
+
+The outer level of `const char **` is writable because the C declares it so:
+the level builders assign `*p_error = "..."`. Parameters the C never writes
+through but declares the same way are writable too; the generator does not
+decide which are read-only, the C's declaration does.
+
+A C typedef `foo_t` resolves to the frame's `Foo` when the frame defines one:
+`quark_t` is `obj::types::Quark` and `melee_effect_handler_context_t` is
+`mon::types::MeleeEffectHandlerContext`. Before, only the snake-cased Rust
+name matched, so both received empty `Opaque…T` markers. Any other `foo_t`
+without a frame type keeps its marker (`dice_t`, `expression_t`, ...).
 
 ## Macros that look like functions
 
@@ -240,7 +290,7 @@ After every review lands, the complete M1 check is:
 
 ```sh
 python3 scripts/gen-stubs.py --check
-python3 scripts/count-stubs.py
+python3 scripts/count-stubs.py     # self-consistency, then GCC's view of the C (needs gcc)
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace

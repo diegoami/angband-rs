@@ -905,17 +905,17 @@ class TypeResolver:
         c_type = re.sub(r"\s*\[[^]]*\]", "", c_type)
         c_type = re.sub(r"\b(?:struct|enum|union)\b", "", c_type).strip()
         pointer_count = c_type.count("*") + int(has_array)
-        is_const = bool(re.search(r"\bconst\b", c_type))
+        const_levels = self.const_levels(c_type)
         base = re.sub(r"\b(?:const|volatile|restrict|__restrict)\b", "", c_type)
         base = re.sub(r"\s+", " ", base.replace("*", " ")).strip()
         if base == "va_list":
             rust = "crate::types::state::VaList"
             pointer_count = max(1, pointer_count)
-            is_const = False
+            const_levels = [False] * (pointer_count + 1)
         elif base in PRIMITIVE_TYPES:
             rust = PRIMITIVE_TYPES[base]
-        elif base in self.named:
-            rust = self.named[base]
+        elif self.named_type(base):
+            rust = self.named_type(base)
         elif base in self.callbacks:
             return_type, arguments = self.callbacks[base]
             rust = self.callback_type(return_type, arguments)
@@ -932,12 +932,19 @@ class TypeResolver:
         inner = pointer_count - levels - int(out)
         if inner < 0:
             raise ValueError(f"{c_type!r} has too few pointer levels for its array specification {array}")
+        # The reference of pointer level k (1 = nearest the base type) is
+        # writable when the thing it points at, level k-1, is not const.
+        def mutable(level):
+            return "mut " if not const_levels[level - 1] else ""
+
+        level = 0
         for _ in range(inner):
+            level += 1
             if base == "char" and rust == "i8":
                 rust = "std::ffi::CStr"
             elif base == "void" and rust == "()":
                 rust = "dyn std::any::Any"
-            rust = f"Option<&{'mut ' if not is_const else ''}{rust}>"
+            rust = f"Option<&{mutable(level)}{rust}>"
         if not array:
             return rust
         if base == "char" and rust == "i8":
@@ -946,8 +953,38 @@ class TypeResolver:
             rust = f"&mut Vec<{rust}>"
         else:
             for _ in range(levels):
-                rust = f"&{'mut ' if not is_const else ''}[{rust}]"
+                level += 1
+                rust = f"&{mutable(level)}[{rust}]"
         return f"Option<{rust}>" if array.get("nullable") else rust
+
+    def named_type(self, base):
+        """The Rust path of a C type name the frame already defines, or None. A
+        typedef ``foo_t`` also finds the frame's ``Foo`` (``quark_t`` is
+        ``obj::types::Quark``, ``melee_effect_handler_context_t`` is
+        ``mon::types::MeleeEffectHandlerContext``)."""
+        if base in self.named:
+            return self.named[base]
+        if base.endswith("_t") and base[:-2] in self.named:
+            return self.named[base[:-2]]
+        return None
+
+    @staticmethod
+    def const_levels(c_type):
+        """The const qualifier of every level of a C declarator, innermost
+        first. Entry 0 is the base type (``const char *``: the char is const);
+        entry k is the pointer of level k (``char *const *``: the first pointer
+        is const). The reference of level k is writable unless entry k-1 is
+        const. An array bracket is one more pointer level whose elements are
+        the last entry (``char *const argv[]``: the elements are const); with no
+        bracket the last entry is the declared object's own const-ness, which no
+        reference to it carries."""
+        levels = [False]
+        for token in re.findall(r"\*|\bconst\b", c_type):
+            if token == "*":
+                levels.append(False)
+            else:
+                levels[-1] = True
+        return levels
 
     def callback_type(self, return_type, arguments):
         args = self.parameters(arguments, callback_arguments=True)
@@ -987,7 +1024,7 @@ class TypeResolver:
                 normalized = normalized.replace("*", " ").strip()
                 normalized = re.sub(r"\s+", " ", normalized)
                 bare_type = re.sub(r"\b(?:struct|enum|union)\b", "", normalized).strip()
-                is_only_type = bare_type in PRIMITIVE_TYPES or bare_type in self.named or bare_type in self.callbacks
+                is_only_type = bare_type in PRIMITIVE_TYPES or bool(self.named_type(bare_type)) or bare_type in self.callbacks
                 follows_tag = len(tokens) >= 2 and tokens[-2].group() in {"struct", "enum", "union"}
                 if len(tokens) >= 2 and not is_only_type and not follows_tag and last.group() not in TYPE_QUALIFIERS:
                     name = last.group()
@@ -1962,6 +1999,10 @@ bool duplicate(void) { return true; }
     assert resolver.parameters(parsed[0].parameters)[1].rust_type == "&mut [i32]"
     assert resolver.parameters(parsed[1].parameters)[0].rust_type == "Option<&std::ffi::CStr>"
     assert "Option<&dyn Fn(" in resolver.parameters(parsed[2].parameters)[0].rust_type
+    assert resolver.resolve("const char **") == "Option<&mut Option<&std::ffi::CStr>>"
+    assert resolver.resolve("const char *const *") == "Option<&Option<&std::ffi::CStr>>"
+    assert resolver.resolve("struct object *const") == "Option<&mut crate::obj::types::Object>"
+    assert resolver.resolve("quark_t") == "crate::obj::types::Quark"
     assert "Chunk<crate::obj::types::Object" in resolver.resolve("struct chunk *")
     assert resolver.resolve("struct random") == "crate::types::misc::RandomValue"
     resolver.add_callbacks(

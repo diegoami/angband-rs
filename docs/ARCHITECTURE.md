@@ -172,6 +172,18 @@ The C's index conventions are part of the save and transcript contracts.
   exactly as `mon_pop`/`compact_monsters` do (`mon-make.c:482-550,641-684`).
   A typed index names its container; it is not a globally unique or stable
   generation ID, and the C-visible/persisted integer is unchanged.
+- **`ObjectId` is a slot of the arena of the container that holds the object, not
+  `object.oidx`.** `oidx` is the slot of the chunk list and a plain `Object::oidx`
+  field; it is zero for gear and store stock. A pile `prev`/`next`, a `known` link
+  and a holder head (`Square::obj`, `Monster::held_obj`, `Player::gear`/`gear_k`,
+  `Store::stock`/`stock_k`) stay inside one container, so the field names it. A
+  reference that may point into any container (`PlayerUpkeep::object`,
+  `EventMissile::obj`) is an `ObjectRef`: the `ObjectContainer` (chunk, known chunk,
+  gear, known gear, stock, known stock) and the slot. `EffectId` is a link of an
+  effect chain (`struct effect *`), never the effect kind (`Effect::index`).
+  `Player::upkeep` is one owned `PlayerUpkeep` per player, and `Player::obj_k`
+  the one owned rune-knowledge object, in no container; so `Player` is not
+  `Clone` (`player.c:494-498`; `obj-pile.c:713-735`).
 - A square holds the head indices of its object pile and monster/trap links.
   `next`/`prev` and `target_m_idx` retain their C meanings. At this pin
   `held_m_idx` is **zero for every non-monster holder** (floor, gear, store or

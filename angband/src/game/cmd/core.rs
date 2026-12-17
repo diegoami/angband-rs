@@ -262,7 +262,7 @@ pub fn cmd_set_arg_string(
 pub fn cmd_get_arg_string(
     cmd: Option<&mut crate::types::state::OpaqueCommand>,
     arg: Option<&std::ffi::CStr>,
-    str: Option<&Option<&std::ffi::CStr>>,
+    str: Option<&mut Option<&std::ffi::CStr>>,
 ) -> i32 {
     todo!()
 }
@@ -276,7 +276,7 @@ pub fn cmd_get_string(
     event_bus: &mut crate::types::state::EventBus,
     cmd: Option<&mut crate::types::state::OpaqueCommand>,
     arg: Option<&std::ffi::CStr>,
-    str: Option<&Option<&std::ffi::CStr>>,
+    str: Option<&mut Option<&std::ffi::CStr>>,
     initial: Option<&std::ffi::CStr>,
     title: Option<&std::ffi::CStr>,
     prompt: Option<&std::ffi::CStr>,

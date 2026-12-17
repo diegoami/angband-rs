@@ -808,12 +808,20 @@ static void capture_util(struct vector *v)
 		field_uint_array(v, "valid_input", valid, 5);
 		field_uint_array(v, "invalid_input", invalid, 4);
 		for (i = 0; i < N_ELEMENTS(limits); i++) {
-			char out[32], key[40];
+			char out[32], before[32], key[40];
 			size_t converted = 99, written;
-			memset(out, 'a', sizeof(out));
+			/* The last byte stays NUL: a limit of 0 writes nothing (not even a
+			 * terminator), and field_string must not read past the array. */
+			memset(out, 'a', sizeof(out) - 1);
+			out[sizeof(out) - 1] = '\0';
+			memcpy(before, out, sizeof(out));
 			written = utf32_to_utf8(out, limits[i], valid, 5, &converted);
 			snprintf(key, sizeof(key), "valid-limit-%zu-text", limits[i]);
 			field_string(v, key, out);
+			if (limits[i] == 0) {
+				field_bool(v, "valid-limit-0-untouched",
+					memcmp(out, before, sizeof(out)) == 0);
+			}
 			snprintf(key, sizeof(key), "valid-limit-%zu-written", limits[i]);
 			field_uint(v, key, written);
 			snprintf(key, sizeof(key), "valid-limit-%zu-converted", limits[i]);

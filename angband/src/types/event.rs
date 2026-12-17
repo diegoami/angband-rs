@@ -1,6 +1,6 @@
 //! Game event types and payload (`game-event.h:27-220` at the pin).
 
-use super::misc::{HostDataId, Loc, ObjectId, Wchar};
+use super::misc::{HostDataId, Loc, ObjectRef, Wchar};
 
 /// `game_event_type`. The C names and declaration order are normative.
 #[allow(non_camel_case_types)]
@@ -133,7 +133,8 @@ pub struct EventBolt {
 /// Payload record of the C union (`game-event.h:113-211`), fields in C order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EventMissile {
-    pub obj: Option<ObjectId>,
+    /// `struct object *obj` of the missile: any container may hold it.
+    pub obj: Option<ObjectRef>,
     pub seen: bool,
     pub y: i32,
     pub x: i32,
