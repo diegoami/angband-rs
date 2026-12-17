@@ -13,8 +13,8 @@ use angband::mon::types::{
 use angband::obj::types::{Artifact, ElementInfo, Object, ObjectBase, ObjectBaseId, ObjectKind};
 use angband::player::types::{
     ClassBook, ClassMagic, EquipSlot, MagicRealm, MagicRealmId, Player, PlayerBody, PlayerClass,
-    PlayerClassId, PlayerRace, PlayerRaceId, PlayerShape, PlayerUpkeep, PlayerUpkeepId, Quest,
-    StartItem, StartItemId,
+    PlayerClassId, PlayerRace, PlayerRaceId, PlayerShape, PlayerUpkeep, Quest, StartItem,
+    StartItemId,
 };
 use angband::types::cave::{Chunk, Heatmap};
 use angband::types::misc::{AngbandConstants, Loc, MonsterBaseId, ObjectId, RandomValue};
@@ -576,8 +576,8 @@ pub fn test_player() -> Player {
         energy: 100,
         history: text("no history"),
         player_hp: std::array::from_fn(|index| ((index + 1) * 5) as i16),
-        obj_k: Some(ObjectId(0)),
-        upkeep: Some(PlayerUpkeepId(0)),
+        obj_k: Some(Box::new(test_player_knowledge())),
+        upkeep: Box::new(test_player_upkeep()),
         ..Player::default()
     };
     for (index, value) in [14, 8, 10, 12, 14].into_iter().enumerate() {
@@ -670,7 +670,7 @@ mod tests {
         assert_eq!(test_longsword().base, Some(ObjectBaseId(SWORD_BASE)));
         assert_eq!(start_longsword().next, Some(StartItemId(1)));
         assert_eq!(start_torch().next, None);
-        assert_eq!(test_player().upkeep, Some(PlayerUpkeepId(0)));
+        assert_eq!(*test_player().upkeep, test_player_upkeep());
         assert_eq!(test_player().gear, None);
         assert_eq!(test_player_knowledge().known, None);
         assert_eq!(test_projections()[0].next, None);

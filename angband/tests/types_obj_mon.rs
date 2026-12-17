@@ -4,18 +4,22 @@
 
 use std::mem::size_of;
 
-use angband::obj::types::{ArtifactId, ArtifactUpkeep, CurseData, EgoItemId, FlavorId, Object};
-use angband::types::misc::{MonsterRaceId, ObjectId, ObjectKindId};
+use angband::obj::types::{
+    ArtifactId, ArtifactUpkeep, CurseData, Effect, EgoItemId, FlavorId, Object,
+};
+use angband::types::misc::{
+    EffectId, MonsterRaceId, ObjectContainer, ObjectId, ObjectKindId, ObjectRef,
+};
 
 // Keep the semantic index conventions visible beside their executable checks.
 const INDEX_CONVENTIONS: &[(&str, &str)] = &[
     (
         "object.oidx",
-        "u16; zero is no list slot, otherwise the C object index",
+        "u16; the chunk list slot, zero for gear and store stock; not an ObjectId",
     ),
     (
         "object.prev/next/known",
-        "Option<ObjectId>; links do not own the target",
+        "Option<ObjectId>; container-local arena slots, links do not own the target",
     ),
     ("object.kind", "Option<ObjectKindId> into the kind table"),
     (
@@ -115,4 +119,66 @@ fn artifact_upkeep_is_indexed_but_not_a_global() {
     let _: u32 = upkeep.aidx;
     assert!(!upkeep.created && !upkeep.seen && !upkeep.everseen);
     assert_eq!(INDEX_CONVENTIONS.len(), 14);
+}
+
+#[test]
+fn oidx_is_the_chunk_slot_and_not_an_object_id() {
+    // The C oidx is a plain field of the object; gear and stock keep it at zero.
+    let object = Object::default();
+    let _: u16 = object.oidx;
+    assert_eq!(object.oidx, 0);
+    // An ObjectId is a slot of the arena of the container that holds the object:
+    // the same number names different objects in different containers, which is
+    // why a reference that can cross containers carries the container.
+    let gear = ObjectRef {
+        container: ObjectContainer::Gear,
+        id: ObjectId(1),
+    };
+    let floor = ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: ObjectId(1),
+    };
+    let known = ObjectRef {
+        container: ObjectContainer::KnownGear,
+        id: ObjectId(1),
+    };
+    assert_eq!(gear.id, floor.id);
+    assert_ne!(gear, floor);
+    assert_ne!(gear, known);
+    assert_eq!(ObjectContainer::default(), ObjectContainer::Chunk);
+}
+
+#[test]
+fn the_three_containers_each_have_a_real_and_a_known_list() {
+    let all = [
+        ObjectContainer::Chunk,
+        ObjectContainer::KnownChunk,
+        ObjectContainer::Gear,
+        ObjectContainer::KnownGear,
+        ObjectContainer::Stock,
+        ObjectContainer::KnownStock,
+    ];
+    for (i, a) in all.iter().enumerate() {
+        for b in &all[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
+}
+
+#[test]
+fn an_effect_id_is_a_chain_link_and_the_kind_is_the_index_field() {
+    // object.h:49-62: `next` links the chain, `index` is the kind (EF_*)
+    let mut effect = Effect::default();
+    let _: Option<EffectId> = effect.next;
+    let _: u16 = effect.index;
+    effect.index = 7;
+    effect.next = Some(EffectId(3));
+    assert_ne!(
+        effect.next.unwrap().0,
+        effect.index,
+        "a link is not the kind"
+    );
+    // an object, ego, trap, etc. holds the head of a chain, not a kind number
+    let object = Object::default();
+    let _: Option<EffectId> = object.effect;
 }

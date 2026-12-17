@@ -492,9 +492,9 @@ pub struct Monster {
     pub cdis: u8,
     /// Temporary monster flags
     pub mflag: [Bitflag; MFLAG_SIZE],
-    /// Object this monster is mimicking
+    /// Object this monster is mimicking: a slot of the object list of the chunk
     pub mimicked_obj: Option<ObjectId>,
-    /// Object being held (if any)
+    /// Object being held (if any): the head of a pile in the object list of the chunk
     pub held_obj: Option<ObjectId>,
     /// attr last used for drawing monster
     pub attr: u8,

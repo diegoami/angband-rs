@@ -50,7 +50,11 @@ macro_rules! id_type {
     };
 }
 
-id_type!(ObjectId, u16, "object.oidx");
+id_type!(
+    ObjectId,
+    u16,
+    "struct object * (a slot of the arena of the container that holds the object, not object.oidx)"
+);
 id_type!(ObjectKindId, u32, "object_kind.kidx");
 id_type!(MonsterId, i16, "monster/square monster index");
 id_type!(MonsterRaceId, u32, "monster_race.ridx");
@@ -59,12 +63,49 @@ id_type!(FeatureId, u16, "feature.fidx");
 id_type!(TrapKindId, u16, "trap_kind.tidx");
 id_type!(TrapId, u32, "trap instance");
 id_type!(MonsterGroupId, u16, "monster group index");
-id_type!(EffectId, u16, "effect.index");
+id_type!(
+    EffectId,
+    u16,
+    "struct effect * (a link of an effect chain, not the effect kind effect.index)"
+);
 id_type!(CaveProfileId, u16, "cave_profile index");
 id_type!(PitProfileId, u16, "pit_profile.pit_idx");
 id_type!(OwnerId, u32, "owner.oidx");
 id_type!(HostDataId, usize, "void * host/frontend data");
 id_type!(ConnectorId, u32, "connector link/current selection");
+
+/// The object arena an [`ObjectId`] indexes. There are three containers, each with a
+/// real and a known list (ARCHITECTURE §3): the chunk of the level, the gear of the character,
+/// and the stock of a store. A pile's `prev`/`next` and a holder's head stay inside one
+/// container, so those fields hold a bare [`ObjectId`] and the field names the
+/// container. Only the C `object.oidx` (`Object::oidx`) belongs to the list of the chunk:
+/// it is zero for gear and for store stock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ObjectContainer {
+    /// `chunk->objects`, the real objects of the level (`oidx` is the slot).
+    #[default]
+    Chunk,
+    /// The known-object chunk of the player, aligned with the real list by `oidx`.
+    KnownChunk,
+    /// `player->gear`, the real gear list.
+    Gear,
+    /// `player->gear_k`, the known gear list.
+    KnownGear,
+    /// `store->stock`, the real stock of a store.
+    Stock,
+    /// `store->stock_k`, the known stock of a store.
+    KnownStock,
+}
+
+/// An object reference whose container is not fixed by the field holding it: the
+/// C `struct object *` of `player_upkeep.object` and of the missile event may point
+/// into any container. The container is part of the value, so an index never
+/// silently crosses index spaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectRef {
+    pub container: ObjectContainer,
+    pub id: ObjectId,
+}
 
 /// `struct random`, typedef `random_value` (`z-rand.h:40-45`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -3,13 +3,14 @@
 
 use std::mem::size_of;
 
+use angband::obj::types::Object;
 use angband::player::types::{
     ChunkId, ClassBook, ClassMagic, ClassSpell, EquipSlot, HistoryInfo, Player, PlayerBody,
-    PlayerClass, PlayerClassId, PlayerRace, PlayerRaceId, PlayerState, PlayerUpkeep,
-    PlayerUpkeepId, StartItem, TimedEffectData, ELEM_MAX, HIST_SIZE, OBJ_MOD_MAX, OF_SIZE, PF_SIZE,
-    PY_MAX_LEVEL, SKILL_MAX, STAT_MAX, TMD_MAX,
+    PlayerClass, PlayerClassId, PlayerRace, PlayerRaceId, PlayerState, PlayerUpkeep, StartItem,
+    TimedEffectData, ELEM_MAX, HIST_SIZE, OBJ_MOD_MAX, OF_SIZE, PF_SIZE, PY_MAX_LEVEL, SKILL_MAX,
+    STAT_MAX, TMD_MAX,
 };
-use angband::types::misc::{AngbandConstants, ObjectId};
+use angband::types::misc::{AngbandConstants, ObjectId, ObjectRef};
 use angband::types::option::PLAYER_NAME_LEN;
 
 #[test]
@@ -51,17 +52,17 @@ fn player_links_and_dynamic_arrays_keep_their_c_roles() {
     let player = Player::default();
     let _: Option<PlayerRaceId> = player.race;
     let _: Option<PlayerClassId> = player.r#class;
-    let _: Option<PlayerUpkeepId> = player.upkeep;
     let _: Option<ChunkId> = player.cave;
+    // gear and known gear are heads of two separate gear arenas (oidx stays zero)
     let _: Option<ObjectId> = player.gear;
     let _: Option<ObjectId> = player.gear_k;
-    let _: Option<ObjectId> = player.obj_k;
     let _: Vec<i16> = player.timed;
     let _: Vec<u8> = player.spell_flags;
     let _: Vec<u8> = player.spell_order;
     let _: Vec<HistoryInfo> = player.hist.entries;
 
     let upkeep = PlayerUpkeep::default();
+    let _: Option<ObjectRef> = upkeep.object;
     let _: Vec<Option<ObjectId>> = upkeep.quiver;
     let _: Vec<Option<ObjectId>> = upkeep.inven;
     let _: Vec<i16> = upkeep.steps;
@@ -88,7 +89,8 @@ fn equipment_slot_count_is_body_data_not_a_global_constant() {
 
 #[test]
 fn saved_record_sizes_are_deliberate_regression_pins() {
-    assert_eq!(size_of::<Player>(), 1256);
+    // obj_k and upkeep are owned boxes (8 bytes each), no longer ID options (T2.24)
+    assert_eq!(size_of::<Player>(), 1248);
     assert_eq!(size_of::<PlayerState>(), 288);
     assert_eq!(size_of::<PlayerUpkeep>(), 176);
     assert_eq!(size_of::<PlayerRace>(), 256);
@@ -97,4 +99,24 @@ fn saved_record_sizes_are_deliberate_regression_pins() {
     assert_eq!(size_of::<TimedEffectData>(), 200);
     assert_eq!(size_of::<EquipSlot>(), 48);
     assert_eq!(size_of::<PlayerBody>(), 64);
+}
+
+#[test]
+fn upkeep_and_rune_knowledge_are_owned_by_the_player() {
+    // one `player_upkeep` per player (player.c:494) and one `obj_k` object
+    // (player.c:498): neither is a reference into some other arena
+    let mut player = Player::default();
+    let _: &PlayerUpkeep = &player.upkeep;
+    player.upkeep.playing = true;
+    assert!(player.upkeep.playing);
+    assert!(
+        player.obj_k.is_none(),
+        "obj_k is allocated by birth/load, not by Default"
+    );
+    player.obj_k = Some(Box::default());
+    let knowledge: &Object = player.obj_k.as_deref().unwrap();
+    assert_eq!(knowledge.oidx, 0, "rune knowledge is in no container");
+    assert!(knowledge.prev.is_none() && knowledge.next.is_none());
+    // a pointer slot, not a record, in the saved layout
+    assert_eq!(size_of::<Box<PlayerUpkeep>>(), size_of::<usize>());
 }
