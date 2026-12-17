@@ -239,3 +239,113 @@ fn invalid_or_ambiguous_selectors_are_errors() {
         assert!(!stdout(&output).contains("OK "), "{arguments:?}");
     }
 }
+
+/// T2.16: the transcript comparator runs against an explicit candidate. A
+/// reference whose RNG prefix is the whole log (the two short deaths) is its own
+/// complete candidate; the others only have their prefix, so a copy is rightly
+/// not a match.
+#[test]
+fn traced_transcript_check_compares_observations_and_the_rng_log() {
+    let root = repository_root();
+    let name = "defaults-smoke-mage-overexert-4";
+    let selector = format!("smoke-trace/{name}");
+    let temp = TempDir::new("traced");
+    let actual = temp.path().join(name);
+    copy_directory(
+        &root.join("harness/reference/smoke-trace").join(name),
+        &actual,
+    );
+    let run = |dir: &std::path::Path| {
+        parity(&[
+            "check",
+            "--transcript",
+            &selector,
+            "--actual",
+            dir.to_str().unwrap(),
+        ])
+    };
+
+    let output = run(&actual);
+    assert!(
+        output.status.success(),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    assert!(stdout(&output).contains(&format!("OK transcript {selector}")));
+
+    // one digit of one observation line: the observation, not just the file
+    let trace = actual.join("trace.log.xz");
+    let text = String::from_utf8(angband_parity::reference::read_bytes(&trace).unwrap()).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let target = &mut lines[3];
+    let flipped = if target.contains(" command ") {
+        target.replacen("0", "1", 1)
+    } else {
+        target.clone()
+    };
+    assert_ne!(*target, flipped);
+    *target = flipped;
+    fs::remove_file(&trace).unwrap();
+    fs::write(actual.join("trace.log"), lines.join("\n") + "\n").unwrap();
+    let output = run(&actual);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("observation 4")
+            && stdout(&output).contains("first difference at"),
+        "{}",
+        stdout(&output)
+    );
+
+    // a different draw: named by its sequence
+    let candidate = temp.path().join("rng");
+    copy_directory(
+        &root.join("harness/reference/smoke-trace").join(name),
+        &candidate,
+    );
+    let rng = candidate.join("rng.log.xz");
+    let text = String::from_utf8(angband_parity::reference::read_bytes(&rng).unwrap()).unwrap();
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    let fields: Vec<String> = lines[1000].split(' ').map(str::to_owned).collect();
+    let result: u64 = fields[4].parse().unwrap();
+    lines[1000] = format!(
+        "{} {} {} {} {} {}",
+        fields[0],
+        fields[1],
+        fields[2],
+        fields[3],
+        result ^ 1,
+        fields[5]
+    );
+    fs::remove_file(&rng).unwrap();
+    fs::write(candidate.join("rng.log"), lines.join("\n") + "\n").unwrap();
+    let output = run(&candidate);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("draw 1001 (sequence 1000)"),
+        "{}",
+        stdout(&output)
+    );
+    assert!(stdout(&output).contains("result"), "{}", stdout(&output));
+
+    // a case whose reference holds only a prefix of the log: its copy is a prefix
+    let partial = "smoke-warrior-1";
+    let copy = temp.path().join(partial);
+    copy_directory(
+        &root.join("harness/reference/smoke-trace").join(partial),
+        &copy,
+    );
+    let output = parity(&[
+        "check",
+        "--transcript",
+        &format!("smoke-trace/{partial}"),
+        "--actual",
+        copy.to_str().unwrap(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stdout(&output).contains("draw count"),
+        "{}",
+        stdout(&output)
+    );
+}

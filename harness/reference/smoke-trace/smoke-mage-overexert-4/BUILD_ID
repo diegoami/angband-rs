@@ -1,0 +1,17 @@
+impl=oracle
+build_name=oracle-trace-debug
+git_rev=defd2fab3f6ab140bf7f9d2f8381947c438394a5
+inputs_dirty=no
+source_sha256=4ea1369843ba7ccef01c16d0c6560253c659d560c05f32b785eb31ce6b78c98e
+engine_upstream=c14fa18b0c94c29904ce834f243a5d2af1152935
+binary=build/oracle-trace-debug/game/angband
+binary_sha256=961f17a3879aa4bdf90ceb75ab1507fcd760cc6418344341e8b4f1d3cc03e939
+platform=Linux-x86_64
+libc=ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+c_flags=-DANGBAND_TRACE
+arg_order=rtl
+allow_other_games=0
+build_type=Debug
+angband_trace=1
+cmake=cmake version 3.28.3
