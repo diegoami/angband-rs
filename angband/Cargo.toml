@@ -46,3 +46,8 @@ harness = false
 name = "upstream_z_dice"
 path = "tests/upstream/z_dice.rs"
 harness = false
+
+[[test]]
+name = "upstream_z_quark_queue"
+path = "tests/upstream/z_quark_queue.rs"
+harness = false
