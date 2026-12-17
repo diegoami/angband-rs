@@ -1273,14 +1273,19 @@ def cmd_path(args):
     bodies, edges = call_graph(args.engine_root)
 
     np_whole, np_func = not_ported()
-    for f, names in np_func.items():
-        funcs.setdefault(f, set()).update(names)
 
     def claimed(node):
+        """A task or package ports it (a claim)."""
         f, n = node
-        # a file declared not ported accounts for its functions: replaced, out of scope, kept
         return (f in whole or any(f.startswith(w) for w in whole if w.endswith("/"))
-                or n in funcs.get(f, ()) or f in np_whole or any(f.startswith(w) for w in np_whole if w.endswith("/")))
+                or n in funcs.get(f, ()))
+
+    def declared_not_ported(node):
+        """backlog/not-ported.txt names it (replaced, out of scope, kept, unreachable).
+        That accounts for the function; it is not a claim that anything ports it (T2.34)."""
+        f, n = node
+        return (f in np_whole or any(f.startswith(w) for w in np_whole if w.endswith("/"))
+                or n in np_func.get(f, ()))
 
     skip = {name for name, last in PATH_SKIP.items() if through <= last}
     if args.entry:
@@ -1322,14 +1327,20 @@ def cmd_path(args):
             continue
         seen.add(node)
         stack.extend(edges.get(node, ()))
-    unclaimed = sorted(n for n in seen if not claimed(n))
+    ported = sorted(n for n in seen if claimed(n))
+    declared = sorted(n for n in seen if not claimed(n) and declared_not_ported(n))
+    unclaimed = sorted(n for n in seen if not claimed(n) and not declared_not_ported(n))
     by_file = {}
     for f, n in unclaimed:
         by_file.setdefault(f, []).append(n)
-    print("%s: %d functions reachable from %d entries; %d are claimed by no task or package up to %s"
-          % (args.milestone, len(seen), len(entries), len(unclaimed), args.milestone))
+    print("%s: %d functions reachable from %d entries; %d claimed by a task or package; "
+          "%d declared not ported (not claims); %d are claimed by no task or package and declared nowhere up to %s"
+          % (args.milestone, len(seen), len(entries), len(ported), len(declared), len(unclaimed), args.milestone))
     for f in sorted(by_file):
         print("  %-24s %3d  %s" % (f, len(by_file[f]), " ".join(by_file[f])))
+    if declared and getattr(args, "verbose", False):
+        for f, n in declared:
+            print("  declared not ported: %s:%s" % (f, n))
     for error in errors:
         print("backlog: " + error)
     return 1 if (unclaimed or errors) else 0
@@ -1641,6 +1652,7 @@ def main(argv):
     p.add_argument("--through", help="count only the claims of milestones up to this one (M3)")
     p.set_defaults(fn=cmd_coverage)
     p = sub.add_parser("path"); p.add_argument("--milestone", required=True); p.add_argument("--engine-root")
+    p.add_argument("-v", "--verbose", action="store_true", help="also list the functions declared not ported")
     p.add_argument("--entry", help="comma-separated function names instead of the milestone's own files")
     p.set_defaults(fn=cmd_path)
     p = sub.add_parser("scope"); p.add_argument("--task", required=True); p.add_argument("--base")

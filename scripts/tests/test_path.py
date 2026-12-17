@@ -90,12 +90,12 @@ int Nested(const char *text, char brace) { return text[0] + brace; }
             },
         )
 
-    def run_path(self, items, entry=None, patterns=None, milestone="M4"):
-        args = SimpleNamespace(engine_root=str(self.root), milestone=milestone, entry=entry)
+    def run_path(self, items, entry=None, patterns=None, milestone="M4", np=({}, {}), verbose=False):
+        args = SimpleNamespace(engine_root=str(self.root), milestone=milestone, entry=entry, verbose=verbose)
         items = {"T4.test": items} if "ports" in items else items
         out = io.StringIO()
         with mock.patch.object(backlog, "load_all", return_value=(items, [])), \
-                mock.patch.object(backlog, "not_ported", return_value=({}, {})), \
+                mock.patch.object(backlog, "not_ported", return_value=np), \
                 mock.patch.dict(backlog.PATH_ENTRIES, {milestone: patterns or ["declared_entry"]}), \
                 contextlib.redirect_stdout(out):
             result = backlog.cmd_path(args)
@@ -114,6 +114,30 @@ int Helper(void) { return 1; }
         self.assertIn("2 are claimed by no task or package", text)
         self.assertIn("declared_entry", text)
         self.assertIn("Helper", text)
+
+    def test_a_not_ported_entry_is_declared_not_counted_as_a_claim(self):
+        # T2.34: z-virt.c's allocators are reached and replaced, not ported
+        write(self.root, "src/cave-square.c", """int declared_entry(void) { return Helper() + mem_alloc(1); }
+int Helper(void) { return 1; }
+""")
+        write(self.root, "src/z-virt.c", "int mem_alloc(int n) { return n; }\n")
+        np = ({}, {"src/z-virt.c": {"mem_alloc": "replaced: ownership"}})
+        result, text = self.run_path(item(["src/cave-square.c"]), np=np, verbose=True)
+        self.assertEqual(result, 0, text)
+        self.assertIn("1 declared not ported (not claims)", text)
+        self.assertIn("2 claimed by a task or package", text)
+        self.assertIn("0 are claimed by no task or package and declared nowhere", text)
+        self.assertIn("declared not ported: src/z-virt.c:mem_alloc", text)
+        # a whole file declared not ported accounts for its functions the same way
+        result, text = self.run_path(item(["src/cave-square.c"]), np=({"src/z-virt.c": "replaced"}, {}))
+        self.assertEqual(result, 0, text)
+        self.assertIn("1 declared not ported (not claims)", text)
+        # with no declaration the function is unaccounted for and the check fails
+        result, text = self.run_path(item(["src/cave-square.c"]))
+        self.assertEqual(result, 1, text)
+        self.assertIn("0 declared not ported", text)
+        self.assertIn("1 are claimed by no task or package and declared nowhere", text)
+        self.assertIn("mem_alloc", text)
 
     def test_generic_entry_names_are_limited_to_their_production_sources(self):
         write(self.root, "src/score.c", "int build_score(void) { return 0; }\n")

@@ -44,8 +44,6 @@ src/tests/z-virt/string.c:test_string_make_null — replaced: tests string_make,
 src/tests/z-virt/string.c:test_string_free_null — replaced: tests string_free, which String ownership replaces
 src/alloc.h — replaced: the allocators' declarations
 src/z-debug.h — replaced: DUMP and the debug macros: debug assertions and the draw log (feature rng-trace)
-src/z-file.c:safe_setuid_grab — out of scope: the setuid installation mode (a shared scores directory); this game installs per user (T2.10; the M2 review confirms)
-src/z-file.c:safe_setuid_drop — out of scope: the setuid installation mode (with safe_setuid_grab)
 
 # Frontends out of scope (GOALS D11).
 src/main-ibm.c — out of scope: the IBM PC frontend

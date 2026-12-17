@@ -78,7 +78,7 @@ Open: 1 items, about 1 lane-days.
 | T2.31 | task | 5 | process | 1d | T2.21, T2.24, T2.27 | open | [#214](https://github.com/diegoami/angband-rs/issues/214) Correct stale and contradictory documentation |
 | T2.35 | task | 5 | oracle | 2d | T2.18, T2.27 | open | [#218](https://github.com/diegoami/angband-rs/issues/218) Separate the true init boundary from the post-birth dump |
 | T2.32 | task | 6 | process | 1d | T2.25, T2.31 | open | [#215](https://github.com/diegoami/angband-rs/issues/215) Record the author/reviewer model families |
-| T2.34 | task | 6 | process | 2d | T2.21, T2.31 | open | [#217](https://github.com/diegoami/angband-rs/issues/217) Complete the M2 evidence and ownership breakdown |
+| T2.34 | task | 6 | process | 2d | T2.21, T2.25, T2.31 | open | [#217](https://github.com/diegoami/angband-rs/issues/217) Complete the M2 evidence and ownership breakdown |
 | T2.1 | task | 7 | base | 2d | T1.6, T1.13, T2.23, T2.28, T2.34 | open | [#30](https://github.com/diegoami/angband-rs/issues/30) Port z-rand.c: the generators and every draw |
 | T2.2 | task | 7 | base | 2d | T1.13, T2.23, T2.28, T2.34 | open | [#31](https://github.com/diegoami/angband-rs/issues/31) Port the base: z-util, z-type, h-basic and the error seam |
 | T2.12 | task | 8 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#32](https://github.com/diegoami/angband-rs/issues/32) Port game-event.c: the event bus |
