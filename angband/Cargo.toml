@@ -26,3 +26,8 @@ rng-trace = []
 name = "upstream_trivial_trivial"
 path = "tests/upstream/trivial_trivial.rs"
 harness = false
+
+[[test]]
+name = "upstream_z_expression_expression"
+path = "tests/upstream/z_expression.rs"
+harness = false
