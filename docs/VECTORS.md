@@ -112,6 +112,10 @@ change to the gameplay RNG.
   copy/append truncation, case conversion, escaping/unescaping, hex parsing,
   spaces/vowels, guarded 32/16-bit arithmetic, GCD, rational construction/product/
   sum/scaling/remainder, mean and variance. Binary output uses explicit hex.
+  The UTF-32 conversion's output buffer keeps a NUL as its last byte, so a limit
+  of 0 (which writes nothing, not even a terminator) records the 31 bytes the
+  driver set and `valid-limit-0-untouched: true`; no byte beyond the array is read
+  (T2.26).
 - **message.json**: formatted `msg`/`msgt`, separated and consecutive repeats,
   types, colours, lookups and sound names; every current message's text/type/
   count/colour newest first; then 2,050 distinct additions prove the 2,048-entry
