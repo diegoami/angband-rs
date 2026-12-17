@@ -35,6 +35,23 @@ not hardcode those totals. It compares exact `(module, file:function:lines)`
 citation sets and rejects missing, invented, duplicate, malformed, and unlinked
 modules.
 
+That comparison is **self-consistency**: the stubs against what `gen-stubs.py`
+itself would write. "Zero missing, zero invented" cannot show that the generator's
+inventory matches the C. The **source evidence** is the second half of
+`count-stubs.py` (T2.25, #208, on by default; `--no-c-check` skips it and says so):
+GCC's own prototypes (`gcc -fsyntax-only -aux-info`) for every cited file, which
+the generator's text scanner does not feed. Every stub must name a function the
+compiler sees at the cited lines, with the C's parameter count and, for a
+definition, the C's parameter names in order (the generator adds state parameters
+among them and snake-cases the names); and every non-static function a stubbed
+`.c` file defines must have a stub or be named in `backlog/not-ported.txt` (the
+eight at the pin: `safe_setuid_*` and the `z-virt.c` allocators). Two frontend
+units (`main-sdl2.c`, `snd-sdl.c`) need SDL headers the container lacks and are
+judged by their header declarations alone. It does **not** check parameter or
+return *types* (the audited mapping), static helpers outside the inventory, or
+bodies. A `--task` run skips the "defined without a stub" half, because a file's
+stubs can belong to several reviews.
+
 The twelve excluded `main.h` declarations are `init_lfb`, `init_xpj`, `init_cap`,
 `init_dos`, `init_ibm`, `init_emx`, `init_sla`, `init_lsl`, `init_ami`,
 `init_vme`, `init_vcs`, and `init_sdl`: their platforms are absent or excluded by
@@ -273,7 +290,7 @@ After every review lands, the complete M1 check is:
 
 ```sh
 python3 scripts/gen-stubs.py --check
-python3 scripts/count-stubs.py
+python3 scripts/count-stubs.py     # self-consistency, then GCC's view of the C (needs gcc)
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
