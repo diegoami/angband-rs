@@ -15,14 +15,14 @@
 //! NULL" cases of the C are `Option`. The base value function is the C's plain
 //! `int32_t (*)(void)`.
 
-/// `EXPRESSION_ALLOC_SIZE` (`z-expression.c:EXPRESSION_ALLOC_SIZE:70`): the block by which
+/// `EXPRESSION_ALLOC_SIZE` (`z-expression.c:EXPRESSION_ALLOC_SIZE:71`): the block by which
 /// the C's operations array grows; `operations_size` mirrors it because
 /// `expression_test_copy` compares it.
 const EXPRESSION_ALLOC_SIZE: usize = 5;
-/// `EXPRESSION_MAX_OPERATIONS` (`z-expression.c:EXPRESSION_MAX_OPERATIONS:81`).
+/// `EXPRESSION_MAX_OPERATIONS` (`z-expression.c:EXPRESSION_MAX_OPERATIONS:82`).
 const EXPRESSION_MAX_OPERATIONS: usize = 50;
 
-/// `enum expression_err_e` (`z-expression.h:expression_err_e:23-30`).
+/// `enum expression_err_e` (`z-expression.h:expression_err_e:24-31`).
 pub const EXPRESSION_ERR_GENERIC: i16 = -1;
 pub const EXPRESSION_ERR_INVALID_OPERATOR: i16 = -2;
 pub const EXPRESSION_ERR_EXPECTED_OPERATOR: i16 = -3;
@@ -30,10 +30,10 @@ pub const EXPRESSION_ERR_EXPECTED_OPERAND: i16 = -4;
 pub const EXPRESSION_ERR_DIVIDE_BY_ZERO: i16 = -5;
 pub const EXPRESSION_ERR_OPERAND_OUT_OF_BOUNDS: i16 = -6;
 
-/// `expression_base_value_f` (`z-expression.h:expression_base_value_f:36`).
+/// `expression_base_value_f` (`z-expression.h:expression_base_value_f:35`).
 pub type ExpressionBaseValue = fn() -> i32;
 
-/// `enum expression_operator_e` (`z-expression.c:expression_operator_e:41-48`).
+/// `enum expression_operator_e` (`z-expression.c:expression_operator_e:38-45`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 enum Operator {
@@ -46,14 +46,14 @@ enum Operator {
     Neg,
 }
 
-/// `struct expression_operation_s` (`z-expression.c:expression_operation_s:24-27`).
+/// `struct expression_operation_s` (`z-expression.c:expression_operation_s:23-26`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Operation {
     operator: Operator,
     operand: i16,
 }
 
-/// `struct expression_s` (`z-expression.c:expression_s:29-34`). `operation_count` is
+/// `struct expression_s` (`z-expression.c:expression_s:28-33`). `operation_count` is
 /// `operations.len()`. Not `PartialEq`: the C compares function pointers by address and
 /// `expression_test_copy` is its comparison.
 #[derive(Clone, Debug)]
@@ -63,8 +63,8 @@ pub struct Expression {
     operations: Vec<Operation>,
 }
 
-// States and inputs of the parser's table (`z-expression.c:expression_state_e:53-58`
-// and `expression_input_e:63-69`).
+// States and inputs of the parser's table (`z-expression.c:expression_state_e:50-55`
+// and `expression_input_e:60-66`).
 const STATE_START: i32 = 0;
 const STATE_OPERATOR: i32 = 1;
 const STATE_OPERAND: i32 = 2;
@@ -74,7 +74,7 @@ const INPUT_UNARY_OPERATOR: usize = 2;
 const INPUT_VALUE: usize = 3;
 
 // Return an operator type based on the input token
-// (`src/z-expression.c:expression_operator_from_token:86-116`, static).
+// (`src/z-expression.c:expression_operator_from_token:87-114`, static).
 fn expression_operator_from_token(token: &[u8]) -> Operator {
     let result = match token.first() {
         Some(b'+') => Operator::Add,
@@ -93,7 +93,7 @@ fn expression_operator_from_token(token: &[u8]) -> Operator {
 }
 
 // Return the state table input type for a given operator type
-// (`src/z-expression.c:expression_input_for_operator:121-140`, static).
+// (`src/z-expression.c:expression_input_for_operator:119-134`, static).
 fn expression_input_for_operator(operator: Operator) -> usize {
     match operator {
         Operator::None => INPUT_INVALID,
@@ -147,7 +147,7 @@ fn strtol_base0(token: &[u8]) -> (i64, bool) {
 }
 
 /// Allocate and initialize a new expression object.
-/// Port of `src/z-expression.c:expression_new:146-165`.
+/// Port of `src/z-expression.c:expression_new:140-159`.
 pub fn expression_new() -> Expression {
     Expression {
         base_value: None,
@@ -157,13 +157,13 @@ pub fn expression_new() -> Expression {
 }
 
 /// Deallocate an expression object (it is dropped; `None` is the C's NULL, ignored).
-/// Port of `src/z-expression.c:expression_free:170-181`.
+/// Port of `src/z-expression.c:expression_free:164-175`.
 pub fn expression_free(expression: Option<Expression>) {
     drop(expression);
 }
 
 /// Return a deep copy of the given expression.
-/// Port of `src/z-expression.c:expression_copy:186-216`.
+/// Port of `src/z-expression.c:expression_copy:180-211`.
 pub fn expression_copy(source: &Expression) -> Expression {
     Expression {
         base_value: source.base_value,
@@ -173,7 +173,7 @@ pub fn expression_copy(source: &Expression) -> Expression {
 }
 
 /// Set the base value function that the operations operate on.
-/// Port of `src/z-expression.c:expression_set_base_value:221-225`.
+/// Port of `src/z-expression.c:expression_set_base_value:216-220`.
 pub fn expression_set_base_value(
     expression: &mut Expression,
     function: Option<ExpressionBaseValue>,
@@ -183,7 +183,7 @@ pub fn expression_set_base_value(
 
 /// Evaluate the given expression. If the base value function is NULL, expression is
 /// evaluated from zero.
-/// Port of `src/z-expression.c:expression_evaluate:231-263`.
+/// Port of `src/z-expression.c:expression_evaluate:226-257`.
 pub fn expression_evaluate(expression: &Expression) -> i32 {
     let mut value: i32 = 0;
     if let Some(base_value) = expression.base_value {
@@ -204,7 +204,7 @@ pub fn expression_evaluate(expression: &Expression) -> i32 {
 }
 
 // Add an operation to an expression, allocating more memory as needed
-// (`src/z-expression.c:expression_add_operation:268-279`, static).
+// (`src/z-expression.c:expression_add_operation:262-272`, static).
 fn expression_add_operation(expression: &mut Expression, operation: Operation) {
     if expression.operations.len() >= expression.operations_size {
         expression.operations_size += EXPRESSION_ALLOC_SIZE;
@@ -222,7 +222,7 @@ fn expression_add_operation(expression: &mut Expression, operation: Operation) {
 /// Returns the number of operations added to the expression or an error
 /// (`EXPRESSION_ERR_*`). A missing expression or string (the C's NULL) is
 /// `EXPRESSION_ERR_GENERIC`; the string's tokens end at an embedded NUL as `strtok`'s do.
-/// Port of `src/z-expression.c:expression_add_operations_string:295-413`.
+/// Port of `src/z-expression.c:expression_add_operations_string:287-397`.
 pub fn expression_add_operations_string(
     expression: Option<&mut Expression>,
     string: Option<&str>,
@@ -320,7 +320,7 @@ pub fn expression_add_operations_string(
 }
 
 /// Test to make sure that the deep copy from expression_copy() is equal in value
-/// Port of `src/z-expression.c:expression_test_copy:418-441`.
+/// Port of `src/z-expression.c:expression_test_copy:402-425`.
 pub fn expression_test_copy(a: Option<&Expression>, b: Option<&Expression>) -> bool {
     let (Some(a), Some(b)) = (a, b) else {
         return false;
