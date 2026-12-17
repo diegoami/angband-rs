@@ -258,3 +258,33 @@ draw and its C site.
 No passing subset is called a suite pass. Rust's parity implementation uses the
 same version, field order and encoding; a format change increments the contract
 version and re-records every reference.
+
+## 7. The traced references
+
+`harness/reference/smoke-trace/` (suite file `harness/suites/smoke-trace`) is the
+transcript level's corpus: the eight smoke games replayed on a Debug build with
+`ANGBAND_TRACE` (`CMAKE_BUILD_TYPE=Debug ANGBAND_TRACE=1 harness/build.sh`, whose
+`BUILD_ID` says `angband_trace=1` and `c_flags=-DANGBAND_TRACE`). Each case holds
+the usual outputs plus:
+
+- `trace.log.xz`: the whole `trace.log`, 12 to 5,723 observation lines;
+- `rng.log.xz`: the first 100,000 draws of `rng.log` (all of it for the two cases
+  that die early), and in `REFERENCE`: `rng_draws` (the whole log's draws),
+  `rng_prefix_draws`, `rng_prefix_sha256` and `rng_sha256` (the whole log's text).
+  The whole log is 40,498 to 13.6 million draws, 3 to 729 MB, so it is not
+  committed; `harness/suite.sh smoke-trace` regenerates it on the trace build.
+- `REFERENCE` also holds the SHA-256 of every log (`trace_log_sha256`, ...), the
+  line counts, and `smoke_keys_sha256`, `smoke_state_sha256`, `smoke_messages_sha256`:
+  the hashes of the same logs in `harness/reference/smoke/<case>/`, which are equal
+  (the trace changes no game).
+
+`summary.json` says `"trace": true`; its `trace_dir`, the recording run's own path,
+is recorded as `""`. Recording: build as above, run `harness/suite.sh smoke-trace
+OUT` twice (`ANGBAND_BIN` the trace build, `RUN_TIMEOUT_SECONDS` generous), check
+that the two runs are byte-identical but for `trace_dir`, then keep each case's
+outputs with the five logs and the prefix compressed. The comparator
+(`parity::transcript`) accepts a candidate whose `rng.log` is complete: its first
+`rng_prefix_draws` draws must equal the reference's draw for draw, and its draw
+count and SHA-256 must equal the recorded ones, so a difference after the prefix
+is found, by the hash, though not located. `parity check --transcript
+smoke-trace/<case> --actual DIR` runs it; it claims no Rust producer.

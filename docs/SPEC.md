@@ -31,8 +31,11 @@ trace (§4), the first data dump (§3) and the RNG draw log. Each patch sits
 under its own guard, off by default, and is shown to change nothing **both
 ways**: with the guard off the oracle replays a reference key stream to the
 reference's whole `state.log`, and with the guard on it produces the same
-`state.log` again for every smoke case, since every reference is recorded
-with the trace on (the M0 review, finding F11).
+`state.log` again for every smoke case (the M0 review, finding F11). The
+references of `smoke` and the other suites were recorded with the trace off and
+carry no observation line; the traced recording of the eight smoke games is the
+suite `smoke-trace` (§5), which holds the `trace.log` of each game and the start
+of its `rng.log` (the M1 review, finding F3).
 
 **The build identity.** The oracle's games are those of one build: Linux
 x86-64, GCC 13.3.0 in the pinned CI container, glibc (GOALS D4), because the
@@ -146,6 +149,7 @@ under `harness/reference/<suite>/<case>/` with a `REFERENCE` naming the
 | `levels` | the level matrix's dumps | M7 |
 | `scenarios-rules` | constructed worlds in which the scripts fight, cast, summon, aim, open and trigger | M8, G1 |
 | `smoke` | borg-reborn-rs's smoke key streams replayed: `smoke-borg-rs` and `smoke-borg-rs-defaults`, four cases each, recorded at the pin `c14fa18b` with the borg-rs core: per configuration, three games of 20,000 game turns (2,000 to 3,400 player turns) that reach maximum depth 1 at character level 3 (depth 2 with the defaults), and a synthetic start at depth 2 that dies within 2,600 turns (36 with the defaults). A regression check of birth, the town and the first two dungeon levels, no more | G1, G2, G3 |
+| `smoke-trace` | the same eight games and case files as `smoke`, recorded on the trace Debug build: each case's reference holds the whole `trace.log` (the transcript level's observation lines, 12 to 5,723 lines) and the first 100,000 lines of `rng.log` with the log's draw count and SHA-256, since the whole log is 40,498 to 13.6 million draws (3 to 729 MB). Its `keys.log`, `messages.log` and `state.log` equal `smoke`'s byte for byte. `parity check --transcript smoke-trace/<case> --actual DIR` compares a candidate's complete outputs with it | G1, M9's transcript |
 | `full` | borg-reborn-rs's 45-game suite, **when the owner has recorded it at the pin with the borg-rs core** (its `full-rust` reference was recorded at `42cd156ac` with the reborn core and is not a game of the pin). Asked of that repository on the owner's word: diegoami/Parametrized-Borg#1792 | G1, G3, once it exists |
 
 The key streams of a recording made by the C Borg or the Rust Borg are input
