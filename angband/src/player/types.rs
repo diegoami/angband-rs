@@ -18,10 +18,10 @@ pub const STAT_MAX: usize = crate::list::stats::STAT_MAX as usize;
 pub const SKILL_MAX: usize = 10;
 /// C array bound `PY_MAX_LEVEL` (`player.h:77-81`).
 pub const PY_MAX_LEVEL: usize = 50;
-/// Byte length of object flag sets (`player.h:player_state:401-438`).
-pub const OF_SIZE: usize = (crate::list::object_flags::OF_MAX as usize).div_ceil(8);
-/// Byte length of intrinsic player flag sets (`player.h:40-51`).
-pub const PF_SIZE: usize = (crate::list::player_flags::PF_MAX as usize).div_ceil(8);
+// Byte length of object flag sets (`player.h:player_state:401-438`) and of
+// intrinsic player flag sets (`player.h:40-51`): defined once, in `types::misc`
+// (T2.28).
+pub use crate::types::misc::{OF_SIZE, PF_SIZE};
 /// C array bound `ELEM_MAX` (`object.h:20-27`).
 pub const ELEM_MAX: usize = crate::list::elements::ELEM_MAX as usize;
 /// C array bound `OBJ_MOD_MAX` (`obj-properties.h:66-74`).
@@ -29,7 +29,8 @@ pub const OBJ_MOD_MAX: usize = crate::list::object_modifiers::OBJ_MOD_MAX as usi
 /// Number of player timed effects (`player-timed.h:25-34`; `list-player-timed.h`).
 pub const TMD_MAX: usize = crate::list::player_timed::TMD_MAX as usize;
 /// Byte length of history-type sets (`player-history.h:24-42`).
-pub const HIST_SIZE: usize = (crate::list::history_types::HIST_MAX as usize).div_ceil(8);
+pub const HIST_SIZE: usize =
+    crate::types::misc::flag_size(crate::list::history_types::HIST_MAX as usize);
 
 macro_rules! domain_id {
     ($name:ident, $inner:ty, $c:literal) => {
