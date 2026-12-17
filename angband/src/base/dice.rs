@@ -78,7 +78,7 @@ pub fn dice_evaluate(
     rng: &mut crate::types::state::Rng,
     dice: Option<&crate::types::state::OpaqueDiceT>,
     level: i32,
-    asp: crate::types::state::OpaqueAspect,
+    asp: crate::types::misc::Aspect,
     v: Option<&mut crate::types::misc::RandomValue>,
 ) -> i32 {
     todo!()

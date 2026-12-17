@@ -5,6 +5,13 @@
     clippy::doc_lazy_continuation
 )]
 
+/// The one random-number state of a game: the C's `STATE`, `Rand_state`, `state_i`,
+/// `Rand_value` and `Rand_quick` (`z-rand.c`) become its fields, which T2.1 adds.
+/// Defined here so that `crate::types::state::Rng`, the path every signature
+/// takes, is this struct (STATE_HOMES, T2.37).
+#[derive(Debug, Default)]
+pub struct Rng {}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Initialize the complex RNG using a new seed.
@@ -83,7 +90,7 @@ pub fn damcalc(
     rng: &mut crate::types::state::Rng,
     num: i32,
     sides: i32,
-    dam_aspect: crate::types::state::OpaqueAspect,
+    dam_aspect: crate::types::misc::Aspect,
 ) -> i32 {
     todo!()
 }
@@ -142,7 +149,7 @@ pub fn m_bonus_calc(
     rng: &mut crate::types::state::Rng,
     max: i32,
     level: i32,
-    bonus_aspect: crate::types::state::OpaqueAspect,
+    bonus_aspect: crate::types::misc::Aspect,
 ) -> i16 {
     todo!()
 }
@@ -152,7 +159,7 @@ pub fn randcalc(
     rng: &mut crate::types::state::Rng,
     v: crate::types::misc::RandomValue,
     level: i32,
-    rand_aspect: crate::types::state::OpaqueAspect,
+    rand_aspect: crate::types::misc::Aspect,
 ) -> i32 {
     todo!()
 }

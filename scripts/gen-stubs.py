@@ -1561,30 +1561,67 @@ def render_function(function, declaration, resolver, requirements, direct, used_
     return "\n".join(lines)
 
 
-def state_file(opaque):
+# The state parts the signatures take (`&mut crate::types::state::Rng`), in the
+# order state.rs declares them.
+STATE_PARTS = [
+    "Paths", "GameData", "ChunkList", "Dun", "Stores", "Lore", "ArtifactUpkeep", "Rng",
+    "Messages", "CommandQueue", "EventBus", "GameState", "Terminals", "VaList",
+]
+
+# The module that defines a state part (T2.37). A part with a home is not an empty
+# marker in state.rs: state.rs re-exports the hand-written `pub struct` of its home,
+# so every signature keeps the path `crate::types::state::<Part>` and the owning port
+# task adds the part's fields in its own file. Homing another part is a
+# signature-fix task of its own (RULES 23): add its entry here and define the struct.
+STATE_HOMES = {
+    "Rng": "base/rand.rs",
+    "Messages": "game/message.rs",
+    "EventBus": "game/event.rs",
+}
+
+
+def state_home_module(part):
+    """`base::rand` for the home `base/rand.rs` of a part."""
+    return STATE_HOMES[part].removesuffix(".rs").replace("/", "::")
+
+
+def check_state_homes():
+    """Every home defines its part by hand, outside the generated block."""
+    for part, relative in STATE_HOMES.items():
+        if part not in STATE_PARTS:
+            raise ValueError(f"STATE_HOMES names {part}, which is not a state part")
+        path = ROOT / "angband/src" / relative
+        text = path.read_text() if path.exists() else ""
+        outside = re.sub(
+            re.escape(MARK_BEGIN) + r".*?" + re.escape(MARK_END), "", text, flags=re.S,
+        )
+        if not re.search(rf"(?m)^pub struct {part}\b", outside):
+            raise ValueError(
+                f"{part}'s home angband/src/{relative} defines no hand-written `pub struct {part}` "
+                "outside its generated block (T2.37)"
+            )
+
+
+def state_file(opaque, frontend=False):
+    check_state_homes()
     lines = [
         "//! Explicit state views used by generated M1 signatures.",
         "//!",
         "//! These empty frames are ownership markers, not game implementations or",
-        "//! process globals. The real fields arrive with their owning modules.",
+        "//! process globals. The real fields arrive with their owning modules; a part",
+        "//! that has a home module is re-exported from it (STATE_HOMES, T2.37).",
         "",
         "pub trait Ui {}",
         "pub trait Log {}",
         "",
-        "pub struct Paths;",
-        "pub struct GameData;",
-        "pub struct ChunkList;",
-        "pub struct Dun;",
-        "pub struct Stores;",
-        "pub struct Lore;",
-        "pub struct ArtifactUpkeep;",
-        "pub struct Rng;",
-        "pub struct Messages;",
-        "pub struct CommandQueue;",
-        "pub struct EventBus;",
-        "pub struct GameState;",
-        "pub struct Terminals;",
-        "pub struct VaList;",
+    ]
+    for part in STATE_PARTS:
+        if part in STATE_HOMES:
+            root = "angband" if frontend else "crate"
+            lines.append(f"pub use {root}::{state_home_module(part)}::{part};")
+        else:
+            lines.append(f"pub struct {part};")
+    lines += [
         "",
         "#[derive(Clone, Debug, PartialEq)]",
         "pub enum VariadicArg {",
@@ -1897,7 +1934,7 @@ def build_inventory(task=None):
         if module.startswith("frontends/") and is_owned(module, selected_paths)
     }
     for frontend_root in sorted(frontend_roots):
-        outputs[f"{frontend_root}/src/state.rs"] = state_file(resolvers[True].opaque)
+        outputs[f"{frontend_root}/src/state.rs"] = state_file(resolvers[True].opaque, frontend=True)
 
     # Declare every generated leaf, including empty modules, but only through a
     # parent root the selected task owns. A manually maintained C record frame is

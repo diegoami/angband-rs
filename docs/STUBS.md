@@ -272,6 +272,17 @@ Macros are not miscounted as C prototypes:
 
 ## Running and reviewing
 
+**State parts and their homes (T2.37).** A generated signature takes the game's state
+as a part (`&mut crate::types::state::Rng`). A part is an empty marker in
+`types/state.rs` until a task gives it a *home*: `STATE_HOMES` in `gen-stubs.py` names
+the module that defines it (`Rng` in `base/rand.rs`, `Messages` in `game/message.rs`,
+`EventBus` in `game/event.rs`), `state.rs` (and each frontend's) then re-exports the
+home's hand-written `pub struct` (the generator stops if the home has none outside its
+generated block), and the signatures keep the same path. The owning port task adds the
+part's fields in its own file. Homing another part is a signature-fix task of its own
+(RULES 23). `enum aspect` of `z-rand.h` is `types::misc::Aspect`, so `OpaqueAspect`
+is gone.
+
 T1.27 establishes the shared `types/state.rs` and its declaration. A review that
 corrects a C type mapping regenerates the shared markers and owns that deliberate
 correction through its dependency on T1.27; an unchanged mapping leaves the file

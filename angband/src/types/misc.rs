@@ -116,6 +116,20 @@ pub struct RandomValue {
     pub m_bonus: i32,
 }
 
+/// `enum aspect` (`z-rand.h:aspect:63-69`): how `damcalc`, `m_bonus_calc` and the dice
+/// reduce a random value. The C's spelling and order are normative.
+#[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum Aspect {
+    #[default]
+    MINIMISE,
+    AVERAGE,
+    MAXIMISE,
+    EXTREMIFY,
+    RANDOMISE,
+}
+
 /// `struct my_rational` (`z-util.h:25-28`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MyRational {
