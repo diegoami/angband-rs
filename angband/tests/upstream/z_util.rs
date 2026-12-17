@@ -333,7 +333,8 @@ struct VarianceCase {
 }
 
 fn test_variance_simple(_state: &mut (), _options: &RunOptions) -> TestResult {
-    const COMBINATIONS: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
+    const COMBINATIONS: [(bool, bool); 4] =
+        [(false, false), (true, false), (false, true), (true, true)];
     let cases = [
         VarianceCase {
             nums: &[3, 4],
@@ -394,7 +395,8 @@ fn test_variance_simple(_state: &mut (), _options: &RunOptions) -> TestResult {
 }
 
 fn test_variance_overflow(_state: &mut (), _options: &RunOptions) -> TestResult {
-    const COMBINATIONS: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
+    const COMBINATIONS: [(bool, bool); 4] =
+        [(false, false), (true, false), (false, true), (true, true)];
     let case1 = [INT_MIN, INT_MIN, INT_MIN];
     let case2 = [INT_MAX, INT_MAX, INT_MAX, INT_MAX];
     let case3 = [INT_MIN, INT_MAX, INT_MIN, INT_MAX, INT_MIN, INT_MAX];
@@ -443,7 +445,7 @@ fn test_variance_overflow(_state: &mut (), _options: &RunOptions) -> TestResult 
     let mut fexp_tt = my_rational_product(&fexp_tf, &fpart);
     fpart = my_rational_construct((vexp_tf % n4) as u32, n4 as u32);
     fexp_tt = my_rational_sum(&fexp_tt, &fpart);
-    let rounded = |f: MyRational| i32::from(f.n >= (f.d + 1) / 2);
+    let rounded = |f: MyRational| i32::from(f.n >= f.d.div_ceil(2));
     let v = variance(&case4, n4, false, false, None);
     eq!(v, vexp_ff + rounded(fexp_ff));
     let v = variance(&case4, n4, true, false, None);

@@ -755,10 +755,10 @@ pub fn hex_str_to_int(s: &CStr) -> i32 {
 /// This does only handle escape sequences visible on the ascii manpage (and "\e" and "\x").
 ///
 /// An invalid `\x` pair writes the sequence back and then a stray 0xFF byte (the
-/// C stores `(char) -1` after the four characters): the result can be one byte
-/// longer than the input, which the C writes past the end of a buffer of exactly
-/// the input's size. `s` must have room, or this panics where the C is
-/// undefined.
+/// C stores `(char) -1` after the four characters). That byte lands on the
+/// terminator the loop is about to read, so the C reads on past the string:
+/// undefined behaviour at the pin, and an index panic here. Data files do not
+/// contain such a pair.
 /// Port of `src/z-util.c:strunescape:706-796`.
 pub fn strunescape(s: &mut [u8]) {
     let mut in_ = 0;
@@ -1316,7 +1316,7 @@ fn msb_u16n(a: &[u16]) -> usize {
 
             while lo < hi - 1 {
                 // Is a bit set in the upper part of the range?
-                let half = (hi - lo + 1) / 2;
+                let half = (hi - lo).div_ceil(2);
                 let mask = ((((1u32 << half) - 1) << (hi - half)) & 0xffff) as u16;
 
                 if a[i] & mask != 0 {
@@ -1508,7 +1508,7 @@ fn div_u16n(q: &mut [u16], r: &mut [u16], w: &mut [u16], num: &[u16], den: &[u16
     }
     msb_r = msb_u16n(num);
     let nqu = if msb_r > msb_d {
-        ((msb_r - msb_d) + 15) / 16
+        (msb_r - msb_d).div_ceil(16)
     } else {
         1
     };
@@ -1637,7 +1637,7 @@ pub fn mean(nums: &[i32], size: i32, frac: Option<&mut MyRational>) -> i32 {
             }
         } else {
             // Round to nearest.
-            if f.n >= (f.d + 1) / 2 {
+            if f.n >= f.d.div_ceil(2) {
                 assert!(result < abs_int_min);
                 result += 1;
             }
@@ -1660,7 +1660,7 @@ pub fn mean(nums: &[i32], size: i32, frac: Option<&mut MyRational>) -> i32 {
         *frac = f;
     } else {
         // Round to nearest.
-        if f.n >= (f.d + 1) / 2 {
+        if f.n >= f.d.div_ceil(2) {
             assert!(result < i32::MAX as u32);
             result += 1;
         }
@@ -1809,7 +1809,7 @@ pub fn variance(
         *frac = f;
     } else {
         // Round to nearest.
-        if f.n >= (f.d + 1) / 2 && var < i32::MAX as u32 {
+        if f.n >= f.d.div_ceil(2) && var < i32::MAX as u32 {
             var += 1;
         }
     }
@@ -2116,6 +2116,475 @@ pub fn string_append(s1: Option<CString>, s2: Option<&CStr>) -> Option<CString> 
             let mut bytes = s1.into_bytes();
             bytes.extend_from_slice(s2.to_bytes());
             Some(CString::new(bytes).expect("two C strings have no interior NUL"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(s: &str) -> CString {
+        CString::new(s).unwrap()
+    }
+
+    #[test]
+    fn the_math_macros_follow_the_c_definitions() {
+        // MIN and MAX return the second argument on a tie, like the macros
+        assert_eq!(min(1.0f32, 1.0), 1.0);
+        assert_eq!(
+            (min(3, 2), max(3, 2), min(-1, 4), max(-1, 4)),
+            (2, 3, -1, 4)
+        );
+        assert_eq!((abs(-5), abs(5), abs(0)), (5, 5, 0));
+        assert_eq!(abs(i32::MIN), i32::MIN);
+        assert_eq!((sgn(-9), sgn(0), sgn(9)), (-1, 0, 1));
+        assert_eq!((cmp(1, 2), cmp(2, 1), cmp(2, 2)), (-1, 1, 0));
+        assert_eq!(
+            (a2i(i32::from(b'c')), i2a(2), d2i(i32::from(b'7')), i2d(7)),
+            (2, i32::from(b'c'), 7, i32::from(b'7'))
+        );
+        assert_eq!((plural(1), plural(0), plural(2)), ("", "s", "s"));
+        assert_eq!(
+            (
+                verb_agreement(1, "is", "are"),
+                verb_agreement(2, "is", "are")
+            ),
+            ("is", "are")
+        );
+    }
+
+    #[test]
+    fn the_string_helpers_match_the_c_on_their_edges() {
+        assert_eq!(my_stricmp(&c(""), &c("")), 0);
+        assert_eq!(my_stricmp(&c("abc"), &c("ABD")), -1);
+        assert_eq!(my_stricmp(&c("abcd"), &c("ABC")), i32::from(b'D'));
+        // the difference is taken in a signed char
+        assert_eq!(
+            my_stricmp(&c("\u{e9}"), &c("a")),
+            i32::from(0xc3u8 as i8) - i32::from(b'A')
+        );
+        assert_eq!(my_strnicmp(&c("abcX"), &c("ABCy"), 3), 0);
+        assert_eq!(my_strnicmp(&c("abcX"), &c("ABCy"), 4), -1);
+        assert_eq!(my_strnicmp(&c("b"), &c("a"), 1), 1);
+        assert_eq!(my_strnicmp(&c("a"), &c("a"), 0), 0);
+        assert_eq!(my_stristr(&c("abc"), &c("")), None);
+        assert_eq!(my_stristr(&c(""), &c("a")), None);
+        assert_eq!(my_stristr(&c("xxAbAbC"), &c("abc")), Some(4));
+        assert_eq!(my_stristr(&c("abab"), &c("abc")), None);
+        assert!(prefix(&c("abc"), &c("")));
+        assert!(!prefix(&c("ab"), &c("abc")));
+        assert!(!prefix_i(&c("ab"), &c("ABC")));
+        assert!(suffix(&c("abc"), &c("")));
+        assert!(!suffix(&c("bc"), &c("abc")));
+        assert!(suffix_i(&c("abC"), &c("BC")));
+        assert!(contains_only_spaces(&c("")));
+        assert!(!contains_only_spaces(&c(" x ")));
+        assert!(streq(&c("a"), &c("a")) && !streq(&c("a"), &c("A")));
+        assert!(is_a_vowel(i32::from(b'E')) && !is_a_vowel(i32::from(b'y')));
+    }
+
+    #[test]
+    fn my_strcpy_and_my_strcat_truncate_and_report_the_full_length() {
+        let mut buf = [b'x'; 8];
+        assert_eq!(my_strcpy(&mut buf, &c("abc"), 0), 3);
+        assert_eq!(buf, [b'x'; 8]);
+        assert_eq!(my_strcpy(&mut buf, &c("abcdefghij"), 4), 10);
+        assert_eq!(&buf[..5], b"abc\0x");
+        let mut buf = [0u8; 8];
+        buf[..3].copy_from_slice(b"abc");
+        assert_eq!(my_strcat(&mut buf, &c("de"), 8), 5);
+        assert_eq!(text_of(&buf), b"abcde");
+        // no room left: nothing is appended, the length that was wanted is returned
+        assert_eq!(my_strcat(&mut buf, &c("fghijkl"), 6), 5 + 7);
+        assert_eq!(text_of(&buf), b"abcde");
+        my_strcap(None);
+        my_strcap(Some(&mut []));
+        let mut word = *b"ab\0";
+        my_strcap(Some(&mut word));
+        assert_eq!(&word, b"Ab\0");
+    }
+
+    fn text_of(buffer: &[u8]) -> &[u8] {
+        &buffer[..buffer.iter().position(|&b| b == 0).unwrap()]
+    }
+
+    #[test]
+    fn strskip_and_strescape_follow_the_c_state_machine() {
+        let run = |input: &[u8], f: fn(&mut [u8])| {
+            let mut buffer = input.to_vec();
+            buffer.push(0);
+            f(&mut buffer);
+            text_of(&buffer).to_vec()
+        };
+        assert_eq!(
+            run(b"xxabc;def", |s| strskip(s, b'x' as i8, b';' as i8)),
+            b"abc;def"
+        );
+        // an escaped skip character is kept, the escape that precedes another character stays
+        assert_eq!(
+            run(b"a;xb;cx", |s| strskip(s, b'x' as i8, b';' as i8)),
+            b"axb;c"
+        );
+        assert_eq!(run(b"a\\\\b\\nc", |s| strescape(s, b'\\' as i8)), b"a\\bnc");
+        assert_eq!(run(b"", |s| strescape(s, b'x' as i8)), b"");
+    }
+
+    #[test]
+    fn strunescape_handles_every_escape_and_keeps_the_c_quirk() {
+        let run = |input: &[u8]| {
+            let mut buffer = input.to_vec();
+            buffer.extend_from_slice(&[0, 0]);
+            strunescape(&mut buffer);
+            text_of(&buffer).to_vec()
+        };
+        assert_eq!(
+            run(b"\\a\\b\\t\\n\\v\\f\\r\\\\\\e"),
+            b"\x07\x08\t\n\x0b\x0c\r\\\x1b"
+        );
+        assert_eq!(run(b"a\\0b"), b"a");
+        assert_eq!(run(b"\\q"), b"\\q");
+        assert_eq!(run(b"\\"), b"");
+    }
+
+    #[test]
+    fn hex_str_to_int_edges() {
+        assert_eq!(hex_str_to_int(&c("")), 0);
+        assert_eq!(hex_str_to_int(&c("fF")), 255);
+        assert_eq!(hex_str_to_int(&c("g")), -1);
+        assert_eq!(hex_str_to_int(&c("\u{e9}")), -1);
+    }
+
+    #[test]
+    fn the_utf8_helpers_handle_the_limits() {
+        assert_eq!(utf8_strlen(&c("")), 0);
+        let mut buffer = *b"ab\0";
+        utf8_clipto(&mut buffer, 1);
+        assert_eq!(&buffer, b"a\0\0");
+        // a limit that ends exactly at the end of the input
+        let buffer = b"ab\0";
+        assert_eq!(utf8_fskip(buffer, 0, 2, Some(2)), Some(2));
+        assert_eq!(utf8_fskip(buffer, 0, 2, Some(1)), None);
+        assert_eq!(utf8_rskip(buffer, 1, 1, 0), Some(0));
+        assert_eq!(utf8_rskip(buffer, 1, 2, 0), None);
+    }
+
+    #[test]
+    fn utf32_isprint_planes() {
+        for (v, expected) in [
+            (0x1f, false),
+            (0x20, true),
+            (0x7e, true),
+            (0x7f, false),
+            (0x9f, false),
+            (0xa0, true),
+            (0xd7ff, true),
+            (0xd800, false),
+            (0xdfff, false),
+            (0xe000, true),
+            (0xfdcf, true),
+            (0xfdd0, false),
+            (0xfdef, false),
+            (0xfdf0, true),
+            (0xfdff, true),
+            (0xfe00, false),
+            (0xfe0f, false),
+            (0xfe10, true),
+            (0xfeff, false),
+            (0xfff8, true),
+            (0xfff9, false),
+            (0xfffb, false),
+            (0xfffc, true),
+            (0xfffe, false),
+            (0xffff, false),
+            (0x1_0000, true),
+            (0x1_fffe, false),
+            (0x3_ffff, false),
+            (0x4_0000, false),
+            (0xd_ffff, false),
+            (0xe_0000, false),
+            (0xf_0000, true),
+            (0xf_ffff, false),
+            (0x10_0000, true),
+            (0x10_ffff, false),
+            (0x11_0000, false),
+            (0xff_ffff, false),
+            (0x100_0000, true),
+        ] {
+            assert_eq!(utf32_isprint(v), expected, "{v:#x}");
+        }
+    }
+
+    // The values below are what glibc 2.39 answers in the C.UTF-8 locale (the
+    // oracle's), taken with a throwaway C program: mbstowcs, wctomb, MB_LEN_MAX.
+    #[test]
+    fn the_default_text_functions_match_glibc_in_a_utf8_locale() {
+        let hooks = TextHooks::default();
+        let mut s = [0u8; 16];
+        for (wchar, bytes) in [
+            (0, 1),
+            (0x24, 1),
+            (0xa2, 2),
+            (0xd7ff, 3),
+            (0xe000, 3),
+            (0x10ffff, 4),
+            (0x110000, 4),
+            (0x1fffff, 4),
+            (0x200000, 5),
+            (0x7fffffff, 6),
+        ] {
+            assert_eq!(text_wctomb(&hooks, &mut s, wchar), bytes, "{wchar:#x}");
+        }
+        for wchar in [0xd800, 0xdfff, -1] {
+            assert_eq!(text_wctomb(&hooks, &mut s, wchar), -1, "{wchar:#x}");
+        }
+        assert_eq!(text_wctomb(&hooks, &mut s, 0xa2), 2);
+        assert_eq!(&s[..2], "\u{a2}".as_bytes());
+        assert_eq!(text_wcsz(&hooks), 16);
+        let mut w = [0; 8];
+        assert_eq!(text_mbstowcs(&hooks, Some(&mut w), &c("a\u{a2}z"), 8), 3);
+        assert_eq!(&w[..4], &[0x61, 0xa2, 0x7a, 0]);
+        assert_eq!(text_mbstowcs(&hooks, Some(&mut w), &c("abc"), 2), 2);
+        assert_eq!(
+            text_mbstowcs(&hooks, None, &CString::new(*b"abc\xc2\xa2").unwrap(), 0),
+            4
+        );
+        for bad in [&b"a\xffz"[..], b"\xc0\x80", b"\xed\xa0\x80"] {
+            assert_eq!(
+                text_mbstowcs(&hooks, Some(&mut w), &CString::new(bad).unwrap(), 8),
+                usize::MAX
+            );
+        }
+        // glibc accepts the five-byte form and values beyond U+10FFFF
+        assert_eq!(
+            text_mbstowcs(
+                &hooks,
+                Some(&mut w),
+                &CString::new(*b"\xf8\x88\x80\x80\x80").unwrap(),
+                8
+            ),
+            1
+        );
+        assert_eq!(
+            text_mbstowcs(
+                &hooks,
+                Some(&mut w),
+                &CString::new(*b"\xf4\x90\x80\x80").unwrap(),
+                8
+            ),
+            1
+        );
+        let wide = [0x61, 0x62, 0x63, 0];
+        assert_eq!(text_wcslen(&hooks, &wide), 3);
+        assert_eq!(text_wcschr(&hooks, &wide, 0x62), Some(1));
+        assert_eq!(text_wcschr(&hooks, &wide, 0x7a), None);
+        assert_eq!(text_wcschr(&hooks, &wide, 0), Some(3));
+        assert_eq!(text_iswprint(&hooks, 0x41), 1);
+        assert_eq!(text_iswprint(&hooks, 0x7f), 0);
+    }
+
+    #[test]
+    fn an_installed_hook_replaces_the_default() {
+        let hooks = TextHooks {
+            wcsz: Some(Box::new(|| 7)),
+            iswprint: Some(Box::new(|wc| i32::from(wc == 0x41))),
+            wcslen: Some(Box::new(|_| 99)),
+            wctomb: Some(Box::new(|s, wchar| {
+                s[0] = b'?';
+                wchar
+            })),
+            wcschr: Some(Box::new(|_, _| Some(5))),
+            mbcs: Some(Box::new(|_, _, n| n as usize)),
+        };
+        let mut s = [0u8; 4];
+        assert_eq!(text_wcsz(&hooks), 7);
+        assert_eq!(text_iswprint(&hooks, 0x41), 1);
+        assert_eq!(text_iswprint(&hooks, 0x42), 0);
+        assert_eq!(text_wcslen(&hooks, &[0]), 99);
+        assert_eq!(text_wctomb(&hooks, &mut s, 3), 3);
+        assert_eq!(s[0], b'?');
+        assert_eq!(text_wcschr(&hooks, &[0], 1), Some(5));
+        assert_eq!(text_mbstowcs(&hooks, None, &c("x"), 6), 6);
+    }
+
+    #[derive(Default)]
+    struct Recorder {
+        argv0: Option<CString>,
+        handled: bool,
+        plogged: Vec<CString>,
+        quits: Vec<Option<CString>>,
+    }
+
+    impl Log for Recorder {
+        fn argv0(&self) -> Option<&CStr> {
+            self.argv0.as_deref()
+        }
+        fn plog_aux(&mut self, text: &CStr) -> bool {
+            self.plogged.push(text.to_owned());
+            self.handled
+        }
+        fn quit_aux(&mut self, text: Option<&CStr>) {
+            self.quits.push(text.map(CStr::to_owned));
+        }
+    }
+
+    #[test]
+    fn quit_calls_the_hook_first_and_reports_the_outcome() {
+        let mut log = Recorder {
+            handled: true,
+            ..Default::default()
+        };
+        assert_eq!(quit(&mut log, None), Quit::Clean);
+        assert_eq!(log.quits, vec![None]);
+        assert!(log.plogged.is_empty(), "quit(NULL) does not plog");
+        assert_eq!(
+            quit(&mut log, Some(c"Out of Memory!")),
+            Quit::Fatal(c("Out of Memory!"))
+        );
+        assert_eq!(log.quits.len(), 2);
+        assert_eq!(log.plogged, vec![c("Out of Memory!")]);
+    }
+
+    #[test]
+    fn plog_uses_the_hook_when_it_handles_the_text() {
+        let mut log = Recorder {
+            handled: true,
+            ..Default::default()
+        };
+        plog(&mut log, c"warning");
+        assert_eq!(log.plogged, vec![c("warning")]);
+        // a NULL hook: the default trait methods fall back to stderr
+        struct Bare;
+        impl Log for Bare {}
+        plog(&mut Bare, c"printed to stderr as `?: ...`");
+        assert_eq!(quit(&mut Bare, None), Quit::Clean);
+    }
+
+    #[test]
+    fn sort_is_stable_like_a_merge_sort() {
+        let mut pairs = vec![(2, 'a'), (1, 'b'), (2, 'c'), (1, 'd'), (0, 'e')];
+        let n = pairs.len();
+        sort(&mut pairs, n, std::mem::size_of::<(i32, char)>(), |a, b| {
+            a.0 - b.0
+        });
+        assert_eq!(
+            pairs,
+            vec![(0, 'e'), (1, 'b'), (1, 'd'), (2, 'a'), (2, 'c')]
+        );
+        // only the first nmemb elements are sorted
+        let mut v = vec![3, 2, 1, 0];
+        sort(&mut v, 3, 4, |a: &i32, b: &i32| a - b);
+        assert_eq!(v, vec![1, 2, 3, 0]);
+    }
+
+    #[test]
+    fn djb2_hash_reads_signed_chars() {
+        assert_eq!(djb2_hash(&c("")), 5381);
+        assert_eq!(djb2_hash(&c("a")), 5381 * 33 + 97);
+        // a byte of 0x80 or more is a negative `char` in `hash * 33 + c`
+        assert_eq!(djb2_hash(&c("\u{a2}")), djb2_by_hand("\u{a2}"));
+        assert_ne!(djb2_by_hand("\u{a2}"), 5381 * 33 * 33 + 0xc2 * 33 + 0xa2);
+    }
+
+    fn djb2_by_hand(s: &str) -> u32 {
+        let mut hash = 5381u32;
+        for &b in s.as_bytes() {
+            hash = hash
+                .wrapping_mul(33)
+                .wrapping_add(i32::from(b as i8) as u32);
+        }
+        hash
+    }
+
+    #[test]
+    fn rational_edge_cases_against_exact_arithmetic() {
+        // products and sums with a native-size result are exact
+        for (an, ad, bn, bd) in [
+            (1u32, 2u32, 2u32, 3u32),
+            (6, 7, 7, 6),
+            (0, 1, 5, 9),
+            (65535, 65536, 1, 65535),
+        ] {
+            let a = my_rational_construct(an, ad);
+            let b = my_rational_construct(bn, bd);
+            let p = my_rational_product(&a, &b);
+            assert_eq!(
+                u64::from(p.n) * u64::from(ad) * u64::from(bd),
+                u64::from(an) * u64::from(bn) * u64::from(p.d)
+            );
+            let s = my_rational_sum(&a, &b);
+            assert_eq!(
+                u64::from(s.n) * u64::from(ad) * u64::from(bd),
+                (u64::from(an) * u64::from(bd) + u64::from(bn) * u64::from(ad)) * u64::from(s.d)
+            );
+        }
+        // my_rational_to_uint splits a scaled value into whole part and remainder exactly
+        for (n, d, scale) in [
+            (7u32, 9u32, 100u32),
+            (4_000_000_000, 4_000_000_007, 3_000_000_000),
+            (5, 3, u32::MAX / 7),
+        ] {
+            let a = my_rational_construct(n, d);
+            let mut remainder = 0;
+            let whole = my_rational_to_uint(&a, scale, Some(&mut remainder));
+            let exact = u128::from(a.n) * u128::from(scale);
+            assert_eq!(u128::from(whole), exact / u128::from(a.d));
+            assert_eq!(u128::from(remainder), exact % u128::from(a.d));
+        }
+    }
+
+    #[test]
+    fn mean_and_variance_agree_with_exact_arithmetic() {
+        // the multiprecision integers against i128 over a spread of inputs
+        let mut seed = 12345u64;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        for round in 0..400 {
+            let size = 1 + (next() % 9) as usize;
+            let extreme = round % 4 == 0;
+            let nums: Vec<i32> = (0..size)
+                .map(|_| {
+                    if extreme {
+                        [i32::MIN, i32::MAX, 0, -1, 1][(next() % 5) as usize]
+                    } else {
+                        (next() as i32) >> (next() % 31)
+                    }
+                })
+                .collect();
+            let sum: i128 = nums.iter().map(|&x| i128::from(x)).sum();
+            let n = size as i128;
+            let mut frac = MyRational::default();
+            let m = mean(&nums, size as i32, Some(&mut frac));
+            // floor(sum / n) with the fraction (sum - n * m) / n
+            let floor = sum.div_euclid(n);
+            assert_eq!(i128::from(m), floor, "{nums:?}");
+            let remainder = sum - n * floor;
+            assert_eq!(
+                i128::from(frac.n) * n,
+                remainder * i128::from(frac.d),
+                "{nums:?}"
+            );
+            let rounded = mean(&nums, size as i32, None);
+            // without a fraction the C rounds the magnitude half up, so a negative
+            // mean rounds half away from zero
+            let magnitude = sum.abs();
+            let whole = magnitude / n;
+            let part = my_rational_construct((magnitude - whole * n) as u32, size as u32);
+            let rounded_magnitude = whole + i128::from(part.n >= part.d.div_ceil(2));
+            let expected = if sum < 0 {
+                -rounded_magnitude
+            } else {
+                rounded_magnitude
+            };
+            assert_eq!(
+                i128::from(rounded),
+                expected.max(i128::from(i32::MIN)).min(i128::from(i32::MAX)),
+                "{nums:?}"
+            );
         }
     }
 }

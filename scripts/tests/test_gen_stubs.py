@@ -152,12 +152,18 @@ class GeneratedArrayFrameTest(unittest.TestCase):
         # Every C bitflag pointer, every writable char buffer and every named
         # array is a slice or Vec in the generated Rust.
         roots = [ROOT / "angband/src"] + sorted((ROOT / "frontends").glob("*/src"))
-        stubs = "\n".join(path.read_text() for root in roots for path in root.rglob("*.rs"))
+        texts = [path.read_text() for root in roots for path in root.rglob("*.rs")]
+        stubs = "\n".join(texts)
+        # A ported function (outside the generated block, T2.38) chooses its own
+        # representation: `utf8_fskip`'s position is an index, `my_stristr`'s too (T2.2).
+        # Only the generated stubs must still be slices; a ported function is counted.
+        block = re.compile(re.escape(GEN.MARK_BEGIN) + r".*?" + re.escape(GEN.MARK_END), re.S)
+        generated = "\n".join(match.group(0) for text in texts for match in block.finditer(text))
         matched = 0
         for (function, parameter), spec in self.inventory.arrays.items():
             pattern = re.compile(r"pub fn %s\b[^{]*?\b%s: ([^,]*?)(?=,|\s*\))" % (re.escape(GEN.snake(function)), re.escape(GEN.rust_identifier(parameter))), re.S)
-            for match in pattern.finditer(stubs):
-                matched += 1
+            matched += len(pattern.findall(stubs))
+            for match in pattern.finditer(generated):
                 self.assertTrue(
                     "[" in match.group(1) or "Vec<" in match.group(1),
                     f"{function}({parameter}) is {match.group(1)}",
@@ -362,6 +368,38 @@ class StateHomeTest(unittest.TestCase):
                     GEN.check_state_homes()
                 hidden.write_text("pub struct Rng {}\n" + f"{GEN.MARK_BEGIN}\n{GEN.MARK_END}\n")
                 GEN.check_state_homes()
+
+    def test_log_is_reexported_from_its_trait_home(self):
+        text = GEN.state_file(set())
+        self.assertIn("pub use crate::base::util::Log;", text)
+        self.assertNotIn("pub trait Log", text)
+        self.assertIn("pub use angband::base::util::Log;", GEN.state_file(set(), frontend=True))
+        # Ui has no home yet: still an empty marker
+        self.assertIn("pub trait Ui {}", text)
+
+    def test_a_trait_home_without_its_trait_is_an_error(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "angband/src" / GEN.TRAIT_HOMES["Log"]
+            path.parent.mkdir(parents=True)
+            path.write_text("")
+            with mock.patch.object(GEN, "ROOT", root):
+                with self.assertRaisesRegex(ValueError, "Log's home .* defines no hand-written `pub trait Log`"):
+                    GEN.check_trait_homes()
+                # a trait inside the generated block is rewritten, so it is not a home
+                path.write_text(f"{GEN.MARK_BEGIN}\npub trait Log {{}}\n{GEN.MARK_END}\n")
+                with self.assertRaises(ValueError):
+                    GEN.check_trait_homes()
+                path.write_text("pub trait Log {}\n" + f"{GEN.MARK_BEGIN}\n{GEN.MARK_END}\n")
+                GEN.check_trait_homes()
+
+    def test_the_real_log_trait_is_hand_written_in_its_home(self):
+        text = (ROOT / "angband/src" / GEN.TRAIT_HOMES["Log"]).read_text()
+        outside = re.sub(
+            re.escape(GEN.MARK_BEGIN) + r".*?" + re.escape(GEN.MARK_END), "", text, flags=re.S,
+        )
+        self.assertRegex(outside, r"(?m)^pub trait Log\b")
 
     def test_an_unknown_part_is_an_error(self):
         with mock.patch.dict(GEN.STATE_HOMES, {"NoSuchPart": "base/rand.rs"}):

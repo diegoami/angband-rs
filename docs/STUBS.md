@@ -310,6 +310,12 @@ part's fields in its own file. Homing another part is a signature-fix task of it
 (RULES 23). `enum aspect` of `z-rand.h` is `types::misc::Aspect`, so `OpaqueAspect`
 is gone.
 
+**Trait homes (T2.2).** `Log` (`plog_aux`, `quit_aux` and `argv0` of `z-util.c`) is a
+trait, not a struct part, so `TRAIT_HOMES` in `gen-stubs.py` names its home the same
+way: `Log` is defined by hand in `base/util.rs`, next to `plog` and `quit`, and
+`types/state.rs` (and each frontend's) re-exports it; the generator stops if the home
+has no hand-written `pub trait Log` outside its generated block. `Ui` has no home yet.
+
 T1.27 establishes the shared `types/state.rs` and its declaration. A review that
 corrects a C type mapping regenerates the shared markers and owns that deliberate
 correction through its dependency on T1.27; an unchanged mapping leaves the file
