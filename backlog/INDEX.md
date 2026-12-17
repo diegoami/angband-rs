@@ -78,23 +78,24 @@ Open: 1 items, about 1 lane-days.
 | T2.31 | task | 5 | process | 1d | T2.21, T2.24, T2.27 | open | [#214](https://github.com/diegoami/angband-rs/issues/214) Correct stale and contradictory documentation |
 | T2.32 | task | 6 | process | 1d | T2.25, T2.31 | open | [#215](https://github.com/diegoami/angband-rs/issues/215) Record the author/reviewer model families |
 | T2.34 | task | 6 | process | 2d | T2.21, T2.25, T2.31 | open | [#217](https://github.com/diegoami/angband-rs/issues/217) Complete the M2 evidence and ownership breakdown |
-| T2.1 | task | 7 | base | 2d | T1.6, T1.13, T2.23, T2.28, T2.34 | open | [#30](https://github.com/diegoami/angband-rs/issues/30) Port z-rand.c: the generators and every draw |
-| T2.2 | task | 7 | base | 2d | T1.13, T2.23, T2.28, T2.34 | open | [#31](https://github.com/diegoami/angband-rs/issues/31) Port the base: z-util, z-type, h-basic and the error seam |
 | T2.35 | task | 7 | oracle | 2d | T2.18, T2.27, T2.31, T2.30, T2.34 | open | [#218](https://github.com/diegoami/angband-rs/issues/218) Separate the true init boundary from the post-birth dump |
-| T2.12 | task | 8 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#32](https://github.com/diegoami/angband-rs/issues/32) Port game-event.c: the event bus |
-| T2.3 | task | 8 | base | 1d | T2.1, T2.23, T2.28, T2.34 | open | [#33](https://github.com/diegoami/angband-rs/issues/33) Port z-expression.c |
-| T2.5 | task | 8 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#34](https://github.com/diegoami/angband-rs/issues/34) Port z-bitflag.c |
-| T2.6 | task | 8 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#35](https://github.com/diegoami/angband-rs/issues/35) Port z-color.c |
-| T2.7 | task | 8 | base | 2d | T2.2, T2.23, T2.28, T2.34 | open | [#36](https://github.com/diegoami/angband-rs/issues/36) Port z-form.c: the format macros |
-| T2.8 | task | 8 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#37](https://github.com/diegoami/angband-rs/issues/37) Port z-quark.c and z-queue.c |
-| T2.10 | task | 9 | base | 2d | T2.2, T2.7, T2.23, T2.28, T2.34 | open | [#38](https://github.com/diegoami/angband-rs/issues/38) Port z-file.c |
-| T2.11 | task | 9 | base | 2d | T2.2, T2.8, T2.23, T2.28, T2.34 | open | [#39](https://github.com/diegoami/angband-rs/issues/39) Port message.c: the message buffer |
-| T2.4 | task | 9 | base | 1d | T2.1, T2.3, T2.23, T2.28, T2.34 | open | [#40](https://github.com/diegoami/angband-rs/issues/40) Port z-dice.c |
-| T2.9 | task | 9 | base | 1d | T2.7, T2.8, T2.23, T2.28, T2.34 | open | [#41](https://github.com/diegoami/angband-rs/issues/41) Port z-textblock.c |
-| T2.36 | task | 10 | types | 2d | T2.1, T2.2, T2.3, T2.4, T2.5, T2.8, T2.9, T2.10, T2.11, T2.25, T2.27, T2.29, T2.34, T2.35 | open | [#219](https://github.com/diegoami/angband-rs/issues/219) Resolve the smaller type, driver and upstream-test items |
-| T2.13 | task | 11 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.20, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31, T2.32, T2.33, T2.34, T2.35, T2.36 | open | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
+| T2.37 | task | 8 | process | 1d | T2.23, T2.25, T2.28, T2.34, T2.35 | open | [#249](https://github.com/diegoami/angband-rs/issues/249) Let the generator and the count leave ported functions alone |
+| T2.1 | task | 9 | base | 2d | T1.6, T1.13, T2.23, T2.28, T2.34, T2.37 | open | [#30](https://github.com/diegoami/angband-rs/issues/30) Port z-rand.c: the generators and every draw |
+| T2.2 | task | 9 | base | 2d | T1.13, T2.23, T2.28, T2.34, T2.37 | open | [#31](https://github.com/diegoami/angband-rs/issues/31) Port the base: z-util, z-type, h-basic and the error seam |
+| T2.12 | task | 10 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#32](https://github.com/diegoami/angband-rs/issues/32) Port game-event.c: the event bus |
+| T2.3 | task | 10 | base | 1d | T2.1, T2.23, T2.28, T2.34 | open | [#33](https://github.com/diegoami/angband-rs/issues/33) Port z-expression.c |
+| T2.5 | task | 10 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#34](https://github.com/diegoami/angband-rs/issues/34) Port z-bitflag.c |
+| T2.6 | task | 10 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#35](https://github.com/diegoami/angband-rs/issues/35) Port z-color.c |
+| T2.7 | task | 10 | base | 2d | T2.2, T2.23, T2.28, T2.34 | open | [#36](https://github.com/diegoami/angband-rs/issues/36) Port z-form.c: the format macros |
+| T2.8 | task | 10 | base | 1d | T2.2, T2.23, T2.28, T2.34 | open | [#37](https://github.com/diegoami/angband-rs/issues/37) Port z-quark.c and z-queue.c |
+| T2.10 | task | 11 | base | 2d | T2.2, T2.7, T2.23, T2.28, T2.34 | open | [#38](https://github.com/diegoami/angband-rs/issues/38) Port z-file.c |
+| T2.11 | task | 11 | base | 2d | T2.2, T2.8, T2.23, T2.28, T2.34 | open | [#39](https://github.com/diegoami/angband-rs/issues/39) Port message.c: the message buffer |
+| T2.4 | task | 11 | base | 1d | T2.1, T2.3, T2.23, T2.28, T2.34 | open | [#40](https://github.com/diegoami/angband-rs/issues/40) Port z-dice.c |
+| T2.9 | task | 11 | base | 1d | T2.7, T2.8, T2.23, T2.28, T2.34 | open | [#41](https://github.com/diegoami/angband-rs/issues/41) Port z-textblock.c |
+| T2.36 | task | 12 | types | 2d | T2.1, T2.2, T2.3, T2.4, T2.5, T2.8, T2.9, T2.10, T2.11, T2.25, T2.27, T2.29, T2.34, T2.35, T2.37 | open | [#219](https://github.com/diegoami/angband-rs/issues/219) Resolve the smaller type, driver and upstream-test items |
+| T2.13 | task | 13 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.20, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31, T2.32, T2.33, T2.34, T2.35, T2.36, T2.37 | open | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
 
-Open: 37 items, about 57 lane-days.
+Open: 38 items, about 58 lane-days.
 
 ## M3. Reading the game
 
@@ -275,4 +276,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 396 lane-days.
+All open work: about 397 lane-days.
