@@ -584,18 +584,34 @@ def not_ported():
     return np_whole, np_func
 
 
+def claims_port(d):
+    """True when an item's `ports` are ports for the coverage count. The lanes
+    that port (PORT_LANES, the signature stubs and T1.25, see ports_count) and
+    the `types` lane, which ports the headers into the Rust type frame. An
+    oracle, parity, ci or process item reads, checks or ships the file: its
+    claim keeps the file from being unclaimed, but nothing is ported."""
+    return ports_count(d) or d["lane"] == "types"
+
+
 def cmd_coverage(args):
     """Which files of the engine tree a task or package ports, and which are
     declared not ported (backlog/not-ported.txt). A claim is a path, a
     directory ending in '/', or `file:function` for part of a file. A file is
-    ported when a claim covers it whole, partial when only functions of it are
-    claimed, not ported when only not-ported.txt names it; a function-level
-    not-ported line on a ported file is listed as an exclusion."""
+    ported when a port item claims it whole, partial when a port item claims
+    only functions of it, read when only an oracle, parity, ci or process item
+    claims it, not ported when backlog/not-ported.txt covers it. When a claim
+    and a not-ported line both cover a file the more specific path decides, so
+    a line for one file of a directory a task claims is an explicit exclusion
+    from that claim, and a line for a directory does not override a claim for
+    a path inside it. A function-level not-ported line on a ported file is
+    listed as an exclusion."""
     items, errors = load_all()
     if not args.engine_root:
         print("backlog: coverage needs --engine-root DIR")
         return 2
+    # claims of the port lanes and of the readers, kept apart
     whole, funcs = {}, {}
+    read_whole, read_funcs = {}, {}
     through = args.through
     for d in items.values():
         if d["status"] == "dropped":
@@ -603,17 +619,19 @@ def cmd_coverage(args):
         if through and mnum(d["milestone"]) > mnum(through):
             continue  # coverage as it stands at the end of that milestone
         stub = d["title"].startswith("Signature stubs")
+        porter = claims_port(d)
         for p in d["ports"]:
             path, _, func = p.partition(":")
             if func:
-                funcs.setdefault(path, []).append((func.strip(), d["id"]))
+                (funcs if porter else read_funcs).setdefault(path, []).append((func.strip(), d["id"]))
             elif not (stub and path.endswith(".c") and not path.endswith("/")):
-                whole.setdefault(path, []).append(d["id"])
+                (whole if porter else read_whole).setdefault(path, []).append(d["id"])
     np_whole, np_func = not_ported()
     for path in np_whole:
-        if path in whole:
-            errors.append("backlog/not-ported.txt lists %s, which %s claims whole: claim the functions "
-                          "that are ported (file:function) instead" % (path, ", ".join(whole[path])))
+        for claims in (whole, read_whole):
+            if path in claims:
+                errors.append("backlog/not-ported.txt lists %s, which %s claims whole: claim the functions "
+                              "that are ported (file:function) instead" % (path, ", ".join(claims[path])))
     files = []
     for dirpath, dirnames, filenames in os.walk(args.engine_root):
         dirnames[:] = sorted(x for x in dirnames if x != ".git")
@@ -623,9 +641,20 @@ def cmd_coverage(args):
     def covers(claims, path):
         return [c for c in claims if (c.endswith("/") and path.startswith(c)) or path == c]
 
-    ported, partial, skipped, missing, excluded = {}, {}, {}, [], {}
+    ported, partial, read, skipped, missing, excluded = {}, {}, {}, {}, [], {}
+    carved = {}  # file -> (claim it is excluded from, the not-ported line that excludes it)
     for path in files:
         w = covers(whole, path)
+        r = covers(read_whole, path)
+        n = covers(np_whole, path)
+        # the most specific path decides between a whole claim and a not-ported
+        # line: a line for a file of a claimed directory carves the file out of
+        # the claim; a line for a directory leaves a claim inside it standing
+        claim = max(w + r, key=len, default=None)
+        if n and claim is not None and len(max(n, key=len)) > len(claim):
+            carved[path] = (claim, max(n, key=len))
+            skipped[path] = np_whole[max(n, key=len)]
+            continue
         if w:
             ported[path] = sorted({tid for c in w for tid in whole[c]})
             if path in np_func:
@@ -635,7 +664,10 @@ def cmd_coverage(args):
         if f:
             partial[path] = sorted({tid for c in f for func, tid in funcs[c]})
             continue
-        n = covers(np_whole, path)
+        if r or covers(read_funcs, path):
+            read[path] = sorted({tid for c in r for tid in read_whole[c]}
+                                | {tid for c in covers(read_funcs, path) for func, tid in read_funcs[c]})
+            continue
         if n:
             skipped[path] = np_whole[n[0]]
         else:
@@ -650,19 +682,22 @@ def cmd_coverage(args):
         return parts[0] + ("/" if len(parts) > 1 else "")
 
     counts = {}
-    for name, table in (("ported", ported), ("partial", partial), ("not ported", skipped)):
+    for name, table in (("ported", ported), ("partial", partial), ("read", read), ("not ported", skipped)):
         for p in table:
             counts.setdefault(group(p), {}).setdefault(name, 0)
             counts[group(p)][name] += 1
     for p in missing:
         counts.setdefault(group(p), {}).setdefault("UNCLAIMED", 0)
         counts[group(p)]["UNCLAIMED"] += 1
-    print("%-24s %8s %8s %12s %10s" % ("group", "ported", "partial", "not ported", "UNCLAIMED"))
+    print("%-24s %8s %8s %8s %12s %10s" % ("group", "ported", "partial", "read", "not ported", "UNCLAIMED"))
     for g in sorted(counts):
         c = counts[g]
-        print("%-24s %8d %8d %12d %10d" % (g, c.get("ported", 0), c.get("partial", 0),
-                                           c.get("not ported", 0), c.get("UNCLAIMED", 0)))
-    print("%-24s %8d %8d %12d %10d" % ("total", len(ported), len(partial), len(skipped), len(missing)))
+        print("%-24s %8d %8d %8d %12d %10d" % (g, c.get("ported", 0), c.get("partial", 0), c.get("read", 0),
+                                               c.get("not ported", 0), c.get("UNCLAIMED", 0)))
+    print("%-24s %8d %8d %8d %12d %10d" % ("total", len(ported), len(partial), len(read), len(skipped), len(missing)))
+    if carved:
+        print("%d of the not-ported files are excluded from a directory claim by a more specific "
+              "line of backlog/not-ported.txt" % len(carved))
     if through:
         print("as of the end of %s; the rest of the tree is claimed by later milestones" % through)
     if args.verbose:
@@ -671,8 +706,11 @@ def cmd_coverage(args):
                                           "  (not ported: %s)" % ", ".join(sorted(excluded[p])) if p in excluded else ""))
         for p in sorted(partial):
             print("partial  %-50s %s" % (p, ", ".join(partial[p])))
+        for p in sorted(read):
+            print("read     %-50s %s" % (p, ", ".join(read[p])))
         for p in sorted(skipped):
-            print("not      %-50s %s" % (p, skipped[p]))
+            print("not      %-50s %s%s" % (p, skipped[p],
+                                          "  (excluded from the claim %s)" % carved[p][0] if p in carved else ""))
     for p in missing:
         if not through:
             print("UNCLAIMED %s" % p)
