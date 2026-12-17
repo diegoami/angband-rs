@@ -257,7 +257,13 @@ draw and its C site.
 - guard-on replay of every smoke case leaves the reference's whole `state.log`
   unchanged, and two runs of the same case have identical `trace.log`/`rng.log`;
 - a deliberate one-field test change changes exactly the digest containing that
-  field;
+  field. The check is a matrix (T2.30): the player's current hit points, the
+  chunk's reproduction count (level), a race's maximum number (monsters), an object's
+  stack size (objects) and `Rand_value` (rng), then three of the running-only state of
+  section 4: a square's light, the command queue's repeat count and the target's
+  monster. Each mutation is built into the patched tree, the one-turn game is played
+  again, play is byte-identical, and every observation that differs differs in that
+  digest alone;
 - every case, crash, timeout or missing output is reported.
 
 No passing subset is called a suite pass. Rust's parity implementation uses the
