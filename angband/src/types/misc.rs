@@ -319,10 +319,29 @@ pub const TYP_OBJECT: i32 = 3;
 pub const TYP_GOOD: i32 = 4;
 pub const TYP_GREAT: i32 = 5;
 
+/// `FLAG_SIZE(n)`: the bytes of a flag set of `n` flags, `(n + FLAG_WIDTH - 1) /
+/// FLAG_WIDTH` with `FLAG_WIDTH` 8 (`z-bitflag.h:FLAG_SIZE:44`). `n` is the C
+/// `X_MAX` of the list (the enum sentinel), never the Rust entry count `X_COUNT`:
+/// the two differ by the sentinel, and so give different sizes whenever
+/// `X_COUNT` is a multiple of 8 (T2.28). Every `*_SIZE` constant of the frame is
+/// this function of a list's `X_MAX`, each defined once, here or in its own module.
+pub const fn flag_size(n: usize) -> usize {
+    n.div_ceil(8)
+}
+
 /// `generate.h` puts `ROOMF_NONE` before the two list entries.
-pub const ROOMF_SIZE: usize = (crate::list::room_flags::ROOMF_MAX as usize).div_ceil(8);
-pub const RF_SIZE: usize = crate::list::mon_race_flags::RF_COUNT.div_ceil(8);
-pub const RSF_SIZE: usize = crate::list::mon_spells::RSF_COUNT.div_ceil(8);
+pub const ROOMF_SIZE: usize = flag_size(crate::list::room_flags::ROOMF_MAX as usize);
+/// `FLAG_SIZE(RF_MAX)` (`monster.h:RF_SIZE:97`).
+pub const RF_SIZE: usize = flag_size(crate::list::mon_race_flags::RF_MAX as usize);
+/// `FLAG_SIZE(RSF_MAX)` (`monster.h:RSF_SIZE:129`). `RSF_MAX` comes from the final
+/// X-macro entry of the list; `RSF_COUNT` includes that entry.
+pub const RSF_SIZE: usize = flag_size(crate::list::mon_spells::RSF_MAX as usize);
+/// `FLAG_SIZE(OF_MAX)` (`obj-properties.h:OF_SIZE:122`).
+pub const OF_SIZE: usize = flag_size(crate::list::object_flags::OF_MAX as usize);
+/// `FLAG_SIZE(PF_MAX)` (`player.h:PF_SIZE`; `player.h:40-51`).
+pub const PF_SIZE: usize = flag_size(crate::list::player_flags::PF_MAX as usize);
+/// `FLAG_SIZE(TRF_MAX)` (`trap.h:TRF_SIZE`).
+pub const TRF_SIZE: usize = flag_size(crate::list::trap_flags::TRF_MAX as usize);
 
 /// The fixed `DUN` table's builder identities (`list-dun-profiles.h`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -33,10 +33,11 @@ domain_id!(PossItemId, usize, "struct poss_item *");
 domain_id!(FlavorId, u32, "struct flavor *");
 domain_id!(ObjPropertyId, usize, "struct obj_property *");
 
-/// `FLAG_SIZE(OF_MAX)` (`obj-properties.h:OF_SIZE:122`; `z-bitflag.h:44`).
-pub const OF_SIZE: usize = (crate::list::object_flags::OF_MAX as usize).div_ceil(8);
+/// `FLAG_SIZE(OF_MAX)` (`obj-properties.h:OF_SIZE:122`; `z-bitflag.h:44`), defined
+/// once in `types::misc` (T2.28).
+pub use crate::types::misc::OF_SIZE;
 /// `FLAG_SIZE(KF_MAX)` (`obj-properties.h:KF_SIZE:142`; `z-bitflag.h:44`).
-pub const KF_SIZE: usize = (crate::list::kind_flags::KF_MAX as usize).div_ceil(8);
+pub const KF_SIZE: usize = crate::types::misc::flag_size(crate::list::kind_flags::KF_MAX as usize);
 /// Array length form of the C enum sentinel (`obj-properties.h:OBJ_MOD_MAX:66-74`).
 pub const OBJ_MOD_MAX: usize = crate::list::object_modifiers::OBJ_MOD_MAX as usize;
 /// Array length form of the C enum sentinel (`object.h:ELEM_MAX:20-27`).

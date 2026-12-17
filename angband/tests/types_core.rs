@@ -151,3 +151,73 @@ fn every_xmacro_expands_with_every_original_argument_list() {
     angband::list_tvals_entries!(consume);
     angband::list_ui_entry_renderers_entries!(consume);
 }
+
+// the C expression is written out on purpose, as the oracle for `flag_size`
+#[allow(clippy::manual_div_ceil)]
+#[test]
+fn flag_size_is_the_c_formula_and_not_the_entry_count_formula() {
+    use angband::types::misc::flag_size;
+    // z-bitflag.h:44 FLAG_SIZE(n) = (n + FLAG_WIDTH - 1) / FLAG_WIDTH, FLAG_WIDTH 8
+    for n in 0..=300usize {
+        assert_eq!(flag_size(n), (n + 7) / 8, "n = {n}");
+    }
+    // A list with X_COUNT = 40 entries has X_MAX = 41 in the C enum when the
+    // sentinel follows them: sizing from the count gives 5 bytes where the C
+    // expression gives 6. This is the length at which the old per-module copies
+    // (`OF_COUNT.div_ceil(8)` against `OF_MAX.div_ceil(8)`) would have diverged.
+    assert_eq!(flag_size(40), 5);
+    assert_eq!(flag_size(41), 6);
+    for count in (8..=96usize).step_by(8) {
+        assert_ne!(flag_size(count), flag_size(count + 1), "count = {count}");
+    }
+}
+
+#[test]
+fn every_flag_set_size_is_derived_once_from_its_list_max() {
+    use angband::list::kind_flags::KF_MAX;
+    use angband::list::player_flags::PF_MAX;
+    use angband::list::trap_flags::TRF_MAX as LIST_TRF_MAX;
+    use angband::types::misc::flag_size;
+    // each module's constant is the one definition, not a second formula
+    assert_eq!(OF_SIZE, flag_size(OF_MAX as usize));
+    assert_eq!(angband::obj::types::OF_SIZE, OF_SIZE);
+    assert_eq!(angband::player::types::OF_SIZE, OF_SIZE);
+    assert_eq!(angband::mon::types::OF_SIZE, OF_SIZE);
+    assert_eq!(angband::types::misc::OF_SIZE, OF_SIZE);
+    assert_eq!(RSF_SIZE, flag_size(RSF_MAX as usize));
+    assert_eq!(angband::mon::types::RSF_SIZE, RSF_SIZE);
+    assert_eq!(RF_SIZE, flag_size(RF_MAX as usize));
+    assert_eq!(angband::mon::types::RF_SIZE, RF_SIZE);
+    assert_eq!(angband::player::types::PF_SIZE, flag_size(PF_MAX as usize));
+    assert_eq!(
+        angband::mon::types::PF_SIZE,
+        angband::player::types::PF_SIZE
+    );
+    assert_eq!(TRF_SIZE, flag_size(LIST_TRF_MAX as usize));
+    assert_eq!(angband::types::trap::TRF_MAX, LIST_TRF_MAX as usize);
+    assert_eq!(angband::obj::types::KF_SIZE, flag_size(KF_MAX as usize));
+    // the lists whose MAX and COUNT differ must be sized from MAX: RSF_COUNT is
+    // one more than RSF_MAX at the pin
+    assert_eq!(angband::list::mon_spells::RSF_COUNT, RSF_MAX as usize + 1);
+}
+
+#[test]
+fn a_source_refresh_that_moves_a_list_length_moves_the_sizes() {
+    // The sizes are functions of the list constants, so a refreshed pin changes
+    // them only through check-types.py's list comparison. This pins the values the
+    // C has at c14fa18b (z-bitflag.h sizes of the lists above), so that a refresh
+    // which changes one fails here and must be reviewed (SPEC §2: the pin moves
+    // only on an owner decision).
+    assert_eq!(
+        (
+            SQUARE_SIZE,
+            TF_SIZE,
+            TRF_SIZE,
+            OF_SIZE,
+            RF_SIZE,
+            RSF_SIZE,
+            ROOMF_SIZE
+        ),
+        (3, 4, 2, 5, 11, 12, 1)
+    );
+}
