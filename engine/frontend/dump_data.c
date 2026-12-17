@@ -38,6 +38,8 @@
 #include "ui-entry-combiner.h"
 #include "ui-entry-renderers.h"
 #include "ui-entry.h"
+#include "ui-event.h"
+#include "ui-keymap.h"
 #include "ui-knowledge.h"
 #include "ui-prefs.h"
 #include "z-dice.h"
@@ -3666,6 +3668,130 @@ static void dump_cave_profiles(struct data_dump *out)
 	}
 }
 
+/* The replay keymap (T2.15, M1 review finding F2).
+ *
+ * ui-input.c:inkey_ex applies keymap_find() to every key it returns, replayed
+ * keys included, so a recorded key means what the keymap table says: pref.prf
+ * maps "3" to ";3", and ";" is Walk. textui_init() loads that table (main.c runs
+ * it after init_angband()), so it is empty at the after-store-init boundary and
+ * complete at after-init. upstream keeps the list private and offers only
+ * keymap_find(), so the table is enumerated by asking it for every trigger in a
+ * stated domain. Entries are ordered by mode, code, mods, not by the C list,
+ * which keymap_add() keeps free of duplicate triggers: lookup is by exact
+ * (code, mods) and does not depend on list order. "user" is not observable. */
+#define KEYMAP_PROBE_CODES 0x10000 /* every ASCII, special key (0x80-0x9f) and ESCAPE (0xe000) code */
+#define KEYMAP_PROBE_MODS 0x20 /* every combination of the five KC_MOD_ bits */
+
+struct keymap_found {
+	int mode;
+	keycode_t code;
+	uint8_t mods;
+	const struct keypress *actions;
+};
+
+static void dump_keypress_text(struct data_dump *out, const struct keypress *keys,
+	bool expand_backslash)
+{
+	char text[1024];
+
+	keypress_to_text(text, sizeof(text), keys, expand_backslash);
+	json_string(out, text);
+}
+
+static void dump_keymaps(struct data_dump *out)
+{
+	struct keymap_found *found = NULL;
+	size_t count = 0;
+	size_t allocated = 0;
+	size_t per_mode[KEYMAP_MODE_MAX] = { 0 };
+	size_t i;
+	int mode;
+	struct fields state;
+
+	for (mode = 0; mode < KEYMAP_MODE_MAX; ++mode) {
+		keycode_t code;
+		for (code = 0; code < KEYMAP_PROBE_CODES; ++code) {
+			unsigned int mods;
+			for (mods = 0; mods < KEYMAP_PROBE_MODS; ++mods) {
+				struct keypress trigger = { EVT_KBRD, code, (uint8_t)mods };
+				const struct keypress *actions = keymap_find(mode, trigger);
+
+				if (!actions) continue;
+				if (count == allocated) {
+					size_t grown = allocated ? allocated * 2 : 512;
+					struct keymap_found *larger =
+						realloc(found, grown * sizeof(*found));
+					if (!larger) {
+						free(found);
+						out->ok = false;
+						return;
+					}
+					found = larger;
+					allocated = grown;
+				}
+				found[count].mode = mode;
+				found[count].code = code;
+				found[count].mods = (uint8_t)mods;
+				found[count].actions = actions;
+				++count;
+				++per_mode[mode];
+			}
+		}
+	}
+
+	table_summary(out, "keymap_state", 1);
+	entry_start(out, &state, "keymap_state", 0);
+	field_bool(&state, "initialized", count > 0);
+	field_int(&state, "modes", KEYMAP_MODE_MAX);
+	field_uint(&state, "n_orig", per_mode[KEYMAP_MODE_ORIG]);
+	field_uint(&state, "n_rogue", per_mode[KEYMAP_MODE_ROGUE]);
+	field_uint(&state, "probe_codes", KEYMAP_PROBE_CODES);
+	field_uint(&state, "probe_mods", KEYMAP_PROBE_MODS);
+	entry_end(out);
+	if (!count) { /* textui_init() has not run at the first boundary. */
+		free(found);
+		return;
+	}
+
+	table_summary(out, "keymaps", count);
+	for (i = 0; i < count; ++i) {
+		struct fields f;
+		struct keypress trigger[2] = {
+			{ EVT_KBRD, found[i].code, found[i].mods }, { EVT_NONE, 0, 0 }
+		};
+		size_t n = 0;
+		size_t j;
+
+		while (found[i].actions[n].type) ++n;
+		entry_start(out, &f, "keymaps", (intmax_t)i);
+		field_int(&f, "mode", found[i].mode);
+		field_string(&f, "mode_name",
+			found[i].mode == KEYMAP_MODE_ORIG ? "original" : "roguelike");
+		field_uint(&f, "trigger_code", found[i].code);
+		field_uint(&f, "trigger_mods", found[i].mods);
+		field_start(&f, "trigger_text");
+		dump_keypress_text(out, trigger, true);
+		field_uint(&f, "n_actions", n);
+		field_start(&f, "actions");
+		dump_printf(out, "[");
+		for (j = 0; j < n; ++j) {
+			if (j) dump_printf(out, ",");
+			dump_printf(out, "{\"type\":");
+			json_uint(out, found[i].actions[j].type);
+			dump_printf(out, ",\"code\":");
+			json_uint(out, found[i].actions[j].code);
+			dump_printf(out, ",\"mods\":");
+			json_uint(out, found[i].actions[j].mods);
+			dump_printf(out, "}");
+		}
+		dump_printf(out, "]");
+		field_start(&f, "action_text");
+		dump_keypress_text(out, found[i].actions, false);
+		entry_end(out);
+	}
+	free(found);
+}
+
 static void dump_all_tables(struct data_dump *out)
 {
 	dump_z_info(out);
@@ -3715,6 +3841,7 @@ static void dump_all_tables(struct data_dump *out)
 	dump_visual_maps(out);
 	dump_visual_cycles(out);
 	dump_ui_knowledge(out);
+	dump_keymaps(out);
 	dump_derived_allocations(out);
 	dump_ignore_data(out);
 }

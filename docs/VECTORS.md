@@ -148,6 +148,21 @@ status marker instead of an unsafe dereference; no live field is omitted as
 merely private. The oracle's read-only accessors for private tables are guarded
 by `USE_ORACLE` and do not alter game behavior.
 
+**The replay keymap** (T2.15, the M1 review's F2). The keymap is not game data: `textui_init()`
+loads it from `pref.prf` after `init_angband()`, and `inkey_ex` applies it to every
+key, replayed ones included (SPEC.md §2). Two tables carry it. `keymap_state` has one
+entry: `initialized`, `modes` (2), `n_orig`, `n_rogue`, and the probe domain
+(`probe_codes` 65536, `probe_mods` 32). It is `initialized: false` at
+`after-store-init`, where no `keymaps` table follows, and true at `after-init`.
+`keymaps` has one entry per trigger and mode, ordered by mode (`original` 0,
+`roguelike` 1), `trigger_code`, `trigger_mods`: `trigger_text`, `n_actions`,
+`actions` (each `{type, code, mods}`, in order) and `action_text`. Upstream keeps the
+list private and offers only `keymap_find`, so the oracle asks it for every
+(code 0 to 0xffff, mods 0 to 0x1f) in both modes, which covers every ASCII code,
+the special keys and `ESCAPE`; the list order and the `user` flag are not
+observable and are not recorded. Completeness is checked outside the C: at the pin
+`pref.prf` has 259 `keymap-input` lines, and the dump has 259 entries (118 and 141).
+
 The dump includes `z_info` itself, all 39 parser-read data domains, their nested
 records and later derived tables. Table counts agree with the corresponding
 `z_info` maxima and the actual entry sequence. There is no partial-table-access
