@@ -246,6 +246,70 @@ class ConstDepthTest(unittest.TestCase):
         self.assertIn("str: Option<&mut Option<&std::ffi::CStr>>", core)
 
 
+PORTED_LOC = """/// Port of `src/z-type.c:loc:23-28`.
+pub fn loc(x: i32, y: i32) -> crate::types::misc::Loc {
+    crate::types::misc::Loc { x, y }
+}
+
+"""
+TYPES = "angband/src/base/types.rs"
+
+
+class PortedFunctionTest(unittest.TestCase):
+    """T2.38: a ported function lives above the generated block and is left alone."""
+
+    def test_the_definitions_outside_the_block_are_the_ported_names(self):
+        text = (
+            "pub fn first(x: i32) {}\n"
+            "pub fn r#type<'a>(x: &'a i32) {}\n"
+            "fn private() {}\n"
+            "    pub fn indented() {}\n"
+            f"{GEN.MARK_BEGIN}\n\npub fn stub() {{\n    todo!()\n}}\n{GEN.MARK_END}\n"
+            "pub fn last() {}\n"
+        )
+        self.assertEqual(GEN.ported_names(text), {"first", "type", "last"})
+        self.assertEqual(GEN.ported_names(""), set())
+
+    def test_a_ported_name_gets_no_stub_but_stays_reserved(self):
+        function = GEN.parse_functions("src/z-type.c", "int loc(int x, int y) { return x; }")[0]
+        resolver = GEN.TypeResolver()
+        used = set()
+        self.assertIsNone(GEN.render_function(function, None, resolver, {}, {}, used, {"loc"}))
+        self.assertEqual(used, {"loc"})  # a later function of the same name is suffixed as before
+        text = GEN.render_function(function, None, resolver, {}, {}, set(), set())
+        self.assertIn("pub fn loc(", text)
+
+    def test_moving_a_stub_above_the_block_leaves_the_rest_current(self):
+        real = ROOT / TYPES
+        original = real.read_text()
+        self.assertEqual(original.count("pub fn loc("), 1)
+        stub_start = original.index("/// Port of `src/z-type.c:loc:23-28`.")
+        stub_end = original.index("}\n", stub_start) + 2
+        edited = original[:stub_start] + original[stub_end:]
+        edited = edited.replace(GEN.MARK_BEGIN, PORTED_LOC + GEN.MARK_BEGIN, 1)
+        self.assertEqual(edited.count("pub fn loc("), 1)
+        read = Path.read_text
+
+        def patched(path, *args, **kwargs):
+            return edited if Path(path) == real else read(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", patched):
+            inventory = GEN.build_inventory()
+        output = GEN.format_outputs({TYPES: inventory.outputs[TYPES]})[TYPES]
+        # the port is untouched, the block is regenerated without it, nothing else moved
+        self.assertIn(PORTED_LOC, output)
+        head, block = output.split(GEN.MARK_BEGIN)
+        self.assertIn("pub fn loc(", head)
+        self.assertNotIn("pub fn loc(", block)
+        self.assertIn("pub fn loc_eq(", block)
+        self.assertEqual(inventory.ported, {TYPES: {"loc"}})
+        # a generated module reads back as the same set of ported names
+        self.assertEqual(GEN.ported_names(output), {"loc"})
+
+    def test_a_stub_left_next_to_its_port_is_dropped_by_regeneration(self):
+        base = PORTED_LOC + GEN.MARK_BEGIN + "\n\n/// Port of `src/z-type.c:loc:23-28`.\npub fn loc() {\n    todo!()\n}\n" + GEN.MARK_END + "\n"
+        self.assertEqual(GEN.ported_names(base), {"loc"})
+
 
 class StateHomeTest(unittest.TestCase):
     """T2.37 (#248): a state part is defined by its owning module and re-exported."""

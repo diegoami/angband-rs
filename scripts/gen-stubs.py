@@ -456,6 +456,7 @@ class Inventory:
     declarations_seen: int
     header_declarations: dict
     arrays: dict = dataclasses.field(default_factory=dict)
+    ported: dict = dataclasses.field(default_factory=dict)  # module -> names ported by hand
 
 
 def snake(name):
@@ -1519,12 +1520,28 @@ def rust_identifier(name):
     return f"r#{name}" if name in RUST_KEYWORDS else name
 
 
-def render_function(function, declaration, resolver, requirements, direct, used_names):
+def ported_names(base):
+    """The public functions a module defines outside its generated block (T2.38).
+
+    A port moves a function above ``// BEGIN GENERATED SIGNATURE STUBS`` and gives
+    it a body; from then on the generator leaves its name alone. The block is cut
+    out first, so a stub the block still holds does not count as a definition."""
+    if MARK_BEGIN in base and MARK_END in base:
+        head, rest = base.split(MARK_BEGIN, 1)
+        base = head + rest.split(MARK_END, 1)[1]
+    return {name for name in re.findall(r"(?m)^pub fn (?:r#)?(\w+)\s*[<(]", base)}
+
+
+def render_function(function, declaration, resolver, requirements, direct, used_names,
+                    ported=frozenset()):
+    """The stub of a C function, or None when the module already ports it."""
     rust_name = rust_identifier(function.name)
     if rust_name in used_names:
         suffix = pascal(function.path.replace("src/", "").replace(".c", "").replace(".h", ""))
         rust_name += "__" + snake(suffix)
-    used_names.add(rust_name)
+    used_names.add(rust_name)  # a ported name stays reserved: collision suffixes do not move
+    if rust_name.removeprefix("r#") in ported:
+        return None
     c_parameters = resolver.parameters(function.parameters, function=function.name, body=function.body)
     injected = state_injections(function, c_parameters, requirements, direct)
     for parameter in injected:
@@ -1907,6 +1924,7 @@ def build_inventory(task=None):
             + ", ".join(f"{function}({parameter})" for function, parameter in unreviewed)
         )
     outputs = {}
+    ported_by_module = {}
     for module in sorted(set(by_module) | target_modules):
         if not is_owned(module, selected_paths):
             continue
@@ -1920,11 +1938,19 @@ def build_inventory(task=None):
         resolver = resolvers[module.startswith("frontends/")]
         used_names = set()
         rendered = []
+        ported = ported_names(base)
+        left_alone = set()
         for function in by_module.get(module, []):
             declaration = declaration_for_key.get(function.key)
-            rendered.append(render_function(
-                function, declaration, resolver, requirements, direct, used_names,
-            ))
+            text = render_function(
+                function, declaration, resolver, requirements, direct, used_names, ported,
+            )
+            if text is None:
+                left_alone.add(rust_identifier(function.name).removeprefix("r#"))
+                continue
+            rendered.append(text)
+        if left_alone:
+            ported_by_module[module] = left_alone
         outputs[module] = replace_generated(with_generated_allows(base, rendered), rendered)
     # Usually this is already identical. A review that corrects a type mapping
     # must regenerate the shared markers and own that deliberate correction.
@@ -1966,6 +1992,7 @@ def build_inventory(task=None):
         declarations_seen=sum(len(value) for value in header_declarations.values()),
         header_declarations=header_declarations,
         arrays=resolvers[False].arrays,
+        ported=ported_by_module,
     )
 
 
@@ -2147,6 +2174,7 @@ def main():
         f"stubs: {len(inventory.functions)} unique functions; "
         f"{inventory.declarations_seen} declarations; {len(inventory.internal_keys)} internal candidates; "
         f"{len(inventory.outputs)} selected files; "
+        f"{sum(len(names) for names in inventory.ported.values())} ported functions left alone; "
         f"{'check clean' if args.check else f'{len(changed)} files changed'}"
     )
     return 0

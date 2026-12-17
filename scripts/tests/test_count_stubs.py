@@ -54,6 +54,61 @@ class ParsingTest(unittest.TestCase):
         self.assertEqual(COUNT.declarator_name("unsigned int count"), "count")
 
 
+STUB_TEXT = "/// Port of `src/z-type.c:loc_eq:33-36`.\npub fn loc_eq(a: i32, b: i32) -> bool {\n    todo!()\n}\n"
+PORT_TEXT = "/// Port of `src/z-type.c:loc:23-28`.\npub fn loc(x: i32, y: i32) -> i32 {\n    x + y\n}\n"
+
+
+def module(*parts, block=""):
+    body = "".join(parts)
+    if block:
+        body += "\n" + COUNT.MARK_BEGIN + "\n\n" + block + COUNT.MARK_END + "\n"
+    return body
+
+
+class AuditTest(unittest.TestCase):
+    """T2.38: stubs inside the generated block, ports above it."""
+
+    def test_a_module_of_stubs_is_clean_as_before(self):
+        citations, problems = COUNT.audit_module(module(block=STUB_TEXT))
+        self.assertEqual((citations, problems), (["src/z-type.c:loc_eq:33-36"], []))
+
+    def test_a_port_above_the_block_counts_by_its_citation(self):
+        citations, problems = COUNT.audit_module(module(PORT_TEXT, block=STUB_TEXT))
+        self.assertEqual(sorted(citations), ["src/z-type.c:loc:23-28", "src/z-type.c:loc_eq:33-36"])
+        self.assertEqual(problems, [])
+        # a module that ported everything has no block at all
+        self.assertEqual(COUNT.audit_module(PORT_TEXT), (["src/z-type.c:loc:23-28"], []))
+
+    def test_a_port_with_a_todo_body_is_reported_by_name(self):
+        moved = PORT_TEXT.replace("    x + y\n", "    todo!()\n")
+        _, problems = COUNT.audit_module(module(moved, block=STUB_TEXT))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("loc (src/z-type.c:loc:23-28)", problems[0])
+        self.assertIn("still todo!()", problems[0])
+
+    def test_a_citation_that_is_not_above_a_function_is_reported(self):
+        stray = "/// Port of `src/z-type.c:loc:23-28`.\nconst X: i32 = 1;\n"
+        _, problems = COUNT.audit_module(module(stray, block=STUB_TEXT))
+        self.assertTrue(any("not directly above a pub fn" in problem for problem in problems), problems)
+
+    def test_a_stub_next_to_its_port_is_reported(self):
+        both = PORT_TEXT + "\n"
+        block = "/// Port of `src/z-type.c:loc:23-28`.\npub fn loc(x: i32, y: i32) -> i32 {\n    todo!()\n}\n"
+        _, problems = COUNT.audit_module(module(both, block=block))
+        self.assertTrue(any("defined above the generated block and again inside it" in p for p in problems), problems)
+
+    def test_a_helper_is_allowed_above_the_block_and_invented_inside_it(self):
+        helper = "pub fn helper() {}\n"
+        self.assertEqual(COUNT.audit_module(module(helper, block=STUB_TEXT))[1], [])
+        _, problems = COUNT.audit_module(module(block=STUB_TEXT + helper))
+        self.assertTrue(any("not a stub with a citation" in problem for problem in problems), problems)
+
+    def test_a_port_is_read_with_its_parameters_for_the_compiler_check(self):
+        [(citation, function, parameters)] = COUNT.rust_stubs(PORT_TEXT)
+        self.assertEqual((citation, function), ("src/z-type.c:loc:23-28", "loc"))
+        self.assertEqual([name for name, _ in parameters], ["x", "y"])
+
+
 class CrossCheckTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

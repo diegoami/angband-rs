@@ -15,7 +15,12 @@ There are two kinds of evidence here and they must not be confused (T2.25):
   injects; and every non-static function a stubbed ``.c`` file defines must have
   a stub or be named in ``backlog/not-ported.txt``. What it does not check: the
   parameter *types* (the generator's mapping is the audited part), the static
-  helpers the generator does not select, and the bodies (all ``todo!()``).
+  helpers the generator does not select, and the bodies (``todo!()`` inside the
+  generated block; a ported function, above it, has its own).
+
+A function the port task has moved above the generated block and given a body is
+counted by its citation like a stub, must be well formed and not ``todo!()``, and
+is cross-checked against the compiler like a stub (docs/STUBS.md, T2.38).
 
 ``--task`` restricts both the expected and actual sets to the modules that review
 owns; without it, check M1's complete generated frame.
@@ -106,6 +111,55 @@ def rust_stubs(text):
             parameters.append((name.strip().removeprefix("r#").removesuffix("_arg"), kind.strip()))
         result.append((match.group(1), match.group(2), parameters))
     return result
+
+
+MARK_BEGIN = "// BEGIN GENERATED SIGNATURE STUBS"
+MARK_END = "// END GENERATED SIGNATURE STUBS"
+CITATION = re.compile(r"^/// Port of `([^`]+)`\.$", re.M)
+TODO_BODY = re.compile(
+    r"^/// Port of `([^`]+)`\.\n(?:#\[[^\n]*\n)*pub fn (\w+)[^;]*?\{\n    todo!\(\)\n\}$",
+    re.M | re.S,
+)
+
+
+def split_module(text):
+    """(hand-written text, generated block) of a module. The block is the part the
+    generator rewrites; a ported function lives outside it (docs/STUBS.md)."""
+    begin, end = text.find(MARK_BEGIN), text.find(MARK_END)
+    if begin < 0 or end < begin:
+        return text, ""
+    return text[:begin] + text[end + len(MARK_END):], text[begin:end + len(MARK_END)]
+
+
+def audit_module(text):
+    """([citations of the module], [problems]) for one generated module (T2.38).
+
+    Inside the generated block every public function is a stub: one citation, a
+    ``todo!()`` body. Outside it a function that cites the C is a port: its
+    citation sits directly above a ``pub fn`` whose body is not ``todo!()``.
+    Helpers that cite nothing are allowed outside the block, never inside it."""
+    rest, block = split_module(text)
+    problems = []
+    block_citations = CITATION.findall(block)
+    well_formed = re.findall(
+        r"^/// Port of `([^`]+)`\.\n(?:#\[[^\n]*\n)*pub fn [^;]*?\{\n    todo!\(\)\n\}$",
+        block, re.M | re.S,
+    )
+    if len(well_formed) != len(block_citations):
+        problems.append("a stub in the generated block lacks its citation or its todo!() body")
+    if len(re.findall(r"^pub fn ", block, re.M)) != len(block_citations):
+        problems.append("a public function in the generated block is not a stub with a citation")
+    ported_citations = CITATION.findall(rest)
+    ported = STUB.findall(rest)
+    if len(ported) != len(ported_citations):
+        problems.append("a citation outside the generated block is not directly above a pub fn")
+    for citation, name in TODO_BODY.findall(rest):
+        problems.append(f"{name} ({citation}) is outside the generated block but its body is still todo!()")
+    names = re.findall(r"^pub fn (?:r#)?(\w+)", block, re.M)
+    for _, name in ported:
+        if name in names:
+            problems.append(f"{name} is defined above the generated block and again inside it")
+    return block_citations + ported_citations, problems
 
 
 AUX = re.compile(r"^/\* (\S+):(\d+):(\w+) \*/ (.*)$")
@@ -307,6 +361,7 @@ def main():
     expected = Counter(function.citation for function in expected_functions)
     actual = Counter()
     malformed = []
+    reasons = []
     for relative in sorted(inventory.outputs):
         if not relative.endswith(".rs"):
             continue
@@ -314,22 +369,11 @@ def main():
         if not path.exists():
             continue
         text = path.read_text()
-        citations = re.findall(r"^/// Port of `([^`]+)`\.$", text, re.M)
+        citations, problems = audit_module(text)
         actual.update((relative, citation) for citation in citations)
-        well_formed = re.findall(
-            r"^/// Port of `([^`]+)`\.\n"
-            r"pub fn [^;]*?\{\n    todo!\(\)\n\}$",
-            text, re.M | re.S,
-        )
-        if len(well_formed) != len(citations):
+        if problems:
             malformed.append(relative)
-        # In M1 these leaf/module files contain no handwritten public functions.
-        # A citation-less public function is therefore an invented stub even if
-        # the expected citation counts happen to agree.
-        public_functions = len(re.findall(r"^pub fn ", text, re.M))
-        if public_functions != len(citations):
-            if relative not in malformed:
-                malformed.append(relative)
+            reasons.extend(f"{relative}: {problem}" for problem in problems)
 
     unlinked = []
     linked_modules = set(inventory.outputs)
@@ -367,8 +411,8 @@ def main():
         print(f"invented {module}: {citation} ({count})")
     for module, citation, count in duplicates:
         print(f"duplicate {module}: {citation} ({count})")
-    for module in malformed:
-        print(f"malformed {module}: every public stub needs one citation and a todo!() body")
+    for reason in reasons:
+        print(f"malformed {reason}")
     for module, parent in unlinked:
         print(f"unlinked {module}: {parent} does not declare it")
 
