@@ -45,3 +45,14 @@ fn fixed_c_capacities_and_region_order_are_explicit() {
     assert_eq!(GameModeType::GAME_NEW as i32, 1);
     assert_eq!(GameModeType::GAME_SELECT as i32, 2);
 }
+
+#[test]
+fn enums_with_no_zero_enumerator_default_to_their_first() {
+    use angband::ui::types::{MenuIterId, SkinId};
+    // ui-menu.h:80-92 and 148-153 start at 1, so the C has no zero value to match;
+    // scripts/check-types.py names these two as its DEFAULT_EXCEPTIONS.
+    assert_eq!(MenuIterId::default() as i32, 1);
+    assert_eq!(SkinId::default() as i32, 1);
+    assert_eq!(GameModeType::default() as i32, 0);
+    assert_eq!(ANGBAND_TERM_MAX, 8);
+}
