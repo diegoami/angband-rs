@@ -21,6 +21,13 @@ the RNG patch writes `rng.log`. No output path is implicit in the repository or
 user's home directory. Failure to open/write a trace stream is a harness failure,
 not a reason to drop an observation.
 
+Replayed keys reach the command boundary through the keymap. `ui-input.c:inkey_ex`
+applies `keymap_find(mode, key)` to the key it returns (`ui-input.c:1952-1954`),
+so the observation after a recorded key is the one after the command the keymap
+maps it to: `pref.prf` maps `3` to `;3`, and `;` is Walk. `keys.log` holds the
+keys before the keymap; the table is `keymaps` of `data-after-init.jsonl`
+(docs/VECTORS.md) and is part of what a replay needs (docs/SPEC.md §2).
+
 Each trace line is ASCII/UTF-8, one line per observation:
 
 ```text

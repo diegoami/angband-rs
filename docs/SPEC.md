@@ -49,6 +49,20 @@ stop rules (a turn cap, death, a level reached, quit) and the outputs of the
 run contract (`keys.log`, `messages.log`, `trace.log`, `state.log`,
 `summary.json`). The C Borg is not built into the oracle.
 
+**A replay applies the keymap.** A key in a key stream is not yet a command.
+`ui-input.c:inkey_ex` runs `keymap_find(mode, key)` over every key it returns,
+replayed keys included, and `textui_init()` fills the table from
+`lib/customize/pref.prf` after `init_angband()` (`main.c:566-568`). The first key
+of `smoke-warrior-1` is `3`; the keymap turns it into `;3`, `;` is Walk
+(`ui-game.c:216`, `CMD_WALK`), and the next key arrives ten game turns later, one step to the
+south-east. A driver that replays "key for key" without the table diverges at the
+first key and the difference looks like an engine bug. So the effective keymap
+(both modes, `original` and `roguelike`) is a **replay input** of the same rank as
+the option set: it is captured in the `after-init` data dump as the tables
+`keymap_state` and `keymaps` (§3, VECTORS.md), it is empty at `after-store-init`
+because `textui_init()` has not run, and a Rust driver reproduces it from
+`pref.prf` and is checked against that capture.
+
 **The option set is an input.** A recorded game was played with options that
 the Borg and the frontend set through `option_set` (at least eleven for
 borg-core; three around the synthetic start for the frontend), and no key
@@ -109,6 +123,10 @@ implements bit for bit. In summary:
   command queue and its repeat count, the character's target. A difference in
   any of these would otherwise pass every observation line and surface turns
   later, in a module that did not cause it.
+- **A key is read through the keymap.** The transcript's keys are the keys
+  `inkey_ex` returned, before `keymap_find` expands them (§2): the observation
+  after the first key of a game is the one after the *mapped* command. The
+  captured keymap is what turns the one into the other.
 - **The RNG draw log** (debug builds) lists every draw's bound and result in
   order. `harness/diff` and `parity check` report the first divergent
   observation, which digests differ, and with the draw logs, the first
