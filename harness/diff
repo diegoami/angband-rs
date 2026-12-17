@@ -260,6 +260,12 @@ def compare_provenance(case, relative, a, b):
         print(f"{case}: invalid {relative}: {error}")
         return False
     okay = True
+    if relative == "BUILD_ID":
+        # BUILD_ID has carried c_flags since T2.33. A BUILD_ID without it was
+        # recorded when the field was not written, by builds with no extra C
+        # flags, so its absence means empty; every other absence stays a difference.
+        left.setdefault("c_flags", "")
+        right.setdefault("c_flags", "")
     for key in sorted(set(left) | set(right)):
         av, bv = left.get(key, "<absent>"), right.get(key, "<absent>")
         if av == bv:
