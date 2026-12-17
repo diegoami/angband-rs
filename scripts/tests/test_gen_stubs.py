@@ -232,9 +232,10 @@ class ConstDepthTest(unittest.TestCase):
     def test_a_typedef_without_a_frame_type_stays_an_opaque_marker(self):
         resolver = GEN.TypeResolver()
         self.assertEqual(
-            resolver.resolve("dice_t *"), "Option<&mut crate::types::state::OpaqueDiceT>"
+            resolver.resolve("not_in_the_frame_t *"),
+            "Option<&mut crate::types::state::OpaqueNotInTheFrameT>",
         )
-        self.assertIn("DiceT", resolver.opaque)
+        self.assertIn("NotInTheFrameT", resolver.opaque)
 
     def test_no_generated_signature_uses_the_markers_for_frame_types(self):
         state = (ROOT / "angband/src/types/state.rs").read_text()

@@ -12,7 +12,6 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/base/bitflag.rs` | `src/z-bitflag.c` (T2.5); `src/z-bitflag.h` (T2.5) |
 | `angband/src/base/color.rs` | `src/z-color.c` (T2.6); `src/z-color.h` (T2.6) |
 | `angband/src/base/debug.rs` | `src/debug.c` (T2.2); `src/debug.h` (T2.2) |
-| `angband/src/base/dice.rs` | `src/z-dice.c` (T2.4); `src/z-dice.h` (T2.4) |
 | `angband/src/base/expression.rs` | `src/z-expression.c` (T2.3); `src/z-expression.h` (T2.3) |
 | `angband/src/base/file.rs` | `src/z-file.c` (T2.10); `src/z-file.h` (T2.10) |
 | `angband/src/base/form.rs` | `src/z-form.c` (T2.7); `src/z-form.h` (T2.7) |
@@ -143,6 +142,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 
 Items with several modules and several C files but no `modules:` pairs (add them):
 
+- T2.4: `src/z-dice.c`, `src/z-dice.h`
 - P5.10: `src/obj-ignore.c`, `src/obj-ignore.h`, `src/obj-list.c`, `src/obj-list.h`
 - P5.2: `src/obj-pile.c`, `src/obj-pile.h`, `src/obj-util.c`, `src/obj-util.h`, `src/source.c`, `src/source.h`, `src/tests/object/pile.c`, `src/tests/object/util.c`
 - P5.5: `src/obj-knowledge.c`, `src/obj-knowledge.h`, `src/obj-properties.c`, `src/obj-properties.h`, `src/obj-slays.c`, `src/obj-slays.h`, `src/obj-tval.c`, `src/obj-tval.h`, `src/tests/object/slays.c`
