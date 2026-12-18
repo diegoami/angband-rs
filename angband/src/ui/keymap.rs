@@ -46,7 +46,7 @@ pub fn keymap_free(game_state: &crate::types::state::GameState) {
 pub fn keymap_dump(
     player: &crate::player::types::Player,
     game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }

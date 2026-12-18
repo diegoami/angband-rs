@@ -598,7 +598,7 @@ pub fn dump_level_simple(
 /// Port of `src/gen-util.c:dump_level:987-992`.
 pub fn dump_level(
     game_data: &mut crate::types::state::GameData,
-    fo: Option<&mut crate::types::state::OpaqueAngFile>,
+    fo: Option<&mut crate::base::file::AngFile>,
     title: Option<&std::ffi::CStr>,
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
@@ -616,7 +616,7 @@ pub fn dump_level(
 /// take other measures to overwrite a previous call).
 /// Port of `src/gen-util.c:dump_level_header:1038-1048`.
 pub fn dump_level_header(
-    fo: Option<&mut crate::types::state::OpaqueAngFile>,
+    fo: Option<&mut crate::base::file::AngFile>,
     title: Option<&std::ffi::CStr>,
 ) {
     todo!()
@@ -640,7 +640,7 @@ pub fn dump_level_header(
 /// Port of `src/gen-util.c:dump_level_body:1069-1130`.
 pub fn dump_level_body(
     game_data: &mut crate::types::state::GameData,
-    fo: Option<&mut crate::types::state::OpaqueAngFile>,
+    fo: Option<&mut crate::base::file::AngFile>,
     title: Option<&std::ffi::CStr>,
     c: Option<
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
@@ -653,7 +653,7 @@ pub fn dump_level_body(
 /// \param fo Is the file handle to use.  Must be capable of sequential writes
 /// in text format.  Writes start at the current offset in the file.
 /// Port of `src/gen-util.c:dump_level_footer:1138-1141`.
-pub fn dump_level_footer(fo: Option<&mut crate::types::state::OpaqueAngFile>) {
+pub fn dump_level_footer(fo: Option<&mut crate::base::file::AngFile>) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

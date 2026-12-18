@@ -93,7 +93,7 @@ pub fn textblock_calculate_lines(
 pub fn textblock_to_file(
     game_state: &crate::types::state::GameState,
     tb: Option<&mut crate::types::state::OpaqueTextblock>,
-    f: Option<&mut crate::types::state::OpaqueAngFile>,
+    f: Option<&mut crate::base::file::AngFile>,
     indent: i32,
     wrap_at: i32,
 ) {
@@ -153,7 +153,7 @@ pub fn text_out_e(
 pub fn text_lines_to_file(
     game_state: &mut crate::types::state::GameState,
     path: Option<&std::ffi::CStr>,
-    writer: Option<&dyn Fn(Option<&mut crate::types::state::OpaqueAngFile>)>,
+    writer: Option<&dyn Fn(Option<&mut crate::base::file::AngFile>)>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
