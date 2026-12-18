@@ -1,8 +1,9 @@
 """Integration tests for the -moracle headless driver (T1.3).
 
-Requires a built binary and the pinned borg-reborn-rs references:
+Requires a built binary. The eight smoke games it replays are this repository's
+own committed corpus (harness/suites/smoke, harness/reference/smoke/); nothing
+outside the repository is read, and no environment variable selects a source:
   ORACLE_BIN=build/oracle/game/angband \
-  BORGB_REBORN_ROOT=/path/to/Parametrized-Borg \
   python3 -m unittest discover -s engine/tests -p 'test_frontend.py'
 
 No case is skipped. Every timeout, nonzero run, malformed output or missing file
@@ -25,17 +26,28 @@ ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / "engine"
 
 
-def reference_root():
-    value = os.environ.get("BORGB_REBORN_ROOT")
-    if value:
-        return Path(value)
-    return ROOT / "vendor/Parametrized-Borg"
+SMOKE_SUITE = ROOT / "harness/suites/smoke"
+SMOKE_REFERENCE = ROOT / "harness/reference/smoke"
 
 
-def read_reference(suite, case, name):
-    path = reference_root() / "harness/reference" / suite / case / name
+def smoke_cases():
+    """The smoke suite's case names, in the committed suite file's order.
+
+    Eight games: four recorded with the borg-rs option set and the same four
+    with upstream's defaults (their names start with ``defaults-``).
+    """
+    return [
+        fields[0]
+        for line in SMOKE_SUITE.read_text().splitlines()
+        if (fields := line.split("#", 1)[0].split())
+    ]
+
+
+def read_reference(case, name):
+    """One file of a smoke case's committed reference (harness/reference/smoke)."""
+    path = SMOKE_REFERENCE / case / name
     if not path.exists():
-        raise AssertionError(f"missing pinned reference {path}; run scripts/setup.sh")
+        raise AssertionError(f"missing committed reference {path}")
     if name.endswith(".xz"):
         with lzma.open(path, "rb") as stream:
             return stream.read()
@@ -96,10 +108,10 @@ class Driver:
         path.write_text(text, encoding="utf-8", newline="\n")
         return path
 
-    def replay_case(self, suite, case, extra="", turns=None, exact=False):
-        summary = json.loads(read_reference(suite, case, "summary.json"))
-        keys = self.root / f"{suite}-{case}-keys.log"
-        keys.write_bytes(read_reference(suite, case, "keys.log.xz"))
+    def replay_case(self, case, extra="", turns=None, exact=False):
+        summary = json.loads(read_reference(case, "summary.json"))
+        keys = self.root / f"{case}-keys.log"
+        keys.write_bytes(read_reference(case, "keys.log.xz"))
         lines = [
             f"seed {summary['seed']}",
             f"race {summary['race']}",
@@ -216,6 +228,37 @@ class FrontendTest(unittest.TestCase):
                 self.assertEqual(summary(output)["stop_reason"], "error")
                 self.assertIn(expected, (result.stderr.decode(errors="replace") + summary(output).get("error", "")).lower())
 
+    def test_world_has_no_default_root_relative_to_the_working_directory(self):
+        # F23: the root used to default to "harness/worlds" relative to the process's
+        # working directory, so a case worked or failed with where the driver ran.
+        # A world file under that name in the working directory must not be found.
+        stray = self.driver.binary.parent / "harness" / "worlds"
+        stray.mkdir(parents=True, exist_ok=True)
+        try:
+            (stray / "tiny").write_text(
+                "world 1\nlegend # PERM\nlegend . FLOOR\nlegend @ FLOOR player\n"
+                "map\n#####\n#...#\n#.@.#\n#...#\n#####\nend\n"
+            )
+            case = self.driver.case(
+                "seed 4242\n--\nkey space\nkey a\nkey a\nkey a\n"
+                "key enter\nkey enter\nkey enter\nkey enter\n"
+                "world tiny\nquit\n"
+            )
+            result, output = self.driver.run(case=case)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(summary(output)["stop_reason"], "error")
+            self.assertIn(
+                "no world-root",
+                result.stderr.decode(errors="replace") + summary(output).get("error", ""),
+            )
+        finally:
+            (stray / "tiny").unlink(missing_ok=True)
+            for directory in (stray, stray.parent):
+                try:
+                    directory.rmdir()
+                except OSError:
+                    pass
+
     def test_malformed_replay_and_unknown_key_fail_loudly(self):
         bad_keys = self.driver.root / "bad.keys"
         bad_keys.write_text("not a key record\n")
@@ -230,41 +273,43 @@ class FrontendTest(unittest.TestCase):
                 self.assertEqual(summary(output)["stop_reason"], "error")
 
     def test_all_eight_smoke_cases_match_full_keys_state_and_final_rng(self):
-        for suite in ("smoke-borg-rs", "smoke-borg-rs-defaults"):
-            suite_root = reference_root() / "harness/reference" / suite
-            cases = sorted(path.name for path in suite_root.iterdir() if path.is_dir())
-            self.assertEqual(len(cases), 4)
-            for name in cases:
-                with self.subTest(suite=suite, case=name):
-                    reference = json.loads(read_reference(suite, name, "summary.json"))
-                    case, _ = self.driver.replay_case(
-                        suite, name, turns=reference["game_turns"], exact=False
-                    )
-                    result, output = self.driver.run(case=case, timeout=120)
-                    value = self.assert_success(result, output, reference["stop_reason"])
-                    self.assertEqual(value["game_turns"], reference["game_turns"])
-                    self.assertEqual(value["keys"], reference["keys"])
-                    self.assertEqual(value["game_rng"], reference["game_rng"])
-                    self.assertEqual(value["game_options"], reference["game_options"])
-                    self.assertEqual(
-                        (output / "keys.log").read_bytes(),
-                        read_reference(suite, name, "keys.log.xz"),
-                    )
-                    self.assertEqual(
-                        (output / "state.log").read_bytes(),
-                        read_reference(suite, name, "state.log.xz"),
-                    )
+        cases = smoke_cases()
+        self.assertEqual(len(cases), 8)
+        self.assertEqual(
+            sorted(path.name for path in SMOKE_REFERENCE.iterdir() if path.is_dir()),
+            sorted(cases),
+        )
+        for name in cases:
+            with self.subTest(case=name):
+                reference = json.loads(read_reference(name, "summary.json"))
+                case, _ = self.driver.replay_case(
+                    name, turns=reference["game_turns"], exact=False
+                )
+                result, output = self.driver.run(case=case, timeout=120)
+                value = self.assert_success(result, output, reference["stop_reason"])
+                self.assertEqual(value["game_turns"], reference["game_turns"])
+                self.assertEqual(value["keys"], reference["keys"])
+                self.assertEqual(value["game_rng"], reference["game_rng"])
+                self.assertEqual(value["game_options"], reference["game_options"])
+                self.assertEqual(
+                    (output / "keys.log").read_bytes(),
+                    read_reference(name, "keys.log.xz"),
+                )
+                self.assertEqual(
+                    (output / "state.log").read_bytes(),
+                    read_reference(name, "state.log.xz"),
+                )
 
     def test_exact_1000_turn_walk_matches_reference(self):
         case, _ = self.driver.replay_case(
-            "smoke-borg-rs", "smoke-warrior-1", turns=1000, exact=True
+            "smoke-warrior-1", turns=1000, exact=True
         )
         result, output = self.driver.run(case=case, timeout=120)
         value = self.assert_success(result, output, "turns")
         self.assertEqual(value["game_turns"], 1000)
         self.assertEqual(value["keys"], 408)
-        expected_keys = read_reference("smoke-borg-rs", "smoke-warrior-1", "keys.log.xz").splitlines(keepends=True)
-        expected_state = read_reference("smoke-borg-rs", "smoke-warrior-1", "state.log.xz").splitlines(keepends=True)
+        expected_keys = read_reference("smoke-warrior-1", "keys.log.xz").splitlines(keepends=True)
+        expected_state = read_reference("smoke-warrior-1", "state.log.xz").splitlines(keepends=True)
         self.assertEqual((output / "keys.log").read_bytes(), b"".join(expected_keys[:408]))
         self.assertEqual((output / "state.log").read_bytes(), b"".join(expected_state[:408]))
 
@@ -343,7 +388,7 @@ class FrontendTest(unittest.TestCase):
         for directive, reason in (("stop-level 2", "level"), ("stop-depth 1", "depth")):
             with self.subTest(directive=directive):
                 case, _ = self.driver.replay_case(
-                    "smoke-borg-rs", "smoke-warrior-1", extra=directive, turns=20000
+                    "smoke-warrior-1", extra=directive, turns=20000
                 )
                 result, output = self.driver.run(case=case, timeout=120)
                 value = self.assert_success(result, output, reason)
@@ -351,7 +396,7 @@ class FrontendTest(unittest.TestCase):
 
     def test_synthetic_start_stops_on_death(self):
         case, reference = self.driver.replay_case(
-            "smoke-borg-rs", "smoke-mage-overexert-4", turns=20000,
+            "smoke-mage-overexert-4", turns=20000,
         )
         result, output = self.driver.run(case=case, timeout=120)
         value = self.assert_success(result, output, "death")
@@ -360,11 +405,11 @@ class FrontendTest(unittest.TestCase):
         self.assertEqual(value["game_rng"], reference["game_rng"])
         self.assertEqual(
             (output / "keys.log").read_bytes(),
-            read_reference("smoke-borg-rs", "smoke-mage-overexert-4", "keys.log.xz"),
+            read_reference("smoke-mage-overexert-4", "keys.log.xz"),
         )
         self.assertEqual(
             (output / "state.log").read_bytes(),
-            read_reference("smoke-borg-rs", "smoke-mage-overexert-4", "state.log.xz"),
+            read_reference("smoke-mage-overexert-4", "state.log.xz"),
         )
 
 

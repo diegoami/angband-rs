@@ -38,7 +38,7 @@ pub fn blow_index(
 /// Port of `src/mon-blows.c:melee_handler_for_blow_effect:1193-1241`.
 pub fn melee_handler_for_blow_effect(
     name: Option<&std::ffi::CStr>,
-) -> Option<&dyn Fn(Option<&mut crate::types::state::OpaqueMeleeEffectHandlerContextT>)> {
+) -> Option<&dyn Fn(Option<&mut crate::mon::types::MeleeEffectHandlerContext>)> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

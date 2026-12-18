@@ -1,0 +1,4 @@
+case_file=defaults-smoke-mage-2.case
+case_sha256=8f562376f91e861e5b414ebe8b3a4676085a97c272ef00504e501b51481714d1
+binary_sha256=961f17a3879aa4bdf90ceb75ab1507fcd760cc6418344341e8b4f1d3cc03e939
+extra_args=''

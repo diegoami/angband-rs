@@ -24,7 +24,7 @@ pub fn copy_curses(
     game_data: &mut crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     obj: Option<&mut crate::obj::types::Object>,
-    source: Option<&mut i32>,
+    source: Option<&mut [i32]>,
 ) {
     todo!()
 }

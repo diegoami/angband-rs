@@ -18,7 +18,10 @@ This builds `build/oracle/game/angband` and writes `build/oracle/BUILD_ID` with:
 - current engine/build-input source hash and dirty state;
 - binary hash, engine commit and checkout commit;
 - compiler/version, C argument order, platform and libc;
-- Release/Debug mode, trace flag and CMake version.
+- Release/Debug mode, trace flag and CMake version;
+- `c_flags`, the effective `CMAKE_C_FLAGS`: `CFLAGS`, plus `-DANGBAND_TRACE` for a
+  traced build, and empty when there are none. Two builds that differ only in
+  their flags therefore differ in `BUILD_ID`.
 
 `CC` selects the compiler and `JOBS` its build parallelism. `arg-order.sh`
 compiles and runs a real argument-order probe. A non-RTL build is refused unless
@@ -164,8 +167,16 @@ repository later:
 python3 -m unittest discover -s harness/tests -p 'test_*.py' -v
 ```
 
-The comparator checks auxiliary outputs as well as the principal logs. Only
-reference-only provenance is excluded from content comparison. Scenario checks
+The comparator checks auxiliary outputs as well as the principal logs. `BUILD_ID`
+and `config.txt` are compared as key/value records. Only generated `git_rev`,
+`source_sha256` and `binary_sha256` values are informational (the last is the
+only normalized `config.txt` field); differences are reported without failing
+the replay. Engine pin, compiler, platform, libc, build type, trace flag,
+argument order, every other build field, case hash and extra arguments remain
+strict, `c_flags` included; a `BUILD_ID` without `c_flags` (recorded before T2.33,
+by builds with no extra flags) is read as `c_flags=`. Malformed records and
+missing identity fields fail. A fresh build can
+therefore be compared without editing a committed reference. Scenario checks
 read the committed evidence itself: exact birth identities, state transitions,
 messages, depth/gold/HP changes, map/look invariants and the savefile. Ctrl-S plus
 the driver's declared quit is covered; ordinary Ctrl-X process shutdown is not

@@ -11,7 +11,7 @@
 /// Port of `src/target.c:look_mon_desc:56-95`.
 pub fn look_mon_desc(
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     m_idx: i32,
 ) {
@@ -128,7 +128,7 @@ pub fn target_accept(
 /// Port of `src/target.c:coords_desc:370-390`.
 pub fn coords_desc(
     player: &crate::player::types::Player,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     size: i32,
     y: i32,
     x: i32,

@@ -31,8 +31,11 @@ trace (§4), the first data dump (§3) and the RNG draw log. Each patch sits
 under its own guard, off by default, and is shown to change nothing **both
 ways**: with the guard off the oracle replays a reference key stream to the
 reference's whole `state.log`, and with the guard on it produces the same
-`state.log` again for every smoke case, since every reference is recorded
-with the trace on (the M0 review, finding F11).
+`state.log` again for every smoke case (the M0 review, finding F11). The
+references of `smoke` and the other suites were recorded with the trace off and
+carry no observation line; the traced recording of the eight smoke games is the
+suite `smoke-trace` (§5), which holds the `trace.log` of each game and the start
+of its `rng.log` (the M1 review, finding F3).
 
 **The build identity.** The oracle's games are those of one build: Linux
 x86-64, GCC 13.3.0 in the pinned CI container, glibc (GOALS D4), because the
@@ -49,6 +52,20 @@ stop rules (a turn cap, death, a level reached, quit) and the outputs of the
 run contract (`keys.log`, `messages.log`, `trace.log`, `state.log`,
 `summary.json`). The C Borg is not built into the oracle.
 
+**A replay applies the keymap.** A key in a key stream is not yet a command.
+`ui-input.c:inkey_ex` runs `keymap_find(mode, key)` over every key it returns,
+replayed keys included, and `textui_init()` fills the table from
+`lib/customize/pref.prf` after `init_angband()` (`main.c:566-568`). The first key
+of `smoke-warrior-1` is `3`; the keymap turns it into `;3`, `;` is Walk
+(`ui-game.c:216`, `CMD_WALK`), and the next key arrives ten game turns later, one step to the
+south-east. A driver that replays "key for key" without the table diverges at the
+first key and the difference looks like an engine bug. So the effective keymap
+(both modes, `original` and `roguelike`) is a **replay input** of the same rank as
+the option set: it is captured in the `after-textui-init` data dump as the tables
+`keymap_state` and `keymaps` (§3, VECTORS.md), it is empty at `after-store-init` and
+`after-init` because `textui_init()` has not run, and a Rust driver reproduces it from
+`pref.prf` and is checked against that capture.
+
 **The option set is an input.** A recorded game was played with options that
 the Borg and the frontend set through `option_set` (at least eleven for
 borg-core; three around the synthetic start for the frontend), and no key
@@ -61,7 +78,12 @@ options that differ from the defaults of `list-options.h`; at the pin
 `option_set` returns false for options the game no longer has, which some of
 the Borgs still set. In the eight smoke references the differences are
 `pickup_always` in all eight and `birth_force_descend` and `birth_no_recall`
-in the synthetic case.
+in the synthetic case. The synthetic start needs those two, so a case with
+`start-depth` must declare them: the driver fails without them rather than set them
+(the M1 review, finding F14). The option set is applied before any key is delivered,
+a scripted one included, and a vector capture (`vec-*`) restores the random state,
+the quarks and the messages it replaced, so that a case which captures and then plays
+is the game that only plays (`engine/frontend/README.md`).
 
 ## 3. Parity and its evidence
 
@@ -72,7 +94,7 @@ and Rust check (`parity check <level>`):
 | Level | The oracle gives | The Rust engine must | Checked from |
 | --- | --- | --- | --- |
 | **vector** | a function's outputs on fixed inputs (`parity/reference/<domain>/*.json`) | agree on every case | every port task |
-| **data** | every static table, dumped twice: after `store_init`, the last initialisation module that reads a data file, and after `init_angband` completes; the options; the graphics modes | produce the same dump | M3 (the first dump, for its 39 files), M5 and M6 (the second) |
+| **data** | every static table, dumped at three named boundaries: `after-store-init` (after `store_init`, the last initialisation module that reads a data file), `after-init` (the end of `init_angband`, where `main.c` calls `textui_init`) and `after-textui-init` (a script position after `textui_init`, with the pref files' visuals, the knowledge menus and the keymap loaded: the recorded one is before birth); the options; the graphics modes | produce the same dump | M3 (the first dump, for its 39 files), M5 and M6 (the second); the third when the interface that loads the prefs exists (M10) |
 | **cave** | every predicate of constructed chunks (T4.1's carry no object, no monster and no feeling mark), the light, the view, the map | agree on every grid and step | M4; the paths (`vec-path`, recorded with the cave vectors, checked by P6.12) from M6 |
 | **levels** | every level of the matrix (the town; depths 1 to 10, 20, 50 and 100; 20 seeds), grid by grid with its objects, monsters and traps | generate the same levels | M7 |
 | **transcript** | the observation line at every command boundary of every reference game (§4) | replay every game key for key, with its option set, to identical lines | M9, G1 |
@@ -109,6 +131,10 @@ implements bit for bit. In summary:
   command queue and its repeat count, the character's target. A difference in
   any of these would otherwise pass every observation line and surface turns
   later, in a module that did not cause it.
+- **A key is read through the keymap.** The transcript's keys are the keys
+  `inkey_ex` returned, before `keymap_find` expands them (§2): the observation
+  after the first key of a game is the one after the *mapped* command. The
+  captured keymap is what turns the one into the other.
 - **The RNG draw log** (debug builds) lists every draw's bound and result in
   order. `harness/diff` and `parity check` report the first divergent
   observation, which digests differ, and with the draw logs, the first
@@ -128,6 +154,7 @@ under `harness/reference/<suite>/<case>/` with a `REFERENCE` naming the
 | `levels` | the level matrix's dumps | M7 |
 | `scenarios-rules` | constructed worlds in which the scripts fight, cast, summon, aim, open and trigger | M8, G1 |
 | `smoke` | borg-reborn-rs's smoke key streams replayed: `smoke-borg-rs` and `smoke-borg-rs-defaults`, four cases each, recorded at the pin `c14fa18b` with the borg-rs core: per configuration, three games of 20,000 game turns (2,000 to 3,400 player turns) that reach maximum depth 1 at character level 3 (depth 2 with the defaults), and a synthetic start at depth 2 that dies within 2,600 turns (36 with the defaults). A regression check of birth, the town and the first two dungeon levels, no more | G1, G2, G3 |
+| `smoke-trace` | the same eight games and case files as `smoke`, recorded on the trace Debug build: each case's reference holds the whole `trace.log` (the transcript level's observation lines, 12 to 5,723 lines) and the first 100,000 lines of `rng.log` with the log's draw count and SHA-256, since the whole log is 40,498 to 13.6 million draws (3 to 729 MB). Its `keys.log`, `messages.log` and `state.log` equal `smoke`'s byte for byte. `parity check --transcript smoke-trace/<case> --actual DIR` compares a candidate's complete outputs with it | G1, M9's transcript |
 | `full` | borg-reborn-rs's 45-game suite, **when the owner has recorded it at the pin with the borg-rs core** (its `full-rust` reference was recorded at `42cd156ac` with the reborn core and is not a game of the pin). Asked of that repository on the owner's word: diegoami/Parametrized-Borg#1792 | G1, G3, once it exists |
 
 The key streams of a recording made by the C Borg or the Rust Borg are input

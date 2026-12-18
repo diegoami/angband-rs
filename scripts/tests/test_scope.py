@@ -95,6 +95,54 @@ class ScopeTest(unittest.TestCase):
         self.assertNotIn("  forbidden\n", result.stdout)
         self.assertNotIn("  name.txt\n", result.stdout)
 
+    def committed_base(self, paths):
+        """Commit the paths and make that commit the base of the next scope run."""
+        self.base = self.commit(paths, "base with files")
+
+    def rename(self, source, target, message):
+        (self.root / target).parent.mkdir(parents=True, exist_ok=True)
+        self.git("mv", source, target)
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def test_renaming_an_unowned_file_into_an_owned_path_fails(self):
+        # the review's case: the source side is a deletion of a file it does not own
+        self.committed_base(["outside/victim.txt"])
+        head = self.rename("outside/victim.txt", "owned/victim.txt", "rename in")
+        result = self.scope(head)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("  outside/victim.txt\n", result.stdout)
+
+    def test_a_configured_rename_or_copy_detection_does_not_hide_the_source(self):
+        self.git("config", "diff.renames", "copies")
+        self.committed_base(["outside/victim.txt"])
+        head = self.rename("outside/victim.txt", "owned/victim.txt", "rename in")
+        result = self.scope(head)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("  outside/victim.txt\n", result.stdout)
+
+    def test_renaming_within_owned_paths_passes(self):
+        self.committed_base(["owned/old.txt"])
+        head = self.rename("owned/old.txt", "owned/new name.txt", "rename inside")
+        result = self.scope(head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("every changed path is owned", result.stdout)
+
+    def test_the_engine_manifest_is_a_shared_registry_for_test_targets(self):
+        # T2.39: a port appends its own [[test]] target without owning the manifest
+        head = self.commit(["owned/a.txt", "angband/Cargo.toml"], "owned file and the manifest")
+        result = self.scope(head)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("every changed path is owned", result.stdout)
+
+    def test_the_sharing_stops_at_the_manifest_and_the_other_manifests_stay_owned(self):
+        head = self.commit(["angband/Cargo.toml", "angband/src/lib.rs", "parity/Cargo.toml"], "more")
+        result = self.scope(head)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("  angband/src/lib.rs\n", result.stdout)
+        self.assertIn("  parity/Cargo.toml\n", result.stdout)
+        self.assertNotIn("  angband/Cargo.toml\n", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

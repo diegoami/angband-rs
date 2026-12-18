@@ -97,7 +97,7 @@ pub fn store_stock_list(
     player: &mut crate::player::types::Player,
     game_state: &mut crate::types::state::GameState,
     store: Option<&mut crate::types::store::Store>,
-    list: Option<&mut Option<&mut crate::obj::types::Object>>,
+    list: &mut [Option<&mut crate::obj::types::Object>],
     n: i32,
 ) {
     todo!()

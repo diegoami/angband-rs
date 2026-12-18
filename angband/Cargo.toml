@@ -26,3 +26,47 @@ rng-trace = []
 name = "upstream_trivial_trivial"
 path = "tests/upstream/trivial_trivial.rs"
 harness = false
+
+[[test]]
+name = "upstream_z_expression_expression"
+path = "tests/upstream/z_expression.rs"
+harness = false
+
+[[test]]
+name = "upstream_z_util"
+path = "tests/upstream/z_util.rs"
+harness = false
+
+[[test]]
+name = "upstream_z_bitflag"
+path = "tests/upstream/z_bitflag.rs"
+harness = false
+
+[[test]]
+name = "upstream_z_dice"
+path = "tests/upstream/z_dice.rs"
+harness = false
+
+[[test]]
+name = "upstream_z_file"
+path = "tests/upstream/z_file.rs"
+harness = false
+
+[[test]]
+name = "upstream_z_quark_queue"
+path = "tests/upstream/z_quark_queue.rs"
+harness = false
+
+[[test]]
+name = "upstream_z_textblock"
+path = "tests/upstream/z_textblock.rs"
+harness = false
+
+[[test]]
+name = "upstream_message_message"
+path = "tests/upstream/message_message.rs"
+harness = false
+
+[[test]]
+name = "upstream_oracle_expected_outputs"
+path = "tests/upstream/oracle_expected_outputs.rs"

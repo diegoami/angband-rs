@@ -105,7 +105,7 @@ pub fn object_list_format_name(
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
     entry: Option<&crate::types::state::OpaqueObjectListEntryT>,
-    line_buffer: Option<&mut std::ffi::CStr>,
+    line_buffer: &mut [u8],
     size: usize,
 ) {
     todo!()

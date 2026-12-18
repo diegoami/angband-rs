@@ -27,7 +27,9 @@ pub struct Store {
     pub feat: i32,
     pub stock_num: u8,
     pub stock_size: i16,
+    /// Head of the real stock list, a slot of the stock arena of this store (`oidx` stays zero).
     pub stock: Option<ObjectId>,
+    /// Head of the known stock list, a slot of the known-stock arena of this store.
     pub stock_k: Option<ObjectId>,
     pub always_size: usize,
     pub always_num: usize,

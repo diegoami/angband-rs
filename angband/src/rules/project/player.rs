@@ -29,7 +29,7 @@ pub fn adjust_dam(
     p: Option<&mut crate::player::types::Player>,
     r#type: i32,
     dam: i32,
-    dam_aspect: crate::types::state::OpaqueAspect,
+    dam_aspect: crate::types::misc::Aspect,
     resist: i32,
     actual: bool,
 ) -> i32 {

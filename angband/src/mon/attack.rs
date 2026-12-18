@@ -20,7 +20,7 @@
 /// Port of `src/mon-attack.c:choose_attack_spell:282-303`.
 pub fn choose_attack_spell(
     rng: &mut crate::types::state::Rng,
-    f: Option<&mut crate::types::misc::Bitflag>,
+    f: &mut [crate::types::misc::Bitflag],
     innate: bool,
     non_innate: bool,
 ) -> i32 {

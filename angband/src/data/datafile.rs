@@ -55,14 +55,14 @@ pub fn cleanup_parser(fp: Option<&mut crate::types::state::OpaqueFileParser>) {
 }
 /// Port of `src/datafile.c:lookup_flag:149-159`.
 pub fn lookup_flag(
-    flag_table: Option<&Option<&std::ffi::CStr>>,
+    flag_table: &mut [Option<&std::ffi::CStr>],
     flag_name: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
 }
 /// Port of `src/datafile.c:code_index_in_array:161-173`.
 pub fn code_index_in_array(
-    code_name: Option<&Option<&std::ffi::CStr>>,
+    code_name: &mut [Option<&std::ffi::CStr>],
     code: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
@@ -76,8 +76,8 @@ pub fn code_index_in_array(
 /// Port of `src/datafile.c:grab_rand_value:245-277`.
 pub fn grab_rand_value(
     game_state: &mut crate::types::state::GameState,
-    value: Option<&mut crate::types::misc::RandomValue>,
-    value_type: Option<&Option<&std::ffi::CStr>>,
+    value: &mut [crate::types::misc::RandomValue],
+    value_type: Option<&mut Option<&std::ffi::CStr>>,
     name_and_value: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -90,8 +90,8 @@ pub fn grab_rand_value(
 /// \return 0 if successful, otherwise an error value
 /// Port of `src/datafile.c:grab_int_value:287-308`.
 pub fn grab_int_value(
-    value: Option<&mut i32>,
-    value_type: Option<&Option<&std::ffi::CStr>>,
+    value: &mut [i32],
+    value_type: Option<&mut Option<&std::ffi::CStr>>,
     name_and_value: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -128,7 +128,7 @@ pub fn grab_int_range(
 pub fn grab_index_and_int(
     value: Option<&mut i32>,
     index: Option<&mut i32>,
-    value_type: Option<&Option<&std::ffi::CStr>>,
+    value_type: Option<&mut Option<&std::ffi::CStr>>,
     prefix: Option<&std::ffi::CStr>,
     name_and_value: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
@@ -154,7 +154,7 @@ pub fn grab_name(
     event_bus: &mut crate::types::state::EventBus,
     from: Option<&std::ffi::CStr>,
     what: Option<&std::ffi::CStr>,
-    list: Option<&Option<&std::ffi::CStr>>,
+    list: &mut [Option<&std::ffi::CStr>],
     max: i32,
     num: Option<&mut i32>,
 ) -> crate::types::misc::Errr {
@@ -162,18 +162,18 @@ pub fn grab_name(
 }
 /// Port of `src/datafile.c:grab_flag:455-463`.
 pub fn grab_flag(
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
     size: usize,
-    flag_table: Option<&Option<&std::ffi::CStr>>,
+    flag_table: &mut [Option<&std::ffi::CStr>],
     flag_name: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/datafile.c:remove_flag:465-474`.
 pub fn remove_flag(
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
     size: usize,
-    flag_table: Option<&Option<&std::ffi::CStr>>,
+    flag_table: &mut [Option<&std::ffi::CStr>],
     flag_name: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -181,24 +181,24 @@ pub fn remove_flag(
 /// Write the flag lines for a set of flags.
 /// Port of `src/datafile.c:write_flags:484-532`.
 pub fn write_flags(
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
     intro_text: Option<&std::ffi::CStr>,
-    flags: Option<&crate::types::misc::Bitflag>,
+    flags: &[crate::types::misc::Bitflag],
     flag_size: i32,
-    names: Option<&Option<&std::ffi::CStr>>,
+    names: &mut [Option<&std::ffi::CStr>],
 ) {
     todo!()
 }
 /// Write value lines for a set of modifiers.
 /// Port of `src/datafile.c:write_mods:537-602`.
-pub fn write_mods(fff: Option<&mut crate::types::state::OpaqueAngFile>, values: Option<&i32>) {
+pub fn write_mods(fff: Option<&mut crate::base::file::AngFile>, values: &[i32]) {
     todo!()
 }
 /// Write value lines for a set of resistances.
 /// Port of `src/datafile.c:write_elements:607-672`.
 pub fn write_elements(
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
-    el_info: Option<&crate::obj::types::ElementInfo>,
+    fff: Option<&mut crate::base::file::AngFile>,
+    el_info: &[crate::obj::types::ElementInfo],
 ) {
     todo!()
 }

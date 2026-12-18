@@ -1,0 +1,9 @@
+{
+race: "Kobold",
+class: "Mage",
+mapName: "Angband",
+dLvl: "2",
+cLvl: "1",
+isDead: "0",
+killedBy: "(saved)"
+}

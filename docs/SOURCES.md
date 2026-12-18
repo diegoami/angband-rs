@@ -30,6 +30,17 @@ borg-reborn-rs's copy (`engine/angband/`, byte for byte).
 
 ## S2. borg-reborn-rs — the engine integration we copy, and the Borg that will play
 
+> **Historical provenance only (owner decision 2026-12-17, #225).** This
+> repository has no dependency on Parametrized-Borg: it is not cloned by
+> `scripts/setup.sh`, not read by `scripts/refresh-sources.py`, and no build,
+> test, harness, parity or CI command reads it (`pins.json` marks its pin
+> `historical`; `scripts/tests/test_pb_decoupled.py` keeps it so). The smoke
+> corpus it produced is canonical here (`harness/suites/smoke`,
+> `harness/reference/smoke/`). Anything below that reads as a live source
+> describes where material came from, or what a later task would import once
+> (M11's `borg-core`, a `full` reference): imported into this repository with its
+> provenance recorded in docs/PROVENANCE.md, never read in place.
+
 <https://github.com/diegoami/Parametrized-Borg> (the repository of
 borg-reborn-rs, renamed on GitHub; the address diegoami/borg-reborn-rs
 redirects, and the local checkouts and these texts keep the old name) at

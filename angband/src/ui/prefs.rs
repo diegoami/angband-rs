@@ -12,7 +12,7 @@
 pub fn dump_monsters(
     game_data: &mut crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -21,7 +21,7 @@ pub fn dump_monsters(
 pub fn dump_objects(
     game_data: &mut crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -30,7 +30,7 @@ pub fn dump_objects(
 pub fn dump_autoinscriptions(
     game_data: &mut crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
-    f: Option<&mut crate::types::state::OpaqueAngFile>,
+    f: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -39,7 +39,7 @@ pub fn dump_autoinscriptions(
 pub fn dump_features(
     game_data: &mut crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -47,7 +47,7 @@ pub fn dump_features(
 /// Port of `src/ui-prefs.c:dump_flavors:279-290`.
 pub fn dump_flavors(
     game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -55,7 +55,7 @@ pub fn dump_flavors(
 /// Port of `src/ui-prefs.c:dump_colors:295-316`.
 pub fn dump_colors(
     game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -64,7 +64,7 @@ pub fn dump_colors(
 /// Port of `src/ui-prefs.c:dump_ui_entry_renderers:323-346`.
 pub fn dump_ui_entry_renderers(
     game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -73,7 +73,7 @@ pub fn dump_ui_entry_renderers(
 pub fn option_dump(
     game_state: &crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -90,7 +90,7 @@ pub fn prefs_save(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     path: Option<&std::ffi::CStr>,
-    dump: Option<&dyn Fn(Option<&mut crate::types::state::OpaqueAngFile>)>,
+    dump: Option<&dyn Fn(Option<&mut crate::base::file::AngFile>)>,
     title: Option<&std::ffi::CStr>,
 ) -> bool {
     todo!()

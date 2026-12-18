@@ -157,6 +157,204 @@ SAVE_BUFFER_GLOBALS = {"buffer", "buffer_pos", "buffer_check", "buffer_size"}
 SAVE_WRITER_DIRECT = {"sf_put", "try_save"}
 SAVE_READER_DIRECT = {"sf_get", "load_block"}
 
+# C array parameters (T2.22, #205, M1 review finding F9).
+#
+# C passes an array as a pointer to its first element, so the declaration alone
+# cannot tell "one object" from "n objects". A parameter is an array when
+#   1. it is declared with brackets (`bitflag flags[OF_SIZE]`, `int values[]`);
+#   2. it points to `bitflag`: every bitflag pointer in the tree is a flag set;
+#   3. it is a writable `char *`: a buffer (or a string edited in place), unless
+#      NOT_ARRAY_PARAMETERS says otherwise;
+#   4. ARRAY_PARAMETERS names it, after reading the C at the pin.
+# An array parameter is a safe slice, `&[T]` or `&mut [T]`, that carries its
+# length. The C length parameter, when there is one, stays in the signature
+# because the C's order and arity are kept (the length is a value the port still
+# reads: `flag_has`'s `size`, `shuffle`'s `n`). A NULL array is the empty slice,
+# unless the C tests the pointer and the entry says `nullable`: then it is
+# `Option<&[T]>`. `levels` counts the pointer levels that are arrays
+# (`const char ***` is an array of string arrays: levels 2). `out` marks
+# `T **p` through which the callee returns an array it allocates or points to:
+# `&mut Vec<T>`, the empty Vec standing for NULL.
+#
+# Any other pointer parameter beside a length-like parameter is a suspect: it
+# must be in ARRAY_PARAMETERS or in NOT_ARRAY_PARAMETERS with its reason, or the
+# generator stops (an unreviewed pointer is the error F9 reported).
+def null_evidence(body, name):
+    """Lines of a C body that test the pointer ``name`` against NULL. A
+    dereference (`*name == 0`) or a member (`x.name`) is not such a test."""
+    here = r"(?<![*\w.>&])" + name + r"\b"
+    pattern = re.compile(
+        r"(?:!\s*\(?\s*" + here + r"(?!\s*[\[.>(-]))|(?:" + here + r"\s*(?:==|!=)\s*(?:NULL|0)\b)|"
+        r"(?:\bif\s*\(\s*\(?" + here + r"\s*\))|(?:" + here + r"\s*(?:\?|&&|\|\|))|"
+        r"(?:(?:&&|\|\||\?)\s*" + here + r"(?!\s*[\[.>(-]))"
+    )
+    return [line.strip() for line in body.splitlines() if pattern.search(line)]
+
+
+def _array(extent, levels=1, nullable=False, out=False):
+    return {"extent": extent, "levels": levels, "nullable": nullable, "out": out}
+
+
+def _fixed(size, **options):
+    return _array("fixed:" + size, **options)
+
+
+def _by(name, **options):
+    return _array("param:" + name, **options)
+
+
+# Read from the C at the pin (T2.22). `extent` says how a port knows the length:
+# `param:NAME` (the C length parameter), `fixed:EXPR` (a macro or an `z_info`
+# value), or `nul` (a terminator). Brackets, bitflag pointers and writable
+# `char *` need no entry; their extent is derived (see array_spec).
+ARRAY_PARAMETERS = {
+    # z-util.c
+    "mean": {"nums": _by("size")},
+    "variance": {"nums": _by("size")},
+    "utf32_to_utf8": {"in": _by("n_in")},
+    "text_mbstowcs": {"dest": _by("n", nullable=True)},  # z-textblock.c:125 passes NULL to count
+    "my_strcap": {"buf": _array("nul", nullable=True)},  # `if (buf && buf[0])`
+    "text_wcschr": {"wcs": _array("nul")},
+    "text_wcslen": {"s": _array("nul")},
+    # z-file.c: file_write writes `n` bytes of a buffer that need not end in NUL
+    "file_write": {"buf": _by("n")},
+    # player-history.c: NULL asks for the function's own static buffer (cmd-misc.c:105)
+    "history_expand_user_input": {"buf": _by("len", nullable=True)},
+    # cave.c, generate.c, gen-util.c
+    "scatter_ext": {"places": _by("n")},
+    "shuffle": {"arr": _by("n")},
+    # The state block is `4 + 1 + n` ints; `state[0]` is the count of grids (gen-util.c).
+    "cave_find_get_grid": {"state": _fixed("state[0] + 5")},
+    "cave_find_reset": {"state": _fixed("state[0] + 5")},
+    # `dist[y][x]` over the level's rows and columns; NULL means "no distances".
+    "dump_level": {"dist": _fixed("c->height rows of c->width", levels=2, nullable=True)},
+    "dump_level_body": {"dist": _fixed("c->height rows of c->width", levels=2, nullable=True)},
+    # datafile.c: tables of names end with a NULL entry
+    "lookup_flag": {"flag_table": _array("nul")},
+    "grab_flag": {"flag_table": _array("nul")},
+    "remove_flag": {"flag_table": _array("nul")},
+    "grab_int_value": {"value": _fixed("OBJ_MOD_MAX")},
+    "grab_rand_value": {"value": _fixed("OBJ_MOD_MAX")},
+    # randname.c: `sections[name_type]` is a NULL-terminated list of syllables
+    "randname_make": {"sections": _fixed("RANDNAME_NUM_TYPES", levels=2)},
+    # game-event.c
+    "event_add_handler_set": {"type": _by("n_types")},
+    "event_remove_handler_set": {"type": _by("n_types")},
+    "event_signal_birthpoints": {"points": _fixed("STAT_MAX"), "inc_points": _fixed("STAT_MAX")},
+    "event_signal_blast": {
+        "distance_to_grid": _by("num_grids"),
+        "player_sees_grid": _by("num_grids"),
+        "blast_grid": _by("num_grids"),
+    },
+    # mon-lore.c, mon-spell.c, mon-group
+    "get_attack_colors": {"melee_colors": _fixed("RBE_MAX")},
+    "unset_spells": {"el": _fixed("ELEM_MAX")},
+    "write_elements": {"el_info": _fixed("ELEM_MAX")},
+    "monster_group_assign": {"info": _fixed("z_info->monster_group_max")},
+    # obj-curse.c, obj-slays.c: arrays of z_info->curse_max, brand_max and slay_max
+    "copy_curses": {"source": _fixed("z_info->curse_max", nullable=True)},
+    "copy_slays": {"dest": _fixed("z_info->slay_max", out=True), "source": _fixed("z_info->slay_max", nullable=True)},
+    "copy_brands": {"dest": _fixed("z_info->brand_max", out=True), "source": _fixed("z_info->brand_max", nullable=True)},
+    "append_slay": {"current": _fixed("z_info->slay_max", out=True)},
+    "append_brand": {"current": _fixed("z_info->brand_max", out=True)},
+    "slay_count": {"slays_on": _fixed("z_info->slay_max")},
+    "brand_count": {"brands_on": _fixed("z_info->brand_max")},
+    "obj_known_damage": {
+        "brand_damage": _fixed("z_info->brand_max"), "slay_damage": _fixed("z_info->slay_max"),
+    },
+    "o_obj_known_damage": {
+        "brand_damage": _fixed("z_info->brand_max"), "slay_damage": _fixed("z_info->slay_max"),
+    },
+    # obj-pile.c, store.c, ui-object.c, obj-tval.c: arrays of object pointers or ints
+    "scan_floor": {"items": _by("max_size")},
+    "scan_distant_floor": {"items": _by("max_size")},
+    "scan_items": {"item_list": _by("item_max")},
+    "show_floor": {"floor_list": _by("floor_num")},
+    "store_stock_list": {"list": _by("n")},
+    "tval_sval_list": {"list": _by("max_size")},
+    # player-path.c, player-history.c, player-spell.c, z-textblock.c: the callee returns an
+    # array. `history_get_list` points `*list` at the player's own entries rather than
+    # allocating; a port that borrows instead of copying files a signature fix (RULES 23).
+    "history_get_list": {"list": _fixed("the return value", out=True)},
+    "spell_collect_from_book": {"spells": _fixed("the return value", out=True)},
+    "pfdistances_to_path": {"step_dirs": _fixed("the return value", out=True, nullable=True)},
+    "path_nearest_unknown": {"step_dirs": _fixed("the return value", out=True, nullable=True)},
+    "find_path": {"step_dirs": _fixed("the return value", out=True, nullable=True)},
+    "textblock_calculate_lines": {
+        "line_starts": _fixed("the return value", out=True, nullable=True),
+        "line_lengths": _fixed("the return value", out=True, nullable=True),
+    },
+    # project.c: `range` bounds the path
+    "project_path": {"gp": _by("range")},
+    # wiz-stats.c, ui-player-properties.c, game-input.c
+    "stat_grid_counter": {"gpreds": _by("n_gpred"), "npreds": _by("n_npred")},
+    "view_ability_menu": {"ability_list": _by("num_abilities")},
+    "textui_view_ability_menu": {"ability_list": _by("num_abilities")},
+    # ui-*.c
+    "menu_new_action": {"acts": _by("n")},
+    "subwindows_set_flags": {"new_flags": _by("n_subwindows")},
+    "ui_entry_renderer_apply": {
+        "label": _by("nlabel"), "vals": _by("n"), "auxvals": _by("n"),
+    },
+    "Term_queue_chars": {"s": _by("n")},
+    "get_ui_entry_label": {"label": _by("length")},
+    "keypress_from_text": {"buf": _by("len")},
+    "keypress_to_text": {"src": _array("nul")},  # ends at the first non-EVT_KBRD entry
+    "init_sound": {"argv": _by("argc")},
+}
+
+# Pointer parameters beside a length-like parameter, or indexed in the C, that are
+# not arrays, with the reason read from the C. A writable `char *` that is not a
+# buffer is listed here too.
+_SINGLE = "one object, read or written through the pointer"
+NOT_ARRAY_PARAMETERS = {
+    "askfor_aux_keypress": {"curs": _SINGLE},
+    "askfor_aux_mouse": {"curs": _SINGLE},
+    "cmd_get_effect_from_list": {"effect": "head of a linked list (effect_next); `count` is its length"},
+    "get_effect_from_list": {"effect": "head of a linked list (effect_next); `count` is its length"},
+    "textui_get_effect_from_list": {"effect": "head of a linked list (effect_next); `count` is its length"},
+    "effect_get_menu_name": {"e": _SINGLE},
+    "cmd_get_quantity": {"amt": _SINGLE},
+    "compact_monsters": {"c": "the chunk; `num_to_compact` counts monsters"},
+    "ego_item_name": {"desc": _SINGLE},
+    "event_add_handler_set": {"fn": "the one handler every event type is registered with"},
+    "event_remove_handler_set": {"fn": "the one handler every event type is registered with"},
+    "floor_object_for_use": {"obj": _SINGLE},
+    "gear_object_for_use": {"obj": _SINGLE},
+    "get_mon_name": {"race": _SINGLE},
+    "get_ui_entry_label": {"entry": _SINGLE},
+    "grab_name": {"num": _SINGLE},
+    "lore_treasure": {"mon": _SINGLE},
+    "mean": {"frac": _SINGLE},
+    "variance": {"frac": _SINGLE},
+    "menu_setpriv": {"menu": _SINGLE},
+    "monster_desc": {"mon": _SINGLE},
+    "object_desc": {"obj": _SINGLE},
+    "object_kind_name": {"kind": _SINGLE},
+    "player_resting_set_count": {"p": _SINGLE},
+    "player_set_resting_repeat_count": {"p": _SINGLE},
+    "q_resize": {"q": _SINGLE},
+    "qp_resize": {"qp": _SINGLE},
+    "scan_floor": {"p": _SINGLE},
+    "scan_distant_floor": {"p": _SINGLE},
+    "scan_items": {"p": _SINGLE},
+    "strnfcat": {"end": "index into `str`, updated through the pointer"},
+    "textui_process_key": {"c": _SINGLE},
+    "ui_entry_renderer_apply": {"details": _SINGLE},
+    "utf32_to_utf8": {"pn_cnvt": "count converted, written through the pointer when not NULL"},
+    # writable `char *` that is not a buffer
+    "get_com": {"command": "one character written through the pointer (the keypress)"},
+    "utf8_fskip": {"lim": "a position inside `s`, not an array (a port uses an index)"},
+    "utf8_rskip": {"lim": "a position inside `s`, not an array (a port uses an index)"},
+    "string_append": {"s1": "heap string reallocated and returned (z-virt.c): ownership, replaced by Rust"},
+    "get_vault_monsters": {"vault_type": "read-only string (C omits const)"},
+    "get_chamber_monsters": {"name": "string pointer the C reassigns (`name = NULL`), not a caller buffer"},
+}
+LENGTH_NAME = re.compile(
+    r"^(?:n|nlabel|buflen|safelen|(?:\w+_)?(?:size|len|length|count|max|num)|(?:n|num)_\w+)$"
+)
+SIZE_PARAMETER_NAMES = ("size", "flag_size")
+
 PRIMITIVE_TYPES = {
     "void": "()", "bool": "bool", "char": "i8", "signed char": "i8",
     "unsigned char": "u8", "byte": "u8", "short": "i16", "short int": "i16",
@@ -232,6 +430,14 @@ class Parameter:
 
 
 @dataclasses.dataclass
+class CParameter:
+    """A C parameter before its Rust type is chosen."""
+    name: str
+    c_type: str
+    bracket: str | None = None
+
+
+@dataclasses.dataclass
 class Global:
     name: str
     path: str
@@ -249,6 +455,8 @@ class Inventory:
     outputs: dict
     declarations_seen: int
     header_declarations: dict
+    arrays: dict = dataclasses.field(default_factory=dict)
+    ported: dict = dataclasses.field(default_factory=dict)  # module -> names ported by hand
 
 
 def snake(name):
@@ -631,6 +839,9 @@ class TypeResolver:
         self.callbacks = {}
         self.function_callbacks = set()
         self.opaque = set()
+        self.arrays = {}  # (function, parameter) -> spec, for the audit and the docs
+        self.table_hits = set()  # (function, parameter) the reviewed tables matched
+        self.unreviewed = set()  # suspects no table has classified
         for path in (ROOT / "angband/src").rglob("*.rs"):
             if path == ROOT / "angband/src/types/state.rs":
                 continue  # generated opaque markers must not become resolver inputs
@@ -685,27 +896,27 @@ class TypeResolver:
         rust_type = rust_type.replace("crate::types::state::", "crate::state::")
         return re.sub(r"crate::(?!state\b)", "angband::", rust_type)
 
-    def resolve(self, c_type):
-        return self.externalize(self.resolve_raw(c_type))
+    def resolve(self, c_type, array=None):
+        return self.externalize(self.resolve_raw(c_type, array))
 
-    def resolve_raw(self, c_type):
+    def resolve_raw(self, c_type, array=None):
         c_type = re.sub(r"\s+", " ", c_type.strip())
         c_type = re.sub(r"\b(?:static|extern|inline|__inline__|__inline|register|auto)\b", "", c_type)
         has_array = bool(re.search(r"\[[^]]*\]", c_type))
         c_type = re.sub(r"\s*\[[^]]*\]", "", c_type)
         c_type = re.sub(r"\b(?:struct|enum|union)\b", "", c_type).strip()
         pointer_count = c_type.count("*") + int(has_array)
-        is_const = bool(re.search(r"\bconst\b", c_type))
+        const_levels = self.const_levels(c_type)
         base = re.sub(r"\b(?:const|volatile|restrict|__restrict)\b", "", c_type)
         base = re.sub(r"\s+", " ", base.replace("*", " ")).strip()
         if base == "va_list":
             rust = "crate::types::state::VaList"
             pointer_count = max(1, pointer_count)
-            is_const = False
+            const_levels = [False] * (pointer_count + 1)
         elif base in PRIMITIVE_TYPES:
             rust = PRIMITIVE_TYPES[base]
-        elif base in self.named:
-            rust = self.named[base]
+        elif self.named_type(base):
+            rust = self.named_type(base)
         elif base in self.callbacks:
             return_type, arguments = self.callbacks[base]
             rust = self.callback_type(return_type, arguments)
@@ -717,13 +928,64 @@ class TypeResolver:
             opaque = pascal(base) or "Value"
             self.opaque.add(opaque)
             rust = f"crate::types::state::Opaque{opaque}"
-        for _ in range(pointer_count):
+        levels = array["levels"] if array else 0
+        out = bool(array and array.get("out"))
+        inner = pointer_count - levels - int(out)
+        if inner < 0:
+            raise ValueError(f"{c_type!r} has too few pointer levels for its array specification {array}")
+        # The reference of pointer level k (1 = nearest the base type) is
+        # writable when the thing it points at, level k-1, is not const.
+        def mutable(level):
+            return "mut " if not const_levels[level - 1] else ""
+
+        level = 0
+        for _ in range(inner):
+            level += 1
             if base == "char" and rust == "i8":
                 rust = "std::ffi::CStr"
             elif base == "void" and rust == "()":
                 rust = "dyn std::any::Any"
-            rust = f"Option<&{'mut ' if not is_const else ''}{rust}>"
-        return rust
+            rust = f"Option<&{mutable(level)}{rust}>"
+        if not array:
+            return rust
+        if base == "char" and rust == "i8":
+            rust = "u8"  # a character buffer is bytes (ARCHITECTURE §8: UTF-8 bytes)
+        if out:
+            rust = f"&mut Vec<{rust}>"
+        else:
+            for _ in range(levels):
+                level += 1
+                rust = f"&{mutable(level)}[{rust}]"
+        return f"Option<{rust}>" if array.get("nullable") else rust
+
+    def named_type(self, base):
+        """The Rust path of a C type name the frame already defines, or None. A
+        typedef ``foo_t`` also finds the frame's ``Foo`` (``quark_t`` is
+        ``obj::types::Quark``, ``melee_effect_handler_context_t`` is
+        ``mon::types::MeleeEffectHandlerContext``)."""
+        if base in self.named:
+            return self.named[base]
+        if base.endswith("_t") and base[:-2] in self.named:
+            return self.named[base[:-2]]
+        return None
+
+    @staticmethod
+    def const_levels(c_type):
+        """The const qualifier of every level of a C declarator, innermost
+        first. Entry 0 is the base type (``const char *``: the char is const);
+        entry k is the pointer of level k (``char *const *``: the first pointer
+        is const). The reference of level k is writable unless entry k-1 is
+        const. An array bracket is one more pointer level whose elements are
+        the last entry (``char *const argv[]``: the elements are const); with no
+        bracket the last entry is the declared object's own const-ness, which no
+        reference to it carries."""
+        levels = [False]
+        for token in re.findall(r"\*|\bconst\b", c_type):
+            if token == "*":
+                levels.append(False)
+            else:
+                levels[-1] = True
+        return levels
 
     def callback_type(self, return_type, arguments):
         args = self.parameters(arguments, callback_arguments=True)
@@ -732,21 +994,24 @@ class TypeResolver:
         suffix = "" if result == "()" else f" -> {result}"
         return f"Option<&dyn Fn({rendered}){suffix}>"
 
-    def parameters(self, text, callback_arguments=False):
+    def parameters(self, text, callback_arguments=False, function=None, body=""):
+        """Resolve a C parameter list. ``function`` names the C function whose
+        parameters these are, which the array tables are keyed by; ``body`` is
+        its masked C body, in which an indexed parameter is a suspect array."""
         text = text.strip()
         if not text or text == "void":
             return []
-        result = []
+        entries = []
         for index, raw in enumerate(split_top(text)):
             raw = raw.strip()
             if raw == "...":
-                result.append(Parameter("args", self.externalize("&[crate::types::state::VariadicArg]")))
+                entries.append(Parameter("args", self.externalize("&[crate::types::state::VariadicArg]")))
                 continue
             callback = re.match(r"(?s)^(.+?)\(\s*\*\s*(\w+)\s*\)\s*\((.*)\)$", raw)
             if callback:
                 return_type, name, arguments = callback.groups()
                 rust_type = self.callback_type(return_type, arguments)
-                result.append(Parameter(name, self.externalize(rust_type)))
+                entries.append(Parameter(name, self.externalize(rust_type)))
                 continue
             array = re.search(r"(\[[^]]*\])\s*$", raw)
             if array:
@@ -760,17 +1025,88 @@ class TypeResolver:
                 normalized = normalized.replace("*", " ").strip()
                 normalized = re.sub(r"\s+", " ", normalized)
                 bare_type = re.sub(r"\b(?:struct|enum|union)\b", "", normalized).strip()
-                is_only_type = bare_type in PRIMITIVE_TYPES or bare_type in self.named or bare_type in self.callbacks
+                is_only_type = bare_type in PRIMITIVE_TYPES or bool(self.named_type(bare_type)) or bare_type in self.callbacks
                 follows_tag = len(tokens) >= 2 and tokens[-2].group() in {"struct", "enum", "union"}
                 if len(tokens) >= 2 and not is_only_type and not follows_tag and last.group() not in TYPE_QUALIFIERS:
                     name = last.group()
                     c_type = raw[:last.start()].strip()
-            if array:
-                c_type += array.group(1)
             if callback_arguments:
                 name = f"arg{index}"
-            result.append(Parameter(name, self.resolve(c_type)))
+            entries.append(CParameter(name, c_type, array.group(1) if array else None))
+        names = [entry.name for entry in entries]
+        result = []
+        for position, entry in enumerate(entries):
+            if isinstance(entry, Parameter):
+                result.append(entry)
+                continue
+            spec = self.array_spec(function, entries, position, names, callback_arguments, body)
+            c_type = entry.c_type + (entry.bracket or "")
+            result.append(Parameter(entry.name, self.resolve(c_type, spec)))
         return result
+
+    def pointer_levels(self, entry):
+        """The pointer depth of a C parameter, a bracket counting as one level."""
+        return entry.c_type.count("*") + int(entry.bracket is not None)
+
+    def base_type(self, entry):
+        base = re.sub(r"\b(?:struct|enum|union|const|volatile|restrict|__restrict)\b", "", entry.c_type)
+        return re.sub(r"\s+", " ", base.replace("*", " ")).strip()
+
+    def array_spec(self, function, entries, position, names, callback_arguments, body=""):
+        """The array specification of one parameter, or None when it is not an
+        array. See ARRAY_PARAMETERS for the rules and for what an entry means."""
+        entry = entries[position]
+        levels = self.pointer_levels(entry)
+        base = self.base_type(entry)
+        key = (function, entry.name)
+        reviewed = None
+        if function is not None and not callback_arguments:
+            if entry.name in ARRAY_PARAMETERS.get(function, {}):
+                reviewed = dict(ARRAY_PARAMETERS[function][entry.name])
+                self.table_hits.add(key)
+            elif entry.name in NOT_ARRAY_PARAMETERS.get(function, {}):
+                self.table_hits.add(key)
+                return None
+        spec = reviewed
+        if spec is None:
+            companion = next((n for n in SIZE_PARAMETER_NAMES if n in names), None)
+            if entry.bracket is not None:
+                spec = {"extent": "fixed:" + entry.bracket.strip("[] ") if entry.bracket.strip("[] ") else "unsized", "levels": 1}
+            elif base == "bitflag" and levels >= 1:
+                spec = {"extent": f"param:{companion}" if companion else "fixed:*_SIZE", "levels": 1}
+            elif (
+                function is not None and not callback_arguments and base == "char"
+                and levels == 1 and not re.search(r"\bconst\b", entry.c_type)
+            ):
+                spec = {"extent": "nul", "levels": 1, "buffer": True}
+                for neighbour in (position + 1, position - 1):
+                    if 0 <= neighbour < len(entries):
+                        other = entries[neighbour]
+                        if isinstance(other, CParameter) and LENGTH_NAME.match(other.name) and self.pointer_levels(other) == 0:
+                            spec["extent"] = f"param:{other.name}"
+                            break
+        if spec is not None:
+            spec.setdefault("levels", 1)
+            if self.pointer_levels(entry) < spec["levels"] + int(bool(spec.get("out"))):
+                raise ValueError(f"{function}({entry.name}): {entry.c_type!r} cannot be {spec}")
+            extent = spec["extent"]
+            if extent.startswith("param:") and extent[6:] not in names:
+                raise ValueError(f"{function}({entry.name}): extent names no parameter: {extent}")
+            if function is not None and not callback_arguments:
+                self.arrays[key] = dict(spec, evidence=null_evidence(body, entry.name), c_type=entry.c_type + (entry.bracket or ""))
+            return spec
+        if function is not None and not callback_arguments and levels >= 1 and base not in ("void", "char"):
+            if re.search(r"(?<![\w.>])" + re.escape(entry.name) + r"\s*\[", body):
+                self.unreviewed.add(key)  # the C indexes it
+            for neighbour in (position + 1, position - 1):
+                if 0 <= neighbour < len(entries):
+                    other = entries[neighbour]
+                    if (
+                        isinstance(other, CParameter) and LENGTH_NAME.match(other.name)
+                        and self.pointer_levels(other) == 0 and other.name != entry.name
+                    ):
+                        self.unreviewed.add(key)
+        return None
 
 
 def import_backlog():
@@ -1184,13 +1520,29 @@ def rust_identifier(name):
     return f"r#{name}" if name in RUST_KEYWORDS else name
 
 
-def render_function(function, declaration, resolver, requirements, direct, used_names):
+def ported_names(base):
+    """The public functions a module defines outside its generated block (T2.38).
+
+    A port moves a function above ``// BEGIN GENERATED SIGNATURE STUBS`` and gives
+    it a body; from then on the generator leaves its name alone. The block is cut
+    out first, so a stub the block still holds does not count as a definition."""
+    if MARK_BEGIN in base and MARK_END in base:
+        head, rest = base.split(MARK_BEGIN, 1)
+        base = head + rest.split(MARK_END, 1)[1]
+    return {name for name in re.findall(r"(?m)^pub fn (?:r#)?(\w+)\s*[<(]", base)}
+
+
+def render_function(function, declaration, resolver, requirements, direct, used_names,
+                    ported=frozenset()):
+    """The stub of a C function, or None when the module already ports it."""
     rust_name = rust_identifier(function.name)
     if rust_name in used_names:
         suffix = pascal(function.path.replace("src/", "").replace(".c", "").replace(".h", ""))
         rust_name += "__" + snake(suffix)
-    used_names.add(rust_name)
-    c_parameters = resolver.parameters(function.parameters)
+    used_names.add(rust_name)  # a ported name stays reserved: collision suffixes do not move
+    if rust_name.removeprefix("r#") in ported:
+        return None
+    c_parameters = resolver.parameters(function.parameters, function=function.name, body=function.body)
     injected = state_injections(function, c_parameters, requirements, direct)
     for parameter in injected:
         parameter.rust_type = resolver.externalize(parameter.rust_type)
@@ -1226,30 +1578,99 @@ def render_function(function, declaration, resolver, requirements, direct, used_
     return "\n".join(lines)
 
 
-def state_file(opaque):
+# The state parts the signatures take (`&mut crate::types::state::Rng`), in the
+# order state.rs declares them.
+STATE_PARTS = [
+    "Paths", "GameData", "ChunkList", "Dun", "Stores", "Lore", "ArtifactUpkeep", "Rng",
+    "Messages", "CommandQueue", "EventBus", "GameState", "Terminals", "VaList",
+]
+
+# The module that defines a state part (T2.37). A part with a home is not an empty
+# marker in state.rs: state.rs re-exports the hand-written `pub struct` of its home,
+# so every signature keeps the path `crate::types::state::<Part>` and the owning port
+# task adds the part's fields in its own file. Homing another part is a
+# signature-fix task of its own (RULES 23): add its entry here and define the struct.
+STATE_HOMES = {
+    "Rng": "base/rand.rs",
+    "Messages": "game/message.rs",
+    "EventBus": "game/event.rs",
+}
+
+
+# The module that defines a state *trait* (T2.2). A trait with a home is not an empty
+# marker in state.rs either: state.rs re-exports the hand-written `pub trait` of its
+# home. `Log` is the frontend's `plog_aux`/`quit_aux`/`argv0` adapter, defined with
+# `plog` and `quit` in `z-util.c`'s module.
+TRAIT_HOMES = {
+    "Log": "base/util.rs",
+}
+
+
+def state_home_module(part, homes=None):
+    """`base::rand` for the home `base/rand.rs` of a part."""
+    return (STATE_HOMES if homes is None else homes)[part].removesuffix(".rs").replace("/", "::")
+
+
+def check_state_homes():
+    """Every home defines its part by hand, outside the generated block."""
+    for part, relative in STATE_HOMES.items():
+        if part not in STATE_PARTS:
+            raise ValueError(f"STATE_HOMES names {part}, which is not a state part")
+        path = ROOT / "angband/src" / relative
+        text = path.read_text() if path.exists() else ""
+        outside = re.sub(
+            re.escape(MARK_BEGIN) + r".*?" + re.escape(MARK_END), "", text, flags=re.S,
+        )
+        if not re.search(rf"(?m)^pub struct {part}\b", outside):
+            raise ValueError(
+                f"{part}'s home angband/src/{relative} defines no hand-written `pub struct {part}` "
+                "outside its generated block (T2.37)"
+            )
+
+
+def check_trait_homes():
+    """Every trait home defines its trait by hand, outside the generated block."""
+    for trait, relative in TRAIT_HOMES.items():
+        path = ROOT / "angband/src" / relative
+        text = path.read_text() if path.exists() else ""
+        outside = re.sub(
+            re.escape(MARK_BEGIN) + r".*?" + re.escape(MARK_END), "", text, flags=re.S,
+        )
+        if not re.search(rf"(?m)^pub trait {trait}\b", outside):
+            raise ValueError(
+                f"{trait}'s home angband/src/{relative} defines no hand-written `pub trait {trait}` "
+                "outside its generated block (T2.2)"
+            )
+
+
+def state_file(opaque, frontend=False):
+    check_state_homes()
+    check_trait_homes()
     lines = [
         "//! Explicit state views used by generated M1 signatures.",
         "//!",
         "//! These empty frames are ownership markers, not game implementations or",
-        "//! process globals. The real fields arrive with their owning modules.",
+        "//! process globals. The real fields arrive with their owning modules; a part",
+        "//! that has a home module is re-exported from it (STATE_HOMES, T2.37).",
         "",
         "pub trait Ui {}",
-        "pub trait Log {}",
+    ]
+    for trait in ("Log",):
+        if trait in TRAIT_HOMES:
+            root = "angband" if frontend else "crate"
+            lines.append(f"pub use {root}::{state_home_module(trait, TRAIT_HOMES)}::{trait};")
+        else:
+            lines.append(f"pub trait {trait} {{}}")
+    lines += [
         "",
-        "pub struct Paths;",
-        "pub struct GameData;",
-        "pub struct ChunkList;",
-        "pub struct Dun;",
-        "pub struct Stores;",
-        "pub struct Lore;",
-        "pub struct ArtifactUpkeep;",
-        "pub struct Rng;",
-        "pub struct Messages;",
-        "pub struct CommandQueue;",
-        "pub struct EventBus;",
-        "pub struct GameState;",
-        "pub struct Terminals;",
-        "pub struct VaList;",
+    ]
+    for part in STATE_PARTS:
+        if part in STATE_HOMES:
+            root = "angband" if frontend else "crate"
+            lines.append(f"pub use {root}::{state_home_module(part)}::{part};")
+        else:
+            lines.append(f"pub struct {part};")
+    lines += [
         "",
         "#[derive(Clone, Debug, PartialEq)]",
         "pub enum VariadicArg {",
@@ -1271,12 +1692,16 @@ def generated_block(functions):
     return "\n".join([MARK_BEGIN, "", *functions, MARK_END, ""])
 
 
-def with_generated_allows(base):
+def with_generated_allows(base, rendered=()):
     attributes = [
         "#![allow(dead_code, unused_variables)]",
         "#![allow(clippy::too_many_arguments, clippy::type_complexity, "
         "clippy::doc_lazy_continuation)]",
     ]
+    if any("&mut Vec<" in function for function in rendered):
+        # An out-array (T2.22) is a Vec because the callee grows it; the todo!()
+        # body cannot show that to clippy's ptr_arg.
+        attributes.append("#![allow(clippy::ptr_arg)]")
     lines = base.splitlines(keepends=True)
     position = 0
     while position < len(lines) and lines[position].startswith("//!"):
@@ -1417,8 +1842,19 @@ def build_inventory(task=None):
             references[name].add(other_path)
             if not masked[match.end():].lstrip().startswith("("):
                 address_references[name].add(other_path)
+    # A file that defines its own function of the same name binds its uses to that
+    # one: a `static` of one file is not referenced from a file with its own static of
+    # the same name (`cmd-obj.c:beam_chance` and `player-spell.c:beam_chance`, F23).
+    defining_paths = defaultdict(set)
+    for function in all_definitions:
+        defining_paths[function.name].add(function.path)
     for function in candidates:
-        external_referenced = any(path != function.path for path in references[function.name])
+        external_referenced = any(
+            path != function.path and (
+                not function.is_static or path not in defining_paths[function.name]
+            )
+            for path in references[function.name]
+        )
         if not function.is_static or address_references[function.name] or external_referenced:
             internal_keys.add(function.key)
 
@@ -1508,9 +1944,30 @@ def build_inventory(task=None):
     # shared marker file, and later reviews must not need to rewrite it piecemeal.
     for function in selected.values():
         for resolver in resolvers.values():
-            resolver.parameters(function.parameters)
+            resolver.parameters(function.parameters, function=function.name, body=function.body)
             resolver.resolve(function.return_type)
+    hits = {key for resolver in resolvers.values() for key in resolver.table_hits}
+    stale = sorted(
+        (function, parameter)
+        for table in (ARRAY_PARAMETERS, NOT_ARRAY_PARAMETERS)
+        for function, parameters in table.items()
+        for parameter in parameters
+        if (function, parameter) not in hits
+    ) if task is None else []
+    if stale:
+        raise ValueError(
+            "array tables name parameters that no stub has: "
+            + ", ".join(f"{function}({parameter})" for function, parameter in stale)
+        )
+    unreviewed = sorted({key for resolver in resolvers.values() for key in resolver.unreviewed})
+    if unreviewed:
+        raise ValueError(
+            "pointer parameters beside a length-like parameter that no table has reviewed "
+            "(ARRAY_PARAMETERS or NOT_ARRAY_PARAMETERS, T2.22): "
+            + ", ".join(f"{function}({parameter})" for function, parameter in unreviewed)
+        )
     outputs = {}
+    ported_by_module = {}
     for module in sorted(set(by_module) | target_modules):
         if not is_owned(module, selected_paths):
             continue
@@ -1524,21 +1981,31 @@ def build_inventory(task=None):
         resolver = resolvers[module.startswith("frontends/")]
         used_names = set()
         rendered = []
+        ported = ported_names(base)
+        left_alone = set()
         for function in by_module.get(module, []):
             declaration = declaration_for_key.get(function.key)
-            rendered.append(render_function(
-                function, declaration, resolver, requirements, direct, used_names,
-            ))
-        outputs[module] = replace_generated(with_generated_allows(base), rendered)
+            text = render_function(
+                function, declaration, resolver, requirements, direct, used_names, ported,
+            )
+            if text is None:
+                left_alone.add(rust_identifier(function.name).removeprefix("r#"))
+                continue
+            rendered.append(text)
+        if left_alone:
+            ported_by_module[module] = left_alone
+        outputs[module] = replace_generated(with_generated_allows(base, rendered), rendered)
     # Usually this is already identical. A review that corrects a type mapping
     # must regenerate the shared markers and own that deliberate correction.
-    outputs["angband/src/types/state.rs"] = state_file(resolvers[False].opaque)
+    # Under --task only a review that owns the shared frame regenerates it (F23).
+    if is_owned("angband/src/types/state.rs", selected_paths):
+        outputs["angband/src/types/state.rs"] = state_file(resolvers[False].opaque)
     frontend_roots = {
         module.split("/src/", 1)[0] for module in by_module
         if module.startswith("frontends/") and is_owned(module, selected_paths)
     }
     for frontend_root in sorted(frontend_roots):
-        outputs[f"{frontend_root}/src/state.rs"] = state_file(resolvers[True].opaque)
+        outputs[f"{frontend_root}/src/state.rs"] = state_file(resolvers[True].opaque, frontend=True)
 
     # Declare every generated leaf, including empty modules, but only through a
     # parent root the selected task owns. A manually maintained C record frame is
@@ -1569,6 +2036,8 @@ def build_inventory(task=None):
         by_module=dict(by_module), outputs=outputs,
         declarations_seen=sum(len(value) for value in header_declarations.values()),
         header_declarations=header_declarations,
+        arrays=resolvers[False].arrays,
+        ported=ported_by_module,
     )
 
 
@@ -1636,9 +2105,13 @@ bool duplicate(void) { return true; }
     assert [function.name for function in parsed] == ["draw", "text", "callback"]
     assert parsed[0].start_line == 3 and parsed[0].doc == "Example doc."
     resolver = TypeResolver()
-    assert resolver.parameters(parsed[0].parameters)[1].rust_type == "Option<&mut i32>"
+    assert resolver.parameters(parsed[0].parameters)[1].rust_type == "&mut [i32]"
     assert resolver.parameters(parsed[1].parameters)[0].rust_type == "Option<&std::ffi::CStr>"
     assert "Option<&dyn Fn(" in resolver.parameters(parsed[2].parameters)[0].rust_type
+    assert resolver.resolve("const char **") == "Option<&mut Option<&std::ffi::CStr>>"
+    assert resolver.resolve("const char *const *") == "Option<&Option<&std::ffi::CStr>>"
+    assert resolver.resolve("struct object *const") == "Option<&mut crate::obj::types::Object>"
+    assert resolver.resolve("quark_t") == "crate::obj::types::Quark"
     assert "Chunk<crate::obj::types::Object" in resolver.resolve("struct chunk *")
     assert resolver.resolve("struct random") == "crate::types::misc::RandomValue"
     resolver.add_callbacks(
@@ -1710,16 +2183,31 @@ void unrelated(void) { }
     print("gen-stubs self-test: declarations, attributes, preprocessor, pointers, callbacks and idempotence pass")
 
 
+def print_arrays(arrays):
+    """One line per C array parameter: how it is typed, how its length is known,
+    and the C's NULL tests that decided `nullable` (T2.22)."""
+    for (function, parameter), spec in sorted(arrays.items()):
+        kind = "out" if spec.get("out") else "array"
+        null = "nullable" if spec.get("nullable") else "non-null"
+        print(f"{function}({parameter}): {spec['c_type']} -> {kind} levels={spec['levels']} {null} extent={spec['extent']}")
+        for line in spec["evidence"][:3]:
+            print(f"    NULL test: {line}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare exact output bytes without writing")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--arrays", action="store_true", help="list every C array parameter and how it was classified")
     parser.add_argument("--task", help="generate only this stub review's owned modules")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
     inventory = build_inventory(args.task)
+    if args.arrays:
+        print_arrays(inventory.arrays)
+        return 0
     inventory.outputs = format_outputs(inventory.outputs)
     changed = write_outputs(inventory.outputs, write=not args.check)
     if args.check and changed:
@@ -1731,6 +2219,7 @@ def main():
         f"stubs: {len(inventory.functions)} unique functions; "
         f"{inventory.declarations_seen} declarations; {len(inventory.internal_keys)} internal candidates; "
         f"{len(inventory.outputs)} selected files; "
+        f"{sum(len(names) for names in inventory.ported.values())} ported functions left alone; "
         f"{'check clean' if args.check else f'{len(changed)} files changed'}"
     )
     return 0

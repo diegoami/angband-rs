@@ -87,7 +87,7 @@ pub fn rd_s32b(
 pub fn rd_string(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-    str: Option<&mut std::ffi::CStr>,
+    str: &mut [u8],
     max: i32,
 ) {
     todo!()
@@ -153,7 +153,7 @@ pub fn savefile_load(
 /// Port of `src/savefile.c:savefile_get_panic_name:693-702`.
 pub fn savefile_get_panic_name(
     paths: &crate::types::state::Paths,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     len: usize,
     path: Option<&std::ffi::CStr>,
 ) {

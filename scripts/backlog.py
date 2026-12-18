@@ -60,8 +60,10 @@ STATUSES = ["open", "in progress", "merged", "broken", "dropped"]
 VERIFIED = ["self-check", "owner", "upstream-test", "vector", "data-dump", "level-dump", "transcript",
             "save-roundtrip", "frame-dump", "spoiler", "scenario"]
 # Registries more than one task may append to in its PR.
+# angband/Cargo.toml is shared for one purpose (T2.39): each port that ports an upstream
+# suite appends its own `[[test]]` target (angband/tests/upstream/README.md).
 SHARED = ["docs/PROVENANCE.md", "backlog/INDEX.md", "docs/MODULES.md", "docs/DEFECTS.md",
-          "docs/DIVERGENCES.md", "backlog/not-ported.txt"]
+          "docs/DIVERGENCES.md", "backlog/not-ported.txt", "angband/Cargo.toml"]
 # The lanes whose `ports` are ports. An oracle, parity, types, ci or process
 # task cites the C it reads or checks; that is not a port.
 PORT_LANES = {"base", "data", "world", "object", "monster", "player", "rules", "game", "save", "ui",
@@ -69,9 +71,14 @@ PORT_LANES = {"base", "data", "world", "object", "monster", "player", "rules", "
 
 
 def ports_count(d):
-    """True when the item's `ports` are ports: a port lane, or one of M1's
-    stub tasks for the headers it declares."""
-    return d["lane"] in PORT_LANES or d["title"].startswith("Signature stubs")
+    """True for real port claims, not oracle/parity/type/process read seams.
+
+    T1.25 is the one historical lane exception: it actually ported the upstream
+    unit-test framework. Recursive path scanning reaches showfail/showpass from
+    every ported test, so treating that producer as a reader loses a real claim.
+    """
+    return (d["lane"] in PORT_LANES or d["title"].startswith("Signature stubs")
+            or d["id"] == "T1.25")
 FIELDS = ["id", "kind", "title", "milestone", "lane", "estimate", "status", "issue", "pr", "needs",
           "ports", "owns", "verified_by", "modules"]
 
@@ -579,18 +586,34 @@ def not_ported():
     return np_whole, np_func
 
 
+def claims_port(d):
+    """True when an item's `ports` are ports for the coverage count. The lanes
+    that port (PORT_LANES, the signature stubs and T1.25, see ports_count) and
+    the `types` lane, which ports the headers into the Rust type frame. An
+    oracle, parity, ci or process item reads, checks or ships the file: its
+    claim keeps the file from being unclaimed, but nothing is ported."""
+    return ports_count(d) or d["lane"] == "types"
+
+
 def cmd_coverage(args):
     """Which files of the engine tree a task or package ports, and which are
     declared not ported (backlog/not-ported.txt). A claim is a path, a
     directory ending in '/', or `file:function` for part of a file. A file is
-    ported when a claim covers it whole, partial when only functions of it are
-    claimed, not ported when only not-ported.txt names it; a function-level
-    not-ported line on a ported file is listed as an exclusion."""
+    ported when a port item claims it whole, partial when a port item claims
+    only functions of it, read when only an oracle, parity, ci or process item
+    claims it, not ported when backlog/not-ported.txt covers it. When a claim
+    and a not-ported line both cover a file the more specific path decides, so
+    a line for one file of a directory a task claims is an explicit exclusion
+    from that claim, and a line for a directory does not override a claim for
+    a path inside it. A function-level not-ported line on a ported file is
+    listed as an exclusion."""
     items, errors = load_all()
     if not args.engine_root:
         print("backlog: coverage needs --engine-root DIR")
         return 2
+    # claims of the port lanes and of the readers, kept apart
     whole, funcs = {}, {}
+    read_whole, read_funcs = {}, {}
     through = args.through
     for d in items.values():
         if d["status"] == "dropped":
@@ -598,17 +621,19 @@ def cmd_coverage(args):
         if through and mnum(d["milestone"]) > mnum(through):
             continue  # coverage as it stands at the end of that milestone
         stub = d["title"].startswith("Signature stubs")
+        porter = claims_port(d)
         for p in d["ports"]:
             path, _, func = p.partition(":")
             if func:
-                funcs.setdefault(path, []).append((func.strip(), d["id"]))
+                (funcs if porter else read_funcs).setdefault(path, []).append((func.strip(), d["id"]))
             elif not (stub and path.endswith(".c") and not path.endswith("/")):
-                whole.setdefault(path, []).append(d["id"])
+                (whole if porter else read_whole).setdefault(path, []).append(d["id"])
     np_whole, np_func = not_ported()
     for path in np_whole:
-        if path in whole:
-            errors.append("backlog/not-ported.txt lists %s, which %s claims whole: claim the functions "
-                          "that are ported (file:function) instead" % (path, ", ".join(whole[path])))
+        for claims in (whole, read_whole):
+            if path in claims:
+                errors.append("backlog/not-ported.txt lists %s, which %s claims whole: claim the functions "
+                              "that are ported (file:function) instead" % (path, ", ".join(claims[path])))
     files = []
     for dirpath, dirnames, filenames in os.walk(args.engine_root):
         dirnames[:] = sorted(x for x in dirnames if x != ".git")
@@ -618,9 +643,20 @@ def cmd_coverage(args):
     def covers(claims, path):
         return [c for c in claims if (c.endswith("/") and path.startswith(c)) or path == c]
 
-    ported, partial, skipped, missing, excluded = {}, {}, {}, [], {}
+    ported, partial, read, skipped, missing, excluded = {}, {}, {}, {}, [], {}
+    carved = {}  # file -> (claim it is excluded from, the not-ported line that excludes it)
     for path in files:
         w = covers(whole, path)
+        r = covers(read_whole, path)
+        n = covers(np_whole, path)
+        # the most specific path decides between a whole claim and a not-ported
+        # line: a line for a file of a claimed directory carves the file out of
+        # the claim; a line for a directory leaves a claim inside it standing
+        claim = max(w + r, key=len, default=None)
+        if n and claim is not None and len(max(n, key=len)) > len(claim):
+            carved[path] = (claim, max(n, key=len))
+            skipped[path] = np_whole[max(n, key=len)]
+            continue
         if w:
             ported[path] = sorted({tid for c in w for tid in whole[c]})
             if path in np_func:
@@ -630,7 +666,10 @@ def cmd_coverage(args):
         if f:
             partial[path] = sorted({tid for c in f for func, tid in funcs[c]})
             continue
-        n = covers(np_whole, path)
+        if r or covers(read_funcs, path):
+            read[path] = sorted({tid for c in r for tid in read_whole[c]}
+                                | {tid for c in covers(read_funcs, path) for func, tid in read_funcs[c]})
+            continue
         if n:
             skipped[path] = np_whole[n[0]]
         else:
@@ -645,19 +684,22 @@ def cmd_coverage(args):
         return parts[0] + ("/" if len(parts) > 1 else "")
 
     counts = {}
-    for name, table in (("ported", ported), ("partial", partial), ("not ported", skipped)):
+    for name, table in (("ported", ported), ("partial", partial), ("read", read), ("not ported", skipped)):
         for p in table:
             counts.setdefault(group(p), {}).setdefault(name, 0)
             counts[group(p)][name] += 1
     for p in missing:
         counts.setdefault(group(p), {}).setdefault("UNCLAIMED", 0)
         counts[group(p)]["UNCLAIMED"] += 1
-    print("%-24s %8s %8s %12s %10s" % ("group", "ported", "partial", "not ported", "UNCLAIMED"))
+    print("%-24s %8s %8s %8s %12s %10s" % ("group", "ported", "partial", "read", "not ported", "UNCLAIMED"))
     for g in sorted(counts):
         c = counts[g]
-        print("%-24s %8d %8d %12d %10d" % (g, c.get("ported", 0), c.get("partial", 0),
-                                           c.get("not ported", 0), c.get("UNCLAIMED", 0)))
-    print("%-24s %8d %8d %12d %10d" % ("total", len(ported), len(partial), len(skipped), len(missing)))
+        print("%-24s %8d %8d %8d %12d %10d" % (g, c.get("ported", 0), c.get("partial", 0), c.get("read", 0),
+                                               c.get("not ported", 0), c.get("UNCLAIMED", 0)))
+    print("%-24s %8d %8d %8d %12d %10d" % ("total", len(ported), len(partial), len(read), len(skipped), len(missing)))
+    if carved:
+        print("%d of the not-ported files are excluded from a directory claim by a more specific "
+              "line of backlog/not-ported.txt" % len(carved))
     if through:
         print("as of the end of %s; the rest of the tree is claimed by later milestones" % through)
     if args.verbose:
@@ -666,8 +708,11 @@ def cmd_coverage(args):
                                           "  (not ported: %s)" % ", ".join(sorted(excluded[p])) if p in excluded else ""))
         for p in sorted(partial):
             print("partial  %-50s %s" % (p, ", ".join(partial[p])))
+        for p in sorted(read):
+            print("read     %-50s %s" % (p, ", ".join(read[p])))
         for p in sorted(skipped):
-            print("not      %-50s %s" % (p, skipped[p]))
+            print("not      %-50s %s%s" % (p, skipped[p],
+                                          "  (excluded from the claim %s)" % carved[p][0] if p in carved else ""))
     for p in missing:
         if not through:
             print("UNCLAIMED %s" % p)
@@ -685,16 +730,27 @@ FUNC = re.compile(r"^(?:static\s+|extern\s+|const\s+|struct\s+|enum\s+|union\s+|
                   r"[\s\*]*\b([A-Za-z_][A-Za-z_0-9]*)\s*\(")
 
 
+def c_files(engine_root):
+    """Every C source/header beneath src, recursively, in stable path order."""
+    src = os.path.join(engine_root, "src")
+    found = []
+    for directory, dirnames, filenames in os.walk(src):
+        dirnames.sort()
+        for fn in sorted(filenames):
+            path = os.path.join(directory, fn)
+            if fn.endswith((".c", ".h")) and os.path.isfile(path):
+                relative = os.path.relpath(path, engine_root).replace(os.sep, "/")
+                found.append((relative, path))
+    return found
+
+
 def c_index(engine_root):
-    """The tree at the pin: functions (name -> the 'src/x.c' that define it, and
+    """The tree at the pin: functions (name -> the C files that define it, and
     the headers that declare it), and every other name a header or a source
     declares at the left margin (struct tags, globals, macros)."""
     defined, others, declared = {}, set(), {}
-    src = os.path.join(engine_root, "src")
-    for fn in sorted(os.listdir(src)):
-        path = os.path.join(src, fn)
-        if not (fn.endswith(".c") or fn.endswith(".h")) or not os.path.isfile(path):
-            continue
+    for relative, path in c_files(engine_root):
+        fn = os.path.basename(path)
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 m = re.match(r"^#define\s+([A-Za-z_][A-Za-z_0-9]*)", line)
@@ -709,10 +765,10 @@ def c_index(engine_root):
                 if m:
                     name = m.group(1)
                     if fn.endswith(".c"):
-                        defined.setdefault(name, set()).add("src/" + fn)
+                        defined.setdefault(name, set()).add(relative)
                     else:
                         defined.setdefault(name, set())
-                        declared.setdefault(name, set()).add("src/" + fn)
+                        declared.setdefault(name, set()).add(relative)
                     continue
                 m = re.match(r"^(?:typedef\s+)?(?:struct|enum|union)\s+([A-Za-z_][A-Za-z_0-9]*)", line)
                 if m:
@@ -973,6 +1029,15 @@ PATH_ENTRIES = {
            "square_remove_all_traps.*", "square_reveal_trap", "square_memorize_traps",
            "square_reveal_trap"],
 }
+# The production files whose functions the named entry patterns describe. This
+# prevents generic names such as build_* or find_* from making score/UI/driver
+# functions into M7 generator entries. An intended entry is never discarded for
+# lacking a claim: cmd_path includes it and reports the missing claim.
+PATH_ENTRY_FILES = {
+    "M3": [r"src/(?:init|game-world|store|option|z-quark|message|generate)\.c$"],
+    "M4": [r"src/(?:cave|cave-square|cave-view|cave-map|trap)\.c$"],
+    "M7": [r"src/(?:gen-[^/]+|generate|trap)\.c$"],
+}
 # Source files a milestone's check does not reach, with the last milestone up
 # to which that holds: a branch the check never takes (T4.1's chunks carry no
 # objects and no monsters).
@@ -1025,32 +1090,83 @@ PATH_SKIP = {
 
 
 def strip_comments(text):
-    """C without its comments and string literals: a name cited in a comment
-    is not a call."""
-    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
-    text = re.sub(r'"(?:\\.|[^"\\])*"', "\"\"", text)
-    return re.sub(r"//.*", "", text)
+    """C without comments or literals: their names and braces are not calls."""
+    return re.sub(
+        r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+        lambda match: (
+            " " if match.group(0).startswith("/") else
+            '""' if match.group(0).startswith('"') else "''"
+        ),
+        text,
+        flags=re.S,
+    )
+
+
+def c_definition(lines, start, path, name):
+    """Return (body, last line) for a definition, or None for a prototype.
+
+    A function ends at its balanced outer brace, not at the first nested `}`
+    that happens to start in column zero. Comments and character/string
+    literals cannot perturb the depth.
+    """
+    opening = None
+    for index in range(start, len(lines)):
+        bare = strip_comments(lines[index])
+        semi, brace = bare.find(";"), bare.find("{")
+        if semi != -1 and (brace == -1 or semi < brace):
+            return None
+        if brace != -1:
+            opening = index
+            break
+    if opening is None:
+        raise ValueError(f"{path}:{name}: definition has no opening brace")
+    depth = 0
+    conditionals = []  # (depth at #if, deepest net result of its alternatives)
+    for index in range(opening, len(lines)):
+        bare = strip_comments(lines[index])
+        if index == opening:
+            bare = bare[bare.find("{"):]
+        directive = re.match(r"\s*#\s*(\w+)", bare)
+        if directive:
+            word = directive.group(1)
+            if word in ("if", "ifdef", "ifndef"):
+                conditionals.append([depth, depth])
+            elif word in ("else", "elif") and conditionals:
+                conditionals[-1][1] = max(conditionals[-1][1], depth)
+                depth = conditionals[-1][0]
+            elif word == "endif" and conditionals:
+                baseline, deepest = conditionals.pop()
+                depth = max(baseline, deepest, depth)
+            continue
+        for char in bare:
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    return "\n".join(lines[start:index + 1]), index
+                if depth < 0:
+                    break
+    raise ValueError(f"{path}:{name}: definition has no closing brace")
 
 
 def call_graph(engine_root):
-    """A static call graph of the top-level sources: every function as
-    ('src/x.c', name); an edge for a direct call, for a function-like macro's
-    body (one level), for a parser hook registered by parser_reg, from a
-    run_parser(&table) call to the table's functions, and from a
-    run_parser(list[i].member) call to every table in that list (init_arrays
-    runs the parsers of init.c's pl[] that way). Function pointers held in
-    other tables are not resolved: the result is a lower bound."""
-    src = os.path.join(engine_root, "src")
+    """A static call graph of all recursive C sources: every function as
+    ('src/x.c', name), including tests and other subdirectories; an edge for a
+    direct call, for a function-like macro's body (one level), for a parser hook
+    registered by parser_reg, from a run_parser(&table) call to the table's
+    functions, and from a run_parser(list[i].member) call to every table in that
+    list (init_arrays runs the parsers of init.c's pl[] that way). Function
+    pointers held in other tables are not resolved: the result is a lower bound.
+    """
     defined, others, declared = c_index(engine_root)
     bodies, macros, fparsers, flists, modules = {}, {}, {}, {}, {"init": [], "cleanup": []}
-    for fn in sorted(os.listdir(src)):
-        path = os.path.join(src, fn)
-        if not fn.endswith((".c", ".h")) or not os.path.isfile(path):
-            continue
+    for relative, path in c_files(engine_root):
+        fn = os.path.basename(path)
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
         if fn.endswith(".h"):
-            for mm in re.finditer(r"^#define\s+([a-z_][a-z_0-9]*)\(([^)]*)\)((?:.*\\\n)*.*)", text, re.M):
+            for mm in re.finditer(r"^#define\s+([A-Za-z_]\w*)\(([^)]*)\)((?:.*\\\n)*.*)", text, re.M):
                 macros[mm.group(1)] = mm.group(3).replace("\\\n", " ")
             continue
         lines = text.split("\n")
@@ -1058,31 +1174,18 @@ def call_graph(engine_root):
         while i < len(lines):
             m = FUNC.match(lines[i])
             if m and not KEYWORDS.match(lines[i]) and m.group(1) not in NOT_C_NAMES:
-                # a prototype at the left margin ends with `;` before any `{`
-                # (it may run over several lines): it is no definition
-                k, proto = i, False
-                while k < len(lines):
-                    bare = strip_comments(lines[k])
-                    semi, brace = bare.find(";"), bare.find("{")
-                    if semi != -1 and (brace == -1 or semi < brace):
-                        proto = True
-                        break
-                    if brace != -1:
-                        break
-                    k += 1
-                if proto:
+                definition = c_definition(lines, i, relative, m.group(1))
+                if definition is None:
                     i += 1
                     continue
-                j = i
-                while j < len(lines) and lines[j] != "}":
-                    j += 1
-                bodies[("src/" + fn, m.group(1))] = "\n".join(lines[i:j + 1])
-                i = j + 1
+                body, last = definition
+                bodies[(relative, m.group(1))] = body
+                i = last + 1
             else:
                 i += 1
         for mm in re.finditer(r"struct\s+file_parser\s+(\w+)\s*=\s*\{([^}]*)\}", text):
             # without the name string: `"chest_trap"` is not the function chest_trap
-            names = [x for x in re.findall(r"\b([a-z_][a-z_0-9]*)\b", strip_comments(mm.group(2)))
+            names = [x for x in re.findall(r"\b([A-Za-z_]\w*)\b", strip_comments(mm.group(2)))
                      if x in defined]
             if names:
                 fparsers[mm.group(1)] = names
@@ -1090,32 +1193,38 @@ def call_graph(engine_root):
         # closed as `} name[] = { { "x", &x_parser }, ... };`
         for mm in re.finditer(r"struct\s+file_parser\s*\*\s*\w+\s*;[^{}]*\}\s*(\w+)\s*\[\s*\]\s*=\s*\{(.*?)\n\};",
                               text, re.S):
-            flists[mm.group(1)] = re.findall(r"&\s*([a-z_][a-z_0-9]*)", mm.group(2))
+            flists[mm.group(1)] = re.findall(r"&\s*([A-Za-z_]\w*)", mm.group(2))
         for mm in re.finditer(r"struct\s+init_module\s+(?:\w+)\s*=\s*\{([^}]*)\}", text):
             for key in ("init", "cleanup"):
-                fns = re.findall(r"\.%s\s*=\s*([a-z_][a-z_0-9]*)" % key, mm.group(1))
+                fns = re.findall(r"\.%s\s*=\s*([A-Za-z_]\w*)" % key, mm.group(1))
                 modules[key].extend(fns)
     edges = {}
     for node, body in bodies.items():
         body = strip_comments(body)
         out = set()
-        toks = set(re.findall(r"\b([a-z_][a-z_0-9]*)\s*\(", body))
+        toks = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", body))
         for tok in toks:
             if KEYWORDS.match(tok + " ") or tok == node[1] or tok in ("parser_reg",):
                 continue
             todo = [tok]
             if tok in macros:
-                todo += [t for t in re.findall(r"\b([a-z_][a-z_0-9]*)\s*\(", macros[tok])
+                todo += [t for t in re.findall(r"\b([A-Za-z_]\w*)\s*\(", macros[tok])
                          if not KEYWORDS.match(t + " ")]
             for t in todo:
                 if t in NOT_C_NAMES:
+                    continue
+                # Upstream links unit-test.c separately with one suite at a
+                # time. Its setup/teardown externals are not edges to every
+                # same-named suite function; claimed suites are entries of their
+                # own, so their bodies and showfail/showpass calls remain covered.
+                if node[0] == "src/tests/unit-test.c" and t in ("setup_tests", "teardown_tests"):
                     continue
                 files = [f for f in (defined.get(t) or ()) if f.endswith(".c")]
                 if node[0] in files:
                     files = [node[0]]  # a static of the same name in another file is another function
                 for f in files:
                     out.add((f, t))
-        for h in re.findall(r"parser_reg\s*\(\s*[A-Za-z_]\w*\s*,\s*\"[^\"]*\"\s*,\s*([a-z_]\w*)", body):
+        for h in re.findall(r"parser_reg\s*\(\s*[A-Za-z_]\w*\s*,\s*\"[^\"]*\"\s*,\s*([A-Za-z_]\w*)", body):
             files = [f for f in (defined.get(h) or ()) if f.endswith(".c")]
             if node[0] in files:
                 files = [node[0]]
@@ -1148,7 +1257,7 @@ def cmd_path(args):
         print("backlog: path needs --milestone M<n> --engine-root DIR")
         return 2
     through = mnum(args.milestone)
-    whole, funcs = set(), {}
+    whole, entry_whole, funcs = set(), set(), {}
     for d in items.values():
         if d["status"] == "dropped" or mnum(d["milestone"]) > through or not ports_count(d):
             continue
@@ -1159,29 +1268,57 @@ def cmd_path(args):
                 funcs.setdefault(path, set()).add(func.strip())
             elif not (stub and path.endswith(".c")):
                 whole.add(path)
+                # The M1 framework is a callee of the suites, not a request to
+                # exercise every generic helper in every milestone's path.
+                if d["id"] != "T1.25":
+                    entry_whole.add(path)
     bodies, edges = call_graph(args.engine_root)
 
     np_whole, np_func = not_ported()
-    for f, names in np_func.items():
-        funcs.setdefault(f, set()).update(names)
 
     def claimed(node):
+        """A task or package ports it (a claim)."""
         f, n = node
-        # a file declared not ported accounts for its functions: replaced, out of scope, kept
         return (f in whole or any(f.startswith(w) for w in whole if w.endswith("/"))
-                or n in funcs.get(f, ()) or f in np_whole or any(f.startswith(w) for w in np_whole if w.endswith("/")))
+                or n in funcs.get(f, ()))
+
+    def declared_not_ported(node):
+        """backlog/not-ported.txt names it (replaced, out of scope, kept, unreachable).
+        That accounts for the function; it is not a claim that anything ports it (T2.34)."""
+        f, n = node
+        return (f in np_whole or any(f.startswith(w) for w in np_whole if w.endswith("/"))
+                or n in np_func.get(f, ()))
 
     skip = {name for name, last in PATH_SKIP.items() if through <= last}
     if args.entry:
-        entries = {n for n in bodies if n[1] in set(args.entry.split(","))}
+        requested = {name.strip() for name in args.entry.split(",") if name.strip()}
+        entries = {n for n in bodies if n[1] in requested}
+        missing_entries = requested - {n[1] for n in entries}
+        if missing_entries:
+            errors.append("entry points not defined: " + ", ".join(sorted(missing_entries)))
     else:
-        patterns = [re.compile(p + "$") for p in PATH_ENTRIES.get(args.milestone, [])]
-        if patterns:
-            entries = {n for n in bodies if n[0].endswith(".c") and not n[0].startswith("src/borg/")
-                       and any(p.match(n[1]) for p in patterns)
-                       and (n[0] in whole or n[1] in funcs.get(n[0], ()))}
-        else:  # a milestone of packages: every function of the files ported whole by then
-            entries = {n for n in bodies if n[0] in whole or n[1] in funcs.get(n[0], ())}
+        entries = set()
+        entry_files = [re.compile(p) for p in PATH_ENTRY_FILES.get(args.milestone, [])]
+        for text in PATH_ENTRIES.get(args.milestone, []):
+            pattern = re.compile(text + "$")
+            matches = {n for n in bodies if n[0].endswith(".c")
+                       and not n[0].startswith("src/borg/") and pattern.match(n[1])
+                       and (not entry_files or any(p.match(n[0]) for p in entry_files))}
+            if not matches:
+                errors.append(f"entry pattern {text!r} names no function")
+            if text == r".*":
+                # A milestone-wide rule means every function of the files it
+                # claims, not every function in upstream. Specific entries stay
+                # visible even when their file has no claim, so the check fails.
+                matches = {n for n in matches if n[0] in entry_whole
+                           or any(n[0].startswith(w) for w in entry_whole if w.endswith("/"))
+                           or n[1] in funcs.get(n[0], ())}
+            entries.update(matches)
+        if not PATH_ENTRIES.get(args.milestone):
+            # A milestone of packages: every function of files claimed by then.
+            entries = {n for n in bodies if n[0] in entry_whole
+                       or any(n[0].startswith(w) for w in entry_whole if w.endswith("/"))
+                       or n[1] in funcs.get(n[0], ())}
     seen, stack = set(), list(entries)
     while stack:
         node = stack.pop()
@@ -1192,14 +1329,22 @@ def cmd_path(args):
             continue
         seen.add(node)
         stack.extend(edges.get(node, ()))
-    unclaimed = sorted(n for n in seen if not claimed(n))
+    ported = sorted(n for n in seen if claimed(n))
+    declared = sorted(n for n in seen if not claimed(n) and declared_not_ported(n))
+    unclaimed = sorted(n for n in seen if not claimed(n) and not declared_not_ported(n))
     by_file = {}
     for f, n in unclaimed:
         by_file.setdefault(f, []).append(n)
-    print("%s: %d functions reachable from %d entries; %d are claimed by no task or package up to %s"
-          % (args.milestone, len(seen), len(entries), len(unclaimed), args.milestone))
+    print("%s: %d functions reachable from %d entries; %d claimed by a task or package; "
+          "%d declared not ported (not claims); %d are claimed by no task or package and declared nowhere up to %s"
+          % (args.milestone, len(seen), len(entries), len(ported), len(declared), len(unclaimed), args.milestone))
     for f in sorted(by_file):
         print("  %-24s %3d  %s" % (f, len(by_file[f]), " ".join(by_file[f])))
+    if declared and getattr(args, "verbose", False):
+        for f, n in declared:
+            print("  declared not ported: %s:%s" % (f, n))
+    for error in errors:
+        print("backlog: " + error)
     return 1 if (unclaimed or errors) else 0
 
 
@@ -1217,7 +1362,10 @@ def cmd_scope(args):
                 or git("merge-base", "main", "HEAD").stdout).strip() or "main"
     # NUL delimiters preserve every legal pathname byte except NUL itself;
     # split() would turn spaces/newlines into apparent additional paths (#149).
-    diff = git("diff", "--name-only", "-z", base, head)
+    # --no-renames lists both sides of a rename: by default only the new path
+    # is printed, so a PR could delete an unowned file by renaming it into an
+    # owned path (M1 review F7). It also overrides a configured diff.renames.
+    diff = git("diff", "--name-only", "--no-renames", "-z", base, head)
     if diff.returncode:
         print("backlog: git diff %s..%s failed: %s" % (base, head, diff.stderr.strip()))
         return 2
@@ -1506,6 +1654,7 @@ def main(argv):
     p.add_argument("--through", help="count only the claims of milestones up to this one (M3)")
     p.set_defaults(fn=cmd_coverage)
     p = sub.add_parser("path"); p.add_argument("--milestone", required=True); p.add_argument("--engine-root")
+    p.add_argument("-v", "--verbose", action="store_true", help="also list the functions declared not ported")
     p.add_argument("--entry", help="comma-separated function names instead of the milestone's own files")
     p.set_defaults(fn=cmd_path)
     p = sub.add_parser("scope"); p.add_argument("--task", required=True); p.add_argument("--base")

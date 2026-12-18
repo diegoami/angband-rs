@@ -36,10 +36,14 @@ src/z-virt.h:mem_realloc_alt — replaced: NDS alternate allocation is out of sc
 src/z-virt.h:mem_is_alt_alloc — replaced: NDS alternate allocation is out of scope
 src/z-virt.h:string_make — replaced: String ownership; string_append is retained
 src/z-virt.h:string_free — replaced: String ownership; string_append is retained
+# T2.2 claims the directory src/tests/z-virt/ and ports only the string_append
+# cases; the rest of its suite tests what ownership replaces (T2.21).
+src/tests/z-virt/mem.c — replaced: tests mem_alloc, mem_realloc and mem_free, which ownership, Vec and String replace (T2.2 ports only the string_append cases)
+src/tests/z-virt/string.c:test_string_make — replaced: tests string_make, which String ownership replaces (T2.2 ports only the string_append cases)
+src/tests/z-virt/string.c:test_string_make_null — replaced: tests string_make, which String ownership replaces
+src/tests/z-virt/string.c:test_string_free_null — replaced: tests string_free, which String ownership replaces
 src/alloc.h — replaced: the allocators' declarations
 src/z-debug.h — replaced: DUMP and the debug macros: debug assertions and the draw log (feature rng-trace)
-src/z-file.c:safe_setuid_grab — out of scope: the setuid installation mode (a shared scores directory); this game installs per user (T2.10; the M2 review confirms)
-src/z-file.c:safe_setuid_drop — out of scope: the setuid installation mode (with safe_setuid_grab)
 
 # Frontends out of scope (GOALS D11).
 src/main-ibm.c — out of scope: the IBM PC frontend

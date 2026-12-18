@@ -6,7 +6,7 @@ use angband_parity::reference::{
     ReferenceArtifact, VectorFile,
 };
 use angband_parity::save::SaveFile;
-use angband_parity::transcript::TranscriptCase;
+use angband_parity::transcript::{sha256_hex, TranscriptCase};
 use angband_parity::{Check, CheckOutcome, Repository};
 use common::repository_root;
 
@@ -55,12 +55,12 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
             total += 1;
         }
     }
-    // Ratchet: the 16 parity references plus 737 T1.8 artifacts at this pin.
-    // Every addition is visited by the same loop; no subset is selected.
-    assert!(
-        total >= 753,
-        "only {total} reference artifacts were visited"
-    );
+    // Exact inventory: 16 parity references plus 735 T1.8 artifacts after
+    // T2.14 removed the two time/uid-dependent death scores, The same loop
+    // visits every remaining file, so neither an omission nor an extra passes.
+    // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
+    // root files; T2.35 adds the post-textui data dump.
+    assert_eq!(total, 890, "unexpected reference artifact inventory");
 }
 
 #[test]
@@ -101,8 +101,8 @@ fn every_z_vector_and_initialized_data_dump_has_its_typed_schema() {
         .unwrap();
         assert_eq!(reparsed, vector);
     }
-    assert_eq!(total_cases, 149);
-    for kind in DataKind::ALL {
+    assert_eq!(total_cases, 197);
+    for kind in DataKind::ALL.into_iter().chain([DataKind::AfterTextuiInit]) {
         let dump = DataFile::load(kind, &root.join("data").join(kind.filename())).unwrap();
         assert!(!dump.records.is_empty());
         if let Some(header) = dump.records.first() {
@@ -117,25 +117,46 @@ fn every_z_vector_and_initialized_data_dump_has_its_typed_schema() {
 }
 
 #[test]
-fn streaming_data_check_compares_all_200609_records() {
+fn streaming_data_check_compares_all_the_checked_dumps_record_for_record() {
     let root = repository_root();
     let repository = Repository::new(&root);
+    let reference = root.join("parity/reference/data");
+    // A candidate holds BUILD_ID and the four dumps `--data` compares, no more: the
+    // reference directory also holds the post-textui dump, which no check selects yet.
+    let temp = common::TempDir::new("data-all");
+    let mut files = vec!["BUILD_ID"];
+    files.extend(DataKind::ALL.iter().map(|kind| kind.filename()));
+    for file in &files {
+        std::fs::copy(reference.join(file), temp.path().join(file)).unwrap();
+    }
     let outcome = repository
-        .check(
-            &Check::Data(None),
-            Some(&root.join("parity/reference/data")),
-        )
+        .check(&Check::Data(None), Some(temp.path()))
         .unwrap();
     match outcome {
         CheckOutcome::Match(summary) => {
-            assert_eq!(summary, "data all: 200609 records")
+            assert_eq!(summary, "data all: 200563 records")
         }
         CheckOutcome::Different(difference) => panic!("unexpected difference: {difference}"),
+    }
+    // and the whole reference directory, with its fifth dump, is not that candidate
+    match repository
+        .check(&Check::Data(None), Some(&reference))
+        .unwrap()
+    {
+        CheckOutcome::Different(difference) => {
+            assert!(
+                difference
+                    .to_string()
+                    .contains("data-after-textui-init.jsonl"),
+                "{difference}"
+            );
+        }
+        CheckOutcome::Match(summary) => panic!("accepted an extra dump: {summary}"),
     }
 }
 
 #[test]
-fn all_27_saved_games_have_valid_block_structure_and_checksums() {
+fn every_recorded_saved_game_has_valid_block_structure_and_checksums() {
     let root = repository_root().join("harness/reference");
     let expected_blocks = [
         "description",
@@ -177,7 +198,8 @@ fn all_27_saved_games_have_valid_block_structure_and_checksums() {
         }
         saves += 1;
     }
-    assert_eq!(saves, 27);
+    // 27 recorded by T1.8, plus the eight of `smoke-trace` (T2.16).
+    assert_eq!(saves, 35);
 }
 
 #[test]
@@ -219,4 +241,310 @@ fn all_52_reference_cases_have_consistent_logs_options_and_identity() {
         }
     }
     assert_eq!(cases, 52);
+}
+
+fn number(value: &JsonValue) -> u64 {
+    match value {
+        JsonValue::Number(text) => text.parse().unwrap(),
+        other => panic!("not a number: {other:?}"),
+    }
+}
+
+fn field<'a>(record: &'a JsonValue, name: &str) -> &'a JsonValue {
+    record.get("fields").unwrap().get(name).unwrap()
+}
+
+fn table_entries<'a>(records: &'a [JsonValue], table: &str) -> Vec<&'a JsonValue> {
+    records
+        .iter()
+        .filter(|record| {
+            record.get("record").and_then(JsonValue::as_str) == Some("entry")
+                && record.get("table").and_then(JsonValue::as_str) == Some(table)
+        })
+        .collect()
+}
+
+/// T2.15 (M1 review finding F2): a replayed key goes through the keymap, so the
+/// keymap is a replay input and the data dump captures it. T2.35 (F22): it is loaded by
+/// `textui_init()`, so it is in the dump taken after that, not at the end of
+/// `init_angband`.
+#[test]
+fn replay_keymap_is_captured_after_textui_init_and_matches_pref_prf() {
+    let root = repository_root();
+    let data = root.join("parity/reference/data");
+    let pref = std::fs::read_to_string(root.join("engine/angband/lib/customize/pref.prf")).unwrap();
+
+    // textui_init() has not run at either boundary of init_angband: nothing is loaded.
+    for (kind, file) in [
+        (DataKind::AfterStoreInit, "data-after-store-init.jsonl"),
+        (DataKind::AfterInit, "data-after-init.jsonl"),
+    ] {
+        let before = DataFile::load(kind, &data.join(file)).unwrap();
+        let state = &table_entries(&before.records, "keymap_state")[0];
+        assert_eq!(
+            field(state, "initialized"),
+            &JsonValue::Bool(false),
+            "{file}"
+        );
+        assert_eq!(
+            number(field(state, "n_orig")) + number(field(state, "n_rogue")),
+            0,
+            "{file}"
+        );
+        assert!(
+            table_entries(&before.records, "keymaps").is_empty(),
+            "{file}"
+        );
+    }
+
+    let after = DataFile::load(
+        DataKind::AfterTextuiInit,
+        &data.join("data-after-textui-init.jsonl"),
+    )
+    .unwrap();
+    let lines = |mode: &str| {
+        pref.lines()
+            .filter(|line| line.starts_with(&format!("keymap-input:{mode}:")))
+            .count() as u64
+    };
+    let state = &table_entries(&after.records, "keymap_state")[0];
+    assert_eq!(field(state, "initialized"), &JsonValue::Bool(true));
+    assert_eq!(number(field(state, "probe_codes")), 0x10000);
+    assert_eq!(number(field(state, "probe_mods")), 0x20);
+    // Completeness, checked outside the C: every keymap-input line of pref.prf
+    // (259, no two of them for one trigger) is one probed entry, per mode.
+    assert_eq!(number(field(state, "n_orig")), lines("0"));
+    assert_eq!(number(field(state, "n_rogue")), lines("1"));
+    let entries = table_entries(&after.records, "keymaps");
+    assert_eq!(entries.len() as u64, lines("0") + lines("1"));
+    assert_eq!(entries.len(), 259);
+
+    let mut previous = None;
+    for (index, entry) in entries.iter().enumerate() {
+        assert_eq!(number(entry.get("index").unwrap()), index as u64);
+        let key = (
+            number(field(entry, "mode")),
+            number(field(entry, "trigger_code")),
+            number(field(entry, "trigger_mods")),
+        );
+        assert!(
+            previous < Some(key),
+            "keymaps are ordered by mode, code, mods"
+        );
+        previous = Some(key);
+        let actions = field(entry, "actions").as_array().unwrap();
+        assert!(!actions.is_empty());
+        assert_eq!(number(field(entry, "n_actions")), actions.len() as u64);
+        for action in actions {
+            assert_eq!(number(action.get("type").unwrap()), 1, "EVT_KBRD");
+        }
+    }
+}
+
+/// The first key of `smoke-warrior-1` is `3`. The keymap maps it to `;3`, `;` is
+/// Walk, and the reference's next observation is one step to the south-east
+/// ten game turns later: the recorded key still means the same walk.
+#[test]
+fn the_recorded_first_key_still_means_a_walk_through_the_captured_keymap() {
+    let root = repository_root();
+    let after = DataFile::load(
+        DataKind::AfterTextuiInit,
+        &root.join("parity/reference/data/data-after-textui-init.jsonl"),
+    )
+    .unwrap();
+    let case = root.join("harness/reference/smoke/smoke-warrior-1");
+    let keys = String::from_utf8(read_bytes(&case.join("keys.log.xz")).unwrap()).unwrap();
+    let first: Vec<&str> = keys.lines().next().unwrap().split(' ').collect();
+    // keys.log: <game turn> <type> <code, hex> <mods>
+    assert_eq!(first[1], "1", "EVT_KBRD");
+    let code = u64::from_str_radix(first[2], 16).unwrap();
+    let mods: u64 = first[3].parse().unwrap();
+    assert_eq!((code, mods), (u64::from(b'3'), 0));
+
+    let entries = table_entries(&after.records, "keymaps");
+    let entry = entries
+        .iter()
+        .find(|entry| {
+            number(field(entry, "mode")) == 0
+                && number(field(entry, "trigger_code")) == code
+                && number(field(entry, "trigger_mods")) == mods
+        })
+        .expect("the original keyset maps the recorded key");
+    assert_eq!(field(entry, "action_text").as_str(), Some(";3"));
+    let actions: Vec<(u64, u64)> = field(entry, "actions")
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| {
+            (
+                number(action.get("code").unwrap()),
+                number(action.get("mods").unwrap()),
+            )
+        })
+        .collect();
+    assert_eq!(actions, vec![(u64::from(b';'), 0), (u64::from(b'3'), 0)]);
+
+    // state.log: <game turn> <x>,<y> ...; ddgrid[3] is (+1, +1) and a walk at
+    // normal speed takes ten game turns.
+    let state = String::from_utf8(read_bytes(&case.join("state.log.xz")).unwrap()).unwrap();
+    let mut lines = state.lines();
+    let parse = |line: &str| {
+        let mut fields = line.split(' ');
+        let turn: i64 = fields.next().unwrap().parse().unwrap();
+        let (x, y) = fields.next().unwrap().split_once(',').unwrap();
+        (turn, x.parse::<i64>().unwrap(), y.parse::<i64>().unwrap())
+    };
+    let (turn0, x0, y0) = parse(lines.next().unwrap());
+    let (turn1, x1, y1) = parse(lines.next().unwrap());
+    assert_eq!((turn1 - turn0, x1 - x0, y1 - y0), (10, 1, 1));
+}
+
+const SMOKE_CASES: [&str; 8] = [
+    "smoke-mage-2",
+    "smoke-mage-overexert-4",
+    "smoke-priest-3",
+    "smoke-warrior-1",
+    "defaults-smoke-mage-2",
+    "defaults-smoke-mage-overexert-4",
+    "defaults-smoke-priest-3",
+    "defaults-smoke-warrior-1",
+];
+
+/// T2.16 (M1 review finding F3): the transcript level has a committed corpus.
+/// Every case of `smoke-trace` carries its observation lines and the start of
+/// its RNG log, whose integrity and identity with `smoke` are checked here.
+#[test]
+fn smoke_trace_references_carry_the_observation_lines_and_match_the_smoke_games() {
+    let root = repository_root();
+    let suite = root.join("harness/reference/smoke-trace");
+    let smoke = root.join("harness/reference/smoke");
+
+    let suite_file = std::fs::read(root.join("harness/suites/smoke-trace")).unwrap();
+    let rows: Vec<String> = String::from_utf8(suite_file.clone())
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.split('#').next().unwrap().split_whitespace().next())
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(rows, SMOKE_CASES);
+    let root_reference = KeyValues::load(&suite.join("REFERENCE")).unwrap();
+    assert_eq!(root_reference.require("suite").unwrap(), "smoke-trace");
+    assert_eq!(
+        root_reference.require("suite_sha256").unwrap(),
+        sha256_hex(&suite_file)
+    );
+    assert_eq!(root_reference.require("recorded_twice").unwrap(), "true");
+    assert_eq!(root_reference.require("angband_trace").unwrap(), "1");
+    assert_eq!(root_reference.require("build_type").unwrap(), "Debug");
+    let pin = KeyValues::load(&root.join("engine/UPSTREAM")).unwrap();
+    assert_eq!(
+        root_reference.require("engine_upstream").unwrap(),
+        pin.require("commit").unwrap()
+    );
+    // the other suites' case files are the very files the suite file names
+    let same_suite = std::fs::read_to_string(root.join("harness/suites/smoke")).unwrap();
+    for name in SMOKE_CASES {
+        assert!(
+            same_suite.contains(&format!("{name} cases/smoke/{name}.case")),
+            "{name}"
+        );
+    }
+
+    for name in SMOKE_CASES {
+        let case_root = suite.join(name);
+        let case = TranscriptCase::load(&case_root).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let reference = case.reference.as_ref().unwrap();
+        assert_eq!(reference.require("suite").unwrap(), "smoke-trace");
+        assert_eq!(reference.require("case").unwrap(), name);
+        assert_eq!(case.build.require("angband_trace").unwrap(), "1", "{name}");
+        assert_eq!(case.build.require("build_type").unwrap(), "Debug", "{name}");
+        assert_eq!(
+            case.summary.value.get("trace"),
+            Some(&JsonValue::Bool(true)),
+            "{name}"
+        );
+
+        // every recorded log is the one REFERENCE hashes
+        for log in ["keys", "messages", "state", "commands", "trace"] {
+            let bytes = &case.files[&format!("{log}.log")];
+            assert_eq!(
+                reference.require(&format!("{log}_log_sha256")).unwrap(),
+                sha256_hex(bytes),
+                "{name} {log}.log"
+            );
+        }
+        let trace = String::from_utf8(case.files["trace.log"].clone()).unwrap();
+        let observations = angband_parity::trace::parse_observations(&trace).unwrap();
+        assert_eq!(
+            reference.require("trace_lines").unwrap(),
+            observations.len().to_string(),
+            "{name}"
+        );
+        assert!(!observations.is_empty());
+
+        // the prefix and what it is a prefix of
+        let prefix = case.rng_prefix.as_ref().unwrap();
+        assert_eq!(
+            reference.require("rng_prefix_sha256").unwrap(),
+            sha256_hex(&case.files["rng.log"]),
+            "{name}"
+        );
+        assert!(prefix.prefix_draws == 100_000 || prefix.prefix_draws == prefix.total_draws);
+        assert!(prefix.total_draws >= 40_000, "{name}");
+
+        // the trace build plays the same game as the smoke reference
+        let plain = TranscriptCase::load(&smoke.join(name)).unwrap();
+        for log in ["keys.log", "messages.log", "state.log", "commands.log"] {
+            assert_eq!(case.files[log], plain.files[log], "{name} {log}");
+        }
+        for (key, smoke_key) in [
+            ("smoke_keys_sha256", "keys_log_sha256"),
+            ("smoke_state_sha256", "state_log_sha256"),
+            ("smoke_messages_sha256", "messages_log_sha256"),
+        ] {
+            assert_eq!(
+                reference.require(key).unwrap(),
+                plain
+                    .reference
+                    .as_ref()
+                    .unwrap()
+                    .require(smoke_key)
+                    .unwrap(),
+                "{name} {key}"
+            );
+        }
+        for field in [
+            "seed",
+            "calendar",
+            "stop_reason",
+            "game_turns",
+            "keys",
+            "player_turns",
+            "player_energy",
+            "race",
+            "class",
+            "clevel",
+            "depth",
+            "hp",
+            "dead",
+            "game_rng",
+            "options",
+            "game_options",
+        ] {
+            assert_eq!(
+                case.summary.value.get(field),
+                plain.summary.value.get(field),
+                "{name} summary {field}"
+            );
+        }
+        assert_eq!(
+            reference.require("case_sha256").unwrap(),
+            plain
+                .reference
+                .as_ref()
+                .unwrap()
+                .require("case_sha256")
+                .unwrap()
+        );
+    }
 }

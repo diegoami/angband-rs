@@ -106,7 +106,7 @@ pub fn player_exp_lose(
 /// Port of `src/player.c:player_flags:303-313`.
 pub fn player_flags(
     p: Option<&mut crate::player::types::Player>,
-    f: Option<&mut crate::types::misc::Bitflag>,
+    f: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -119,7 +119,7 @@ pub fn player_flags(
 pub fn player_flags_timed(
     game_data: &mut crate::types::state::GameData,
     p: Option<&mut crate::player::types::Player>,
-    f: Option<&mut crate::types::misc::Bitflag>,
+    f: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -152,7 +152,7 @@ pub fn player_restore_mana(
 pub fn player_random_name(
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     buflen: usize,
 ) -> usize {
     todo!()
@@ -162,7 +162,7 @@ pub fn player_random_name(
 /// XXX This does not belong here.
 /// Port of `src/player.c:player_safe_name:402-437`.
 pub fn player_safe_name(
-    safe: Option<&mut std::ffi::CStr>,
+    safe: &mut [u8],
     safelen: usize,
     name: Option<&std::ffi::CStr>,
     strip_suffix: bool,

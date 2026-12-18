@@ -50,7 +50,7 @@ pub fn write_character_dump(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-    fff: Option<&mut crate::types::state::OpaqueAngFile>,
+    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }

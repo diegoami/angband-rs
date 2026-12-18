@@ -21,6 +21,13 @@ the RNG patch writes `rng.log`. No output path is implicit in the repository or
 user's home directory. Failure to open/write a trace stream is a harness failure,
 not a reason to drop an observation.
 
+Replayed keys reach the command boundary through the keymap. `ui-input.c:inkey_ex`
+applies `keymap_find(mode, key)` to the key it returns (`ui-input.c:1952-1954`),
+so the observation after a recorded key is the one after the command the keymap
+maps it to: `pref.prf` maps `3` to `;3`, and `;` is Walk. `keys.log` holds the
+keys before the keymap; the table is `keymaps` of `data-after-textui-init.jsonl`
+(docs/VECTORS.md) and is part of what a replay needs (docs/SPEC.md §2).
+
 Each trace line is ASCII/UTF-8, one line per observation:
 
 ```text
@@ -217,6 +224,11 @@ flavour assignment, and player option values.
 
 ## 5. RNG draw log
 
+A vector capture (`vec-*`, docs/VECTORS.md) restores the random state it replaced, so
+the observation lines after it are those of a game without it, but it draws from the
+generator and its draws are in this log. A log meant to be compared with another
+producer's comes from a case with no vector command.
+
 `09-rng-trace.patch` is enabled only by an `ANGBAND_TRACE` build without
 `NDEBUG`. Every actual advancement of the C random state is logged exactly once,
 in execution order; a wrapper around an instrumented lower-level draw does not
@@ -245,9 +257,45 @@ draw and its C site.
 - guard-on replay of every smoke case leaves the reference's whole `state.log`
   unchanged, and two runs of the same case have identical `trace.log`/`rng.log`;
 - a deliberate one-field test change changes exactly the digest containing that
-  field;
+  field. The check is a matrix (T2.30): the player's current hit points, the
+  chunk's reproduction count (level), a race's maximum number (monsters), an object's
+  stack size (objects) and `Rand_value` (rng), then three of the running-only state of
+  section 4: a square's light, the command queue's repeat count and the target's
+  monster. Each mutation is built into the patched tree, the one-turn game is played
+  again, play is byte-identical, and every observation that differs differs in that
+  digest alone;
 - every case, crash, timeout or missing output is reported.
 
 No passing subset is called a suite pass. Rust's parity implementation uses the
 same version, field order and encoding; a format change increments the contract
 version and re-records every reference.
+
+## 7. The traced references
+
+`harness/reference/smoke-trace/` (suite file `harness/suites/smoke-trace`) is the
+transcript level's corpus: the eight smoke games replayed on a Debug build with
+`ANGBAND_TRACE` (`CMAKE_BUILD_TYPE=Debug ANGBAND_TRACE=1 harness/build.sh`, whose
+`BUILD_ID` says `angband_trace=1` and `c_flags=-DANGBAND_TRACE`). Each case holds
+the usual outputs plus:
+
+- `trace.log.xz`: the whole `trace.log`, 12 to 5,723 observation lines;
+- `rng.log.xz`: the first 100,000 draws of `rng.log` (all of it for the two cases
+  that die early), and in `REFERENCE`: `rng_draws` (the whole log's draws),
+  `rng_prefix_draws`, `rng_prefix_sha256` and `rng_sha256` (the whole log's text).
+  The whole log is 40,498 to 13.6 million draws, 3 to 729 MB, so it is not
+  committed; `harness/suite.sh smoke-trace` regenerates it on the trace build.
+- `REFERENCE` also holds the SHA-256 of every log (`trace_log_sha256`, ...), the
+  line counts, and `smoke_keys_sha256`, `smoke_state_sha256`, `smoke_messages_sha256`:
+  the hashes of the same logs in `harness/reference/smoke/<case>/`, which are equal
+  (the trace changes no game).
+
+`summary.json` says `"trace": true`; its `trace_dir`, the recording run's own path,
+is recorded as `""`. Recording: build as above, run `harness/suite.sh smoke-trace
+OUT` twice (`ANGBAND_BIN` the trace build, `RUN_TIMEOUT_SECONDS` generous), check
+that the two runs are byte-identical but for `trace_dir`, then keep each case's
+outputs with the five logs and the prefix compressed. The comparator
+(`parity::transcript`) accepts a candidate whose `rng.log` is complete: its first
+`rng_prefix_draws` draws must equal the reference's draw for draw, and its draw
+count and SHA-256 must equal the recorded ones, so a difference after the prefix
+is found, by the hash, though not located. `parity check --transcript
+smoke-trace/<case> --actual DIR` runs it; it claims no Rust producer.

@@ -94,7 +94,9 @@ static const char *opt_race_name;
 static const char *opt_class_name;
 static const char *opt_start_build;
 static const char *opt_start_monsters;
-static const char *opt_world_root = "harness/worlds";
+/* No default: a path relative to the working directory would make a case depend on
+ * where the driver was started. */
+static const char *opt_world_root;
 static const char *opt_world_name;
 static int opt_race, opt_class;
 static long opt_turns;
@@ -123,6 +125,7 @@ static char start_build_sha256[65];
 static char failure_text[1024];
 static int level_dump_sequence, player_dump_sequence;
 static bool dump_store_requested, dump_store_done;
+static bool dump_init_requested, dump_init_done;
 static bool case_has_command_section;
 static bool verbose;
 
@@ -784,9 +787,14 @@ static void prepare_replay(void)
 		if (opt_start_depth >= z_info->max_depth)
 			oracle_fail("start-depth must be between 1 and max_depth-1");
 		if (opt_start_build) synthetic_build_apply(opt_start_build, start_build_sha256);
+		/* The synthetic start is only meaningful with these two one-way options
+		 * (main-borgh's transition sets them). The case must declare them: this
+		 * used to set them silently after the case's own option set, so a case
+		 * could say one thing and be played with another (T2.27, finding F14). */
+		if (!OPT(player, birth_force_descend) || !OPT(player, birth_no_recall))
+			oracle_fail("start-depth requires the case to declare `option birth_force_descend true` "
+				"and `option birth_no_recall true`; the synthetic start does not set them for it");
 		player->max_depth = player->recall_depth = opt_start_depth;
-		option_set("birth_force_descend", true);
-		option_set("birth_no_recall", true);
 		dungeon_change_level(player, opt_start_depth);
 		auto_more = OPT(player, auto_more);
 		option_set("auto_more", true);
@@ -983,6 +991,8 @@ static void command_world(const char *name)
 		oracle_fail("world replacement does not support persistent-level games");
 	if (!name || !*name || strchr(name, '/') || strchr(name, '\\') || strstr(name, ".."))
 		oracle_fail("world name must be one path component");
+	if (!opt_world_root || !*opt_world_root)
+		oracle_fail("no world-root: give --world-root or a world-root command in the case");
 	path_build(path, sizeof(path), opt_world_root, name);
 	fp = fopen(path, "rb");
 	if (!fp) oracle_fail("cannot open world %s", path);
@@ -1157,6 +1167,24 @@ static void dump_data_command(const char *boundary)
 {
 	if (!oracle_dump_data(boundary, opt_output))
 		oracle_fail("writing exhaustive data dump for %s failed", boundary);
+}
+
+/* The true end of init_angband() (T2.35, the M1 review's finding F22).  main.c runs
+ * init_angband() and then textui_init(), and textui_init() begins with this status
+ * event, before it loads a pref file, builds the keymap, the command list or the
+ * knowledge menus.  No game state is touched between the two calls, so the first
+ * such event is the boundary; a test checks that textui_init() still opens with it. */
+#define ORACLE_TEXTUI_FIRST_STATUS "Loading basic pref file..."
+
+static void oracle_init_status(game_event_type type, game_event_data *data, void *user)
+{
+	(void)type;
+	(void)user;
+	if (!dump_init_requested || dump_init_done) return;
+	if (!data || !data->message.msg || !streq(data->message.msg, ORACLE_TEXTUI_FIRST_STATUS))
+		return;
+	dump_data_command("after-init");
+	dump_init_done = true;
 }
 
 void oracle_after_store_init(void)
@@ -1594,9 +1622,14 @@ static void execute_line(const char *text, int source_line)
 		if (streq(argv[1], "after-store-init")) {
 			if (!dump_store_done) oracle_fail("after-store-init dump was not captured at its boundary");
 		} else if (streq(argv[1], "after-init")) {
-			dump_data_command("after-init");
+			if (!dump_init_done) oracle_fail("after-init dump was not captured at its boundary");
+		} else if (streq(argv[1], "after-textui-init")) {
+			/* Wherever this command stands in the script: after textui_init(), so with
+			 * the pref files, the keymap and the knowledge menus loaded, and before
+			 * birth unless the script has played it. */
+			dump_data_command("after-textui-init");
 		} else {
-			oracle_fail("dump-data boundary must be after-store-init or after-init");
+			oracle_fail("dump-data boundary must be after-store-init, after-init or after-textui-init");
 		}
 	} else if (streq(cmd, "dump-options")) {
 		require_args(argc, 1, "dump-options");
@@ -1728,25 +1761,30 @@ static void scan_data_boundary_requests(void)
 		int argc = tokenize(copy, argv, 32);
 		if (argc == 2 && streq(argv[0], "dump-data") && streq(argv[1], "after-store-init"))
 			dump_store_requested = true;
+		if (argc == 2 && streq(argv[0], "dump-data") && streq(argv[1], "after-init"))
+			dump_init_requested = true;
 		string_free(copy);
 	}
+	if (dump_init_requested) event_add_handler(EVENT_INITSTATUS, oracle_init_status, NULL);
 }
 
 static void term_event(bool wait)
 {
 	if (!wait) return;
 	if (player && player->is_dead) oracle_finish("death", 0);
+	if (options_pending) {
+		/* The option set is applied before any key is delivered, a queued scripted
+		 * key included (SPEC section 2; this used to come second, T2.27).  Replay
+		 * options precede the automatic birth keys, except the synthetic
+		 * transition's two one-way options.  prepare_replay() applies the complete
+		 * set after birth, before setup and the first recorded key. */
+		apply_options(true);
+		return;
+	}
 	if (pending_key_valid) {
 		struct keypress key = pending_key;
 		pending_key_valid = false;
 		queue_key(key, !opt_keys && character_generated && character_dungeon);
-		return;
-	}
-	if (options_pending) {
-		/* Replay options precede the automatic birth keys, except the synthetic
-		 * transition's two one-way options.  prepare_replay() applies the complete
-		 * set after birth, before setup and the first recorded key. */
-		apply_options(true);
 		return;
 	}
 	if (opt_keys) {

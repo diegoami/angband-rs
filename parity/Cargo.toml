@@ -12,3 +12,8 @@ name = "angband_parity"
 path = "src/lib.rs"
 
 [dependencies]
+
+# T2.1: the Rust producer of the z vectors; the checks compare it with the oracle's
+# recording. A dev-dependency only: no build or runtime path of the crate reads it.
+[dev-dependencies]
+angband = { path = "../angband" }

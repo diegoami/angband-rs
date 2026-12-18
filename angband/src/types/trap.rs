@@ -1,12 +1,11 @@
 //! Trap records (`trap.h:49-94` at the pin).
 
 use super::misc::{Bitflag, EffectId, Loc, RandomValue, TrapId, TrapKindId, Wchar};
-use crate::list::object_flags::OF_COUNT;
-use crate::list::trap_flags::TRF_COUNT;
 
-pub const TRF_MAX: usize = TRF_COUNT;
-pub const TRF_SIZE: usize = TRF_MAX.div_ceil(8);
-pub const OF_SIZE: usize = OF_COUNT.div_ceil(8);
+/// Array-length form of the C enum sentinel (`trap.h`; `list-trap-flags.h`).
+pub const TRF_MAX: usize = crate::list::trap_flags::TRF_MAX as usize;
+// the sizes are defined once, in `types::misc` (T2.28)
+pub use super::misc::{OF_SIZE, TRF_SIZE};
 pub const GLYPH_NONE: i32 = 0;
 pub const GLYPH_WARDING: i32 = 1;
 pub const GLYPH_DECOY: i32 = 2;

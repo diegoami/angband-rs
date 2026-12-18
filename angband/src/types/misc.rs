@@ -50,7 +50,11 @@ macro_rules! id_type {
     };
 }
 
-id_type!(ObjectId, u16, "object.oidx");
+id_type!(
+    ObjectId,
+    u16,
+    "struct object * (a slot of the arena of the container that holds the object, not object.oidx)"
+);
 id_type!(ObjectKindId, u32, "object_kind.kidx");
 id_type!(MonsterId, i16, "monster/square monster index");
 id_type!(MonsterRaceId, u32, "monster_race.ridx");
@@ -59,12 +63,49 @@ id_type!(FeatureId, u16, "feature.fidx");
 id_type!(TrapKindId, u16, "trap_kind.tidx");
 id_type!(TrapId, u32, "trap instance");
 id_type!(MonsterGroupId, u16, "monster group index");
-id_type!(EffectId, u16, "effect.index");
+id_type!(
+    EffectId,
+    u16,
+    "struct effect * (a link of an effect chain, not the effect kind effect.index)"
+);
 id_type!(CaveProfileId, u16, "cave_profile index");
 id_type!(PitProfileId, u16, "pit_profile.pit_idx");
 id_type!(OwnerId, u32, "owner.oidx");
 id_type!(HostDataId, usize, "void * host/frontend data");
 id_type!(ConnectorId, u32, "connector link/current selection");
+
+/// The object arena an [`ObjectId`] indexes. There are three containers, each with a
+/// real and a known list (ARCHITECTURE §3): the chunk of the level, the gear of the character,
+/// and the stock of a store. A pile's `prev`/`next` and a holder's head stay inside one
+/// container, so those fields hold a bare [`ObjectId`] and the field names the
+/// container. Only the C `object.oidx` (`Object::oidx`) belongs to the list of the chunk:
+/// it is zero for gear and for store stock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ObjectContainer {
+    /// `chunk->objects`, the real objects of the level (`oidx` is the slot).
+    #[default]
+    Chunk,
+    /// The known-object chunk of the player, aligned with the real list by `oidx`.
+    KnownChunk,
+    /// `player->gear`, the real gear list.
+    Gear,
+    /// `player->gear_k`, the known gear list.
+    KnownGear,
+    /// `store->stock`, the real stock of a store.
+    Stock,
+    /// `store->stock_k`, the known stock of a store.
+    KnownStock,
+}
+
+/// An object reference whose container is not fixed by the field holding it: the
+/// C `struct object *` of `player_upkeep.object` and of the missile event may point
+/// into any container. The container is part of the value, so an index never
+/// silently crosses index spaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectRef {
+    pub container: ObjectContainer,
+    pub id: ObjectId,
+}
 
 /// `struct random`, typedef `random_value` (`z-rand.h:40-45`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,6 +114,20 @@ pub struct RandomValue {
     pub dice: i32,
     pub sides: i32,
     pub m_bonus: i32,
+}
+
+/// `enum aspect` (`z-rand.h:aspect:63-69`): how `damcalc`, `m_bonus_calc` and the dice
+/// reduce a random value. The C's spelling and order are normative.
+#[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(i32)]
+pub enum Aspect {
+    #[default]
+    MINIMISE,
+    AVERAGE,
+    MAXIMISE,
+    EXTREMIFY,
+    RANDOMISE,
 }
 
 /// `struct my_rational` (`z-util.h:25-28`).
@@ -278,10 +333,29 @@ pub const TYP_OBJECT: i32 = 3;
 pub const TYP_GOOD: i32 = 4;
 pub const TYP_GREAT: i32 = 5;
 
+/// `FLAG_SIZE(n)`: the bytes of a flag set of `n` flags, `(n + FLAG_WIDTH - 1) /
+/// FLAG_WIDTH` with `FLAG_WIDTH` 8 (`z-bitflag.h:FLAG_SIZE:44`). `n` is the C
+/// `X_MAX` of the list (the enum sentinel), never the Rust entry count `X_COUNT`:
+/// the two differ by the sentinel, and so give different sizes whenever
+/// `X_COUNT` is a multiple of 8 (T2.28). Every `*_SIZE` constant of the frame is
+/// this function of a list's `X_MAX`, each defined once, here or in its own module.
+pub const fn flag_size(n: usize) -> usize {
+    n.div_ceil(8)
+}
+
 /// `generate.h` puts `ROOMF_NONE` before the two list entries.
-pub const ROOMF_SIZE: usize = (crate::list::room_flags::ROOMF_MAX as usize).div_ceil(8);
-pub const RF_SIZE: usize = crate::list::mon_race_flags::RF_COUNT.div_ceil(8);
-pub const RSF_SIZE: usize = crate::list::mon_spells::RSF_COUNT.div_ceil(8);
+pub const ROOMF_SIZE: usize = flag_size(crate::list::room_flags::ROOMF_MAX as usize);
+/// `FLAG_SIZE(RF_MAX)` (`monster.h:RF_SIZE:97`).
+pub const RF_SIZE: usize = flag_size(crate::list::mon_race_flags::RF_MAX as usize);
+/// `FLAG_SIZE(RSF_MAX)` (`monster.h:RSF_SIZE:129`). `RSF_MAX` comes from the final
+/// X-macro entry of the list; `RSF_COUNT` includes that entry.
+pub const RSF_SIZE: usize = flag_size(crate::list::mon_spells::RSF_MAX as usize);
+/// `FLAG_SIZE(OF_MAX)` (`obj-properties.h:OF_SIZE:122`).
+pub const OF_SIZE: usize = flag_size(crate::list::object_flags::OF_MAX as usize);
+/// `FLAG_SIZE(PF_MAX)` (`player.h:PF_SIZE`; `player.h:40-51`).
+pub const PF_SIZE: usize = flag_size(crate::list::player_flags::PF_MAX as usize);
+/// `FLAG_SIZE(TRF_MAX)` (`trap.h:TRF_SIZE`).
+pub const TRF_SIZE: usize = flag_size(crate::list::trap_flags::TRF_MAX as usize);
 
 /// The fixed `DUN` table's builder identities (`list-dun-profiles.h`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

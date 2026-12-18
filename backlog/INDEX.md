@@ -56,22 +56,49 @@ Open: 1 items, about 1 lane-days.
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T2.0 | task | 0 | process | 1d | T1.26 | open | [#29](https://github.com/diegoami/angband-rs/issues/29) The sources refresher and the first refresh |
-| T2.1 | task | 0 | base | 2d | T1.6, T1.13 | open | [#30](https://github.com/diegoami/angband-rs/issues/30) Port z-rand.c: the generators and every draw |
-| T2.2 | task | 0 | base | 2d | T1.13 | open | [#31](https://github.com/diegoami/angband-rs/issues/31) Port the base: z-util, z-type, h-basic and the error seam |
-| T2.12 | task | 1 | base | 1d | T2.2 | open | [#32](https://github.com/diegoami/angband-rs/issues/32) Port game-event.c: the event bus |
-| T2.3 | task | 1 | base | 1d | T2.1 | open | [#33](https://github.com/diegoami/angband-rs/issues/33) Port z-expression.c |
-| T2.5 | task | 1 | base | 1d | T2.2 | open | [#34](https://github.com/diegoami/angband-rs/issues/34) Port z-bitflag.c |
-| T2.6 | task | 1 | base | 1d | T2.2 | open | [#35](https://github.com/diegoami/angband-rs/issues/35) Port z-color.c |
-| T2.7 | task | 1 | base | 2d | T2.2 | open | [#36](https://github.com/diegoami/angband-rs/issues/36) Port z-form.c: the format macros |
-| T2.8 | task | 1 | base | 1d | T2.2 | open | [#37](https://github.com/diegoami/angband-rs/issues/37) Port z-quark.c and z-queue.c |
-| T2.10 | task | 2 | base | 2d | T2.2, T2.7 | open | [#38](https://github.com/diegoami/angband-rs/issues/38) Port z-file.c |
-| T2.11 | task | 2 | base | 2d | T2.2, T2.8 | open | [#39](https://github.com/diegoami/angband-rs/issues/39) Port message.c: the message buffer |
-| T2.4 | task | 2 | base | 1d | T2.1, T2.3 | open | [#40](https://github.com/diegoami/angband-rs/issues/40) Port z-dice.c |
-| T2.9 | task | 2 | base | 1d | T2.7, T2.8 | open | [#41](https://github.com/diegoami/angband-rs/issues/41) Port z-textblock.c |
-| T2.13 | task | 3 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12 | open | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
+| T2.0 | task | 0 | process | 1d | T1.26 | merged | [#29](https://github.com/diegoami/angband-rs/issues/29) The sources refresher and the first refresh |
+| T2.14 | task | 1 | oracle | 2d | T2.0 | merged | [#197](https://github.com/diegoami/angband-rs/issues/197) Make death-case score references replayable |
+| T2.17 | task | 1 | oracle | 1d | T2.0 | merged | [#200](https://github.com/diegoami/angband-rs/issues/200) Normalize build provenance in harness diffs |
+| T2.19 | task | 1 | process | 2d | T2.0 | merged | [#202](https://github.com/diegoami/angband-rs/issues/202) Close backlog path-graph scanner gaps |
+| T2.22 | task | 1 | types | 2d | T2.0 | merged | [#205](https://github.com/diegoami/angband-rs/issues/205) Represent C array parameters safely |
+| T2.15 | task | 2 | oracle | 2d | T2.14 | merged | [#198](https://github.com/diegoami/angband-rs/issues/198) Capture the replay keymap and its contract |
+| T2.20 | task | 2 | process | 1d | T2.19 | merged | [#203](https://github.com/diegoami/angband-rs/issues/203) Check both sides of renames in scope |
+| T2.23 | task | 2 | types | 2d | T2.22 | merged | [#206](https://github.com/diegoami/angband-rs/issues/206) Preserve const depth and existing resolver types |
+| T2.33 | task | 2 | oracle | 1d | T2.17 | merged | [#216](https://github.com/diegoami/angband-rs/issues/216) Record C flags in build identity |
+| T2.16 | task | 3 | oracle | 2d | T2.15 | merged | [#199](https://github.com/diegoami/angband-rs/issues/199) Commit trace/RNG observation-line references |
+| T2.21 | task | 3 | process | 2d | T2.20 | merged | [#204](https://github.com/diegoami/angband-rs/issues/204) Correct coverage lane and exclusion accounting |
+| T2.24 | task | 3 | types | 2d | T2.23 | merged | [#207](https://github.com/diegoami/angband-rs/issues/207) Correct object/effect/player identity types |
+| T2.25 | task | 3 | process | 1d | T2.23 | merged | [#208](https://github.com/diegoami/angband-rs/issues/208) Make stub-count evidence independently meaningful |
+| T2.26 | task | 3 | oracle | 1d | T2.15 | merged | [#209](https://github.com/diegoami/angband-rs/issues/209) Remove uninitialised bytes from the util vector |
+| T2.18 | task | 4 | parity | 2d | T2.16 | merged | [#201](https://github.com/diegoami/angband-rs/issues/201) Fix parity CLI and comparator edge contracts |
+| T2.27 | task | 4 | oracle | 2d | T2.16, T2.26 | merged | [#210](https://github.com/diegoami/angband-rs/issues/210) Align vector replay state and option ordering with SPEC |
+| T2.28 | task | 4 | types | 1d | T2.24 | merged | [#211](https://github.com/diegoami/angband-rs/issues/211) Unify flag-set size formulas |
+| T2.29 | task | 5 | types | 2d | T2.28 | merged | [#212](https://github.com/diegoami/angband-rs/issues/212) Add mutation coverage to check-types |
+| T2.30 | task | 5 | oracle | 2d | T2.27 | merged | [#213](https://github.com/diegoami/angband-rs/issues/213) Extend trace mutations across every digest |
+| T2.31 | task | 5 | process | 1d | T2.21, T2.24, T2.27 | merged | [#214](https://github.com/diegoami/angband-rs/issues/214) Correct stale and contradictory documentation |
+| T2.32 | task | 6 | process | 1d | T2.25, T2.31 | merged | [#215](https://github.com/diegoami/angband-rs/issues/215) Record the author/reviewer model families |
+| T2.34 | task | 6 | process | 2d | T2.21, T2.25, T2.31 | merged | [#217](https://github.com/diegoami/angband-rs/issues/217) Complete the M2 evidence and ownership breakdown |
+| T2.35 | task | 7 | oracle | 2d | T2.18, T2.27, T2.31, T2.30, T2.34 | merged | [#218](https://github.com/diegoami/angband-rs/issues/218) Separate the true init boundary from the post-birth dump |
+| T2.37 | task | 7 | types | 2d | T2.22, T2.23, T2.24, T2.28, T2.29, T2.34 | merged | [#248](https://github.com/diegoami/angband-rs/issues/248) Define the Rng, Messages and EventBus state parts and the aspect enum in their modules |
+| T2.38 | task | 8 | process | 1d | T2.23, T2.25, T2.28, T2.34, T2.35, T2.37 | merged | [#249](https://github.com/diegoami/angband-rs/issues/249) Let the generator and the count leave ported functions alone |
+| T2.1 | task | 9 | base | 2d | T1.6, T1.13, T2.23, T2.28, T2.34, T2.37, T2.38 | merged | [#30](https://github.com/diegoami/angband-rs/issues/30) Port z-rand.c: the generators and every draw |
+| T2.39 | task | 9 | process | 1d | T2.19, T2.20, T2.21, T2.34, T2.37, T2.38 | merged | [#254](https://github.com/diegoami/angband-rs/issues/254) Make the engine's Cargo manifest a shared registry for test targets |
+| T2.2 | task | 10 | base | 2d | T1.13, T2.1, T2.23, T2.28, T2.34, T2.37, T2.38, T2.39 | merged | [#31](https://github.com/diegoami/angband-rs/issues/31) Port the base: z-util, z-type, h-basic and the error seam |
+| T2.12 | task | 11 | base | 1d | T2.2, T2.23, T2.28, T2.34, T2.37 | merged | [#32](https://github.com/diegoami/angband-rs/issues/32) Port game-event.c: the event bus |
+| T2.3 | task | 11 | base | 1d | T2.1, T2.23, T2.28, T2.34, T2.39, T2.2, T2.37, T2.38 | merged | [#33](https://github.com/diegoami/angband-rs/issues/33) Port z-expression.c |
+| T2.5 | task | 11 | base | 1d | T2.2, T2.23, T2.28, T2.34, T2.39 | merged | [#34](https://github.com/diegoami/angband-rs/issues/34) Port z-bitflag.c |
+| T2.6 | task | 11 | base | 1d | T2.2, T2.23, T2.28, T2.34 | merged | [#35](https://github.com/diegoami/angband-rs/issues/35) Port z-color.c |
+| T2.7 | task | 11 | base | 2d | T2.2, T2.23, T2.28, T2.34 | merged | [#36](https://github.com/diegoami/angband-rs/issues/36) Port z-form.c: the format macros |
+| T2.4 | task | 12 | base | 1d | T2.1, T2.3, T2.23, T2.28, T2.34, T2.37, T2.39 | merged | [#40](https://github.com/diegoami/angband-rs/issues/40) Port z-dice.c |
+| T2.40 | task | 12 | oracle | 1d | T2.7, T2.26, T2.27, T2.33 | merged | [#245](https://github.com/diegoami/angband-rs/issues/245) Record real-conversion cases in vec-form |
+| T2.8 | task | 13 | base | 1d | T2.2, T2.3, T2.4, T2.23, T2.28, T2.34, T2.39 | merged | [#37](https://github.com/diegoami/angband-rs/issues/37) Port z-quark.c and z-queue.c |
+| T2.10 | task | 14 | base | 2d | T2.2, T2.7, T2.23, T2.28, T2.34, T2.39, T2.3, T2.4, T2.8 | merged | [#38](https://github.com/diegoami/angband-rs/issues/38) Port z-file.c |
+| T2.11 | task | 14 | base | 2d | T2.2, T2.8, T2.23, T2.28, T2.34, T2.37, T2.39 | merged | [#39](https://github.com/diegoami/angband-rs/issues/39) Port message.c: the message buffer |
+| T2.9 | task | 15 | base | 1d | T2.7, T2.8, T2.23, T2.28, T2.34, T2.39, T2.10 | merged | [#41](https://github.com/diegoami/angband-rs/issues/41) Port z-textblock.c |
+| T2.36 | task | 16 | types | 2d | T2.1, T2.2, T2.3, T2.4, T2.5, T2.8, T2.9, T2.10, T2.11, T2.25, T2.27, T2.29, T2.34, T2.35, T2.37, T2.38 | merged | [#219](https://github.com/diegoami/angband-rs/issues/219) Resolve the smaller type, driver and upstream-test items |
+| T2.13 | task | 17 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.20, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31, T2.32, T2.33, T2.34, T2.35, T2.36, T2.37, T2.38, T2.40 | in progress | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
 
-Open: 14 items, about 19 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M3. Reading the game
 
@@ -252,4 +279,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 358 lane-days.
+All open work: about 340 lane-days.

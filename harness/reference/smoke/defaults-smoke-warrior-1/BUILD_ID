@@ -1,11 +1,11 @@
 impl=oracle
 build_name=oracle
-git_rev=ee864fc1bc95a8ff91ff89d59e920cbc792f6cf4
+git_rev=2b85f563c99026ada38b4a61fb8142f15f291336
 inputs_dirty=no
-source_sha256=9645406d180985e05a304759ba4817eb5decea1a9e4b51847c550141362f8469
+source_sha256=1b398099de5a0f30df7aa7a589a84bf1ea82be4f268403d9f02eef75b19f37ee
 engine_upstream=c14fa18b0c94c29904ce834f243a5d2af1152935
 binary=build/oracle/game/angband
-binary_sha256=f4a7df9806da93763399343be216b88ac6de325c72054ff522d84c0e0301f005
+binary_sha256=764ad5672bcf3e73fbdd5d92c97ef6d282b489e05136ee1811b8ad4cb1885b45
 platform=Linux-x86_64
 libc=ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
 cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0

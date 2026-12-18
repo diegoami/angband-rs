@@ -79,7 +79,7 @@ pub fn monster_group_assign(
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
     mon: Option<&mut crate::mon::types::Monster>,
-    info: Option<&mut crate::mon::types::MonsterGroupInfo>,
+    info: &mut [crate::mon::types::MonsterGroupInfo],
     loading: bool,
 ) {
     todo!()

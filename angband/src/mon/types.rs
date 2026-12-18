@@ -6,11 +6,7 @@
 //! reproduced as a Rust global. `l_list` is `GameState::lore`, indexed by race
 //! (`mon-init.c:45,1911-1916`; `docs/ARCHITECTURE.md` §3).
 
-use crate::list::mon_race_flags::RF_MAX;
-use crate::list::mon_spells::RSF_MAX;
 use crate::list::mon_temp_flags::MFLAG_MAX;
-use crate::list::object_flags::OF_MAX;
-use crate::list::player_flags::PF_MAX;
 use crate::types::cave::Heatmap;
 use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterBaseId, MonsterId, MonsterRaceId, ObjectId, ObjectKindId,
@@ -19,19 +15,11 @@ use crate::types::misc::{
 use crate::types::target::Target;
 
 /// Byte length of `MFLAG` sets (`monster.h:35-43`; `z-bitflag.h:27,42-44`).
-pub const MFLAG_SIZE: usize = (MFLAG_MAX as usize).div_ceil(8);
-/// Byte length of `RF` sets (`monster.h:65-71,97`; `z-bitflag.h:27,42-44`).
-pub const RF_SIZE: usize = (RF_MAX as usize).div_ceil(8);
-/// Byte length of `RSF` sets (`monster.h:122-129`; `z-bitflag.h:27,42-44`).
-///
-/// `RSF_MAX` comes from the final X-macro entry of the list. `RSF_COUNT` includes
-/// that entry, so the C expression uses `RSF_MAX`, not the Rust entry count.
-pub const RSF_SIZE: usize = (RSF_MAX as usize).div_ceil(8);
-/// Byte length of object flag sets (`obj-properties.h:44-52,122`;
-/// `z-bitflag.h:27,42-44`).
-pub const OF_SIZE: usize = (OF_MAX as usize).div_ceil(8);
-/// Byte length of intrinsic player flag sets (`player.h:40-51`).
-pub const PF_SIZE: usize = (PF_MAX as usize).div_ceil(8);
+pub const MFLAG_SIZE: usize = crate::types::misc::flag_size(MFLAG_MAX as usize);
+// `RF`, `RSF`, `OF` and `PF` set sizes (`monster.h:65-71,97,122-129`;
+// `obj-properties.h:44-52,122`; `player.h:40-51`) are defined once, in
+// `types::misc`, from the list's `X_MAX` (T2.28).
+pub use crate::types::misc::{OF_SIZE, PF_SIZE, RF_SIZE, RSF_SIZE};
 /// Array length form of the C enum sentinel (`object.h:20-27`).
 pub const ELEM_MAX: usize = crate::list::elements::ELEM_MAX as usize;
 /// Array length form of the final monster-timed X-macro entry
@@ -492,9 +480,9 @@ pub struct Monster {
     pub cdis: u8,
     /// Temporary monster flags
     pub mflag: [Bitflag; MFLAG_SIZE],
-    /// Object this monster is mimicking
+    /// Object this monster is mimicking: a slot of the object list of the chunk
     pub mimicked_obj: Option<ObjectId>,
-    /// Object being held (if any)
+    /// Object being held (if any): the head of a pile in the object list of the chunk
     pub held_obj: Option<ObjectId>,
     /// attr last used for drawing monster
     pub attr: u8,

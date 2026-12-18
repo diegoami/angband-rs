@@ -190,7 +190,7 @@ pub fn clear_from(terminals: &mut crate::types::state::Terminals, row: i32) {
 /// Port of `src/ui-input.c:askfor_aux_keypress:662-807`.
 pub fn askfor_aux_keypress(
     event_bus: &mut crate::types::state::EventBus,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     buflen: usize,
     curs: Option<&mut usize>,
     len: Option<&mut usize>,
@@ -220,7 +220,7 @@ pub fn askfor_aux_keypress(
 /// editing is rejected.
 /// Port of `src/ui-input.c:askfor_aux_mouse:831-835`.
 pub fn askfor_aux_mouse(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     buflen: usize,
     curs: Option<&mut usize>,
     len: Option<&mut usize>,
@@ -258,7 +258,7 @@ pub fn askfor_aux(
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
     ui: &mut dyn crate::types::state::Ui,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     len: usize,
     keypress_h: Option<
         &dyn Fn(
@@ -311,7 +311,7 @@ pub fn askfor_aux_ext(
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
     ui: &mut dyn crate::types::state::Ui,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     len: usize,
     keypress_h: Option<
         &dyn Fn(
@@ -349,7 +349,7 @@ pub fn get_character_name(
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
     ui: &mut dyn crate::types::state::Ui,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     buflen: usize,
 ) -> bool {
     todo!()

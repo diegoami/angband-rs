@@ -6,9 +6,9 @@
 //! ARCHITECTURE §3 requires. `player-path.h` has only an opaque `pfdistances`
 //! declaration, so this frame invents no fields for it.
 
-use crate::obj::types::ElementInfo;
+use crate::obj::types::{ElementInfo, Object};
 use crate::types::misc::{
-    Bitflag, EffectId, Loc, MonsterId, MonsterRaceId, ObjectId, ObjectKindId, StrBuf,
+    Bitflag, EffectId, Loc, MonsterId, MonsterRaceId, ObjectId, ObjectKindId, ObjectRef, StrBuf,
 };
 use crate::types::option::{PlayerOptions, PLAYER_NAME_LEN};
 
@@ -18,10 +18,10 @@ pub const STAT_MAX: usize = crate::list::stats::STAT_MAX as usize;
 pub const SKILL_MAX: usize = 10;
 /// C array bound `PY_MAX_LEVEL` (`player.h:77-81`).
 pub const PY_MAX_LEVEL: usize = 50;
-/// Byte length of object flag sets (`player.h:player_state:401-438`).
-pub const OF_SIZE: usize = (crate::list::object_flags::OF_MAX as usize).div_ceil(8);
-/// Byte length of intrinsic player flag sets (`player.h:40-51`).
-pub const PF_SIZE: usize = (crate::list::player_flags::PF_MAX as usize).div_ceil(8);
+// Byte length of object flag sets (`player.h:player_state:401-438`) and of
+// intrinsic player flag sets (`player.h:40-51`): defined once, in `types::misc`
+// (T2.28).
+pub use crate::types::misc::{OF_SIZE, PF_SIZE};
 /// C array bound `ELEM_MAX` (`object.h:20-27`).
 pub const ELEM_MAX: usize = crate::list::elements::ELEM_MAX as usize;
 /// C array bound `OBJ_MOD_MAX` (`obj-properties.h:66-74`).
@@ -29,7 +29,8 @@ pub const OBJ_MOD_MAX: usize = crate::list::object_modifiers::OBJ_MOD_MAX as usi
 /// Number of player timed effects (`player-timed.h:25-34`; `list-player-timed.h`).
 pub const TMD_MAX: usize = crate::list::player_timed::TMD_MAX as usize;
 /// Byte length of history-type sets (`player-history.h:24-42`).
-pub const HIST_SIZE: usize = (crate::list::history_types::HIST_MAX as usize).div_ceil(8);
+pub const HIST_SIZE: usize =
+    crate::types::misc::flag_size(crate::list::history_types::HIST_MAX as usize);
 
 macro_rules! domain_id {
     ($name:ident, $inner:ty, $c:literal) => {
@@ -51,7 +52,6 @@ domain_id!(PlayerClassId, u32, "struct player_class *");
 domain_id!(PlayerAbilityId, u16, "struct player_ability *");
 domain_id!(HistoryEntryId, usize, "struct history_entry *");
 domain_id!(HistoryChartId, u32, "struct history_chart *");
-domain_id!(PlayerUpkeepId, usize, "struct player_upkeep *");
 domain_id!(ChunkId, usize, "struct chunk *");
 domain_id!(TimedGradeId, usize, "struct timed_grade *");
 domain_id!(TimedFailureId, usize, "struct timed_failure *");
@@ -75,6 +75,7 @@ pub struct EquipSlot {
     pub next: Option<EquipSlotId>,
     pub r#type: u16,
     pub name: Option<String>,
+    /// The worn item: a slot of the real gear list (`Player::gear`).
     pub obj: Option<ObjectId>,
 }
 
@@ -298,7 +299,8 @@ pub struct PlayerUpkeep {
     pub new_spells: i32,
     pub health_who: Option<MonsterId>,
     pub monster_race: Option<MonsterRaceId>,
-    pub object: Option<ObjectId>,
+    /// `struct object *object`: the object being looked at; it may be in any container.
+    pub object: Option<ObjectRef>,
     pub object_kind: Option<ObjectKindId>,
     pub notice: u32,
     pub update: u32,
@@ -311,7 +313,9 @@ pub struct PlayerUpkeep {
     pub resting: i32,
     pub running: i32,
     pub running_firststep: bool,
+    /// Quiver entries alias the real gear list: slots of `Player::gear`.
     pub quiver: Vec<Option<ObjectId>>,
+    /// Pack entries alias the real gear list: slots of `Player::gear`.
     pub inven: Vec<Option<ObjectId>>,
     pub total_weight: i32,
     pub inven_cnt: i32,
@@ -324,7 +328,10 @@ pub struct PlayerUpkeep {
 }
 
 /// Player information (`player.h:player:497-619`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// `Clone` is not derived: the player owns `obj_k`, an `Object`, and objects are
+/// copied only by `object_copy`/`object_split` (`obj-pile.c:713-735,779-821`).
+#[derive(Debug, PartialEq, Eq)]
 pub struct Player {
     pub race: Option<PlayerRaceId>,
     pub r#class: Option<PlayerClassId>,
@@ -383,13 +390,19 @@ pub struct Player {
     pub hist: PlayerHistory,
     pub body: PlayerBody,
     pub shape: Option<PlayerShapeId>,
+    /// Head of the real gear list, a slot of the gear arena (`oidx` stays zero).
     pub gear: Option<ObjectId>,
+    /// Head of the known gear list, a slot of the known-gear arena.
     pub gear_k: Option<ObjectId>,
-    pub obj_k: Option<ObjectId>,
+    /// The one object of rune knowledge (`player.h:613`), owned by the player and in
+    /// no container: allocated at birth/load and never linked into a pile.
+    pub obj_k: Option<Box<Object>>,
     pub cave: Option<ChunkId>,
     pub state: PlayerState,
     pub known_state: PlayerState,
-    pub upkeep: Option<PlayerUpkeepId>,
+    /// `struct player_upkeep *upkeep`: exactly one per player, allocated with it
+    /// (`player.c:494`, `player-birth.c:431`) and so owned, not a reference.
+    pub upkeep: Box<PlayerUpkeep>,
 }
 
 impl Default for Player {
@@ -458,7 +471,7 @@ impl Default for Player {
             cave: None,
             state: PlayerState::default(),
             known_state: PlayerState::default(),
-            upkeep: None,
+            upkeep: Box::default(),
         }
     }
 }

@@ -110,7 +110,7 @@ pub fn show_floor(
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-    floor_list: Option<&mut Option<&mut crate::obj::types::Object>>,
+    floor_list: &mut [Option<&mut crate::obj::types::Object>],
     floor_num: i32,
     mode: i32,
     tester: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
@@ -128,7 +128,7 @@ pub fn get_item_allow(
     game_state: &mut crate::types::state::GameState,
     obj: Option<&crate::obj::types::Object>,
     ch: u8,
-    cmd: crate::types::state::OpaqueCmdCode,
+    cmd: crate::types::cmd::CmdCode,
     is_harmless: bool,
 ) -> bool {
     todo!()
@@ -181,7 +181,7 @@ pub fn textui_get_item(
     choice: Option<&mut Option<&mut crate::obj::types::Object>>,
     pmt: Option<&std::ffi::CStr>,
     str: Option<&std::ffi::CStr>,
-    cmd: crate::types::state::OpaqueCmdCode,
+    cmd: crate::types::cmd::CmdCode,
     tester: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
     mode: i32,
 ) -> bool {

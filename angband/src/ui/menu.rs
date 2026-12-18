@@ -83,11 +83,7 @@ pub fn menu_find_iter<'a>(
 /// object_list[] should be an array of indexes to display, and n should be its
 /// length.
 /// Port of `src/ui-menu.c:menu_set_filter:880-886`.
-pub fn menu_set_filter(
-    menu: Option<&mut crate::ui::types::Menu>,
-    filter_list: Option<&i32>,
-    n: i32,
-) {
+pub fn menu_set_filter(menu: Option<&mut crate::ui::types::Menu>, filter_list: &[i32], n: i32) {
     todo!()
 }
 /// Remove any filters set on a menu by menu_set_filer().
@@ -147,7 +143,7 @@ pub fn menu_new(
 }
 /// Port of `src/ui-menu.c:menu_new_action:987-992`.
 pub fn menu_new_action(
-    acts: Option<&mut crate::ui::types::MenuAction>,
+    acts: &mut [crate::ui::types::MenuAction],
     n: usize,
 ) -> Option<&mut crate::ui::types::Menu> {
     todo!()
@@ -189,7 +185,7 @@ pub fn menu_dynamic_add_label_valid(
     text: Option<&std::ffi::CStr>,
     label: i8,
     value: i32,
-    label_list: Option<&mut std::ffi::CStr>,
+    label_list: &mut [u8],
     valid: crate::ui::types::MenuRowValidityT,
 ) {
     todo!()
@@ -200,7 +196,7 @@ pub fn menu_dynamic_add_label(
     text: Option<&std::ffi::CStr>,
     label: i8,
     value: i32,
-    label_list: Option<&mut std::ffi::CStr>,
+    label_list: &mut [u8],
 ) {
     todo!()
 }

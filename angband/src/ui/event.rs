@@ -25,7 +25,7 @@ pub fn keycode_isprint(kc: crate::ui::types::Keycode) -> bool {
 /// Convert an encoding of a set of keypresses into actual keypresses.
 /// Port of `src/ui-event.c:keypress_from_text:118-228`.
 pub fn keypress_from_text(
-    buf: Option<&mut crate::ui::types::Keypress>,
+    buf: &mut [crate::ui::types::Keypress],
     len: usize,
     str: Option<&std::ffi::CStr>,
 ) {
@@ -34,20 +34,16 @@ pub fn keypress_from_text(
 /// Convert a string of keypresses into their textual equivalent.
 /// Port of `src/ui-event.c:keypress_to_text:233-296`.
 pub fn keypress_to_text(
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     len: usize,
-    src: Option<&crate::ui::types::Keypress>,
+    src: &[crate::ui::types::Keypress],
     expand_backslash: bool,
 ) {
     todo!()
 }
 /// Convert a keypress into something readable.
 /// Port of `src/ui-event.c:keypress_to_readable:302-344`.
-pub fn keypress_to_readable(
-    buf: Option<&mut std::ffi::CStr>,
-    len: usize,
-    src: crate::ui::types::Keypress,
-) {
+pub fn keypress_to_readable(buf: &mut [u8], len: usize, src: crate::ui::types::Keypress) {
     todo!()
 }
 /// Return whether the given display char matches an entered symbol

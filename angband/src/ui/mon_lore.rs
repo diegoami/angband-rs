@@ -19,7 +19,7 @@
 pub fn lore_title(
     player: &crate::player::types::Player,
     game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
 ) {
     todo!()
@@ -43,7 +43,7 @@ pub fn lore_description(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     original_lore: Option<&crate::mon::types::MonsterLore>,
     spoilers: bool,

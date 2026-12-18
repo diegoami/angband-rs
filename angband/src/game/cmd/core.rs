@@ -22,7 +22,7 @@ pub fn cmd_release(cmd: Option<&mut crate::types::state::OpaqueCommand>) {
 }
 /// Return the verb that goes alongside the given command.
 /// Port of `src/cmd-core.c:cmd_verb:209-217`.
-pub fn cmd_verb<'a>(cmd: crate::types::state::OpaqueCmdCode) -> Option<&'a std::ffi::CStr> {
+pub fn cmd_verb<'a>(cmd: crate::types::cmd::CmdCode) -> Option<&'a std::ffi::CStr> {
     todo!()
 }
 /// Returns the top command on the queue.
@@ -63,7 +63,7 @@ pub fn cmdq_pop(
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    c: crate::types::state::OpaqueCmdContext,
+    c: crate::types::cmd::CmdContext,
 ) -> bool {
     todo!()
 }
@@ -73,7 +73,7 @@ pub fn cmdq_pop(
 pub fn cmdq_push_repeat(
     command_queue: &mut crate::types::state::CommandQueue,
     game_state: &mut crate::types::state::GameState,
-    c: crate::types::state::OpaqueCmdCode,
+    c: crate::types::cmd::CmdCode,
     nrepeats: i32,
 ) -> crate::types::misc::Errr {
     todo!()
@@ -83,7 +83,7 @@ pub fn cmdq_push_repeat(
 pub fn cmdq_push(
     command_queue: &mut crate::types::state::CommandQueue,
     game_state: &mut crate::types::state::GameState,
-    c: crate::types::state::OpaqueCmdCode,
+    c: crate::types::cmd::CmdCode,
 ) -> crate::types::misc::Errr {
     todo!()
 }
@@ -106,7 +106,7 @@ pub fn cmdq_execute(
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    ctx: crate::types::state::OpaqueCmdContext,
+    ctx: crate::types::cmd::CmdContext,
 ) {
     todo!()
 }
@@ -262,7 +262,7 @@ pub fn cmd_set_arg_string(
 pub fn cmd_get_arg_string(
     cmd: Option<&mut crate::types::state::OpaqueCommand>,
     arg: Option<&std::ffi::CStr>,
-    str: Option<&Option<&std::ffi::CStr>>,
+    str: Option<&mut Option<&std::ffi::CStr>>,
 ) -> i32 {
     todo!()
 }
@@ -276,7 +276,7 @@ pub fn cmd_get_string(
     event_bus: &mut crate::types::state::EventBus,
     cmd: Option<&mut crate::types::state::OpaqueCommand>,
     arg: Option<&std::ffi::CStr>,
-    str: Option<&Option<&std::ffi::CStr>>,
+    str: Option<&mut Option<&std::ffi::CStr>>,
     initial: Option<&std::ffi::CStr>,
     title: Option<&std::ffi::CStr>,
     prompt: Option<&std::ffi::CStr>,

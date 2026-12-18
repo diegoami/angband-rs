@@ -83,7 +83,7 @@ pub fn object_to_ac(
 /// Port of `src/obj-util.c:object_flags:353-358`.
 pub fn object_flags(
     obj: Option<&crate::obj::types::Object>,
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -91,7 +91,7 @@ pub fn object_flags(
 /// Port of `src/obj-util.c:object_flags_known:364-381`.
 pub fn object_flags_known(
     obj: Option<&crate::obj::types::Object>,
-    flags: Option<&mut crate::types::misc::Bitflag>,
+    flags: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -190,11 +190,7 @@ pub fn lookup_sval(
     todo!()
 }
 /// Port of `src/obj-util.c:object_short_name:607-621`.
-pub fn object_short_name(
-    buf: Option<&mut std::ffi::CStr>,
-    max: usize,
-    name: Option<&std::ffi::CStr>,
-) {
+pub fn object_short_name(buf: &mut [u8], max: usize, name: Option<&std::ffi::CStr>) {
     todo!()
 }
 /// Sort comparator for objects

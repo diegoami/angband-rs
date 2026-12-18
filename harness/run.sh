@@ -66,4 +66,10 @@ if summary.get("format") != "angband-oracle-run@1" or summary.get("status") != 0
 if "wall_seconds" in summary:
     raise SystemExit("run.sh: wall time entered the deterministic summary")
 PY
+# score.c:build_score:233-245 embeds localtime(death_time) and player_uid.
+# A high score is a user-account side effect, not an observation of the game;
+# do not publish it as replay evidence. Failed runs return above with every
+# partial output intact. Other score files, if a build ever makes them, remain.
+rm -f "$OUT/scores/scores.raw"
+rmdir "$OUT/scores" 2>/dev/null || true
 echo "$OUT"

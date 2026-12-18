@@ -8,12 +8,23 @@ Run from any directory:
 The comparison is deliberately strict about field order, integer/container type,
 fixed array capacity and every X-macro argument. Pointer ownership/ID mappings
 are explicit below; an unrecognised mapping is an error.
+
+Since T2.29 it also takes *values* from the C compiler (a probe program built
+against the pinned headers, needs gcc): every `pub const` integer of the frame,
+every C-named enum discriminant, the width and signedness of each type alias and
+of each ID newtype that replaces a C scalar, and the zero-ness of every
+hand-written `Default`. Every struct, enum and union of the frame is either
+compared with its C record or named, with its evidence, in FRAME_EXCLUSIONS.
+`scripts/tests/test_check_types.py` mutates the frame and requires each failure.
 """
 
 import argparse
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -174,12 +185,25 @@ def macro_entries(text, invocation=None):
     return result
 
 
-def constant_token(arguments):
+# The one list whose C constants are not upper case: `OPT(p, opt_name)` pastes the
+# lowercase option name (`OPT_center_player`), which the Rust frame spells `OPT_CENTER_PLAYER`.
+# That rename is declared here and nowhere else (M1 F23, T2.36): any other lower-case
+# constant is a mismatch, not something to be upper-cased to pass.
+LOWERCASE_CONSTANTS = {"options"}
+
+
+def constant_token(arguments, slug=None):
+    """The Rust constant suffix of a list entry. An entry that is not already upper
+    case is renamed only for a list in LOWERCASE_CONSTANTS."""
     parts = [p.strip() for p in split_top(arguments)]
     token = parts[0]
-    if not re.fullmatch(r"[A-Z0-9][A-Z0-9_]*", token):
-        token = parts[-1].upper() if token.startswith('"') else token.upper()
-    return token
+    if token.startswith('"'):
+        token = parts[-1]
+    if re.fullmatch(r"[A-Z0-9][A-Z0-9_]*", token):
+        return token
+    if slug in LOWERCASE_CONSTANTS and re.fullmatch(r"[a-z][a-z0-9_]*", token):
+        return token.upper()
+    raise ValueError(f"constant `{token}` is not upper case and its list is not renamed")
 
 
 RECORDS = {
@@ -209,6 +233,40 @@ RECORDS = {
     },
     "option.h": {"player_options": ("option.rs", "PlayerOptions")},
     "target.h": {"target": ("target.rs", "Target")},
+    # T2.29: the records the first audit found unchecked
+    "z-rand.h": {"random": ("misc.rs", "RandomValue")},
+    "z-util.h": {"my_rational": ("misc.rs", "MyRational")},
+    "project.h": {"projection": ("projection.rs", "Projection")},
+    "ui-event.h": {
+        "keypress": ("../ui/types.rs", "Keypress"),
+        "mouseclick": ("../ui/types.rs", "Mouseclick"),
+    },
+    "ui-game.h": {"savefile_details": ("../ui/types.rs", "SavefileDetails")},
+    "ui-input.h": {
+        "cmd_info": ("../ui/types.rs", "CmdInfo"),
+        "command_list": ("../ui/types.rs", "CommandList"),
+    },
+    "ui-output.h": {"region": ("../ui/types.rs", "Region")},
+    "ui-menu.h": {
+        "menu_action": ("../ui/types.rs", "MenuAction"),
+        "menu_iter": ("../ui/types.rs", "MenuIter"),
+        "menu_skin": ("../ui/types.rs", "MenuSkin"),
+        "menu": ("../ui/types.rs", "Menu"),
+    },
+    "ui-entry-combiner.h": {
+        "ui_entry_combiner_state": ("../ui/types.rs", "UiEntryCombinerState"),
+        "ui_entry_combiner_funcs": ("../ui/types.rs", "UiEntryCombinerFuncs"),
+    },
+    "ui-entry-renderers.h": {"ui_entry_details": ("../ui/types.rs", "UiEntryDetails")},
+    "ui-term.h": {
+        "term_win": ("../ui/types.rs", "TermWin"),
+        "term": ("../ui/types.rs", "Term"),
+    },
+    "ui-prefs.h": {"prefs_data": ("../ui/types.rs", "PrefsData")},
+    "ui-knowledge.h": {
+        "ui_monster_category": ("../ui/types.rs", "UiMonsterCategory"),
+        "ui_knowledge_parse_state": ("../ui/types.rs", "UiKnowledgeParseState"),
+    },
     "trap.h": {
         "trap_kind": ("trap.rs", "TrapKind"),
         "trap": ("trap.rs", "Trap"),
@@ -341,6 +399,12 @@ PRIMITIVES = {
     "enum monster_group_role": "MonsterGroupRole",
     "enum monster_altmsg_type": "MonsterAltmsgType",
     "quark_t": "usize",
+    "keycode_t": "Keycode",
+    "ui_event_type": "UiEventType",
+    "cmd_code": "CmdCode",
+    "cmd_context": "CmdContext",
+    "ui_event": "UiEvent",
+    "region": "Region",
 }
 
 IDS = {
@@ -375,6 +439,17 @@ BOXED = {
     "struct vault": "Vault",
     "struct room_template": "RoomTemplate",
     "struct _graphics_mode": "GraphicsMode",
+    "struct term_win": "TermWin",
+    "term_win": "TermWin",
+    "struct ui_monster_category": "UiMonsterCategory",
+}
+
+# Records whose function-pointer fields are plain `fn` pointers: only the field
+# names and order are compared, not the hook signatures (that is the signature
+# generator's job and cnames' evidence, not this checker's).
+FN_POINTER_RECORDS = {
+    "Menu", "MenuAction", "MenuIter", "MenuSkin", "UiEntryCombinerFuncs", "Term",
+    "CmdInfo", "PrefsData", "UiEntryDetails",
 }
 
 RUST_NAMES = {}
@@ -394,7 +469,7 @@ def expected_type(record, field, base, pointers, array):
     """The one sanctioned C declaration -> Rust field mapping."""
     base = " ".join(re.sub(r"\bconst\b", "", base).split())
     if base == "function":
-        return "Option<ModuleLifecycle>"
+        return "Option<fn>" if record in FN_POINTER_RECORDS else "Option<ModuleLifecycle>"
     if base == "cave_builder":
         return "Option<CaveBuilder>"
     if base == "room_builder":
@@ -413,6 +488,8 @@ def expected_type(record, field, base, pointers, array):
             raise ValueError(f"unexpected pointer array for {record}.{field}")
         return f"[{inner}; {array}]"
     if base == "char":
+        if pointers == 0:
+            return "i8"  # a plain C `char` is signed on the oracle's x86-64
         if pointers == 1:
             return "Option<String>"
         if pointers == 2:
@@ -438,6 +515,20 @@ def expected_type(record, field, base, pointers, array):
         ("ClassBook", "spells"): "Vec<ClassSpell>",
         ("ClassMagic", "books"): "Vec<ClassBook>",
         ("PlayerHistory", "entries"): "Vec<HistoryInfo>",
+        # T2.24: one owned upkeep and one owned rune-knowledge object per player,
+        # and an object reference that may point into any container
+        ("Player", "upkeep"): "Box<PlayerUpkeep>",
+        ("Player", "obj_k"): "Option<Box<Object>>",
+        ("PlayerUpkeep", "object"): "Option<ObjectRef>",
+        ("EventMissile", "obj"): "Option<ObjectRef>",
+        ("CommandList", "list"): "Vec<CmdInfo>",
+        ("CmdInfo", "cmd"): "Option<CmdCode>",
+        ("Menu", "skin"): "Option<&'static MenuSkin>",
+        ("Menu", "row_funcs"): "Option<&'static MenuIter>",
+        # NULL means "no filter" (ui-menu.c), so an empty list is not the same value
+        ("Menu", "filter_list"): "Option<Vec<i32>>",
+        ("UiMonsterCategory", "inc_bases"): "Vec<MonsterBaseId>",
+        ("UiKnowledgeParseState", "categories"): "Option<Box<UiMonsterCategory>>",
         ("PlayerUpkeep", "quiver"): "Vec<Option<ObjectId>>",
         ("PlayerUpkeep", "inven"): "Vec<Option<ObjectId>>",
     }
@@ -527,18 +618,40 @@ def c_records(text):
             yield c_name, text[open_brace + 1:close]
 
 
+def split_rust_fields(body):
+    """Split a struct body on the commas that end a field: not those inside
+    parentheses, brackets, braces or generic angle brackets (`->` is no bracket)."""
+    parts, depth, start = [], 0, 0
+    for index, char in enumerate(body):
+        if char in "([{<":
+            depth += 1
+        elif char == ">" and body[index - 1:index] == "-":
+            continue
+        elif char in ")]}>":
+            depth -= 1
+        elif char == "," and depth == 0:
+            parts.append(body[start:index])
+            start = index + 1
+    parts.append(body[start:])
+    return parts
+
+
 def rust_records(text):
+    text = strip_comments(text)
     pattern = re.compile(r"\bpub\s+struct\s+(\w+)(?:\s*<[^>]*>)?\s*\{")
     for match in pattern.finditer(text):
         name = match.group(1)
         open_brace = text.find("{", match.start(), match.end())
         close = matching(text, open_brace)
-        body = text[open_brace + 1:close]
+        body = re.sub(r"#\[[^\]]*\]", "", text[open_brace + 1:close])
         fields = []
-        for line in body.splitlines():
-            field = re.match(r"\s*pub\s+(r#)?(\w+)\s*:\s*([^,]+),\s*$", line)
+        for item in split_rust_fields(body):
+            field = re.match(r"\s*pub\s+(?:r#)?(\w+)\s*:\s*(.+?)\s*$", item, re.S)
             if field:
-                fields.append((field.group(2), "".join(field.group(3).split())))
+                kind = "".join(field.group(2).split())
+                if re.fullmatch(r"Option<fn\(.*\)(?:->.*)?>", kind):
+                    kind = "Option<fn>" if name in FN_POINTER_RECORDS else kind
+                fields.append((field.group(1), kind))
         yield name, fields
 
 
@@ -576,7 +689,11 @@ def check_lists(engine, rust, errors):
         }.get(slug, 0)
         if slug not in ("dun_profiles", "rooms"):
             for index, (_, arguments) in enumerate(c_entries):
-                name = f"{prefix}_{constant_token(arguments)}"
+                try:
+                    name = f"{prefix}_{constant_token(arguments, slug)}"
+                except ValueError as error:
+                    errors.append(f"{c_path.name}: {error}")
+                    continue
                 expected = index + offset
                 found = re.search(rf"pub const {name}: i32 = (\d+);", r_text)
                 if not found or int(found.group(1)) != expected:
@@ -702,6 +819,668 @@ def check_event_enum(engine, rust, errors):
         errors.append(f"game-event.h: GameEventData variants differ: {actual_variants} != {expected_variants}")
 
 
+
+# ---------------------------------------------------------------------------
+# T2.29 (#212): constants, enum discriminants, aliases, ID widths and Default.
+#
+# The record and list checks above compare declarations as text. The checks below
+# take the *values* from the C compiler: a probe program is compiled against the
+# pinned headers (gcc, -I engine/angband/src) and run, and every number it prints
+# is compared with the number the Rust frame evaluates to. Rust values come from a
+# small evaluator over the frame's `pub const` and `enum` items (integer literals,
+# `as`, `+ - * /`, `.div_ceil(n)`, `flag_size(n)` and paths to other constants).
+# ---------------------------------------------------------------------------
+
+FRAME_GLOBS = ["types/*.rs", "obj/types.rs", "mon/types.rs", "player/types.rs", "ui/types.rs"]
+FRAME_SKIP = {"types/state.rs"}  # generated ownership markers: no constants, no C record
+
+# Rust constants with no C counterpart, each with its evidence. A frame constant
+# that is neither defined by the pinned C nor named here is an error.
+RUST_ONLY_CONSTANTS = {}
+
+# Rust integer types by (size in bytes, signed) as the C compiler reports them.
+RUST_INTEGER = {
+    (1, False): "u8", (2, False): "u16", (4, False): "u32", (8, False): "usize",
+    (1, True): "i8", (2, True): "i16", (4, True): "i32", (8, True): "i64",
+}
+
+# Frame type aliases and the C typedef each one stands for.
+ALIASES = {
+    ("types/misc.rs", "Bitflag"): "bitflag",
+    ("types/misc.rs", "Errr"): "errr",
+    ("types/misc.rs", "Wchar"): "wchar_t",
+    ("ui/types.rs", "Keycode"): "keycode_t",
+    ("obj/types.rs", "Quark"): "quark_t",
+}
+
+# Frame ID newtypes that replace a C scalar index: (the C scalar as a probed
+# expression, a reason when the frame holds it narrower than the C, else None). The
+# width must equal the C scalar's, or carry the reason it may be narrower.
+ID_WIDTHS = {
+    "ObjectId": ("((struct object *)0)->oidx", None),
+    "ObjectKindId": ("((struct object_kind *)0)->kidx", None),
+    "MonsterId": ("((struct square *)0)->mon", None),
+    "MonsterRaceId": ("((struct monster_race *)0)->ridx", None),
+    "OwnerId": ("((struct owner *)0)->oidx", None),
+    "FeatureId": (
+        "((struct feature *)0)->fidx",
+        "the feature table has FEAT_MAX (25 at the pin) entries and no count in init.h reaches 16 bits; the C uses an int",
+    ),
+    "TrapKindId": (
+        "((struct trap_kind *)0)->tidx",
+        "the kinds are counted by z_info->trap_max, a uint16_t (init.h:53)",
+    ),
+    "PitProfileId": (
+        "((struct pit_profile *)0)->pit_idx",
+        "the profiles are counted by z_info->pit_max, a uint16_t (init.h:60)",
+    ),
+    "MonsterGroupId": (
+        "((struct monster_group *)0)->index",
+        "groups are bounded by z_info->level_monster_max, a uint16_t (init.h:78)",
+    ),
+}
+
+# Frame ID newtypes that replace a C pointer, or an index the C keeps no scalar for:
+# the width is the frame's choice (a table position), not a C width.
+POINTER_IDS = {
+    "MonsterBaseId", "TrapId", "EffectId", "CaveProfileId", "HostDataId", "ConnectorId",
+    "DiceId", "ChestTrapId", "BrandId", "SlayId", "CurseId", "ActivationId", "ObjectBaseId",
+    "ArtifactId", "EgoItemId", "PossItemId", "FlavorId", "ObjPropertyId", "QuestId",
+    "EquipSlotId", "PlayerBodyId", "PlayerRaceId", "PlayerBlowId", "PlayerShapeId",
+    "StartItemId", "MagicRealmId", "PlayerClassId", "PlayerAbilityId", "HistoryEntryId",
+    "HistoryChartId", "ChunkId", "TimedGradeId", "TimedFailureId", "TimedEffectDataId",
+}
+
+
+def frame_files(rust):
+    files = {}
+    for pattern in FRAME_GLOBS:
+        for path in sorted(rust.glob(pattern)):
+            relative = path.relative_to(rust).as_posix()
+            if relative not in FRAME_SKIP:
+                files[relative] = path.read_text()
+    return files
+
+
+def blank_comments(text):
+    """strip_comments, then drop attributes' content only where they hide items."""
+    return strip_comments(text)
+
+
+CONST_ITEM = re.compile(r"^pub const (\w+):\s*([\w:<>\[\]; ]+?)\s*=\s*(.+?);\s*$", re.M | re.S)
+ENUM_ITEM = re.compile(r"^pub enum (\w+)\s*\{", re.M)
+
+
+def rust_enum_variants(text, name):
+    """[(variant, discriminant)] of `pub enum name`, following Rust's rules."""
+    match = re.search(rf"^pub enum {re.escape(name)}\s*\{{", text, re.M)
+    if not match:
+        return None
+    opening = text.find("{", match.start(), match.end())
+    body = text[opening + 1:matching(text, opening)]
+    # attributes such as #[default] carry no value; strip them for parsing
+    body = re.sub(r"#\[[^\]]*\]", "", body)
+    variants, next_value = [], 0
+    for item in split_top(body):
+        item = item.strip()
+        if not item:
+            continue
+        found = re.fullmatch(r"(\w+)\s*(?:=\s*(.+))?", item, re.S)
+        if not found:
+            return None  # a payload variant: not a C-style enum
+        value = next_value if found.group(2) is None else None
+        variants.append([found.group(1), found.group(2), value])
+        next_value = (next_value if value is not None else 0) + 1
+    return variants
+
+
+class RustValues:
+    """Evaluates the integer constants and enum discriminants of the frame."""
+
+    def __init__(self, rust):
+        self.rust = rust
+        self.texts = {}
+        for path in sorted(rust.rglob("*.rs")):
+            self.texts[path.relative_to(rust).as_posix()] = strip_comments(path.read_text())
+        self.cache = {}
+
+    # -- module paths -------------------------------------------------------
+    def module_file(self, parts):
+        base = "/".join(parts)
+        for candidate in (f"{base}.rs", f"{base}/mod.rs"):
+            if candidate in self.texts:
+                return candidate
+        return None
+
+    def resolve_path(self, current, parts):
+        """The file and the item name a path written in `current` refers to."""
+        parts = list(parts)
+        directory = current.rsplit("/", 1)[0] if "/" in current else ""
+        if parts[0] == "crate":
+            parts = parts[1:]
+        elif parts[0] == "super":
+            parent = directory.rsplit("/", 1)[0] if "/" in directory else ""
+            parts = ([parent] if parent else []) + parts[1:]
+        elif parts[0] == "self":
+            parts = ([directory] if directory else []) + parts[1:]
+        else:
+            return None
+        return parts
+
+    def imports(self, current):
+        """name -> module-path parts, from the `use` declarations of a file."""
+        result = {}
+        for match in re.finditer(r"^\s*(?:pub )?use ([^;]+);", self.texts[current], re.M):
+            self.add_use(result, match.group(1))
+        return result
+
+    def add_use(self, result, spec):
+        spec = spec.strip()
+        group = re.match(r"(.*)::\{(.*)\}$", spec, re.S)
+        if group:
+            prefix = group.group(1).split("::")
+            for part in split_top(group.group(2)):
+                self.add_use(result, "::".join(prefix + [part.strip()]))
+            return
+        parts = spec.split("::")
+        alias = parts[-1]
+        if " as " in alias:
+            alias = alias.split(" as ")[1].strip()
+            parts[-1] = parts[-1].split(" as ")[0].strip()
+        result[alias] = parts
+
+    def const_text(self, current, name):
+        match = re.search(
+            rf"^pub const {re.escape(name)}:\s*([\w:<>\[\]; ]+?)\s*=\s*(.+?);\s*$",
+            self.texts[current], re.M | re.S,
+        )
+        return match
+
+    def value(self, current, name):
+        key = (current, name)
+        if key in self.cache:
+            return self.cache[key]
+        self.cache[key] = None  # a cycle is an error
+        match = self.const_text(current, name)
+        if match:
+            result = Expression(self, current, match.group(2)).parse()
+        else:
+            imported = self.imports(current).get(name)
+            if not imported:
+                raise ValueError(f"{current}: no constant {name}")
+            parts = self.resolve_path(current, imported)
+            if parts is None:
+                raise ValueError(f"{current}: cannot resolve {'::'.join(imported)}")
+            result = self.value(self.module_file(parts[:-1]), parts[-1])
+        self.cache[key] = result
+        return result
+
+    def call(self, current, parts, argument):
+        """Evaluate a one-argument `pub const fn` of the frame (flag_size)."""
+        if len(parts) == 1:
+            name = parts[0]
+            file = current
+            if not re.search(rf"^pub const fn {re.escape(name)}\b", self.texts[current], re.M):
+                imported = self.imports(current).get(name)
+                if imported is None:
+                    raise ValueError(f"{current}: no function {name}")
+                resolved = self.resolve_path(current, imported)
+                file, name = self.module_file(resolved[:-1]), resolved[-1]
+        else:
+            resolved = self.resolve_path(current, parts)
+            if resolved is None:
+                imported = self.imports(current).get(parts[0])
+                if imported is None:
+                    raise ValueError(f"{current}: cannot resolve {'::'.join(parts)}")
+                resolved = self.resolve_path(current, imported) + parts[1:]
+            file, name = self.module_file(resolved[:-1]), resolved[-1]
+        match = re.search(
+            rf"^pub const fn {re.escape(name)}\((\w+):\s*\w+\)\s*->\s*\w+\s*\{{\s*(.+?)\s*\}}",
+            self.texts[file], re.M | re.S,
+        )
+        if not match:
+            raise ValueError(f"{file}: no one-argument const fn {name}")
+        return Expression(self, file, match.group(2), {match.group(1): argument}).parse()
+
+    def variant(self, current, enum, variant):
+        text = self.texts[current]
+        variants = rust_enum_variants(text, enum)
+        if variants is None:
+            raise ValueError(f"{current}: no C-style enum {enum}")
+        number = None
+        for name, explicit, implicit in variants:
+            if explicit is not None:
+                number = Expression(self, current, explicit).parse()
+            elif number is None:
+                number = 0
+            else:
+                number += 1
+            if name == variant:
+                return number
+        raise ValueError(f"{current}: {enum} has no variant {variant}")
+
+
+class Expression:
+    """A recursive-descent evaluator for the Rust integer expressions of the frame."""
+
+    TOKEN = re.compile(r"\s*(0x[0-9a-fA-F_]+|\d[\d_]*|[A-Za-z_][\w]*(?:::[A-Za-z_]\w*)*|\.|[-+*/()])")
+
+    def __init__(self, values, current, text, locals_=None):
+        self.values, self.current = values, current
+        self.locals = locals_ or {}
+        self.tokens = []
+        position = 0
+        text = text.strip()
+        while position < len(text):
+            match = self.TOKEN.match(text, position)
+            if not match:
+                raise ValueError(f"{current}: cannot evaluate `{text}`")
+            self.tokens.append(match.group(1))
+            position = match.end()
+        self.index = 0
+
+    def peek(self):
+        return self.tokens[self.index] if self.index < len(self.tokens) else None
+
+    def take(self):
+        token = self.peek()
+        self.index += 1
+        return token
+
+    def parse(self):
+        result = self.sum()
+        if self.peek() is not None:
+            raise ValueError(f"{self.current}: unexpected `{self.peek()}` in `{' '.join(self.tokens)}`")
+        return result
+
+    def sum(self):
+        result = self.product()
+        while self.peek() in ("+", "-"):
+            operator = self.take()
+            right = self.product()
+            result = result + right if operator == "+" else result - right
+        return result
+
+    def product(self):
+        result = self.unary()
+        while self.peek() in ("*", "/"):
+            operator = self.take()
+            right = self.unary()
+            result = result * right if operator == "*" else result // right
+        return result
+
+    def unary(self):
+        result = self.primary()
+        while True:
+            if self.peek() == "as":
+                self.take()
+                self.take()  # the target type: values are exact integers
+            elif self.peek() == ".":
+                self.take()
+                method = self.take()
+                if method != "div_ceil" or self.take() != "(":
+                    raise ValueError(f"{self.current}: unsupported method {method}")
+                argument = self.sum()
+                if self.take() != ")":
+                    raise ValueError(f"{self.current}: unclosed div_ceil")
+                result = -(-result // argument)
+            else:
+                return result
+
+    def primary(self):
+        token = self.take()
+        if token is None:
+            raise ValueError(f"{self.current}: expression ends early")
+        if token == "(":
+            result = self.sum()
+            if self.take() != ")":
+                raise ValueError(f"{self.current}: unclosed parenthesis")
+            return result
+        if re.fullmatch(r"0x[0-9a-fA-F_]+", token):
+            return int(token.replace("_", ""), 16)
+        if re.fullmatch(r"\d[\d_]*", token):
+            return int(token.replace("_", ""))
+        if self.peek() == "(":
+            self.take()
+            argument = self.sum()
+            if self.take() != ")":
+                raise ValueError(f"{self.current}: unclosed call")
+            return self.values.call(self.current, token.split("::"), argument)
+        parts = token.split("::")
+        if len(parts) == 1 and parts[0] in self.locals:
+            return self.locals[parts[0]]
+        if len(parts) == 1:
+            return self.values.value(self.current, parts[0])
+        # Enum::VARIANT in this file, or a module path to a constant
+        if len(parts) == 2 and rust_enum_variants(self.values.texts[self.current], parts[0]) is not None:
+            return self.values.variant(self.current, parts[0], parts[1])
+        resolved = self.values.resolve_path(self.current, parts)
+        if resolved is None:
+            imported = self.values.imports(self.current).get(parts[0])
+            if imported is None:
+                raise ValueError(f"{self.current}: cannot resolve {token}")
+            resolved = self.values.resolve_path(self.current, imported) + parts[1:]
+        file = self.values.module_file(resolved[:-1])
+        if file is None:
+            raise ValueError(f"{self.current}: no module for {token}")
+        return self.values.value(file, resolved[-1])
+
+
+def c_probe(engine, lines, errors, what):
+    """Compile and run a probe `main` printing `name=value` for each C expression
+    in `lines` ((name, expression)); expressions the C does not define are dropped
+    and returned separately. Returns (values, undefined names)."""
+    headers = sorted(path.name for path in (engine / "src").glob("ui-*.h"))
+    wanted = [
+        "angband.h", "savefile.h", "score.h", "grafmode.h", "hint.h", "mon-blows.h",
+        "mon-lore.h", "mon-group.h", "mon-summon.h", "player-history.h", "player-timed.h",
+        "project.h", "target.h", "generate.h", "init.h", "trap.h", "store.h", "option.h",
+    ]
+    includes = [name for name in wanted if (engine / "src" / name).exists()]
+    includes += [name for name in headers if name not in includes]
+    undefined = []
+    live = list(lines)
+    with tempfile.TemporaryDirectory() as directory:
+        for _ in range(8):
+            source = Path(directory) / "probe.c"
+            body = "".join(
+                f'    printf("%s=%lld\\n", "{name}", (long long)({expression}));\n'
+                for name, expression in live
+            )
+            source.write_text(
+                "".join(f'#include "{name}"\n' for name in includes)
+                + "#include <stdio.h>\nint main(void) {\n" + body + "    return 0;\n}\n"
+            )
+            binary = Path(directory) / "probe"
+            result = subprocess.run(
+                ["gcc", "-w", "-I", str(engine / "src"), "-o", str(binary), str(source)],
+                capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"},
+            )
+            if result.returncode == 0:
+                break
+            missing = set(re.findall(r"'(\w+)' undeclared", result.stderr))
+            dropped = [(n, e) for n, e in live if any(re.search(rf"\b{m}\b", e) for m in missing)]
+            if not missing or not dropped:
+                errors.append(f"{what}: the C probe does not compile:\n{result.stderr[:1500]}")
+                return {}, undefined
+            undefined.extend(n for n, _ in dropped)
+            live = [item for item in live if item not in dropped]
+        else:
+            errors.append(f"{what}: the C probe never compiled")
+            return {}, undefined
+        run = subprocess.run([str(binary)], capture_output=True, text=True)
+    values = {}
+    for line in run.stdout.splitlines():
+        name, _, value = line.partition("=")
+        values[name] = int(value)
+    return values, undefined
+
+
+def frame_constants(values, files):
+    """[(file, name, evaluated value)] for every `pub const` integer of the frame."""
+    found = []
+    for relative in files:
+        text = values.texts[relative]
+        for match in re.finditer(r"^pub const (\w+):\s*(?:usize|[iu](?:8|16|32|64))\s*=", text, re.M):
+            found.append((relative, match.group(1)))
+    return found
+
+
+def check_constants(engine, rust, errors):
+    files = frame_files(rust)
+    values = RustValues(rust)
+    items = frame_constants(values, files)
+    probe_lines = sorted({(name, name) for _, name in items})
+    c_values, undefined = c_probe(engine, probe_lines, errors, "constants")
+    checked = 0
+    for relative, name in items:
+        if name in undefined:
+            if name not in RUST_ONLY_CONSTANTS:
+                errors.append(f"{relative}: constant {name} is not defined by the pinned C and has no RUST_ONLY_CONSTANTS entry")
+            continue
+        if name not in c_values:
+            continue
+        try:
+            ours = values.value(relative, name)
+        except ValueError as exc:
+            errors.append(f"{relative}: {name}: {exc}")
+            continue
+        if ours != c_values[name]:
+            errors.append(f"{relative}: {name} is {ours}, the C compiler says {c_values[name]}")
+        checked += 1
+    for name in RUST_ONLY_CONSTANTS:
+        if not any(n == name for _, n in items):
+            errors.append(f"RUST_ONLY_CONSTANTS names {name}, which no frame file defines")
+    return checked
+
+
+def check_enums(engine, rust, errors):
+    """Every C-style frame enum whose variants carry C names: each discriminant."""
+    files = frame_files(rust)
+    values = RustValues(rust)
+    lines, owners = [], {}
+    for relative in files:
+        text = values.texts[relative]
+        for match in ENUM_ITEM.finditer(text):
+            name = match.group(1)
+            variants = rust_enum_variants(text, name)
+            if not variants or not all(re.fullmatch(r"[A-Z][A-Z0-9_]*", v[0]) for v in variants):
+                continue
+            for variant, _, _ in variants:
+                lines.append((variant, variant))
+                owners.setdefault(variant, []).append((relative, name))
+    c_values, undefined = c_probe(engine, sorted(set(lines)), errors, "enums")
+    checked = 0
+    for variant in undefined:
+        errors.append(f"{owners[variant][0][0]}: enum variant {variant} is not defined by the pinned C")
+    for variant, where in owners.items():
+        if variant not in c_values:
+            continue
+        for relative, name in where:
+            try:
+                ours = values.variant(relative, name, variant)
+            except ValueError as exc:
+                errors.append(str(exc))
+                continue
+            if ours != c_values[variant]:
+                errors.append(f"{relative}: {name}::{variant} is {ours}, the C compiler says {c_values[variant]}")
+            checked += 1
+    return checked
+
+
+def check_aliases(engine, rust, errors):
+    files = frame_files(rust)
+    found = {}
+    for relative, text in files.items():
+        for match in re.finditer(r"^pub type (\w+)\s*=\s*([^;]+);", strip_comments(text), re.M):
+            found[(relative, match.group(1))] = match.group(2).strip()
+    for key in found:
+        if key not in ALIASES:
+            errors.append(f"{key[0]}: type alias {key[1]} has no ALIASES entry naming its C typedef")
+    for key in ALIASES:
+        if key not in found:
+            errors.append(f"ALIASES names {key[1]} in {key[0]}, which does not define it")
+    lines = []
+    for (relative, alias), c_type in ALIASES.items():
+        lines.append((f"size:{alias}", f"sizeof({c_type})"))
+        lines.append((f"signed:{alias}", f"(({c_type})-1 < 0)"))
+    c_values, undefined = c_probe(engine, lines, errors, "aliases")
+    for name in undefined:
+        errors.append(f"alias {name}: the C type is not defined")
+    checked = 0
+    for (relative, alias), c_type in ALIASES.items():
+        if f"size:{alias}" not in c_values or (relative, alias) not in found:
+            continue
+        expected = RUST_INTEGER.get((c_values[f"size:{alias}"], bool(c_values[f"signed:{alias}"])))
+        if found[(relative, alias)] != expected:
+            errors.append(
+                f"{relative}: {alias} is {found[(relative, alias)]}, but C {c_type} is {expected}"
+            )
+        checked += 1
+    return checked
+
+
+def check_id_widths(engine, rust, errors):
+    ids = {}
+    for relative, source in frame_files(rust).items():
+        for match in re.finditer(r"(?:id_type|domain_id)!\(\s*(\w+)\s*,\s*(\w+)\s*,", strip_comments(source)):
+            ids[match.group(1)] = match.group(2)
+    for name in ids:
+        if name not in ID_WIDTHS and name not in POINTER_IDS:
+            errors.append(f"ID type {name} is in neither ID_WIDTHS (the C scalar it replaces) nor POINTER_IDS")
+    for name in list(ID_WIDTHS) + sorted(POINTER_IDS):
+        if name not in ids:
+            errors.append(f"the ID tables name {name}, which the frame does not define")
+    lines = []
+    for name, (expression, _) in ID_WIDTHS.items():
+        lines.append((f"size:{name}", f"sizeof({expression})"))
+        lines.append((f"signed:{name}", f"((__typeof__({expression}))-1 < 0)"))
+    c_values, undefined = c_probe(engine, lines, errors, "ID widths")
+    for name in undefined:
+        errors.append(f"ID width {name}: the C expression is not defined")
+    checked = 0
+    for name, (expression, narrowed) in ID_WIDTHS.items():
+        if name not in ids or f"size:{name}" not in c_values:
+            continue
+        expected = RUST_INTEGER.get((c_values[f"size:{name}"], bool(c_values[f"signed:{name}"])))
+        if ids[name] != expected and not narrowed:
+            errors.append(f"ID {name} is {ids[name]}, but the C scalar `{expression}` is {expected}")
+        checked += 1
+    return checked
+
+
+ZERO_LIKE = re.compile(
+    r"None|0|0\.0|false|Vec::new\(\)|String::new\(\)|Box::default\(\)|Default::default\(\)|"
+    r"\[(?:0|false|None|Default::default\(\)|[A-Za-z_:]+::default\(\)); [\w:]+\]|"
+    r"[A-Z]\w*::default\(\)"
+)
+
+# Hand-written `Default` initialisers that are not the C's zero, with their evidence.
+DEFAULT_EXCEPTIONS = {
+    ("MenuIterId", "MN_ITER_ACTIONS"):
+        "ui-menu.h:80-92: the enum has no zero enumerator; its first is 1",
+    ("SkinId", "MN_SKIN_SCROLL"):
+        "ui-menu.h:148-153: the enum has no zero enumerator; its first is 1",
+}
+
+
+def check_defaults(engine, rust, errors):
+    """A C record is zero-initialised (`mem_zalloc`, a static): a derived Default is
+    zero, None or empty by construction. The two ways a Default can differ are a
+    hand-written impl and an enum `#[default]` variant."""
+    files = frame_files(rust)
+    values = RustValues(rust)
+    checked = 0
+    for relative, raw in files.items():
+        text = values.texts[relative]
+        for match in re.finditer(r"impl(?:<[^>]*>)? Default for (\w+)(?:<[^>]*>)? \{\s*fn default\(\) -> Self \{", text):
+            name = match.group(1)
+            body_open = text.find("{", match.end() - 1)
+            body = text[body_open + 1:matching(text, body_open)]
+            struct = re.match(r"\s*Self\s*\{(.*)\}\s*$", body, re.S)
+            variant = re.match(r"\s*Self::(\w+)\((?:\w+::)?(\w+)::(\w+)\)\s*$", body)
+            single = re.match(r"\s*Self\(\[(.*)\]\)\s*$", body, re.S)
+            if struct:
+                for item in split_top(struct.group(1)):
+                    field, _, init = item.partition(":")
+                    field, init = field.strip(), " ".join(init.split())
+                    if not field:
+                        continue
+                    if (name, field) in DEFAULT_EXCEPTIONS:
+                        continue
+                    if not ZERO_LIKE.fullmatch(init):
+                        errors.append(f"{relative}: Default for {name}: {field} starts as `{init}`, not the C's zero")
+                checked += 1
+            elif variant:
+                enum, member = variant.group(2), variant.group(3)
+                number = values.variant(relative_of_enum(values, enum, relative), enum, member)
+                if number != 0 and (name, member) not in DEFAULT_EXCEPTIONS:
+                    errors.append(f"{relative}: Default for {name} is {enum}::{member} = {number}, not the C's zero")
+                checked += 1
+            elif single:
+                if not re.fullmatch(r"0|false|None", single.group(1).split(";")[0].strip()):
+                    errors.append(f"{relative}: Default for {name} is not an array of zeros")
+                checked += 1
+            else:
+                errors.append(f"{relative}: Default for {name} has a body the checker cannot read")
+        for enum in ENUM_ITEM.finditer(text):
+            name = enum.group(1)
+            opening = text.find("{", enum.start(), enum.end())
+            body = text[opening + 1:matching(text, opening)]
+            default = re.search(r"#\[default\]\s*(\w+)", body)
+            if default and rust_enum_variants(text, name) is None:
+                # a union stand-in with payload variants: the zero C value is the
+                # empty first variant
+                first = re.match(r"\s*(?:#\[[^\]]*\]\s*)*(\w+)", body)
+                if not first or first.group(1) != default.group(1) or (name, default.group(1)) in DEFAULT_EXCEPTIONS:
+                    if (name, default.group(1)) not in DEFAULT_EXCEPTIONS:
+                        errors.append(f"{relative}: {name}'s #[default] {default.group(1)} is not its first variant")
+                checked += 1
+            elif default:
+                number = values.variant(relative, name, default.group(1))
+                if number != 0 and (name, default.group(1)) not in DEFAULT_EXCEPTIONS:
+                    errors.append(f"{relative}: {name}'s #[default] {default.group(1)} is {number}, not the C's zero")
+                checked += 1
+    return checked
+
+
+# Frame types with no C record to compare field by field, each with its evidence.
+# Every other `pub struct`/`enum` of the frame is a C record (RECORDS) or an enum
+# whose C-named variants are probed (check_enums).
+FRAME_EXCLUSIONS = {
+    "GameEventData": "safe stand-in for the game_event_data union (game-event.h:113-211): its variants are compared by check_event_enum",
+    "UiEvent": "safe stand-in for the ui_event union (ui-event.h:224-228): Key/Mouse carry the compared Keypress/Mouseclick; its Default is checked by check_defaults and tests/types_ui.rs",
+    "StrBuf": "the carrier of C `char name[N]` arrays: the capacity N of every use is compared as `StrBuf<N>` by the record checks",
+    "ObjectContainer": "T2.24 frame type with no C counterpart: which of the three object arenas an ObjectId indexes (ARCHITECTURE section 3); tested in tests/types_obj_mon.rs",
+    "ObjectRef": "T2.24 frame type with no C counterpart: a struct object * that may point into any container; tested in tests/types_obj_mon.rs",
+    "ModuleLifecycle": "identity of an init.c lifecycle function replacing a C function pointer: the init_module record compares its field names (Option<ModuleLifecycle>)",
+    "CaveBuilder": "identity of a list-dun-profiles.h builder replacing a C function pointer: the list's entries are compared by check_lists",
+    "RoomBuilder": "identity of a list-rooms.h builder replacing a C function pointer: the list's entries are compared by check_lists",
+    "SaveCodecState": "Rust-only per-operation state for savefile.c's statics (ARCHITECTURE section 7); no C record",
+    "SaveReader": "Rust-only reader state for load.c's statics (ARCHITECTURE section 7); no C record",
+    "SaveWriter": "Rust-only writer state for save.c's statics (ARCHITECTURE section 7); no C record",
+    "PlayerId": "handle for the one GameState::player a melee context targets (mon/types.rs); no C record",
+}
+
+
+def check_frame_coverage(engine, rust, errors):
+    """Every struct, enum and union of the frame is compared with the C, or named
+    in FRAME_EXCLUSIONS with its evidence. Index newtypes (`XxxId`) are typed table
+    positions replacing a pointer; they carry no C record."""
+    covered = {rust_name for records in RECORDS.values() for (_, rust_name) in records.values()}
+    seen, count = set(), 0
+    for relative, text in frame_files(rust).items():
+        text = strip_comments(text)
+        for match in re.finditer(r"^pub (struct|enum|union) (\w+)", text, re.M):
+            kind, name = match.groups()
+            seen.add(name)
+            if name in covered or name in FRAME_EXCLUSIONS or name.endswith("Id"):
+                count += 1
+                continue
+            if kind == "enum":
+                variants = rust_enum_variants(text, name)
+                if variants and all(re.fullmatch(r"[A-Z][A-Z0-9_]*", v[0]) for v in variants):
+                    count += 1
+                    continue
+            errors.append(
+                f"{relative}: {kind} {name} is neither a compared C record, a probed C enum, "
+                "an index newtype, nor in FRAME_EXCLUSIONS"
+            )
+    for name in FRAME_EXCLUSIONS:
+        if name not in seen:
+            errors.append(f"FRAME_EXCLUSIONS names {name}, which no frame file defines")
+    return count
+
+
+def relative_of_enum(values, enum, preferred):
+    if rust_enum_variants(values.texts[preferred], enum) is not None:
+        return preferred
+    for relative, text in values.texts.items():
+        if rust_enum_variants(text, enum) is not None:
+            return relative
+    raise ValueError(f"no enum {enum}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine-root", type=Path, default=ROOT / "engine/angband")
@@ -711,6 +1490,12 @@ def main():
     list_count, entry_count = check_lists(args.engine_root, args.rust_root, errors)
     struct_count, field_count = check_records(args.engine_root, args.rust_root, errors)
     check_event_enum(args.engine_root, args.rust_root, errors)
+    constants = check_constants(args.engine_root, args.rust_root, errors)
+    enums = check_enums(args.engine_root, args.rust_root, errors)
+    aliases = check_aliases(args.engine_root, args.rust_root, errors)
+    id_widths = check_id_widths(args.engine_root, args.rust_root, errors)
+    defaults = check_defaults(args.engine_root, args.rust_root, errors)
+    frame_types = check_frame_coverage(args.engine_root, args.rust_root, errors)
     for error in errors:
         print("check-types:", error, file=sys.stderr)
     if errors:
@@ -718,7 +1503,10 @@ def main():
         return 1
     print(
         f"check-types: {list_count} lists/{entry_count} entries; "
-        f"{struct_count} C records/{field_count} fields; event enum and union OK"
+        f"{struct_count} C records/{field_count} fields; event enum and union OK; "
+        f"C-compiler values: {constants} constants, {enums} enum discriminants, "
+        f"{aliases} aliases, {id_widths} ID widths; {defaults} Defaults; "
+        f"{frame_types} frame types accounted for"
     )
     return 0
 

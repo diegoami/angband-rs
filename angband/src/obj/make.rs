@@ -56,7 +56,7 @@ pub fn object_prep(
     obj: Option<&mut crate::obj::types::Object>,
     k: Option<&mut crate::obj::types::ObjectKind>,
     lev: i32,
-    rand_aspect: crate::types::state::OpaqueAspect,
+    rand_aspect: crate::types::misc::Aspect,
 ) {
     todo!()
 }

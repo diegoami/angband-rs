@@ -58,6 +58,8 @@ exact-turns false
 stop-level 0
 stop-depth 0
 option pickup_always true
+option birth_force_descend true   # a start-depth case declares these two
+option birth_no_recall true
 start-depth 2
 start-build start.build
 start-monsters kobold:2:4
@@ -75,8 +77,24 @@ absolute paths remain absolute. A header-only replay needs no command section.
 In replay mode, inline commands are setup commands after synthetic construction
 and before the first replay key; `key` and `player-birth` are rejected there.
 
+A case with `start-depth` must declare `option birth_force_descend true` and
+`option birth_no_recall true`: the synthetic start needs both and the driver no
+longer sets them for it (it failed to say so before, T2.27); a case that omits or
+declares either false fails with that message.
+
+Vector commands (`vec-rng` ... `vec-message`, docs/VECTORS.md) take a copy of the
+random state (`Rand_quick`, `Rand_value`, the generator), the quark table and the
+message buffer with its colours, silence `messages.log`, capture, and put the copy
+back, then check that it is back and fail the command if not; a case that captures
+and then plays is the game that only plays, key for key and observation for
+observation. Limits: `rng.log` (a trace Debug build) is a log of draws and keeps the
+capture's; `vec-message` runs only before birth (its `msg()` calls reach the display,
+whose `-more-` prompt would take a replay key, and in a trace build the trace's
+pending message list), and in a trace build only with an empty buffer; `vec-form`
+passes fewer arguments than its formats take and can crash in a running game.
+
 Options are applied before automatic birth and again before setup/the first
-replay key. Duplicate assignments, unknown option names, malformed values and
+replay key, and before any scripted key is delivered. Duplicate assignments, unknown option names, malformed values and
 removed upstream option names fail. Booleans are exactly `true`, `false`, `1` or
 `0`. A case's options are input state, not a hard-coded frontend preference.
 
@@ -127,7 +145,7 @@ The literal birth defaults are Human and Warrior. Extensions are:
 ```text
 gen DEPTH
 dump-level
-dump-data after-store-init|after-init
+dump-data after-store-init|after-init|after-textui-init
 dump-options
 dump-graphics
 dump-player
@@ -168,9 +186,10 @@ or `none`; omission uses upstream `pick_chest_traps`.
 
 ### World files
 
-`world NAME` loads `<world-root>/NAME`, defaulting to `harness/worlds` relative
-to the process working directory. Names cannot contain slashes, backslashes or
-`..`.
+`world NAME` loads `<world-root>/NAME`. There is no default root (a default relative
+to the working directory would make a case depend on where the driver was started):
+without `--world-root` or a `world-root` command the `world` command fails. Names
+cannot contain slashes, backslashes or `..`.
 
 ```text
 world 1
@@ -211,13 +230,17 @@ A normal run writes:
 with zero observations. A Debug traced build also writes sequential `rng.log`.
 
 Dumps are `options.jsonl`, `graphics.jsonl`, `data-after-store-init.jsonl`,
-`data-after-init.jsonl`, `level-001.jsonl`, ... and `player-001.jsonl`, ... .
+`data-after-init.jsonl`, `data-after-textui-init.jsonl`, `level-001.jsonl`, ... and
+`player-001.jsonl`, ... . `after-store-init` and `after-init` (the end of `init_angband`,
+captured at the first status event of `textui_init`) are taken at their boundary wherever
+the script names them; `after-textui-init` is taken where its command stands.
 Fixed-name dumps refuse accidental overwrite; level/player sequences are
 independent. The current data files use `oracle-data-index@1`; T1.7 supplies the
 exhaustive all-field static-table serializer. The final exhaustive level/player
 canonical forms belong to T7.1/P6.1. Do not treat an initial JSONL format as a
 completed parity vector.
 
-**Known blocker:** #157/T1.30 fixes a reproduced stale object pointer in an
-unused command-ring slot which crashes a long traced replay. Untraced replay is
-unaffected; no full traced-suite pass is claimed until that task and #154 pass.
+**Resolved (T1.30, #157; T1.29, #154):** a stale object pointer in an unused
+command-ring slot crashed a long traced replay. T1.30 fixed it and T1.29's full
+trace gate passed (14/14, no skips; see `docs/reviews/M1-report.md`). Untraced
+replay was never affected.

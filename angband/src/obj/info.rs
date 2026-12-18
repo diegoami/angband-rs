@@ -41,8 +41,8 @@ pub fn obj_known_damage(
     game_state: &mut crate::types::state::GameState,
     obj: Option<&crate::obj::types::Object>,
     normal_damage: Option<&mut i32>,
-    brand_damage: Option<&mut i32>,
-    slay_damage: Option<&mut i32>,
+    brand_damage: &mut [i32],
+    slay_damage: &mut [i32],
     nonweap_slay: Option<&mut bool>,
     throw: bool,
 ) -> bool {
@@ -81,8 +81,8 @@ pub fn o_obj_known_damage(
     game_state: &mut crate::types::state::GameState,
     obj: Option<&crate::obj::types::Object>,
     normal_damage: Option<&mut i32>,
-    brand_damage: Option<&mut i32>,
-    slay_damage: Option<&mut i32>,
+    brand_damage: &mut [i32],
+    slay_damage: &mut [i32],
     nonweap_slay: Option<&mut bool>,
     throw: bool,
 ) -> bool {
@@ -103,7 +103,7 @@ pub fn object_info<'a>(
     game_state: &'a mut crate::types::state::GameState,
     obj: Option<&'a crate::obj::types::Object>,
     mode: crate::types::state::OpaqueOinfoDetailT,
-) -> Option<&'a mut crate::types::state::OpaqueTextblock> {
+) -> Option<&'a mut crate::base::textblock::Textblock> {
     todo!()
 }
 /// Provide information on an ego-item type
@@ -117,7 +117,7 @@ pub fn object_info_ego<'a>(
     event_bus: &'a mut crate::types::state::EventBus,
     game_state: &'a mut crate::types::state::GameState,
     ego: Option<&'a mut crate::obj::types::EgoItem>,
-) -> Option<&'a mut crate::types::state::OpaqueTextblock> {
+) -> Option<&'a mut crate::base::textblock::Textblock> {
     todo!()
 }
 /// Provide information on an item suitable for writing to the character dump
@@ -131,7 +131,7 @@ pub fn object_info_chardump(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    f: Option<&mut crate::types::state::OpaqueAngFile>,
+    f: Option<&mut crate::base::file::AngFile>,
     obj: Option<&crate::obj::types::Object>,
     indent: i32,
     wrap: i32,
@@ -151,7 +151,7 @@ pub fn object_info_spoil(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    f: Option<&mut crate::types::state::OpaqueAngFile>,
+    f: Option<&mut crate::base::file::AngFile>,
     obj: Option<&crate::obj::types::Object>,
     wrap: i32,
 ) {

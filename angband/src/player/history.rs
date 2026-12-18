@@ -1,3 +1,4 @@
+#![allow(clippy::ptr_arg)]
 #![allow(dead_code, unused_variables)]
 #![allow(
     clippy::too_many_arguments,
@@ -20,7 +21,7 @@ pub fn history_clear(p: Option<&mut crate::player::types::Player>) {
 /// Port of `src/player-history.c:history_add_full:76-105`.
 pub fn history_add_full(
     p: Option<&mut crate::player::types::Player>,
-    r#type: Option<&mut crate::types::misc::Bitflag>,
+    r#type: &mut [crate::types::misc::Bitflag],
     aidx: i32,
     dlev: i32,
     clev: i32,
@@ -85,7 +86,7 @@ pub fn history_unmask_unknown(p: Option<&mut crate::player::types::Player>) {
 /// Port of `src/player-history.c:history_get_list:288-294`.
 pub fn history_get_list(
     p: Option<&mut crate::player::types::Player>,
-    list: Option<&mut Option<&mut crate::player::types::HistoryInfo>>,
+    list: &mut Vec<crate::player::types::HistoryInfo>,
 ) -> usize {
     todo!()
 }
@@ -112,7 +113,7 @@ pub fn history_expand_user_input<'a>(
     game_state: &'a mut crate::types::state::GameState,
     note: Option<&'a std::ffi::CStr>,
     p: Option<&'a crate::player::types::Player>,
-    buf: Option<&'a mut std::ffi::CStr>,
+    buf: Option<&'a mut [u8]>,
     len: usize,
     use_prefix: bool,
 ) -> Option<&'a std::ffi::CStr> {

@@ -1,6 +1,6 @@
 {
   "schema": "angband-rs/pins@1",
-  "note": "Every related repository at the commit this repository read it (RULES 7). The engine pin is the oracle's (GOALS D2) and moves only on the owner's word; the others move in a source refresh (RULES 21). read_on is the date a pin was last read. Update a pin in its own PR, saying why.",
+  "note": "Every related repository at the commit this repository read it (RULES 7). The engine pin is the oracle's (GOALS D2) and moves only on the owner's word; the others move in a source refresh (RULES 21). read_on is the date a pin was last read. recordings rules make the refresher compare reference-game groups and classify their declared engine revision. A pin marked historical is provenance only: setup.sh and refresh-sources.py never touch it. Update a pin in its own PR, saying why.",
   "pins": {
     "angband": {
       "repository": "angband/angband",
@@ -13,62 +13,92 @@
     "borg-reborn-rs": {
       "repository": "diegoami/Parametrized-Borg",
       "formerly": "diegoami/borg-reborn-rs",
-      "commit": "5adfae90569b0194e9d7deb7383441fabf2bef6a",
-      "role": "The engine integration this repository copies (patches, headless frontend, harness, CI container), the reference suites at the same engine pin, borg-core and docs/ENGINE-READS.md for M11 (SOURCES S2).",
-      "read_on": "2026-12-14",
-      "issues": true
+      "commit": "edf654a36b09ee21d0b5628b4352a9ce8a19647c",
+      "historical": true,
+      "role": "HISTORICAL PROVENANCE ONLY (owner decision 2026-12-17, #225): never cloned, read, refreshed or consulted by any build, test, setup, CI, parity or runtime command. What was copied from it is recorded once in docs/PROVENANCE.md and is canonical here (the smoke corpus is harness/suites/smoke and harness/reference/smoke/). A future `full` reference is imported once into canonical angband-rs data, never read from there.",
+      "read_on": "2026-12-16"
     },
     "borg-rs": {
       "repository": "diegoami/borg-rs",
-      "commit": "3b0cdb020787775e59b96e7d47c891be31e106df",
+      "commit": "5d97a4f937930ddd789d47a74282dbbc5477f7f5",
       "role": "The first Rust Borg: borg-core's source and the ancestor of the parity method (SOURCES S3).",
-      "read_on": "2026-12-14",
-      "issues": true
+      "read_on": "2026-12-16",
+      "issues": true,
+      "recordings": [
+        {
+          "path": "docs/deaths",
+          "depth": 1
+        },
+        {
+          "path": "harness/reference",
+          "depth": 2
+        }
+      ]
     },
     "neo-angband-tracker": {
       "repository": "diegoami/neo-angband-tracker",
-      "commit": "b4af703493d314aa35cb719604f06103aa4918f4",
+      "commit": "443121e40467d4865d7d77b6d862205992168a9f",
       "role": "The owner's fork of Neo Angband: the decomposition and the parity notes we read (SOURCES S4).",
-      "read_on": "2026-12-14"
+      "read_on": "2026-12-16"
     },
     "neo-angband": {
       "repository": "neostryder/neo-angband",
-      "commit": "d27ed50f9e3b650a43cceda5a0c007d03cc321df",
+      "commit": "71993e2873c29eb3babf429d386c097edd93166a",
       "role": "The TypeScript port of Angband 4.2.6: inspiration, not method (SOURCES S4).",
-      "read_on": "2026-12-14"
+      "read_on": "2026-12-16"
     },
     "borg-zoo": {
       "repository": "diegoami/borg-zoo",
-      "commit": "a8cf8bc55fabf5a6d46526f710116a4b601a8ca4",
+      "commit": "f8d1efab28686bc6f93a800f85582b96c4987e85",
       "role": "The measurement: the adapter of M11 makes this engine a specimen (SOURCES S5).",
-      "read_on": "2026-12-14",
+      "read_on": "2026-12-16",
       "issues": true
     },
     "borg-cemetery": {
       "repository": "diegoami/borg-cemetery",
-      "commit": "e6ad554fb94e9b6b8df663543a351f06ef536a87",
+      "commit": "90a7f3685a169d1c3b6067632b3bc002494ddfb7",
       "role": "Recorded games with their key streams and saves: transcripts for M9 (SOURCES S5).",
-      "read_on": "2026-12-14"
+      "read_on": "2026-12-16",
+      "recordings": [
+        {
+          "path": "deaths",
+          "depth": 1,
+          "engine_file": "build.json",
+          "engine_keys": ["engine_upstream", "git_rev"]
+        }
+      ]
     },
     "angband-recorder": {
       "repository": "diegoami/angband-recorder",
-      "commit": "5146ba6ff5187ec2320b9fd310dea466820db160",
+      "commit": "0f4cb72b467818b3c4ac7741729bc464d2d6965d",
       "role": "Recorded frames, keys and saves: the frames of M10's check (SOURCES S5).",
-      "read_on": "2026-12-14"
+      "read_on": "2026-12-16"
     },
     "patched-borg-c": {
       "repository": "diegoami/patched-borg-c",
-      "commit": "d0aefd9f0e82703af121eb6d0b2aa07cded760fe",
+      "commit": "220eeb19ba0e14754de6d025e289d5b8104a0a83",
       "role": "The C Borg with verified fixes: a control of the zoo (SOURCES S5).",
-      "read_on": "2026-12-14",
-      "issues": true
+      "read_on": "2026-12-16",
+      "issues": true,
+      "recordings": [
+        {
+          "path": "docs/deaths",
+          "depth": 1
+        }
+      ]
     },
     "borg-runner": {
       "repository": "diegoami/borg-runner",
-      "commit": "e55ac6f389f2e19c0b148c2b1d2ac932fbec3d83",
+      "commit": "15932c2085a051bd65c861cfda310715ffd20e19",
       "role": "Model agents' recorded games of upstream 4.2.6 and their game knowledge (SOURCES S5).",
-      "read_on": "2026-12-14",
-      "issues": true
+      "read_on": "2026-12-16",
+      "issues": true,
+      "recordings": [
+        {
+          "path": "records",
+          "depth": 1
+        }
+      ]
     }
   }
 }

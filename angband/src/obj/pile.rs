@@ -50,7 +50,7 @@ pub fn pile_last_item<'a>(
     paths: &'a crate::types::state::Paths,
     game_state: &'a mut crate::types::state::GameState,
     log: &'a mut dyn crate::types::state::Log,
-    pile: Option<&'a crate::obj::types::Object>,
+    pile: Option<&'a mut crate::obj::types::Object>,
 ) -> Option<&'a mut crate::obj::types::Object> {
     todo!()
 }
@@ -387,7 +387,7 @@ pub fn scan_floor(
     chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
-    items: Option<&mut Option<&mut crate::obj::types::Object>>,
+    items: &mut [Option<&mut crate::obj::types::Object>],
     max_size: i32,
     p: Option<&mut crate::player::types::Player>,
     mode: crate::types::state::OpaqueObjectFloorT,
@@ -404,7 +404,7 @@ pub fn scan_distant_floor(
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
-    items: Option<&mut Option<&mut crate::obj::types::Object>>,
+    items: &mut [Option<&mut crate::obj::types::Object>],
     max_size: i32,
     p: Option<&mut crate::player::types::Player>,
     grid: crate::types::misc::Loc,
@@ -430,7 +430,7 @@ pub fn scan_items(
     chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
-    item_list: Option<&mut Option<&mut crate::obj::types::Object>>,
+    item_list: &mut [Option<&mut crate::obj::types::Object>],
     item_max: usize,
     p: Option<&mut crate::player::types::Player>,
     mode: i32,

@@ -27,7 +27,7 @@ pub fn effect_describe<'a>(
     prefix: Option<&'a std::ffi::CStr>,
     dev_skill_boost: i32,
     only_first: bool,
-) -> Option<&'a mut crate::types::state::OpaqueTextblock> {
+) -> Option<&'a mut crate::base::textblock::Textblock> {
     todo!()
 }
 /// Fills a buffer with a short description, suitable for use a menu entry, of
@@ -44,7 +44,7 @@ pub fn effect_get_menu_name(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    buf: Option<&mut std::ffi::CStr>,
+    buf: &mut [u8],
     max: usize,
     e: Option<&crate::obj::types::Effect>,
 ) -> usize {
@@ -79,7 +79,7 @@ pub fn effect_damages(
 pub fn effect_avg_damage(
     rng: &mut crate::types::state::Rng,
     effect: Option<&crate::obj::types::Effect>,
-    shared_dice: Option<&crate::types::state::OpaqueDiceT>,
+    shared_dice: Option<&crate::base::dice::Dice>,
 ) -> i32 {
     todo!()
 }

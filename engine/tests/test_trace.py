@@ -320,9 +320,7 @@ class TraceReplayTest(unittest.TestCase):
         return value
 
     def test_unused_slot_never_dereferences_a_stale_item(self):
-        case, _ = self.driver.replay_case(
-            "smoke-borg-rs", "smoke-warrior-1", turns=1, exact=True
-        )
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1, exact=True)
         with mock.patch.dict(os.environ, {"ANGBAND_TRACE_TEST_STALE_COMMAND": "1"}):
             result, output = self.driver.run(case=case, timeout=120)
         self.assert_success(result, output, "turns")
@@ -331,18 +329,16 @@ class TraceReplayTest(unittest.TestCase):
         self.assertIn(b"ANGBAND_TRACE_TEST_STALE_COMMAND slot=", result.stderr)
 
     def test_traced_1000_turn_walk_matches_keys_state_and_summary(self):
-        case, _ = self.driver.replay_case(
-            "smoke-borg-rs", "smoke-warrior-1", turns=1000, exact=True
-        )
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1000, exact=True)
         result, output = self.driver.run(case=case, timeout=120)
         value = self.assert_success(result, output, "turns")
         self.assertEqual(value["game_turns"], 1000)
         self.assertEqual(value["keys"], 408)
         expected_keys = frontend.read_reference(
-            "smoke-borg-rs", "smoke-warrior-1", "keys.log.xz"
+            "smoke-warrior-1", "keys.log.xz"
         ).splitlines(keepends=True)
         expected_state = frontend.read_reference(
-            "smoke-borg-rs", "smoke-warrior-1", "state.log.xz"
+            "smoke-warrior-1", "state.log.xz"
         ).splitlines(keepends=True)
         self.assertEqual((output / "keys.log").read_bytes(), b"".join(expected_keys[:408]))
         self.assertEqual((output / "state.log").read_bytes(), b"".join(expected_state[:408]))
@@ -435,19 +431,19 @@ class CompleteTraceMatrixTest(unittest.TestCase):
             if not binary.is_file():
                 raise AssertionError(f"complete trace gate requires {binary}")
 
-    def run_case(self, suite, name):
-        label = f"{suite}/{name}"
+    def run_case(self, name):
+        label = name
         off_driver = ConfiguredDriver(self.off_binary)
         debug_driver = ConfiguredDriver(self.debug_binary)
         try:
-            reference = json.loads(frontend.read_reference(suite, name, "summary.json"))
+            reference = json.loads(frontend.read_reference(name, "summary.json"))
             case, _ = off_driver.replay_case(
-                suite, name, turns=reference["game_turns"], exact=False
+                name, turns=reference["game_turns"], exact=False
             )
             off_result, off_output = off_driver.run(case=case, timeout=1200)
             validate_run(label + " trace-off", off_result, off_output, reference, False)
             for log in ("keys.log", "state.log"):
-                expected = frontend.read_reference(suite, name, log + ".xz")
+                expected = frontend.read_reference(name, log + ".xz")
                 actual = (off_output / log).read_bytes()
                 if actual != expected:
                     raise AssertionError(f"{label}: trace-off {log} differs from the reference")
@@ -486,18 +482,14 @@ class CompleteTraceMatrixTest(unittest.TestCase):
             debug_driver.close()
 
     def test_all_eight_cases_replay_and_two_debug_runs_are_deterministic(self):
-        work = []
-        for suite in ("smoke-borg-rs", "smoke-borg-rs-defaults"):
-            suite_root = frontend.reference_root() / "harness/reference" / suite
-            names = sorted(path.name for path in suite_root.iterdir() if path.is_dir())
-            if len(names) != 4:
-                raise AssertionError(f"{suite}: expected four cases, found {names}")
-            work.extend((suite, name) for name in names)
+        work = frontend.smoke_cases()
+        if len(work) != 8:
+            raise AssertionError(f"expected eight smoke cases, found {work}")
         failures = []
         # Independent ConfiguredDriver roots make this safe. Two workers avoid
         # oversubscribing the four-CPU CI runner while retaining every full case.
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            futures = [executor.submit(self.run_case, suite, name) for suite, name in work]
+            futures = [executor.submit(self.run_case, name) for name in work]
             for future in concurrent.futures.as_completed(futures):
                 try:
                     print(future.result(), flush=True)
@@ -541,7 +533,7 @@ class CompleteTraceMatrixTest(unittest.TestCase):
             mutated_driver = ConfiguredDriver(build / "game/angband")
             try:
                 case, reference = normal_driver.replay_case(
-                    "smoke-borg-rs", "smoke-warrior-1", turns=1, exact=True
+                    "smoke-warrior-1", turns=1, exact=True
                 )
                 normal_result, normal_output = normal_driver.run(case=case, timeout=120)
                 validate_run(
@@ -595,6 +587,276 @@ class CompleteTraceMatrixTest(unittest.TestCase):
             finally:
                 normal_driver.close()
                 mutated_driver.close()
+
+    # T2.30 (M1 review finding F17): the one-field player check above is one field,
+    # one domain, one turn. This one changes a field of each digest, and three of the
+    # running-only state the savefile does not write (SPEC section 4), in one build
+    # tree, and requires that exactly that digest of the observation moves.
+    MUTATIONS = (
+        # (label, file in the patched tree, the C text, its mutation, observation field)
+        ("player: current hit points", "angband-trace-impl.h",
+         'TRACE_I16(&h, "chp", player->chp);', 'TRACE_I16(&h, "chp", player->chp + 1);', 5),
+        ("level: the chunk's reproduction count", "angband-trace-impl.h",
+         'TRACE_I32(h, "num_repro", c->num_repro);', 'TRACE_I32(h, "num_repro", c->num_repro + 1);', 6),
+        ("monsters: a race's maximum number", "angband-trace-impl.h",
+         'TRACE_U8(&h, "race.max_num", r_info[i].max_num);',
+         'TRACE_U8(&h, "race.max_num", (uint8_t)(r_info[i].max_num + 1));', 7),
+        ("objects: an object's stack size", "angband-trace-impl.h",
+         'TRACE_U8(h, "number", obj->number);', 'TRACE_U8(h, "number", (uint8_t)(obj->number + 1));', 8),
+        ("rng: Rand_value", "z-rand.c",
+         'angband_trace_hash_u32(h, Rand_value);', 'angband_trace_hash_u32(h, Rand_value + 1);', 9),
+        ("running-only: a square's light", "angband-trace-impl.h",
+         'TRACE_I32(h, "square.light", s->light);', 'TRACE_I32(h, "square.light", s->light + 1);', 6),
+        ("running-only: the command queue's repeat count", "cmd-core.c",
+         'trace_cmd_i32(h, "command.nrepeats", cmd->nrepeats);',
+         'trace_cmd_i32(h, "command.nrepeats", cmd->nrepeats + 1);', 5),
+        ("running-only: the target's monster", "target.c",
+         'angband_trace_hash_i32(h, value->midx);', 'angband_trace_hash_i32(h, value->midx + 1);', 5),
+    )
+
+    def test_one_field_of_every_digest_and_of_the_running_only_state_moves_only_its_digest(self):
+        names = {5: "player", 6: "level", 7: "monsters", 8: "objects", 9: "rng"}
+        with tempfile.TemporaryDirectory(prefix="oracle-field-matrix-") as temporary:
+            build = Path(temporary) / "build"
+            configure = subprocess.run(
+                ["cmake", "-S", str(ENGINE), "-B", str(build), "-DCMAKE_BUILD_TYPE=Debug",
+                 "-DCMAKE_C_FLAGS=-DANGBAND_TRACE"],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(configure.returncode, 0, configure.stderr)
+
+            def compile_tree():
+                compiled = subprocess.run(
+                    ["cmake", "--build", str(build), "-j2"],
+                    capture_output=True, text=True, timeout=300,
+                )
+                self.assertEqual(compiled.returncode, 0, compiled.stderr + compiled.stdout[-4000:])
+
+            normal_driver = ConfiguredDriver(self.debug_binary)
+            try:
+                case, reference = normal_driver.replay_case(
+                    "smoke-warrior-1", turns=1, exact=True
+                )
+                normal_result, normal_output = normal_driver.run(case=case, timeout=120)
+                validate_run(
+                    "normal one-turn", normal_result, normal_output, reference, True, False
+                )
+                normal_lines = (normal_output / "trace.log").read_text().splitlines()
+                self.assertGreaterEqual(len(normal_lines), 2)
+                moved_fields = set()
+                for label, name, original, mutated, field in self.MUTATIONS:
+                    with self.subTest(mutation=label):
+                        source = build / "tree/src" / name
+                        text = source.read_text()
+                        self.assertEqual(text.count(original), 1, f"{name}: {original}")
+                        source.write_text(text.replace(original, mutated))
+                        try:
+                            compile_tree()
+                            mutated_driver = ConfiguredDriver(build / "game/angband")
+                            try:
+                                result, output = mutated_driver.run(case=case, timeout=120)
+                                validate_run(
+                                    label, result, output, reference, True, False
+                                )
+                                # the trace reads the game, it never changes it
+                                assert_same_bytes(
+                                    f"{label}: play is unchanged", normal_output, output,
+                                    ("keys.log", "messages.log", "state.log", "commands.log", "rng.log"),
+                                )
+                                lines = (output / "trace.log").read_text().splitlines()
+                            finally:
+                                mutated_driver.close()
+                        finally:
+                            source.write_text(text)
+                            compile_tree()
+                        self.assertEqual(len(lines), len(normal_lines))
+                        differing = 0
+                        for index, (left, right) in enumerate(zip(normal_lines, lines), 1):
+                            if left == right:
+                                continue
+                            left_fields, right_fields = left.split(), right.split()
+                            self.assertEqual(len(left_fields), 11)
+                            self.assertEqual(len(right_fields), 11)
+                            changed = [
+                                position for position in range(11)
+                                if left_fields[position] != right_fields[position]
+                            ]
+                            self.assertEqual(
+                                changed, [field],
+                                f"{label}: observation {index} changed fields {changed}, "
+                                f"expected only the {names[field]} digest",
+                            )
+                            differing += 1
+                        self.assertGreater(differing, 0, f"{label}: no observation moved")
+                        moved_fields.add(field)
+                self.assertEqual(moved_fields, set(names), "every digest was moved by a field")
+            finally:
+                normal_driver.close()
+
+
+# vec-form is left out: its format strings take more arguments than its calls pass,
+# so inside a running game it reads whatever the stack holds and can crash (the
+# committed form vector holds such bytes); vec-message cannot run after birth.
+VECTOR_COMMANDS = (
+    "vec-rng", "vec-dice", "vec-expr", "vec-bitflag", "vec-queue", "vec-quark",
+    "vec-textblock", "vec-color", "vec-util",
+)
+
+
+def with_setup(case_path, *commands):
+    """The case's text with setup commands after its `--`, which a replay runs after
+    birth and before its first key."""
+    return case_path.read_text() + "--\n" + "".join(command + "\n" for command in commands)
+
+
+class VectorStateAndOptionOrderTest(unittest.TestCase):
+    """T2.27 (M1 review finding F14): three differences between the driver and SPEC §2."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.driver = frontend.Driver()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.driver.close()
+
+    def play(self, *commands, case_name="smoke-warrior-1"):
+        case, _ = self.driver.replay_case(case_name, turns=1000, exact=True)
+        text = with_setup(case, *commands) if commands else case.read_text()
+        result, output = self.driver.run(case=self.driver.case(text), timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        return output, frontend.summary(output)
+
+    def test_a_capture_leaves_the_game_that_follows_unchanged(self):
+        plain_output, plain = self.play()
+        captured_output, captured = self.play(*VECTOR_COMMANDS)
+        for name in ("rng", "dice", "expr", "bitflag", "queue", "quark", "textblock", "color", "util"):
+            self.assertTrue((captured_output / f"{name}.json").is_file(), name)
+        # the same keys, the same states, the same random state, the same messages
+        for name in ("keys.log", "state.log", "messages.log", "commands.log"):
+            if name == "commands.log":
+                continue  # it lists the setup commands that were run
+            self.assertEqual(
+                (captured_output / name).read_bytes(), (plain_output / name).read_bytes(), name
+            )
+        self.assertEqual(captured["game_rng"], plain["game_rng"])
+        self.assertEqual(captured["game_turns"], plain["game_turns"])
+        self.assertEqual(captured["keys"], plain["keys"])
+        listed = (captured_output / "commands.log").read_text()
+        self.assertIn("vec-quark", listed)
+
+    def test_vec_message_after_birth_is_refused_in_every_build(self):
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1000, exact=True)
+        text = with_setup(case, "vec-message")
+        result, _ = self.driver.run(case=self.driver.case(text), timeout=120)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("vec-message cannot run after birth", result.stderr.decode(errors="replace"))
+
+    def test_the_old_behaviour_is_what_the_check_would_have_caught(self):
+        # Without the restoration the random state after vec-rng is the vector's.
+        # The driver checks it itself after every capture and fails the command, so a
+        # capture that does not restore cannot pass silently: its failure path is
+        # reported by the command, which is what this reads.
+        source = (ROOT / "engine/frontend/vec_z.c").read_text()
+        self.assertIn("did not restore the RNG, quark or message state", source)
+        self.assertIn("z_state_equal(&saved, &after)", source)
+
+    def test_a_vector_command_still_captures_before_any_game(self):
+        case = self.driver.case("seed 1\n--\nvec-message\nvec-quark\nvec-rng\nquit\n")
+        result, output = self.driver.run(case=case, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        for name in ("message", "quark", "rng"):
+            self.assertTrue((output / f"{name}.json").is_file(), name)
+
+    def test_the_synthetic_start_needs_its_options_declared(self):
+        case, _ = self.driver.replay_case("smoke-mage-overexert-4", turns=20000)
+        text = case.read_text()
+        self.assertIn("option birth_force_descend true", text)
+        stripped = "\n".join(
+            line for line in text.splitlines()
+            if not line.startswith("option birth_force_descend")
+        ) + "\n"
+        result, _ = self.driver.run(case=self.driver.case(stripped), timeout=120)
+        self.assertEqual(result.returncode, 2, result.stderr.decode(errors="replace"))
+        self.assertIn(
+            "start-depth requires the case to declare `option birth_force_descend true`",
+            result.stderr.decode(errors="replace"),
+        )
+        # declared false is no better than absent
+        result, _ = self.driver.run(
+            case=self.driver.case(text + "option birth_no_recall false\n"), timeout=120
+        )
+        self.assertEqual(result.returncode, 2)
+        # declared, as the committed cases do, it plays (a case file of its own: the
+        # driver names its case files by run number)
+        result, output = self.driver.run(case=self.driver.case(text), timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        self.assertEqual(frontend.summary(output)["stop_reason"], "death")
+
+    def test_the_option_set_is_applied_before_a_queued_key_is_delivered(self):
+        source = (ROOT / "engine/frontend/main-oracle.c").read_text()
+        body = source[source.index("static void term_event(bool wait)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertLess(
+            body.index("if (options_pending)"), body.index("if (pending_key_valid)"),
+            "term_event must apply the option set before it delivers a pending key",
+        )
+        # and a scripted game with an option set and keys from its first line plays it
+        case = self.driver.case(
+            "seed 4242\noption pickup_always true\n--\n"
+            "key space\nkey a\nkey a\nkey a\nkey enter\nkey enter\nkey enter\nkey enter\n"
+            "dump-options\nquit\n"
+        )
+        result, output = self.driver.run(case=case, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        options = [
+            json.loads(line) for line in (output / "options.jsonl").read_text().splitlines()
+        ]
+        self.assertTrue(options)
+        self.assertEqual(frontend.summary(output)["options"], {"pickup_always": True})
+
+
+class TraceVectorStateTest(unittest.TestCase):
+    """The trace build: the observation lines of a captured game are the played game's."""
+
+    def setUp(self):
+        binary = os.environ.get("ORACLE_TRACE_BIN")
+        if not binary:
+            self.skipTest("set ORACLE_TRACE_BIN to a Debug ANGBAND_TRACE build")
+        with mock.patch.dict(os.environ, {"ORACLE_BIN": binary}):
+            self.driver = frontend.Driver()
+
+    def tearDown(self):
+        self.driver.close()
+
+    def play(self, *commands):
+        case, _ = self.driver.replay_case("smoke-warrior-1", turns=1000, exact=True)
+        text = with_setup(case, *commands) if commands else case.read_text()
+        return self.driver.run(case=self.driver.case(text), timeout=300)
+
+    def test_every_observation_line_of_a_captured_game_is_the_played_games(self):
+        plain_result, plain = self.play()
+        captured_result, captured = self.play(*VECTOR_COMMANDS)
+        self.assertEqual(plain_result.returncode, 0, plain_result.stderr)
+        self.assertEqual(captured_result.returncode, 0, captured_result.stderr.decode(errors="replace"))
+        for name in ("trace.log", "keys.log", "state.log", "messages.log"):
+            self.assertEqual(
+                (captured / name).read_bytes(), (plain / name).read_bytes(), name
+            )
+        # rng.log is a log of draws, and keeps the capture's: it is the state, not the
+        # log, that is restored
+        self.assertGreater((captured / "rng.log").stat().st_size, (plain / "rng.log").stat().st_size)
+
+    def test_vec_message_after_birth_is_refused_not_leaked_into_the_trace(self):
+        result, _ = self.play("vec-message")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("vec-message cannot run after birth", result.stderr.decode(errors="replace"))
+
+    def test_vec_message_before_any_game_still_runs(self):
+        case = self.driver.case("seed 1\n--\nvec-message\nquit\n")
+        result, output = self.driver.run(case=case, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+        self.assertTrue((output / "message.json").is_file())
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@ pub fn textui_get_curse(
     ui: &mut dyn crate::types::state::Ui,
     choice: Option<&mut i32>,
     obj: Option<&mut crate::obj::types::Object>,
-    dice_string: Option<&mut std::ffi::CStr>,
+    dice_string: &mut [u8],
 ) -> bool {
     todo!()
 }

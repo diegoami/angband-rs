@@ -85,6 +85,7 @@ pub struct Square {
     pub info: [Bitflag; SQUARE_SIZE],
     pub light: i32,
     pub mon: i16,
+    /// Head of the pile on this grid, a slot of the object list of the chunk (`oidx`).
     pub obj: Option<ObjectId>,
     pub trap: Option<TrapId>,
 }

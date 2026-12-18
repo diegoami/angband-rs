@@ -306,13 +306,21 @@ impl VectorFile {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataKind {
+    /// Right after `store_init`, the last reader of a data file, inside `init_angband`.
     AfterStoreInit,
+    /// The end of `init_angband`: what `main.c` has when it calls `textui_init`.
     AfterInit,
+    /// A script position after `textui_init`: the pref files, the knowledge menus and
+    /// the keymap are loaded, and nothing has been played unless the script plays it
+    /// (T2.35). Loadable and typed, but not in `ALL` and not selectable by `parity
+    /// check --data` until a producer that can emit it exists.
+    AfterTextuiInit,
     Options,
     Graphics,
 }
 
 impl DataKind {
+    /// The dumps `parity check --data` compares.
     pub const ALL: [Self; 4] = [
         Self::AfterStoreInit,
         Self::AfterInit,
@@ -334,6 +342,7 @@ impl DataKind {
         match self {
             Self::AfterStoreInit => "data-after-store-init",
             Self::AfterInit => "data-after-init",
+            Self::AfterTextuiInit => "data-after-textui-init",
             Self::Options => "options",
             Self::Graphics => "graphics",
         }
@@ -343,6 +352,7 @@ impl DataKind {
         match self {
             Self::AfterStoreInit => Some("after-store-init"),
             Self::AfterInit => Some("after-init"),
+            Self::AfterTextuiInit => Some("after-textui-init"),
             Self::Options | Self::Graphics => None,
         }
     }
@@ -351,6 +361,7 @@ impl DataKind {
         match self {
             Self::AfterStoreInit => "data-after-store-init.jsonl",
             Self::AfterInit => "data-after-init.jsonl",
+            Self::AfterTextuiInit => "data-after-textui-init.jsonl",
             Self::Options => "options.jsonl",
             Self::Graphics => "graphics.jsonl",
         }
@@ -384,7 +395,9 @@ impl DataValidator {
 
     pub(crate) fn push(&mut self, record: &JsonValue) -> Result<()> {
         match self.kind {
-            DataKind::AfterStoreInit | DataKind::AfterInit => self.push_data(record)?,
+            DataKind::AfterStoreInit | DataKind::AfterInit | DataKind::AfterTextuiInit => {
+                self.push_data(record)?
+            }
             DataKind::Options => self.push_option(record)?,
             DataKind::Graphics => self.push_graphics(record)?,
         }
@@ -814,6 +827,19 @@ mod tests {
             dump
         );
         assert!(DataFile::from_records(DataKind::AfterInit, dump.records.clone()).is_err());
+        assert!(DataFile::from_records(DataKind::AfterTextuiInit, dump.records.clone()).is_err());
+        // each boundary accepts only its own header, and the third is loadable
+        for kind in [DataKind::AfterInit, DataKind::AfterTextuiInit] {
+            let mut relabelled = dump.records.clone();
+            let header = relabelled[0].to_compact_string().replace(
+                "\"after-store-init\"",
+                &format!("\"{}\"", kind.boundary().unwrap()),
+            );
+            relabelled[0] = JsonValue::parse(&header).unwrap();
+            assert!(DataFile::from_records(kind, relabelled).is_ok(), "{kind:?}");
+        }
+        assert!(!DataKind::ALL.contains(&DataKind::AfterTextuiInit));
+        assert_eq!(DataKind::selector("after-textui-init"), None);
         let mut missing_entry = dump.records.clone();
         missing_entry.pop();
         assert!(DataFile::from_records(DataKind::AfterStoreInit, missing_entry).is_err());

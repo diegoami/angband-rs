@@ -183,7 +183,7 @@ pub fn tval_sval_count(
 pub fn tval_sval_list(
     game_data: &mut crate::types::state::GameData,
     name: Option<&std::ffi::CStr>,
-    list: Option<&mut i32>,
+    list: &mut [i32],
     max_size: i32,
 ) -> i32 {
     todo!()

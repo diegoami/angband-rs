@@ -17,6 +17,15 @@ Thirty-six implementation/fix tasks are merged below; #28/T1.26 is the exit task
 and this report. No per-task reviewer was substituted for the milestone review.
 The owner chooses the reviewer of the pinned `main` → `reviewed` PR.
 
+**Who wrote M1 (added by T2.32 after review finding F19).** The review prompt
+posted on PR #196 names Kimi K3.1 Pro in OpenCode for the continued generator,
+signature and exit execution and says the milestone was written by multiple
+sessions. The family of the earlier sessions is not recorded in the repository and
+is not asserted here, so which family wrote most of M1 cannot be read from the PR.
+The reviewer the owner named was MiniMax-M4 in OpenCode
+(`minimax-coding-plan/MiniMax-M4#Code Mode`); `docs/reviews/README.md` keeps the
+record for each milestone.
+
 ## Gate evidence on the merged implementation
 
 The gate ran in the pinned CI container under `flock
@@ -55,7 +64,11 @@ this exit bookkeeping. It built `build/oracle` and the `ANGBAND_TRACE=1` Debug
   producer-only commands exited 2 and named M2/no Rust producer as required; an
   unexpected pass would have failed the gate.
 - `gen-stubs.py --check` was clean; `count-stubs.py` reported expected/actual
-  **2,653**, with zero missing, invented, duplicate, malformed, or unlinked.
+  **2,653**, with zero missing, invented, duplicate, malformed, or unlinked. That
+  is a **self-consistency** result (the stubs against the generator's own
+  inventory), not evidence that the inventory matches the C: at M1 that evidence
+  was the review's compiler re-derivation. T2.25 (#208) added the independent
+  check to `count-stubs.py` (GCC `-aux-info`; see `docs/STUBS.md`).
   Backlog `check` reported 81 tasks/72 packages; `cnames`, coverage
   (**833 ported/1 partial/294 not ported/0 unclaimed**), pins, INDEX/MODULES
   comparisons, and M2's path check passed. `git diff --check`, the

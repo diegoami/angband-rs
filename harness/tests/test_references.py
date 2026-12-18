@@ -2,8 +2,11 @@
 import hashlib
 import json
 import lzma
+import os
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -114,6 +117,13 @@ class ReferenceIntegrityTest(unittest.TestCase):
                     if relative in covered or relative.endswith(".xz"):
                         continue
                     self.assertEqual(reference[f"extra_sha256.{relative}"], sha(path.read_bytes()), relative)
+
+    def test_death_references_do_not_publish_time_and_uid_scores(self):
+        for name in ("smoke-mage-overexert-4", "defaults-smoke-mage-overexert-4"):
+            run = REFERENCES / "smoke" / name
+            reference = values(run / "REFERENCE")
+            self.assertFalse((run / "scores" / "scores.raw").exists(), name)
+            self.assertFalse(any(key.startswith("extra_sha256.scores/") for key in reference), name)
 
     def test_smoke_provenance_matches_game_state_and_records_message_boundary(self):
         for name, case_relative in suite_rows("smoke"):
@@ -245,6 +255,58 @@ class ReferenceIntegrityTest(unittest.TestCase):
             # The Ctrl-S case deliberately does not claim normal Ctrl-X shutdown.
             self.assertEqual(summary["status"], 0)
             self.assertEqual(summary["stop_reason"], "quit")
+
+
+class RunnerScoreTest(unittest.TestCase):
+    def test_score_file_is_omitted_across_dates_and_uids(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            binary = base / "build/oracle/game/angband"
+            binary.parent.mkdir(parents=True)
+            binary.write_text("""#!/usr/bin/env bash
+set -eu
+out=
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = --output ]; then
+        out=$2
+        shift 2
+    else
+        shift
+    fi
+done
+mkdir -p "$out/scores"
+printf '@%s uid=%s\\n' "$FAKE_DAY" "$FAKE_UID" > "$out/scores/scores.raw"
+printf '@%s uid=%s\\n' "$FAKE_DAY" "$FAKE_UID" >> "$FAKE_WITNESS"
+for name in keys.log messages.log state.log commands.log; do
+    : > "$out/$name"
+done
+printf '{"format":"angband-oracle-run@1","status":0}\\n' > "$out/summary.json"
+""")
+            binary.chmod(0o755)
+            case = base / "death.case"
+            case.write_text("seed 1\n")
+            witness = base / "witness"
+            outputs = []
+            for run, day, uid in (("first", "20261216", "1000"), ("second", "20261217", "2000")):
+                output = base / run
+                env = dict(
+                    os.environ,
+                    ANGBAND_BIN=str(binary),
+                    FAKE_DAY=day,
+                    FAKE_UID=uid,
+                    FAKE_WITNESS=str(witness),
+                )
+                subprocess.run(
+                    [str(ROOT / "harness/run.sh"), str(output), str(case)],
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                )
+                self.assertFalse((output / "scores").exists())
+                outputs.append(output)
+            self.assertEqual(witness.read_text(), "@20261216 uid=1000\n@20261217 uid=2000\n")
+            for name in ("keys.log", "messages.log", "state.log", "commands.log", "summary.json"):
+                self.assertEqual((outputs[0] / name).read_bytes(), (outputs[1] / name).read_bytes(), name)
 
 
 if __name__ == "__main__":

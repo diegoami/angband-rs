@@ -87,6 +87,36 @@ class VectorCaptureTest(unittest.TestCase):
                 elif command == "vec-bitflag":
                     self.assertEqual([case["name"] for case in value["cases"]],
                         ["size-0", "size-1", "size-2", "size-3"])
+                elif command == "vec-form":
+                    # T2.40 (#245): the real conversions are recorded, and every case of
+                    # the committed reference is exactly what the oracle captures
+                    names = [case["name"] for case in value["cases"]]
+                    self.assertEqual(len(names), 55)
+                    real = [case for case in value["cases"] if "value_bits" in case]
+                    self.assertEqual(len(real), 48)
+                    for conversion in "fFeEgG":
+                        self.assertTrue(
+                            any(f"%" in case["format"] and conversion in case["format"] for case in real),
+                            conversion,
+                        )
+                    self.assertTrue(any(case["name"] == "f-infinity" for case in real))
+                    self.assertTrue(any(case["name"] == "f-denormal" for case in real))
+                    reference = json.loads((ROOT / "parity/reference/z/form.json").read_text())
+                    self.assertEqual(value["cases"], reference["cases"])
+                elif command == "vec-util":
+                    # utf32_to_utf8 with a limit of 0 writes nothing, not even a
+                    # terminator: the 31 'a's are the buffer as the driver set it
+                    # (its last byte is NUL), not the bytes beyond the array (T2.26)
+                    conversion = next(
+                        case for case in value["cases"] if case["name"] == "utf32-to-utf8-limits-and-invalid"
+                    )
+                    self.assertEqual(conversion["valid-limit-0-text"], "a" * 31)
+                    self.assertIs(conversion["valid-limit-0-untouched"], True)
+                    self.assertEqual(conversion["valid-limit-0-written"], 0)
+                    self.assertEqual(conversion["valid-limit-0-converted"], 0)
+                    # the committed reference holds exactly these cases
+                    reference = json.loads((ROOT / "parity/reference/z/util.json").read_text())
+                    self.assertEqual(value["cases"], reference["cases"])
                 elif command == "vec-message":
                     eviction = next(case for case in value["cases"] if case["name"] == "2048-entry-eviction")
                     self.assertEqual(eviction["count"], 2048)

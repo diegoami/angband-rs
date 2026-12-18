@@ -15,7 +15,7 @@ pub fn init_test(
     game_state: &mut crate::state::GameState,
     terminals: &mut crate::state::Terminals,
     argc: i32,
-    argv: Option<&mut Option<&mut std::ffi::CStr>>,
+    argv: &mut [Option<&mut std::ffi::CStr>],
 ) -> angband::types::misc::Errr {
     todo!()
 }

@@ -101,8 +101,17 @@ change to the gameplay RNG.
 - **form.json**: `strnfmt` return value and output bytes as hex, bounded
   `strnfcat` end/output bytes as hex, mixed integer/string/hex/char conversions,
   padding, precision, truncation,
-  one-byte buffers, percent handling and the resizing `format` interface.
-  No new floating-point computation is introduced.
+  one-byte buffers, percent handling and the resizing `format` interface. Every
+  case passes the format exactly the arguments it consumes (the first recording
+  read one too many in `mixed` and the wrong one in `percent`: T2.40 corrected
+  both and re-recorded). T2.40 (#245) adds 48 real-conversion cases: `%f %F %e %E
+  %g %G` with default and explicit precision, width, left-justification, `+`,
+  space, `0` and `#` flags, ties and carries, negative zero, `1e100`, `DBL_MAX`,
+  the smallest subnormal, infinities, NaN, and truncation at the buffer's end.
+  Each records the format, the buffer size, the value's IEEE bits
+  (`value_bits`), the return value and the output as hex: the double passed to
+  the C formatter is the site under test (RULES 26), the only real-number
+  computation M2 ports.
 - **color.json**: every colour's name, index character, character lookup, reverse
   text lookup, RGBA table, per-attribute translations and `get_color` results;
   gamma tables 128, 192, 256 and 300 include samples and a digest of all 256
@@ -112,6 +121,10 @@ change to the gameplay RNG.
   copy/append truncation, case conversion, escaping/unescaping, hex parsing,
   spaces/vowels, guarded 32/16-bit arithmetic, GCD, rational construction/product/
   sum/scaling/remainder, mean and variance. Binary output uses explicit hex.
+  The UTF-32 conversion's output buffer keeps a NUL as its last byte, so a limit
+  of 0 (which writes nothing, not even a terminator) records the 31 bytes the
+  driver set and `valid-limit-0-untouched: true`; no byte beyond the array is read
+  (T2.26).
 - **message.json**: formatted `msg`/`msgt`, separated and consecutive repeats,
   types, colours, lookups and sound names; every current message's text/type/
   count/colour newest first; then 2,050 distinct additions prove the 2,048-entry
@@ -124,11 +137,26 @@ their absence in this task is not presented as parity.
 
 ## Initialized static-data dumps
 
-T1.7 adds canonical JSON Lines files, `data-after-store-init.jsonl` and
-`data-after-init.jsonl`. The first is emitted immediately after `store_init`, the
-last module that reads a data file; the second is emitted after all of
-`init_angband`, including the later object/monster/player/UI mutations. They are
-separate captures, not two names for the same state.
+T1.7 adds canonical JSON Lines files, one per named boundary (the M1 review's F22
+separated the last two):
+
+| Boundary | File | Taken |
+| --- | --- | --- |
+| `after-store-init` | `data-after-store-init.jsonl` | immediately after `store_init`, the last module that reads a data file |
+| `after-init` | `data-after-init.jsonl` | the end of `init_angband()`: the first status event of `textui_init()`, which `main.c` calls right after it, before it loads a pref file |
+| `after-textui-init` | `data-after-textui-init.jsonl` | where the script's `dump-data after-textui-init` stands: after `textui_init()`, so with the pref files, the knowledge menus and the keymap loaded; the recorded one is before birth |
+
+`after-store-init` and `after-init` are captured at their boundary, wherever the script
+names them; `after-textui-init` is taken at the script position, so a dump taken later in a
+script holds whatever the game has changed since (kind awareness, lore, ignore lists), and
+only the one taken before the first key is initial data. **At the pin the first two hold the
+same tables**: nothing between `store_init` and the end of `init_angband` changes a dumped
+table. `textui_init()` then adds the knowledge menus (`ui_monster_categories`) and the
+keymap (`keymaps`) and rewrites seven tables: the five `visual_*` tables the pref files set
+and the two state tables `ui_knowledge_state` and `keymap_state`. `engine/tests/test_data_dump.py`
+and `parity/tests/references.rs` check these relations, so a pin that changes them fails there.
+The Rust side checks the first two with `parity check --data`; the third is loadable
+(`DataKind::AfterTextuiInit`) and has no comparison command until a producer can emit it.
 
 Every file starts with:
 
@@ -147,6 +175,22 @@ Parser links or strings which upstream has genuinely freed carry an explicit
 status marker instead of an unsafe dereference; no live field is omitted as
 merely private. The oracle's read-only accessors for private tables are guarded
 by `USE_ORACLE` and do not alter game behavior.
+
+**The replay keymap** (T2.15, the M1 review's F2). The keymap is not game data: `textui_init()`
+loads it from `pref.prf` after `init_angband()`, and `inkey_ex` applies it to every
+key, replayed ones included (SPEC.md §2). Two tables carry it. `keymap_state` has one
+entry: `initialized`, `modes` (2), `n_orig`, `n_rogue`, and the probe domain
+(`probe_codes` 65536, `probe_mods` 32). It is `initialized: false` at
+`after-store-init` and `after-init`, where no `keymaps` table follows, and true at
+`after-textui-init`.
+`keymaps` has one entry per trigger and mode, ordered by mode (`original` 0,
+`roguelike` 1), `trigger_code`, `trigger_mods`: `trigger_text`, `n_actions`,
+`actions` (each `{type, code, mods}`, in order) and `action_text`. Upstream keeps the
+list private and offers only `keymap_find`, so the oracle asks it for every
+(code 0 to 0xffff, mods 0 to 0x1f) in both modes, which covers every ASCII code,
+the special keys and `ESCAPE`; the list order and the `user` flag are not
+observable and are not recorded. Completeness is checked outside the C: at the pin
+`pref.prf` has 259 `keymap-input` lines, and the dump has 259 entries (118 and 141).
 
 The dump includes `z_info` itself, all 39 parser-read data domains, their nested
 records and later derived tables. Table counts agree with the corresponding

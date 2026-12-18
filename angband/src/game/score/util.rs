@@ -23,10 +23,7 @@ pub fn highscore_valid(s: Option<&crate::types::score::HighScore>) -> bool {
 /// \return true if the contents of scores were modified due to irregularities.
 /// Otherwise, return false.
 /// Port of `src/score-util.c:highscore_regularize:199-262`.
-pub fn highscore_regularize(
-    scores: Option<&mut crate::types::score::HighScore>,
-    sz: usize,
-) -> bool {
+pub fn highscore_regularize(scores: &mut [crate::types::score::HighScore], sz: usize) -> bool {
     todo!()
 }
 /// Determine where a new score would be placed.
@@ -41,7 +38,7 @@ pub fn highscore_regularize(
 /// Port of `src/score-util.c:highscore_where:276-322`.
 pub fn highscore_where(
     entry: Option<&crate::types::score::HighScore>,
-    scores: Option<&crate::types::score::HighScore>,
+    scores: &[crate::types::score::HighScore],
     sz: usize,
 ) -> usize {
     todo!()

@@ -1,6 +1,8 @@
 /* Deterministic Z-layer vector capture (T1.6). No game rule is implemented here. */
 #include "vec_z.h"
 
+#include "game-world.h"
+#include "main-borgh.h"
 #include "message.h"
 #include "z-bitflag.h"
 #include "z-color.h"
@@ -684,14 +686,100 @@ static void capture_form_case(struct vector *v, const char *name, const char *fo
 	case_end(v);
 }
 
+/* T2.40 (#245): the formatter's real conversions. The value is recorded as its IEEE bits,
+ * so the Rust producer feeds the formatter the identical double. */
+static void capture_form_real_case(struct vector *v, const char *name, const char *format_string,
+	size_t max, double value)
+{
+	char buffer[512] = "", appended[512] = "ab";
+	size_t result, end = strlen(appended);
+	uint64_t bits;
+	memcpy(&bits, &value, sizeof(bits));
+	result = strnfmt(buffer, max, format_string, value);
+	strnfcat(appended, 32, &end, format_string, value);
+	case_start(v, name);
+	field_string(v, "format", format_string);
+	field_uint(v, "max", max);
+	field_uint(v, "value_bits", bits);
+	field_uint(v, "result", result);
+	field_hex(v, "text_hex", buffer, strlen(buffer));
+	field_uint(v, "append_end", end);
+	field_hex(v, "append_text_hex", appended, strlen(appended));
+	case_end(v);
+}
+
+static void capture_form_real(struct vector *v)
+{
+	static const struct {
+		const char *name, *format;
+		size_t max;
+		double value;
+	} cases[] = {
+		{ "f-default", "%f", 64, 1.5 },
+		{ "f-negative-zero", "%f", 64, -0.0 },
+		{ "f-tie-0.5", "%.0f", 64, 0.5 },
+		{ "f-tie-1.5", "%.0f", 64, 1.5 },
+		{ "f-tie-2.5", "%.0f", 64, 2.5 },
+		{ "f-tie-3.5", "%.0f", 64, 3.5 },
+		{ "f-precision-3", "%.3f", 64, 123456789.125 },
+		{ "f-width-right", "%10.2f|", 64, -3.14159 },
+		{ "f-width-left", "%-10.1f|", 64, 2.75 },
+		{ "f-plus", "%+f", 64, 0.1 },
+		{ "f-space", "% f", 64, 0.1 },
+		{ "f-zero-pad", "%08.3f", 64, -1.0005 },
+		{ "f-alternate", "%#.0f", 64, 3.0 },
+		{ "f-twenty-digits", "%.20f", 64, 0.1 },
+		{ "f-large", "%f", 64, 1e15 },
+		{ "f-huge", "%f", 128, 1e22 },
+		{ "f-dbl-max", "%.0f", 400, 1.7976931348623157e308 },
+		{ "f-denormal", "%.30f", 64, 4.9406564584124654e-324 },
+		{ "F-upper", "%F", 64, 2.5 },
+		{ "e-default", "%e", 64, 123456.789 },
+		{ "e-zero", "%e", 64, 0.0 },
+		{ "e-precision-0", "%.0e", 64, 5.5 },
+		{ "e-upper-small", "%E", 64, 1e-5 },
+		{ "e-carry", "%.3e", 64, 9.9995 },
+		{ "e-width", "%12.4e|", 64, -0.000123456 },
+		{ "e-huge", "%e", 64, 1e100 },
+		{ "e-dbl-max", "%e", 64, 1.7976931348623157e308 },
+		{ "e-denormal", "%e", 64, 4.9406564584124654e-324 },
+		{ "e-alternate", "%#.0e", 64, 3.0 },
+		{ "g-default", "%g", 64, 100000.0 },
+		{ "g-exponent-style", "%g", 64, 1000000.0 },
+		{ "g-small", "%g", 64, 0.0001 },
+		{ "g-smaller", "%g", 64, 0.00001 },
+		{ "G-upper", "%G", 64, 1e-10 },
+		{ "g-precision-3", "%.3g", 64, 1234.5 },
+		{ "g-precision-10", "%.10g", 64, 0.1 },
+		{ "g-alternate", "%#g", 64, 1.5 },
+		{ "g-zero", "%g", 64, 0.0 },
+		{ "g-precision-0", "%.0g", 64, 0.5 },
+		{ "g-width", "%10.4g|", 64, 3.14159265 },
+		{ "g-huge", "%g", 64, 1e100 },
+		{ "f-infinity", "%f", 64, __builtin_inf() },
+		{ "e-negative-infinity", "%e", 64, -__builtin_inf() },
+		{ "g-nan", "%g", 64, __builtin_nan("") },
+		{ "f-infinity-width", "%10f|", 64, __builtin_inf() },
+		{ "G-infinity-upper", "%G", 64, __builtin_inf() },
+		{ "f-truncated", "%f", 4, 1.5 },
+		{ "f-truncated-long", "%.30f", 16, 1.0 },
+	};
+	size_t i;
+	for (i = 0; i < N_ELEMENTS(cases); i++)
+		capture_form_real_case(v, cases[i].name, cases[i].format, cases[i].max, cases[i].value);
+}
+
 static void capture_form(struct vector *v)
 {
 	capture_form_case(v, "plain", "plain", 64, "x", 0, 0, 'c');
-	capture_form_case(v, "mixed", "%s:%d:%u:%x:%c", 64, "x", -12, 0xbeef, 'Z');
+	/* each format takes exactly the arguments the case passes (s, number, unsigned_number, c):
+	 * the first recording read one more (mixed) and the wrong one (percent), which is
+	 * undefined and changed with the build (T2.40) */
+	capture_form_case(v, "mixed", "%s:%d:%u:%c", 64, "x", -12, 0xbeef, 'Z');
 	capture_form_case(v, "padding-precision", "[%.3s][%+06d][%08x]", 64, "truncate", 42, 0x2a, 'x');
 	capture_form_case(v, "truncation", "%s:%d", 5, "abcdef", 1234, 0, 'x');
 	capture_form_case(v, "one-byte", "%s", 1, "abc", 0, 0, 'x');
-	capture_form_case(v, "percent", "100%% %c", 64, "x", 0, 0, '%');
+	capture_form_case(v, "percent", "100%% %s %d %u %c", 64, "x", 0, 0, '%');
 	case_start(v, "format-resizing");
 	{
 		const char *text = format("%s-%08x-%d", "resize", 0x1234, -99);
@@ -699,6 +787,7 @@ static void capture_form(struct vector *v)
 	}
 	vformat_kill();
 	case_end(v);
+	capture_form_real(v);
 }
 
 static void capture_color(struct vector *v)
@@ -808,12 +897,20 @@ static void capture_util(struct vector *v)
 		field_uint_array(v, "valid_input", valid, 5);
 		field_uint_array(v, "invalid_input", invalid, 4);
 		for (i = 0; i < N_ELEMENTS(limits); i++) {
-			char out[32], key[40];
+			char out[32], before[32], key[40];
 			size_t converted = 99, written;
-			memset(out, 'a', sizeof(out));
+			/* The last byte stays NUL: a limit of 0 writes nothing (not even a
+			 * terminator), and field_string must not read past the array. */
+			memset(out, 'a', sizeof(out) - 1);
+			out[sizeof(out) - 1] = '\0';
+			memcpy(before, out, sizeof(out));
 			written = utf32_to_utf8(out, limits[i], valid, 5, &converted);
 			snprintf(key, sizeof(key), "valid-limit-%zu-text", limits[i]);
 			field_string(v, key, out);
+			if (limits[i] == 0) {
+				field_bool(v, "valid-limit-0-untouched",
+					memcmp(out, before, sizeof(out)) == 0);
+			}
 			snprintf(key, sizeof(key), "valid-limit-%zu-written", limits[i]);
 			field_uint(v, key, written);
 			snprintf(key, sizeof(key), "valid-limit-%zu-converted", limits[i]);
@@ -973,7 +1070,131 @@ bool oracle_vec_z_supported(const char *command)
 	return false;
 }
 
-bool oracle_vec_z(const char *command, const char *output_directory)
+/* The Z-layer state a capture overwrites (T2.27, the M1 review's finding F14).
+ *
+ * A vector replaces the RNG, the quarks and the message buffer with its own
+ * (vec_z.c:capture_rng_mode, capture_quark, capture_message_case) and used to leave
+ * them so, which made a case that captured and then played a different game from
+ * one that only played. oracle_vec_z() now takes a copy first and puts it back, so
+ * the game that follows sees exactly the state it would have seen without the
+ * capture. What a capture cannot undo is said where it matters:
+ *  - rng.log (a trace Debug build) is a log of draws, and keeps the capture's;
+ *    the state, and so every observation line's random digest, is restored;
+ *  - the trace's list of messages for the next observation has no reset, so
+ *    vec-message refuses to run after birth in a trace build.
+ * messages.log is silenced for the capture: borgh_message_hook is set aside. */
+struct z_state {
+	bool quick;
+	uint32_t value;
+	uint32_t index;
+	uint32_t state[RAND_DEG];
+	size_t n_quarks;
+	char **quarks; /* quarks 1 .. n_quarks; quark 0 is reserved */
+	size_t n_messages;
+	struct { char *text; uint16_t type; uint16_t count; } *messages; /* oldest first */
+	uint8_t colors[MSG_MAX];
+};
+
+static void z_state_save(struct z_state *saved)
+{
+	size_t i;
+	memset(saved, 0, sizeof(*saved));
+	saved->quick = Rand_quick;
+	saved->value = Rand_value;
+	saved->index = state_i;
+	memcpy(saved->state, STATE, sizeof(saved->state));
+	while (quark_str(saved->n_quarks + 1)) saved->n_quarks++;
+	saved->quarks = mem_zalloc((saved->n_quarks + 1) * sizeof(*saved->quarks));
+	for (i = 1; i <= saved->n_quarks; i++) saved->quarks[i] = string_make(quark_str(i));
+	saved->n_messages = messages_num();
+	saved->messages = mem_zalloc((saved->n_messages + 1) * sizeof(*saved->messages));
+	for (i = 0; i < saved->n_messages; i++) {
+		uint16_t age = (uint16_t)(saved->n_messages - 1 - i); /* oldest first */
+		saved->messages[i].text = string_make(message_str(age));
+		saved->messages[i].type = message_type(age);
+		saved->messages[i].count = message_count(age);
+	}
+	for (i = 0; i < MSG_MAX; i++) saved->colors[i] = message_type_color((uint16_t)i);
+}
+
+static void z_state_free(struct z_state *saved)
+{
+	size_t i;
+	for (i = 1; i <= saved->n_quarks; i++) string_free(saved->quarks[i]);
+	for (i = 0; i < saved->n_messages; i++) string_free(saved->messages[i].text);
+	mem_free(saved->quarks);
+	mem_free(saved->messages);
+}
+
+static bool z_rng_equal(const struct z_state *a, const struct z_state *b)
+{
+	return a->quick == b->quick && a->value == b->value && a->index == b->index &&
+		!memcmp(a->state, b->state, sizeof(a->state));
+}
+
+static bool z_quarks_equal(const struct z_state *a, const struct z_state *b)
+{
+	size_t i;
+	if (a->n_quarks != b->n_quarks) return false;
+	for (i = 1; i <= a->n_quarks; i++)
+		if (!streq(a->quarks[i], b->quarks[i])) return false;
+	return true;
+}
+
+static bool z_messages_equal(const struct z_state *a, const struct z_state *b)
+{
+	size_t i;
+	if (a->n_messages != b->n_messages || memcmp(a->colors, b->colors, sizeof(a->colors)))
+		return false;
+	for (i = 0; i < a->n_messages; i++)
+		if (!streq(a->messages[i].text, b->messages[i].text) ||
+			a->messages[i].type != b->messages[i].type ||
+			a->messages[i].count != b->messages[i].count)
+			return false;
+	return true;
+}
+
+/* Everything the capture may have changed is the same again, field for field. */
+static bool z_state_equal(const struct z_state *a, const struct z_state *b)
+{
+	return z_rng_equal(a, b) && z_quarks_equal(a, b) && z_messages_equal(a, b);
+}
+
+static void z_restore_rng(const struct z_state *saved)
+{
+	Rand_quick = saved->quick;
+	Rand_value = saved->value;
+	state_i = saved->index;
+	memcpy(STATE, saved->state, sizeof(saved->state));
+}
+
+static void z_restore_quarks(const struct z_state *saved)
+{
+	size_t i;
+	quarks_free();
+	quarks_init();
+	for (i = 1; i <= saved->n_quarks; i++) (void)quark_add(saved->quarks[i]);
+}
+
+/* Only a capture that changed the buffer needs this: each message_add() reaches
+ * the trace's pending list in a trace build, so an unchanged buffer is left alone. */
+static void z_restore_messages(const struct z_state *saved)
+{
+	size_t i;
+	uint16_t n;
+	messages_free();
+	messages_init();
+	for (i = 0; i < MSG_MAX; i++)
+		if (saved->colors[i] != COLOUR_WHITE) message_color_define((uint16_t)i, saved->colors[i]);
+	for (i = 0; i < saved->n_messages; i++) {
+		message_add(saved->messages[i].text, saved->messages[i].type);
+		/* a repeat of the newest message only raises its count */
+		for (n = 1; n < saved->messages[i].count; n++)
+			message_add(saved->messages[i].text, saved->messages[i].type);
+	}
+}
+
+static bool capture_command(const char *command, const char *output_directory)
 {
 	struct vector v;
 	bool okay = false;
@@ -991,5 +1212,50 @@ bool oracle_vec_z(const char *command, const char *output_directory)
 	else if (streq(command, "vec-util")) capture_util(&v);
 	else if (streq(command, "vec-message")) capture_message(&v);
 	okay = vector_close(&v);
+	return okay;
+}
+
+bool oracle_vec_z(const char *command, const char *output_directory)
+{
+	bool okay;
+	if (!oracle_vec_z_supported(command)) return false;
+	/* vec-message is a capture for a case that does not play. Its msg() calls reach
+	 * the live display, whose -more- prompt would take a key meant for the game, and,
+	 * in a trace build, the trace's pending message list, which the next observation
+	 * prints and which cannot be emptied from here (the message_add() calls that
+	 * restore the buffer go there too, so a trace build also needs an empty buffer). */
+	if (streq(command, "vec-message") && character_generated) {
+		fprintf(stderr, "vec-message cannot run after birth: its messages would reach the display "
+			"and the trace; capture it in a case that does not play\n");
+		return false;
+	}
+#ifdef ANGBAND_TRACE
+	if (streq(command, "vec-message") && messages_num() > 0) {
+		fprintf(stderr, "vec-message cannot run in a trace build with messages already in the "
+			"buffer: restoring them would repeat them in the next observation line\n");
+		return false;
+	}
+#endif
+	{
+		struct z_state saved, after;
+		void (*message_hook)(const char *str, uint16_t type) = borgh_message_hook;
+		z_state_save(&saved);
+		borgh_message_hook = NULL; /* the capture's messages are not the game's */
+		okay = capture_command(command, output_directory);
+		z_state_save(&after);
+		if (!z_rng_equal(&saved, &after)) z_restore_rng(&saved);
+		if (!z_quarks_equal(&saved, &after)) z_restore_quarks(&saved);
+		if (!z_messages_equal(&saved, &after)) z_restore_messages(&saved);
+		z_state_free(&after);
+		borgh_message_hook = message_hook;
+		/* The restoration is checked every time, not assumed. */
+		z_state_save(&after);
+		if (!z_state_equal(&saved, &after)) {
+			fprintf(stderr, "%s did not restore the RNG, quark or message state\n", command);
+			okay = false;
+		}
+		z_state_free(&after);
+		z_state_free(&saved);
+	}
 	return okay;
 }
