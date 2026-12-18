@@ -2,9 +2,8 @@
 //!
 //! Test state and run options are explicit Rust values instead of C globals.
 //! Macros return a structured failure; the runner emits the C output protocol.
-//! As in upstream's `main`, test failures are reported in passed/total while the
-//! process result itself is reserved for setup/teardown/I/O failure. The upstream
-//! aggregate runner reads those totals, and this port never hides a mismatch.
+//! The passed/total summary follows `unit-test.c:main:50-64`. A failed case
+//! also sets the process exit status so `cargo test` detects the suite failure.
 
 use std::fmt::Write as _;
 use std::io::{self, Write};
@@ -231,6 +230,7 @@ pub fn run_suite<S>(
                 showpass(options.verbose, output)?;
             }
             Err(failure) => {
+                report.exit_code = 1;
                 if options.verbose {
                     showfail(true, output)?;
                     write!(output, "{}", failure.render(suite_name))?;
@@ -553,7 +553,14 @@ mod tests {
             &mut output,
         )
         .unwrap();
-        assert_eq!((report.passed, report.total), (1, 2));
+        assert_eq!(
+            report,
+            Report {
+                passed: 1,
+                total: 2,
+                exit_code: 1,
+            }
+        );
         let text = String::from_utf8(output).unwrap();
         assert!(text.contains("requirement '2i32' == '3i32' failed"));
         assert!(text.contains("2i32:                2"));
