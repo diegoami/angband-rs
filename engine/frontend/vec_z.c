@@ -686,14 +686,100 @@ static void capture_form_case(struct vector *v, const char *name, const char *fo
 	case_end(v);
 }
 
+/* T2.40 (#245): the formatter's real conversions. The value is recorded as its IEEE bits,
+ * so the Rust producer feeds the formatter the identical double. */
+static void capture_form_real_case(struct vector *v, const char *name, const char *format_string,
+	size_t max, double value)
+{
+	char buffer[512] = "", appended[512] = "ab";
+	size_t result, end = strlen(appended);
+	uint64_t bits;
+	memcpy(&bits, &value, sizeof(bits));
+	result = strnfmt(buffer, max, format_string, value);
+	strnfcat(appended, 32, &end, format_string, value);
+	case_start(v, name);
+	field_string(v, "format", format_string);
+	field_uint(v, "max", max);
+	field_uint(v, "value_bits", bits);
+	field_uint(v, "result", result);
+	field_hex(v, "text_hex", buffer, strlen(buffer));
+	field_uint(v, "append_end", end);
+	field_hex(v, "append_text_hex", appended, strlen(appended));
+	case_end(v);
+}
+
+static void capture_form_real(struct vector *v)
+{
+	static const struct {
+		const char *name, *format;
+		size_t max;
+		double value;
+	} cases[] = {
+		{ "f-default", "%f", 64, 1.5 },
+		{ "f-negative-zero", "%f", 64, -0.0 },
+		{ "f-tie-0.5", "%.0f", 64, 0.5 },
+		{ "f-tie-1.5", "%.0f", 64, 1.5 },
+		{ "f-tie-2.5", "%.0f", 64, 2.5 },
+		{ "f-tie-3.5", "%.0f", 64, 3.5 },
+		{ "f-precision-3", "%.3f", 64, 123456789.125 },
+		{ "f-width-right", "%10.2f|", 64, -3.14159 },
+		{ "f-width-left", "%-10.1f|", 64, 2.75 },
+		{ "f-plus", "%+f", 64, 0.1 },
+		{ "f-space", "% f", 64, 0.1 },
+		{ "f-zero-pad", "%08.3f", 64, -1.0005 },
+		{ "f-alternate", "%#.0f", 64, 3.0 },
+		{ "f-twenty-digits", "%.20f", 64, 0.1 },
+		{ "f-large", "%f", 64, 1e15 },
+		{ "f-huge", "%f", 128, 1e22 },
+		{ "f-dbl-max", "%.0f", 400, 1.7976931348623157e308 },
+		{ "f-denormal", "%.30f", 64, 4.9406564584124654e-324 },
+		{ "F-upper", "%F", 64, 2.5 },
+		{ "e-default", "%e", 64, 123456.789 },
+		{ "e-zero", "%e", 64, 0.0 },
+		{ "e-precision-0", "%.0e", 64, 5.5 },
+		{ "e-upper-small", "%E", 64, 1e-5 },
+		{ "e-carry", "%.3e", 64, 9.9995 },
+		{ "e-width", "%12.4e|", 64, -0.000123456 },
+		{ "e-huge", "%e", 64, 1e100 },
+		{ "e-dbl-max", "%e", 64, 1.7976931348623157e308 },
+		{ "e-denormal", "%e", 64, 4.9406564584124654e-324 },
+		{ "e-alternate", "%#.0e", 64, 3.0 },
+		{ "g-default", "%g", 64, 100000.0 },
+		{ "g-exponent-style", "%g", 64, 1000000.0 },
+		{ "g-small", "%g", 64, 0.0001 },
+		{ "g-smaller", "%g", 64, 0.00001 },
+		{ "G-upper", "%G", 64, 1e-10 },
+		{ "g-precision-3", "%.3g", 64, 1234.5 },
+		{ "g-precision-10", "%.10g", 64, 0.1 },
+		{ "g-alternate", "%#g", 64, 1.5 },
+		{ "g-zero", "%g", 64, 0.0 },
+		{ "g-precision-0", "%.0g", 64, 0.5 },
+		{ "g-width", "%10.4g|", 64, 3.14159265 },
+		{ "g-huge", "%g", 64, 1e100 },
+		{ "f-infinity", "%f", 64, __builtin_inf() },
+		{ "e-negative-infinity", "%e", 64, -__builtin_inf() },
+		{ "g-nan", "%g", 64, __builtin_nan("") },
+		{ "f-infinity-width", "%10f|", 64, __builtin_inf() },
+		{ "G-infinity-upper", "%G", 64, __builtin_inf() },
+		{ "f-truncated", "%f", 4, 1.5 },
+		{ "f-truncated-long", "%.30f", 16, 1.0 },
+	};
+	size_t i;
+	for (i = 0; i < N_ELEMENTS(cases); i++)
+		capture_form_real_case(v, cases[i].name, cases[i].format, cases[i].max, cases[i].value);
+}
+
 static void capture_form(struct vector *v)
 {
 	capture_form_case(v, "plain", "plain", 64, "x", 0, 0, 'c');
-	capture_form_case(v, "mixed", "%s:%d:%u:%x:%c", 64, "x", -12, 0xbeef, 'Z');
+	/* each format takes exactly the arguments the case passes (s, number, unsigned_number, c):
+	 * the first recording read one more (mixed) and the wrong one (percent), which is
+	 * undefined and changed with the build (T2.40) */
+	capture_form_case(v, "mixed", "%s:%d:%u:%c", 64, "x", -12, 0xbeef, 'Z');
 	capture_form_case(v, "padding-precision", "[%.3s][%+06d][%08x]", 64, "truncate", 42, 0x2a, 'x');
 	capture_form_case(v, "truncation", "%s:%d", 5, "abcdef", 1234, 0, 'x');
 	capture_form_case(v, "one-byte", "%s", 1, "abc", 0, 0, 'x');
-	capture_form_case(v, "percent", "100%% %c", 64, "x", 0, 0, '%');
+	capture_form_case(v, "percent", "100%% %s %d %u %c", 64, "x", 0, 0, '%');
 	case_start(v, "format-resizing");
 	{
 		const char *text = format("%s-%08x-%d", "resize", 0x1234, -99);
@@ -701,6 +787,7 @@ static void capture_form(struct vector *v)
 	}
 	vformat_kill();
 	case_end(v);
+	capture_form_real(v);
 }
 
 static void capture_color(struct vector *v)
