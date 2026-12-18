@@ -186,9 +186,10 @@ or `none`; omission uses upstream `pick_chest_traps`.
 
 ### World files
 
-`world NAME` loads `<world-root>/NAME`, defaulting to `harness/worlds` relative
-to the process working directory. Names cannot contain slashes, backslashes or
-`..`.
+`world NAME` loads `<world-root>/NAME`. There is no default root (a default relative
+to the working directory would make a case depend on where the driver was started):
+without `--world-root` or a `world-root` command the `world` command fails. Names
+cannot contain slashes, backslashes or `..`.
 
 ```text
 world 1

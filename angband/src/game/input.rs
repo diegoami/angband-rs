@@ -111,7 +111,7 @@ pub fn get_spell(
     p: Option<&mut crate::player::types::Player>,
     verb: Option<&std::ffi::CStr>,
     book_filter: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
-    cmd: crate::types::state::OpaqueCmdCode,
+    cmd: crate::types::cmd::CmdCode,
     book_error: Option<&std::ffi::CStr>,
     spell_filter: Option<&dyn Fn(Option<&crate::player::types::Player>, i32) -> bool>,
     spell_error: Option<&std::ffi::CStr>,
@@ -137,7 +137,7 @@ pub fn get_item(
     choice: Option<&mut Option<&mut crate::obj::types::Object>>,
     pmt: Option<&std::ffi::CStr>,
     str: Option<&std::ffi::CStr>,
-    cmd: crate::types::state::OpaqueCmdCode,
+    cmd: crate::types::cmd::CmdCode,
     tester: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
     mode: i32,
 ) -> bool {

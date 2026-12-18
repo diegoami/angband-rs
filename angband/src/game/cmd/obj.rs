@@ -7,11 +7,6 @@
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Return the chance of an effect beaming, given a tval.
-/// Port of `src/cmd-obj.c:beam_chance:112-121`.
-pub fn beam_chance(tval: i32) -> i32 {
-    todo!()
-}
 /// Remove inscription
 /// Port of `src/cmd-obj.c:do_cmd_uninscribe:153-174`.
 pub fn do_cmd_uninscribe(

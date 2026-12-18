@@ -12,8 +12,8 @@
 
 use std::ffi::CStr;
 
+use crate::types::cmd::CmdCode;
 use crate::types::misc::{Bitflag, Errr, HostDataId, Loc, MonsterBaseId, Wchar, RF_SIZE};
-use crate::types::state::OpaqueCmdCode;
 
 pub const KEYMAP_ACTION_MAX: usize = 20;
 pub const ANGBAND_TERM_MAX: usize = 8;
@@ -93,7 +93,7 @@ pub struct SavefileDetails {
 pub struct CmdInfo {
     pub desc: Option<String>,
     pub key: [Keycode; 2],
-    pub cmd: Option<OpaqueCmdCode>,
+    pub cmd: Option<CmdCode>,
     pub hook: Option<fn()>,
     pub prereq: Option<fn() -> bool>,
     pub nested_keymap: i32,

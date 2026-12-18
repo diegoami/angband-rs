@@ -66,3 +66,7 @@ harness = false
 name = "upstream_message_message"
 path = "tests/upstream/message_message.rs"
 harness = false
+
+[[test]]
+name = "upstream_oracle_expected_outputs"
+path = "tests/upstream/oracle_expected_outputs.rs"

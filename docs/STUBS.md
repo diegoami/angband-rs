@@ -30,9 +30,9 @@ The inventory is not every C definition:
 
 At the current pin the audit has **1,940 declaration sites**, of which **18 are
 explicitly excluded**, leaving **1,922 declared stubs**. The internal rule adds
-**733** definitions, for **2,655 unique stubs**: **2,640 source-backed** and **15
+**732** definitions, for **2,654 unique stubs**: **2,639 source-backed** and **15
 declaration-only** (the 2 more than before T2.34 are `safe_setuid_grab` and
-`safe_setuid_drop`, brought back into scope by the owner's decision of 2026-12-17). `scripts/count-stubs.py` recomputes this inventory; it does
+`safe_setuid_drop`, brought back into scope by the owner's decision of 2026-12-17). A `static` function is a stub only if another file refers to *that* function: a file with its own function of the same name binds its uses to its own, so `cmd-obj.c:beam_chance` is private even though `player-spell.c` has an unrelated static of the same name (M1 F23, T2.36). Under `--task`, `types/state.rs` is rewritten only for a review that owns it. `scripts/count-stubs.py` recomputes this inventory; it does
 not hardcode those totals. It compares exact `(module, file:function:lines)`
 citation sets and rejects missing, invented, duplicate, malformed, and unlinked
 modules.
