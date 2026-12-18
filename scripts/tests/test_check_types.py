@@ -77,6 +77,18 @@ MUTATIONS = [
     ("an enum variant the C lacks", "ui/types.rs",
      "    GAME_NEW,\n", "    GAME_NEW,\n    GAME_INVENTED,\n",
      "enum variant GAME_INVENTED is not defined by the pinned C"),
+    # F23: the command identities the transcript hashes are pinned to the C's
+    ("CmdCode discriminant", "types/cmd.rs",
+     "    CMD_NEWGAME,\n", "    CMD_NEWGAME = 7,\n",
+     "CmdCode::CMD_NEWGAME is 7, the C compiler says 2"),
+    ("CmdContext discriminant", "types/cmd.rs",
+     "    CTX_STORE,\n", "    CTX_STORE = 9,\n",
+     "CmdContext::CTX_STORE is 9, the C compiler says 3"),
+    # F23: the option constants are the one declared rename (`OPT_center_player` in C,
+    # `OPT_CENTER_PLAYER` here); spelling one as the C does is a missing constant
+    ("an option constant spelled as the C spells it", "list/options.rs",
+     "pub const OPT_CENTER_PLAYER: i32 = 16;", "pub const OPT_center_player: i32 = 16;",
+     "wrong or missing OPT_CENTER_PLAYER = 16"),
 ]
 
 
@@ -150,3 +162,30 @@ class ExplicitTablesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConstantNameTest(unittest.TestCase):
+    """F23: `constant_token` renames a lower-case entry for the options list only."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("check_types", SCRIPT)
+        cls.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.module)
+
+    def test_the_options_list_is_upper_cased_by_declaration(self):
+        token = self.module.constant_token
+        self.assertEqual(token("center_player, \"Center the map\", INTERFACE, false", "options"), "CENTER_PLAYER")
+        self.assertEqual(token("none, \"\", SPECIAL, false", "options"), "NONE")
+
+    def test_any_other_lower_case_constant_is_an_error_not_a_pass(self):
+        token = self.module.constant_token
+        for slug in ("effects", "stats", "tvals", None):
+            with self.subTest(slug=slug):
+                with self.assertRaisesRegex(ValueError, "not upper case"):
+                    token("center_player, x", slug)
+        self.assertEqual(token("STR, 0", "stats"), "STR")
+        self.assertEqual(token('"name", BIG', "tvals"), "BIG")
+        with self.assertRaises(ValueError):
+            token('"name", Big', "tvals")

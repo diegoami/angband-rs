@@ -185,12 +185,25 @@ def macro_entries(text, invocation=None):
     return result
 
 
-def constant_token(arguments):
+# The one list whose C constants are not upper case: `OPT(p, opt_name)` pastes the
+# lowercase option name (`OPT_center_player`), which the Rust frame spells `OPT_CENTER_PLAYER`.
+# That rename is declared here and nowhere else (M1 F23, T2.36): any other lower-case
+# constant is a mismatch, not something to be upper-cased to pass.
+LOWERCASE_CONSTANTS = {"options"}
+
+
+def constant_token(arguments, slug=None):
+    """The Rust constant suffix of a list entry. An entry that is not already upper
+    case is renamed only for a list in LOWERCASE_CONSTANTS."""
     parts = [p.strip() for p in split_top(arguments)]
     token = parts[0]
-    if not re.fullmatch(r"[A-Z0-9][A-Z0-9_]*", token):
-        token = parts[-1].upper() if token.startswith('"') else token.upper()
-    return token
+    if token.startswith('"'):
+        token = parts[-1]
+    if re.fullmatch(r"[A-Z0-9][A-Z0-9_]*", token):
+        return token
+    if slug in LOWERCASE_CONSTANTS and re.fullmatch(r"[a-z][a-z0-9_]*", token):
+        return token.upper()
+    raise ValueError(f"constant `{token}` is not upper case and its list is not renamed")
 
 
 RECORDS = {
@@ -388,6 +401,8 @@ PRIMITIVES = {
     "quark_t": "usize",
     "keycode_t": "Keycode",
     "ui_event_type": "UiEventType",
+    "cmd_code": "CmdCode",
+    "cmd_context": "CmdContext",
     "ui_event": "UiEvent",
     "region": "Region",
 }
@@ -507,7 +522,7 @@ def expected_type(record, field, base, pointers, array):
         ("PlayerUpkeep", "object"): "Option<ObjectRef>",
         ("EventMissile", "obj"): "Option<ObjectRef>",
         ("CommandList", "list"): "Vec<CmdInfo>",
-        ("CmdInfo", "cmd"): "Option<OpaqueCmdCode>",
+        ("CmdInfo", "cmd"): "Option<CmdCode>",
         ("Menu", "skin"): "Option<&'static MenuSkin>",
         ("Menu", "row_funcs"): "Option<&'static MenuIter>",
         # NULL means "no filter" (ui-menu.c), so an empty list is not the same value
@@ -674,7 +689,11 @@ def check_lists(engine, rust, errors):
         }.get(slug, 0)
         if slug not in ("dun_profiles", "rooms"):
             for index, (_, arguments) in enumerate(c_entries):
-                name = f"{prefix}_{constant_token(arguments)}"
+                try:
+                    name = f"{prefix}_{constant_token(arguments, slug)}"
+                except ValueError as error:
+                    errors.append(f"{c_path.name}: {error}")
+                    continue
                 expected = index + offset
                 found = re.search(rf"pub const {name}: i32 = (\d+);", r_text)
                 if not found or int(found.group(1)) != expected:

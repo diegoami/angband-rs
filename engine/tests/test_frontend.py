@@ -228,6 +228,37 @@ class FrontendTest(unittest.TestCase):
                 self.assertEqual(summary(output)["stop_reason"], "error")
                 self.assertIn(expected, (result.stderr.decode(errors="replace") + summary(output).get("error", "")).lower())
 
+    def test_world_has_no_default_root_relative_to_the_working_directory(self):
+        # F23: the root used to default to "harness/worlds" relative to the process's
+        # working directory, so a case worked or failed with where the driver ran.
+        # A world file under that name in the working directory must not be found.
+        stray = self.driver.binary.parent / "harness" / "worlds"
+        stray.mkdir(parents=True, exist_ok=True)
+        try:
+            (stray / "tiny").write_text(
+                "world 1\nlegend # PERM\nlegend . FLOOR\nlegend @ FLOOR player\n"
+                "map\n#####\n#...#\n#.@.#\n#...#\n#####\nend\n"
+            )
+            case = self.driver.case(
+                "seed 4242\n--\nkey space\nkey a\nkey a\nkey a\n"
+                "key enter\nkey enter\nkey enter\nkey enter\n"
+                "world tiny\nquit\n"
+            )
+            result, output = self.driver.run(case=case)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(summary(output)["stop_reason"], "error")
+            self.assertIn(
+                "no world-root",
+                result.stderr.decode(errors="replace") + summary(output).get("error", ""),
+            )
+        finally:
+            (stray / "tiny").unlink(missing_ok=True)
+            for directory in (stray, stray.parent):
+                try:
+                    directory.rmdir()
+                except OSError:
+                    pass
+
     def test_malformed_replay_and_unknown_key_fail_loudly(self):
         bad_keys = self.driver.root / "bad.keys"
         bad_keys.write_text("not a key record\n")

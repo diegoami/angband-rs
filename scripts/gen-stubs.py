@@ -1842,8 +1842,19 @@ def build_inventory(task=None):
             references[name].add(other_path)
             if not masked[match.end():].lstrip().startswith("("):
                 address_references[name].add(other_path)
+    # A file that defines its own function of the same name binds its uses to that
+    # one: a `static` of one file is not referenced from a file with its own static of
+    # the same name (`cmd-obj.c:beam_chance` and `player-spell.c:beam_chance`, F23).
+    defining_paths = defaultdict(set)
+    for function in all_definitions:
+        defining_paths[function.name].add(function.path)
     for function in candidates:
-        external_referenced = any(path != function.path for path in references[function.name])
+        external_referenced = any(
+            path != function.path and (
+                not function.is_static or path not in defining_paths[function.name]
+            )
+            for path in references[function.name]
+        )
         if not function.is_static or address_references[function.name] or external_referenced:
             internal_keys.add(function.key)
 
@@ -1986,7 +1997,9 @@ def build_inventory(task=None):
         outputs[module] = replace_generated(with_generated_allows(base, rendered), rendered)
     # Usually this is already identical. A review that corrects a type mapping
     # must regenerate the shared markers and own that deliberate correction.
-    outputs["angband/src/types/state.rs"] = state_file(resolvers[False].opaque)
+    # Under --task only a review that owns the shared frame regenerates it (F23).
+    if is_owned("angband/src/types/state.rs", selected_paths):
+        outputs["angband/src/types/state.rs"] = state_file(resolvers[False].opaque)
     frontend_roots = {
         module.split("/src/", 1)[0] for module in by_module
         if module.startswith("frontends/") and is_owned(module, selected_paths)

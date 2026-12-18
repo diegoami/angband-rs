@@ -40,10 +40,6 @@ pub struct OpaqueCachedPlayerData;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueChestQuery;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueCmdCode;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueCmdContext;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueCommand;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueEffectHandlerContextT;

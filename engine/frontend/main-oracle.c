@@ -94,7 +94,9 @@ static const char *opt_race_name;
 static const char *opt_class_name;
 static const char *opt_start_build;
 static const char *opt_start_monsters;
-static const char *opt_world_root = "harness/worlds";
+/* No default: a path relative to the working directory would make a case depend on
+ * where the driver was started. */
+static const char *opt_world_root;
 static const char *opt_world_name;
 static int opt_race, opt_class;
 static long opt_turns;
@@ -989,6 +991,8 @@ static void command_world(const char *name)
 		oracle_fail("world replacement does not support persistent-level games");
 	if (!name || !*name || strchr(name, '/') || strchr(name, '\\') || strstr(name, ".."))
 		oracle_fail("world name must be one path component");
+	if (!opt_world_root || !*opt_world_root)
+		oracle_fail("no world-root: give --world-root or a world-root command in the case");
 	path_build(path, sizeof(path), opt_world_root, name);
 	fp = fopen(path, "rb");
 	if (!fp) oracle_fail("cannot open world %s", path);

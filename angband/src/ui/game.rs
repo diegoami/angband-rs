@@ -15,7 +15,7 @@ pub fn cmd_init(game_state: &mut crate::types::state::GameState) {
 /// Port of `src/ui-game.c:cmd_lookup_key:444-458`.
 pub fn cmd_lookup_key(
     game_state: &crate::types::state::GameState,
-    lookup_cmd: crate::types::state::OpaqueCmdCode,
+    lookup_cmd: crate::types::cmd::CmdCode,
     mode: i32,
 ) -> u8 {
     todo!()
@@ -23,7 +23,7 @@ pub fn cmd_lookup_key(
 /// Port of `src/ui-game.c:cmd_lookup_key_unktrl:460-472`.
 pub fn cmd_lookup_key_unktrl(
     game_state: &crate::types::state::GameState,
-    lookup_cmd: crate::types::state::OpaqueCmdCode,
+    lookup_cmd: crate::types::cmd::CmdCode,
     mode: i32,
 ) -> u8 {
     todo!()
@@ -33,7 +33,7 @@ pub fn cmd_lookup(
     game_state: &crate::types::state::GameState,
     key: u8,
     mode: i32,
-) -> crate::types::state::OpaqueCmdCode {
+) -> crate::types::cmd::CmdCode {
     todo!()
 }
 /// Return the index into cmds_all for the given name or -2 if not found.
@@ -85,7 +85,7 @@ pub fn textui_get_cmd(
     terminals: &mut crate::types::state::Terminals,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    context: crate::types::state::OpaqueCmdContext,
+    context: crate::types::cmd::CmdContext,
 ) -> crate::types::misc::Errr {
     todo!()
 }

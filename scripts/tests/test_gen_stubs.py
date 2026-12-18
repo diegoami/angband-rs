@@ -426,3 +426,44 @@ class StateHomeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SmallerItemsTest(unittest.TestCase):
+    """T2.36 (#219), the M1 review's F23: the generator's smaller items."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.inventory = GEN.build_inventory()
+        cls.scoped = GEN.build_inventory("T1.15")
+
+    def test_a_const_pointer_parameter_is_a_writable_object_in_the_tree(self):
+        # obj-pile.c:248 `struct object *const pile`: the pointer is const, not the object
+        text = (ROOT / "angband/src/obj/pile.rs").read_text()
+        match = re.search(r"pub fn pile_last_item<[^>]*>\((.*?)\) ->", text, re.S)
+        self.assertIsNotNone(match)
+        self.assertIn("pile: Option<&'a mut crate::obj::types::Object>", match.group(1))
+
+    def test_a_static_function_of_the_same_name_in_another_file_is_not_a_stub(self):
+        # cmd-obj.c:112 and player-spell.c:486 each define their own static beam_chance
+        citations = {function.citation for function in self.inventory.functions}
+        self.assertFalse([c for c in citations if ":beam_chance:" in c], citations)
+        self.assertNotIn("pub fn beam_chance", (ROOT / "angband/src/game/cmd/obj.rs").read_text())
+        # ... while a static another file really uses by that name stays a stub when it
+        # is not shadowed by a definition of its own: the rule is the shadowing, not the name
+        defining = {}
+        source = {
+            path: (ROOT / "engine/angband" / path).read_text()
+            for path in ("src/cmd-obj.c", "src/player-spell.c")
+        }
+        for path, text in source.items():
+            for function in GEN.parse_functions(path, text):
+                if function.name == "beam_chance":
+                    defining[path] = function.is_static
+        self.assertEqual(defining, {"src/cmd-obj.c": True, "src/player-spell.c": True})
+
+    def test_a_scoped_run_leaves_the_shared_state_frame_alone(self):
+        self.assertIn("angband/src/types/state.rs", self.inventory.outputs)
+        # T1.15 does not own it; T1.14 does, and still regenerates it
+        self.assertNotIn("angband/src/types/state.rs", self.scoped.outputs)
+        self.assertTrue(self.scoped.outputs)
+        self.assertIn("angband/src/types/state.rs", GEN.build_inventory("T1.14").outputs)
