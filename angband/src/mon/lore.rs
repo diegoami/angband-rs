@@ -316,7 +316,7 @@ pub fn monster_flags_known(
 /// player.
 /// Port of `src/mon-lore.c:lore_append_kills:1230-1298`.
 pub fn lore_append_kills(
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &[crate::types::misc::Bitflag],
@@ -329,7 +329,7 @@ pub fn lore_append_kills(
 /// \param race is the monster race we are describing.
 /// Port of `src/mon-lore.c:lore_append_flavor:1306-1311`.
 pub fn lore_append_flavor(
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
 ) {
     todo!()
@@ -347,7 +347,7 @@ pub fn lore_append_flavor(
 pub fn lore_append_movement(
     player: &mut crate::player::types::Player,
     game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -367,7 +367,7 @@ pub fn lore_append_movement(
 pub fn lore_append_toughness(
     game_data: &crate::types::state::GameData,
     player: &crate::player::types::Player,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -386,7 +386,7 @@ pub fn lore_append_toughness(
 /// Port of `src/mon-lore.c:lore_append_exp:1483-1541`.
 pub fn lore_append_exp(
     player: &crate::player::types::Player,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -405,7 +405,7 @@ pub fn lore_append_exp(
 /// Port of `src/mon-lore.c:lore_append_drop:1554-1638`.
 pub fn lore_append_drop(
     rng: &mut crate::types::state::Rng,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -426,7 +426,7 @@ pub fn lore_append_drop(
 /// Port of `src/mon-lore.c:lore_append_abilities:1653-1809`.
 pub fn lore_append_abilities(
     game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -442,7 +442,7 @@ pub fn lore_append_abilities(
 /// player.
 /// Port of `src/mon-lore.c:lore_append_awareness:1820-1838`.
 pub fn lore_append_awareness(
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -459,7 +459,7 @@ pub fn lore_append_awareness(
 /// player.
 /// Port of `src/mon-lore.c:lore_append_friends:1850-1867`.
 pub fn lore_append_friends(
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -486,7 +486,7 @@ pub fn lore_append_spells(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
@@ -507,7 +507,7 @@ pub fn lore_append_attack(
     game_data: &mut crate::types::state::GameData,
     player: &crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],

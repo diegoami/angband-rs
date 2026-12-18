@@ -44,7 +44,7 @@ pub fn region_inside(
 /// Port of `src/ui-output.c:textui_textblock_place:133-159`.
 pub fn textui_textblock_place(
     terminals: &mut crate::types::state::Terminals,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     orig_area: crate::ui::types::Region,
     header: Option<&std::ffi::CStr>,
 ) {
@@ -61,7 +61,7 @@ pub fn textui_textblock_show(
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
     ui: &mut dyn crate::types::state::Ui,
-    tb: Option<&mut crate::types::state::OpaqueTextblock>,
+    tb: Option<&mut crate::base::textblock::Textblock>,
     orig_area: crate::ui::types::Region,
     header: Option<&std::ffi::CStr>,
 ) -> crate::ui::types::Keypress {
