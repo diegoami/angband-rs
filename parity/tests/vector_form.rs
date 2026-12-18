@@ -9,6 +9,9 @@
 //! The real-conversion cases (`%e %f %g`, T2.40) hand the formatter the double the capture
 //! recorded as `value_bits`.
 
+// The values are the C literals of the oracle capture, written as the C writes them.
+#![allow(clippy::approx_constant, clippy::excessive_precision)]
+
 mod common;
 
 use angband::base::form::{format, strnfcat, strnfmt, FormatBuffer};
