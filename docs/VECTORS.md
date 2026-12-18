@@ -101,8 +101,17 @@ change to the gameplay RNG.
 - **form.json**: `strnfmt` return value and output bytes as hex, bounded
   `strnfcat` end/output bytes as hex, mixed integer/string/hex/char conversions,
   padding, precision, truncation,
-  one-byte buffers, percent handling and the resizing `format` interface.
-  No new floating-point computation is introduced.
+  one-byte buffers, percent handling and the resizing `format` interface. Every
+  case passes the format exactly the arguments it consumes (the first recording
+  read one too many in `mixed` and the wrong one in `percent`: T2.40 corrected
+  both and re-recorded). T2.40 (#245) adds 48 real-conversion cases: `%f %F %e %E
+  %g %G` with default and explicit precision, width, left-justification, `+`,
+  space, `0` and `#` flags, ties and carries, negative zero, `1e100`, `DBL_MAX`,
+  the smallest subnormal, infinities, NaN, and truncation at the buffer's end.
+  Each records the format, the buffer size, the value's IEEE bits
+  (`value_bits`), the return value and the output as hex: the double passed to
+  the C formatter is the site under test (RULES 26), the only real-number
+  computation M2 ports.
 - **color.json**: every colour's name, index character, character lookup, reverse
   text lookup, RGBA table, per-attribute translations and `get_color` results;
   gamma tables 128, 192, 256 and 300 include samples and a digest of all 256

@@ -3,16 +3,14 @@
 //! written as a candidate vector and compared with `parity/reference/z/form.json` by the
 //! parity crate's own comparator.
 //!
-//! Two of the recorded cases read arguments the capture does not pass to the format:
-//!
-//! * `mixed` has five conversions and the capture passes four arguments, so `%c` takes a
-//!   fifth `va_arg`: whatever the C left on the stack, recorded as `]` (0x5d);
-//! * `percent` is `100%% %c` and the capture passes `"x", 0, 0, '%'`, so `%c` takes the first
-//!   argument, the string pointer, whose low byte (recorded as `a`, 0x61) is an address.
-//!
-//! Rust has no stack to read, so these cases hand the formatter the word the oracle read
-//! (`stack_word` below). They check the rest of the engine, not that word; the capture's
-//! undefined reads are an issue of the oracle task (the capture should pass what it formats).
+//! Every case passes the format exactly the arguments it consumes. (The first recording
+//! read one argument too many in `mixed` and the wrong one in `percent`, which is undefined
+//! and changed with the build: T2.40 corrected both cases in the capture and re-recorded.)
+//! The real-conversion cases (`%e %f %g`, T2.40) hand the formatter the double the capture
+//! recorded as `value_bits`.
+
+// The values are the C literals of the oracle capture, written as the C writes them.
+#![allow(clippy::approx_constant, clippy::excessive_precision)]
 
 mod common;
 
@@ -46,14 +44,7 @@ fn passed(s: &str, number: i64, unsigned: u64, c: u8) -> Vec<VariadicArg> {
     ]
 }
 
-/// A word the C read where the capture passed nothing (or a pointer for `%c`).
-fn stack_word(value: i64) -> VariadicArg {
-    VariadicArg::Signed(value)
-}
-
 fn cases() -> Vec<Case> {
-    let mut mixed = passed("x", -12, 0xbeef, b'Z');
-    mixed.push(stack_word(0x5d));
     vec![
         Case {
             name: "plain",
@@ -63,9 +54,9 @@ fn cases() -> Vec<Case> {
         },
         Case {
             name: "mixed",
-            format: "%s:%d:%u:%x:%c",
+            format: "%s:%d:%u:%c",
             max: 64,
-            args: mixed,
+            args: passed("x", -12, 0xbeef, b'Z'),
         },
         Case {
             name: "padding-precision",
@@ -87,10 +78,64 @@ fn cases() -> Vec<Case> {
         },
         Case {
             name: "percent",
-            format: "100%% %c",
+            format: "100%% %s %d %u %c",
             max: 64,
-            args: vec![stack_word(0x61)],
+            args: passed("x", 0, 0, b'%'),
         },
+    ]
+}
+
+/// `capture_form_real` of the oracle: `(name, format, max, value)`.
+fn real_cases() -> Vec<(&'static str, &'static str, usize, f64)> {
+    vec![
+        ("f-default", "%f", 64, 1.5),
+        ("f-negative-zero", "%f", 64, -0.0),
+        ("f-tie-0.5", "%.0f", 64, 0.5),
+        ("f-tie-1.5", "%.0f", 64, 1.5),
+        ("f-tie-2.5", "%.0f", 64, 2.5),
+        ("f-tie-3.5", "%.0f", 64, 3.5),
+        ("f-precision-3", "%.3f", 64, 123456789.125),
+        ("f-width-right", "%10.2f|", 64, -3.14159),
+        ("f-width-left", "%-10.1f|", 64, 2.75),
+        ("f-plus", "%+f", 64, 0.1),
+        ("f-space", "% f", 64, 0.1),
+        ("f-zero-pad", "%08.3f", 64, -1.0005),
+        ("f-alternate", "%#.0f", 64, 3.0),
+        ("f-twenty-digits", "%.20f", 64, 0.1),
+        ("f-large", "%f", 64, 1e15),
+        ("f-huge", "%f", 128, 1e22),
+        ("f-dbl-max", "%.0f", 400, 1.7976931348623157e308),
+        ("f-denormal", "%.30f", 64, 4.9406564584124654e-324),
+        ("F-upper", "%F", 64, 2.5),
+        ("e-default", "%e", 64, 123456.789),
+        ("e-zero", "%e", 64, 0.0),
+        ("e-precision-0", "%.0e", 64, 5.5),
+        ("e-upper-small", "%E", 64, 1e-5),
+        ("e-carry", "%.3e", 64, 9.9995),
+        ("e-width", "%12.4e|", 64, -0.000123456),
+        ("e-huge", "%e", 64, 1e100),
+        ("e-dbl-max", "%e", 64, 1.7976931348623157e308),
+        ("e-denormal", "%e", 64, 4.9406564584124654e-324),
+        ("e-alternate", "%#.0e", 64, 3.0),
+        ("g-default", "%g", 64, 100000.0),
+        ("g-exponent-style", "%g", 64, 1000000.0),
+        ("g-small", "%g", 64, 0.0001),
+        ("g-smaller", "%g", 64, 0.00001),
+        ("G-upper", "%G", 64, 1e-10),
+        ("g-precision-3", "%.3g", 64, 1234.5),
+        ("g-precision-10", "%.10g", 64, 0.1),
+        ("g-alternate", "%#g", 64, 1.5),
+        ("g-zero", "%g", 64, 0.0),
+        ("g-precision-0", "%.0g", 64, 0.5),
+        ("g-width", "%10.4g|", 64, 3.14159265),
+        ("g-huge", "%g", 64, 1e100),
+        ("f-infinity", "%f", 64, f64::INFINITY),
+        ("e-negative-infinity", "%e", 64, f64::NEG_INFINITY),
+        ("g-nan", "%g", 64, f64::NAN),
+        ("f-infinity-width", "%10f|", 64, f64::INFINITY),
+        ("G-infinity-upper", "%G", 64, f64::INFINITY),
+        ("f-truncated", "%f", 4, 1.5),
+        ("f-truncated-long", "%.30f", 16, 1.0),
     ]
 }
 
@@ -145,6 +190,24 @@ fn candidate() -> String {
         r#"{{"name": "format-resizing", "text": {}}}"#,
         json_string(&resized)
     ));
+    for (name, format_string, max, value) in real_cases() {
+        let fmt = CString::new(format_string).unwrap();
+        let args = [VariadicArg::Real(value)];
+        let mut buffer = [0u8; 512];
+        let mut appended = [0u8; 512];
+        appended[..2].copy_from_slice(b"ab");
+        let mut end = 2usize;
+        let result = strnfmt(&mut buffer, max, Some(&fmt), &args);
+        strnfcat(&mut appended, 32, &mut end, Some(&fmt), &args);
+        out.push(format!(
+            r#"{{"name": {}, "format": {}, "max": {max}, "value_bits": {}, "result": {result}, "text_hex": "{}", "append_end": {end}, "append_text_hex": "{}"}}"#,
+            json_string(name),
+            json_string(format_string),
+            value.to_bits(),
+            hex(until_nul(&buffer)),
+            hex(until_nul(&appended)),
+        ));
+    }
     let keys = [
         "build_name",
         "git_rev",
@@ -184,7 +247,7 @@ fn check(text: &str) -> CheckOutcome {
 #[test]
 fn the_rust_formatter_reproduces_every_case_of_the_recorded_form_vector() {
     match check(&candidate()) {
-        CheckOutcome::Match(message) => assert!(message.contains("7 cases"), "{message}"),
+        CheckOutcome::Match(message) => assert!(message.contains("55 cases"), "{message}"),
         CheckOutcome::Different(difference) => panic!("{difference:?}"),
     }
 }
@@ -192,8 +255,8 @@ fn the_rust_formatter_reproduces_every_case_of_the_recorded_form_vector() {
 #[test]
 fn a_changed_byte_is_caught_by_the_comparator() {
     let text = candidate().replacen(
-        "783a2d31323a34383837393a35613a5d",
-        "783a2d31323a34383837393a35613a5e",
+        "783a2d31323a34383837393a5a",
+        "783a2d31323a34383837393a5b",
         1,
     );
     assert!(matches!(check(&text), CheckOutcome::Different(_)));
