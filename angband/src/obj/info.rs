@@ -103,7 +103,7 @@ pub fn object_info<'a>(
     game_state: &'a mut crate::types::state::GameState,
     obj: Option<&'a crate::obj::types::Object>,
     mode: crate::types::state::OpaqueOinfoDetailT,
-) -> Option<&'a mut crate::types::state::OpaqueTextblock> {
+) -> Option<&'a mut crate::base::textblock::Textblock> {
     todo!()
 }
 /// Provide information on an ego-item type
@@ -117,7 +117,7 @@ pub fn object_info_ego<'a>(
     event_bus: &'a mut crate::types::state::EventBus,
     game_state: &'a mut crate::types::state::GameState,
     ego: Option<&'a mut crate::obj::types::EgoItem>,
-) -> Option<&'a mut crate::types::state::OpaqueTextblock> {
+) -> Option<&'a mut crate::base::textblock::Textblock> {
     todo!()
 }
 /// Provide information on an item suitable for writing to the character dump

@@ -27,7 +27,7 @@ pub fn effect_describe<'a>(
     prefix: Option<&'a std::ffi::CStr>,
     dev_skill_boost: i32,
     only_first: bool,
-) -> Option<&'a mut crate::types::state::OpaqueTextblock> {
+) -> Option<&'a mut crate::base::textblock::Textblock> {
     todo!()
 }
 /// Fills a buffer with a short description, suitable for use a menu entry, of

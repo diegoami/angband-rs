@@ -58,6 +58,11 @@ path = "tests/upstream/z_quark_queue.rs"
 harness = false
 
 [[test]]
+name = "upstream_z_textblock"
+path = "tests/upstream/z_textblock.rs"
+harness = false
+
+[[test]]
 name = "upstream_message_message"
 path = "tests/upstream/message_message.rs"
 harness = false
