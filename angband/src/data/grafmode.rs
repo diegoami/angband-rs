@@ -35,7 +35,7 @@ struct GraphicsParse<'a> {
     host: &'a dyn Host,
 }
 
-/// Port of `src/grafmode.c:parse_graf_name:28-46`.
+// src/grafmode.c:parse_graf_name:28-46.
 fn parse_graf_name(
     p: &mut Parser<GraphicsParse<'_>>,
     log: &mut dyn Log,
@@ -57,7 +57,7 @@ fn parse_graf_name(
     Ok(ParserError::None)
 }
 
-/// Port of `src/grafmode.c:parse_graf_directory:48-59`.
+// src/grafmode.c:parse_graf_directory:48-59.
 fn parse_graf_directory(
     p: &mut Parser<GraphicsParse<'_>>,
     log: &mut dyn Log,
@@ -77,7 +77,7 @@ fn parse_graf_directory(
     Ok(ParserError::None)
 }
 
-/// Port of `src/grafmode.c:parse_graf_size:61-70`.
+// src/grafmode.c:parse_graf_size:61-70.
 fn parse_graf_size(
     p: &mut Parser<GraphicsParse<'_>>,
     log: &mut dyn Log,
@@ -103,7 +103,7 @@ fn parse_graf_size(
     Ok(ParserError::None)
 }
 
-/// Port of `src/grafmode.c:parse_graf_pref:72-79`.
+// src/grafmode.c:parse_graf_pref:72-79.
 fn parse_graf_pref(
     p: &mut Parser<GraphicsParse<'_>>,
     log: &mut dyn Log,
@@ -125,7 +125,7 @@ fn parse_graf_pref(
     Ok(ParserError::None)
 }
 
-/// Port of `src/grafmode.c:parse_graf_extra:81-90`.
+// src/grafmode.c:parse_graf_extra:81-90.
 fn parse_graf_extra(
     p: &mut Parser<GraphicsParse<'_>>,
     log: &mut dyn Log,
@@ -151,7 +151,7 @@ fn parse_graf_extra(
     Ok(ParserError::None)
 }
 
-/// Port of `src/grafmode.c:init_parse_grafmode:92-103`.
+// src/grafmode.c:init_parse_grafmode:92-103.
 fn init_parse_grafmode<'a>(tiles_dir: &'a CStr, host: &'a dyn Host) -> Parser<GraphicsParse<'a>> {
     let mut parser = parser_new();
     parser_setpriv(
@@ -182,7 +182,7 @@ fn init_parse_grafmode<'a>(tiles_dir: &'a CStr, host: &'a dyn Host) -> Parser<Gr
     parser
 }
 
-/// Port of `src/grafmode.c:finish_parse_grafmode:105-165`.
+// src/grafmode.c:finish_parse_grafmode:105-165.
 fn finish_parse_grafmode(parser: Option<Parser<GraphicsParse<'_>>>, graphics: &mut GraphicsModes) {
     let mut modes = parser.map_or_else(Vec::new, |mut parser| {
         let modes = std::mem::take(
@@ -213,7 +213,7 @@ fn finish_parse_grafmode(parser: Option<Parser<GraphicsParse<'_>>>, graphics: &m
     };
 }
 
-/// Port of `src/grafmode.c:print_error:167-173`.
+// src/grafmode.c:print_error:167-173.
 fn print_error(
     path: &CStr,
     parser: &Parser<GraphicsParse<'_>>,
@@ -306,7 +306,7 @@ pub fn get_graphics_mode(modes: &mut GraphicsModes, id: u8) -> Option<&mut Graph
 /// \param c Is the character.
 /// Intended for use as struct term's dblh_hook field.
 /// Port of `src/grafmode.c:is_dh_tile:241-258`.
-pub fn is_dh_tile(modes: &GraphicsModes, a: i32, _c: Wchar) -> i32 {
+pub fn is_dh_tile(modes: &GraphicsModes, a: i32, c: Wchar) -> i32 {
     let Some(mode) = modes.current.and_then(|index| modes.modes.get(index)) else {
         return 0;
     };
