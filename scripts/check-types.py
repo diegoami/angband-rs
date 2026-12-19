@@ -453,11 +453,22 @@ FN_POINTER_RECORDS = {
 }
 
 # These fields are copied from parser text without UTF-8 conversion
-# (src/obj-init.c:229-299,873-906,1447-1457,1607-1626).
+# (src/obj-init.c:229-299,873-906,1447-1457,1607-1626;
+# src/generate.c:94-110,151-187,319-327,423-430,480-497,582-594;
+# src/init.c:2346-2383,2505-2513,2909-2967,4365-4374).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
+    "CaveProfile": {"name"},
+    "EquipSlot": {"name"},
+    "Hint": {"hint"},
+    "HistoryEntry": {"text"},
+    "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
+    "PlayerBody": {"name"},
     "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
+    "RoomProfile": {"name"},
+    "RoomTemplate": {"name", "text"},
+    "Vault": {"name", "text", "typ"},
 }
 
 RUST_NAMES = {}
@@ -516,6 +527,8 @@ def expected_type(record, field, base, pointers, array):
         ("DunData", "profile"): "Option<CaveProfileId>",
         ("DunData", "pit_type"): "Option<PitProfileId>",
         ("DunData", "curr_join"): "Option<ConnectorId>",
+        ("CaveProfile", "room_profiles"): "Vec<RoomProfile>",
+        ("RoomProfile", "next"): "Option<RoomProfileId>",
         ("Trap", "next"): "Option<TrapId>",
         ("Square", "info"): "[Bitflag; SQUARE_SIZE]",
         ("Connector", "info"): "[Bitflag; SQUARE_SIZE]",
@@ -546,8 +559,6 @@ def expected_type(record, field, base, pointers, array):
         return overrides[(record, field)]
     if base == "struct owner" and field == "next":
         return "Option<Box<Owner>>"
-    if base == "struct cave_profile" and field == "next":
-        return "Option<Box<CaveProfile>>"
     if base in BOXED:
         return f"Option<Box<{BOXED[base]}>>"
     if base in IDS:
@@ -893,7 +904,7 @@ ID_WIDTHS = {
 # Frame ID newtypes that replace a C pointer, or an index the C keeps no scalar for:
 # the width is the frame's choice (a table position), not a C width.
 POINTER_IDS = {
-    "MonsterBaseId", "TrapId", "EffectId", "CaveProfileId", "HostDataId", "ConnectorId",
+    "MonsterBaseId", "TrapId", "EffectId", "CaveProfileId", "RoomProfileId", "HostDataId", "ConnectorId",
     "DiceId", "ChestTrapId", "BrandId", "SlayId", "CurseId", "ActivationId", "ObjectBaseId",
     "ArtifactId", "EgoItemId", "PossItemId", "FlavorId", "ObjPropertyId", "QuestId",
     "EquipSlotId", "PlayerBodyId", "PlayerRaceId", "PlayerBlowId", "PlayerShapeId",
