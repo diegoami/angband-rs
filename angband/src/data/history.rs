@@ -11,20 +11,20 @@
 pub fn parse_history_chart(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_history_phrase:2505-2513`.
 pub fn parse_history_phrase(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:init_parse_history:2515-2521`.
-pub fn init_parse_history<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_history<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/init.c:run_parse_history:2523-2525`.
@@ -32,7 +32,7 @@ pub fn run_parse_history(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
@@ -41,7 +41,7 @@ pub fn finish_parse_history(
     game_data: &mut crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

@@ -14,8 +14,8 @@
 pub fn parse_body_body(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_body_slot:2356-2383`.
@@ -23,12 +23,12 @@ pub fn parse_body_slot(
     game_data: &mut crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:init_parse_body:2385-2391`.
-pub fn init_parse_body<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_body<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/init.c:run_parse_body:2393-2395`.
@@ -36,14 +36,14 @@ pub fn run_parse_body(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/init.c:finish_parse_body:2397-2442`.
 pub fn finish_parse_body(
     game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

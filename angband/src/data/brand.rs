@@ -14,48 +14,48 @@
 pub fn parse_brand_code(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:parse_brand_name:884-894`.
 pub fn parse_brand_name(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:parse_brand_verb:896-906`.
 pub fn parse_brand_verb(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:parse_brand_multiplier:908-916`.
 pub fn parse_brand_multiplier(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:parse_brand_o_multiplier:918-926`.
 pub fn parse_brand_o_multiplier(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:parse_brand_power:928-936`.
 pub fn parse_brand_power(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:parse_brand_resist_flag:938-951`.
@@ -63,8 +63,8 @@ pub fn parse_brand_resist_flag(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:parse_brand_vuln_flag:953-966`.
@@ -72,12 +72,12 @@ pub fn parse_brand_vuln_flag(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/obj-init.c:init_parse_brand:968-980`.
-pub fn init_parse_brand<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_brand<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/obj-init.c:run_parse_brand:982-984`.
@@ -85,7 +85,7 @@ pub fn run_parse_brand(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
@@ -93,7 +93,7 @@ pub fn run_parse_brand(
 pub fn finish_parse_brand(
     game_data: &mut crate::types::state::GameData,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

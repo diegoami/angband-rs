@@ -12,8 +12,8 @@ pub fn parse_player_prop_type(
     game_data: &mut crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_player_prop_code:1245-1266`.
@@ -21,44 +21,44 @@ pub fn parse_player_prop_code(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_player_prop_desc:1268-1275`.
 pub fn parse_player_prop_desc(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_player_prop_name:1277-1287`.
 pub fn parse_player_prop_name(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_player_prop_value:1289-1296`.
 pub fn parse_player_prop_value(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_player_prop_bindui:1298-1339`.
 pub fn parse_player_prop_bindui(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:init_parse_player_prop:1341-1351`.
-pub fn init_parse_player_prop<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_player_prop<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/init.c:run_parse_player_prop:1353-1355`.
@@ -66,7 +66,7 @@ pub fn run_parse_player_prop(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
@@ -74,7 +74,7 @@ pub fn run_parse_player_prop(
 pub fn finish_parse_player_prop(
     game_data: &mut crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

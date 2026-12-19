@@ -14,44 +14,44 @@
 pub fn parse_realm_name(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_realm_stat:2920-2931`.
 pub fn parse_realm_stat(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_realm_verb:2933-2943`.
 pub fn parse_realm_verb(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_realm_spell_noun:2945-2955`.
 pub fn parse_realm_spell_noun(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_realm_book_noun:2957-2967`.
 pub fn parse_realm_book_noun(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:init_parse_realm:2969-2978`.
-pub fn init_parse_realm<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_realm<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/init.c:run_parse_realm:2980-2982`.
@@ -59,14 +59,14 @@ pub fn run_parse_realm(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/init.c:finish_parse_realm:2984-2988`.
 pub fn finish_parse_realm(
     game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

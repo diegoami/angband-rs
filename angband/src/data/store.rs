@@ -14,24 +14,24 @@ pub fn parse_store(
     stores: &mut crate::types::state::Stores,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:parse_slots:149-154`.
 pub fn parse_slots(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:parse_turnover:156-160`.
 pub fn parse_turnover(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:parse_normal:162-183`.
@@ -41,8 +41,8 @@ pub fn parse_normal(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:parse_always:185-234`.
@@ -52,24 +52,24 @@ pub fn parse_always(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:parse_owner:236-252`.
 pub fn parse_owner(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:parse_buy:254-266`.
 pub fn parse_buy(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:parse_buy_flag:268-289`.
@@ -77,15 +77,15 @@ pub fn parse_buy_flag(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/store.c:init_parse_stores:291-308`.
 pub fn init_parse_stores<'a>(
     game_data: &'a crate::types::state::GameData,
     stores: &'a mut crate::types::state::Stores,
-) -> Option<&'a mut crate::types::state::OpaqueParser> {
+) -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/store.c:run_parse_stores:310-312`.
@@ -93,24 +93,24 @@ pub fn run_parse_stores(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/store.c:finish_parse_stores:314-317`.
 pub fn finish_parse_stores(
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/store.h:store_parser_new:109-109`.
-pub fn store_parser_new<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn store_parser_new<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/store.h:store_owner_parser_new:110-110`.
 pub fn store_owner_parser_new(
     stores: Option<&mut crate::types::store::Store>,
-) -> Option<&mut crate::types::state::OpaqueParser> {
+) -> Option<&mut crate::data::parser::Parser> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

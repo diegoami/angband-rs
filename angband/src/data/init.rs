@@ -14,7 +14,7 @@ pub fn grab_effect_data(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
     effect: Option<&mut crate::obj::types::Effect>,
 ) -> crate::types::misc::Errr {
     todo!()
