@@ -120,6 +120,7 @@ static bool capture_randname(struct vector *v)
 			snprintf(label, sizeof(label), "%s-%s", sections[section], cases[i].label);
 			case_start(v, label);
 			field_number(v, "section", section);
+			field_string(v, "rng_mode", "quick");
 			field_number(v, "seed", cases[i].seed);
 			field_number(v, "count", cases[i].count);
 			field_number(v, "min", cases[i].min);
@@ -365,6 +366,7 @@ bool oracle_vec_data(const char *command, const char *output_directory)
 		okay = capture(&v);
 		fputs("\n  ]\n}\n", v.file);
 	}
+	if (ferror(v.file)) okay = false;
 	if (fclose(v.file)) okay = false;
 	if (!okay) remove(path);
 	return okay;
