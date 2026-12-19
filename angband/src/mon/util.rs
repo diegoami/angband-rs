@@ -43,11 +43,12 @@ pub fn lookup_monster<'a>(
     todo!()
 }
 /// Return the monster base matching the given name.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:lookup_monster_base:149-160`.
-pub fn lookup_monster_base<'a>(
-    game_data: &'a crate::types::state::GameData,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::mon::types::MonsterBase> {
+pub fn lookup_monster_base(
+    bases: &[crate::mon::types::MonsterBase],
+    name: Option<&std::ffi::CStr>,
+) -> Option<crate::types::misc::MonsterBaseId> {
     todo!()
 }
 /// Return whether the given base matches any of the names given.

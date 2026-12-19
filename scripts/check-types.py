@@ -455,19 +455,32 @@ FN_POINTER_RECORDS = {
 # These fields are copied from parser text without UTF-8 conversion
 # (src/obj-init.c:229-299,873-906,1447-1457,1607-1626;
 # src/generate.c:94-110,151-187,319-327,423-430,480-497,582-594;
-# src/init.c:2346-2383,2505-2513,2909-2967,4365-4374).
+# src/init.c:2346-2383,2505-2513,2909-2967,4365-4374;
+# src/mon-init.c:501-514,1000-1007,1059-1066; src/obj-init.c:680-792;
+# src/init.c:1230-1427,2608-2618,3019-3028,3295-3326;
+# src/player-timed.c:113-165,244-341,550-561).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
     "CaveProfile": {"name"},
+    "Effect": {"msg"},
     "EquipSlot": {"name"},
     "Hint": {"hint"},
     "HistoryEntry": {"text"},
     "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
+    "MonsterBase": {"name", "text"},
+    "MonsterPain": {"messages"},
+    "PlayerAbility": {"type", "name", "desc"},
+    "PlayerBlow": {"name"},
     "PlayerBody": {"name"},
+    "PlayerRace": {"name"},
+    "PlayerShape": {"name"},
     "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
     "RoomProfile": {"name"},
     "RoomTemplate": {"name", "text"},
+    "Slay": {"code", "name", "base", "melee_verb", "range_verb"},
+    "TimedEffectData": {"desc", "on_end", "on_increase", "on_decrease"},
+    "TimedGrade": {"name", "up_msg", "down_msg"},
     "Vault": {"name", "text", "typ"},
 }
 
@@ -499,7 +512,8 @@ def expected_type(record, field, base, pointers, array):
         if base == "char" and pointers == 0:
             return f"StrBuf<{array}>"
         if base == "char" and pointers == 1:
-            return f"[Option<String>; {array}]"
+            inner = "CString" if field in C_STRING_FIELDS.get(record, ()) else "String"
+            return f"[Option<{inner}>; {array}]"
         inner = PRIMITIVES.get(base) or RUST_NAMES.get(base)
         if inner is None:
             raise ValueError(f"no array mapping for {record}.{field}: {base}")

@@ -5,205 +5,233 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::datafile::FileParserContext;
+use super::parser::{Parser, ParserError};
+use crate::base::util::{Log, Quit};
+use crate::obj::types::{Brand, Slay};
+use crate::player::types::{TimedEffectData, TimedEffectParseState, TimedFailure, TimedGrade};
+use crate::rules::effects::{EffectLookupContext, EffectStore};
+use crate::types::misc::Errr;
+
+/// The timed effect records and their owned grade, failure, and effect chains.
+#[derive(Default)]
+pub struct TimedTable {
+    pub records: Vec<TimedEffectData>,
+    pub grades: Vec<TimedGrade>,
+    pub failures: Vec<TimedFailure>,
+    pub effects: EffectStore,
+    pub food: TimedFoodThresholds,
+}
+
+/// The food-specific limits defined by `src/player-timed.c:36-41`.
+#[derive(Default)]
+pub struct TimedFoodThresholds {
+    pub starve: i32,
+    pub faint: i32,
+    pub weak: i32,
+    pub hungry: i32,
+    pub full: i32,
+    pub max: i32,
+}
+
+/// Timed records under construction and the tables they reference.
+pub struct TimedParse<'a> {
+    pub table: TimedTable,
+    pub cursor: TimedEffectParseState,
+    pub brands: &'a [Brand],
+    pub food_value: u16,
+    pub slays: &'a [Slay],
+    pub lookup: Option<EffectLookupContext<'a>>,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_name:90-111`.
 pub fn parse_player_timed_name(
-    game_data: &mut crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_desc:113-124`.
 pub fn parse_player_timed_desc(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_end_message:126-137`.
 pub fn parse_player_timed_end_message(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_increase_message:139-151`.
 pub fn parse_player_timed_increase_message(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_decrease_message:153-165`.
 pub fn parse_player_timed_decrease_message(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_message_type:167-179`.
 pub fn parse_player_timed_message_type(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_fail:181-242`.
 pub fn parse_player_timed_fail(
-    game_data: &crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_grade:244-341`.
 pub fn parse_player_timed_grade(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_resist:343-359`.
 pub fn parse_player_timed_resist(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_brand:361-382`.
 pub fn parse_player_timed_brand(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_slay:384-405`.
 pub fn parse_player_timed_slay(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_flag_synonym:407-425`.
 pub fn parse_player_timed_flag_synonym(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_on_begin_effect:427-448`.
 pub fn parse_player_timed_on_begin_effect(
-    game_data: &crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_on_end_effect:450-471`.
 pub fn parse_player_timed_on_end_effect(
-    game_data: &crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_effect_yx:473-485`.
 pub fn parse_player_timed_effect_yx(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_effect_dice:487-511`.
 pub fn parse_player_timed_effect_dice(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_effect_expr:513-548`.
 pub fn parse_player_timed_effect_expr(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_effect_msg:550-561`.
 pub fn parse_player_timed_effect_msg(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_effect_flags:563-591`.
 pub fn parse_player_timed_effect_flags(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:parse_player_timed_effect_lower_bound:593-614`.
 pub fn parse_player_timed_effect_lower_bound(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<TimedParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:init_parse_player_timed:616-650`.
-pub fn init_parse_player_timed<'a>() -> Option<&'a mut crate::data::parser::Parser> {
+pub fn init_parse_player_timed<'a>(
+    brands: &'a [Brand],
+    slays: &'a [Slay],
+    food_value: u16,
+    lookup: EffectLookupContext<'a>,
+) -> Option<Parser<TimedParse<'a>>> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:run_parse_player_timed:652-655`.
 pub fn run_parse_player_timed(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+    p: &mut Parser<TimedParse<'_>>,
+    context: &mut FileParserContext<'_>,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:finish_parse_player_timed:657-665`.
-pub fn finish_parse_player_timed(
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+pub fn finish_parse_player_timed(p: Parser<TimedParse<'_>>) -> Result<TimedTable, Errr> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:cleanup_player_timed:667-722`.
-pub fn cleanup_player_timed(game_data: &mut crate::types::state::GameData) {
+pub fn cleanup_player_timed(data: &mut TimedTable) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

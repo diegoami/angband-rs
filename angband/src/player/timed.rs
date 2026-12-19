@@ -34,10 +34,11 @@ pub fn timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return true if the player timed effect matches the given string
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:player_timed_grade_eq:736-747`.
 pub fn player_timed_grade_eq(
-    game_data: &crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
+    table: &crate::data::player_timed::TimedTable,
+    p: &crate::player::types::Player,
     idx: i32,
     r#match: Option<&std::ffi::CStr>,
 ) -> bool {
