@@ -119,15 +119,16 @@ Open: 1 items, about 1 lane-days.
 | T3.9 | task | 3 | data | 2d | T3.2 | open | [#50](https://github.com/diegoami/angband-rs/issues/50) Port option.c: the options table |
 | T3.21 | task | 4 | data | 2d | T3.20 | in progress | [#298](https://github.com/diegoami/angband-rs/issues/298) Port the shared effect parser routines |
 | T3.3 | task | 4 | data | 1d | T3.1, T3.2, T2.1, T3.17 | in progress | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
-| T3.4 | task | 5 | data | 3d | T3.2, T3.18, T3.19, T3.20, T3.21 | open | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
+| T3.22 | task | 5 | types | 1d | T3.21 | in progress | [#300](https://github.com/diegoami/angband-rs/issues/300) Give the basic table readers owned signatures |
 | T3.5 | task | 5 | data | 3d | T3.2, T3.18, T3.21 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
+| T3.4 | task | 6 | data | 3d | T3.2, T3.18, T3.19, T3.20, T3.21, T3.22 | open | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
 | T3.6 | task | 6 | data | 4d | T3.5 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
 | T3.7 | task | 6 | data | 4d | T3.5 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
 | T3.10 | task | 7 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
 | T3.11 | task | 8 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
 | T3.12 | task | 9 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 22 items, about 40 lane-days.
+Open: 23 items, about 41 lane-days.
 
 ## M4. The cave
 
@@ -288,4 +289,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 350 lane-days.
+All open work: about 351 lane-days.

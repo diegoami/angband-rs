@@ -5,41 +5,46 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::datafile::FileParserContext;
+use super::parser::{Parser, ParserError};
+use crate::base::util::{Log, Quit};
+use crate::types::misc::Errr;
+use crate::types::misc::Hint;
+
+/// The owned hint chain from `src/init.c:4365-4390`.
+pub type HintList = Option<Box<Hint>>;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// ------------------------------------------------------------------------
 /// Initialize hints
 /// ------------------------------------------------------------------------
+/// Rust ownership signature.
 /// Port of `src/init.c:parse_hint:4365-4374`.
-pub fn parse_hint(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+pub fn parse_hint(p: &mut Parser<HintList>, log: &mut dyn Log) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/init.c:init_parse_hints:4376-4380`.
-pub fn init_parse_hints<'a>() -> Option<&'a mut crate::data::parser::Parser> {
+pub fn init_parse_hints() -> Option<Parser<HintList>> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/init.c:run_parse_hints:4382-4384`.
 pub fn run_parse_hints(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+    p: &mut Parser<HintList>,
+    context: &mut FileParserContext<'_>,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/init.c:finish_parse_hints:4386-4390`.
-pub fn finish_parse_hints(
-    game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+pub fn finish_parse_hints(p: Parser<HintList>) -> Result<HintList, Errr> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/init.c:cleanup_hints:4392-4403`.
-pub fn cleanup_hints(game_data: &crate::types::state::GameData) {
+pub fn cleanup_hints(data: &mut HintList) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
