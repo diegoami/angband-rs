@@ -328,7 +328,15 @@ fn format_real(spec: &Spec, x: f64) -> Vec<u8> {
                     .expect("an exponent")
             };
             let mut text = if exponent < -4 || exponent >= p as i32 {
-                exponent_digits(magnitude, p - 1, upper, spec.alt)
+                // At the transition from fixed to exponent notation, glibc
+                // keeps the decimal point and the fixed form's zero fractional
+                // digits. The carry can only come from a fractional value.
+                let carried_to_exponent = spec.alt
+                    && exponent == p as i32
+                    && magnitude.fract() != 0.0
+                    && magnitude < 10.0_f64.powi(exponent);
+                let fractional_digits = if carried_to_exponent { 0 } else { p - 1 };
+                exponent_digits(magnitude, fractional_digits, upper, spec.alt)
             } else {
                 let decimals = (p as i32 - 1 - exponent) as usize;
                 let mut fixed = format!("{magnitude:.decimals$}");

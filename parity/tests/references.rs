@@ -101,7 +101,7 @@ fn every_z_vector_and_initialized_data_dump_has_its_typed_schema() {
         .unwrap();
         assert_eq!(reparsed, vector);
     }
-    assert_eq!(total_cases, 197);
+    assert_eq!(total_cases, 209);
     for kind in DataKind::ALL.into_iter().chain([DataKind::AfterTextuiInit]) {
         let dump = DataFile::load(kind, &root.join("data").join(kind.filename())).unwrap();
         assert!(!dump.records.is_empty());

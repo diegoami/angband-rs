@@ -22,10 +22,12 @@ their `Port of` citation and are left alone by the generator and the count, T2.3
 - *Every z vector identical.* All **11 vectors, 197 cases**, are produced from the Rust and
   compared byte for byte with the oracle's committed reference by `parity/tests/vector_*.rs`
   (the parity crate's comparator, `Repository::check` with an `--actual` candidate).
-- *The formatter's real conversions confirmed.* After T2.40 `vec-form` records 48 real-conversion
+- *Recorded formatter real conversions matched.* After T2.40 `vec-form` records 48 real-conversion
   cases (`%f %F %e %E %g %G`; flags, widths, precisions, ties, a rounding carry, `-0`, `1e22`,
   `DBL_MAX`, the smallest subnormal, infinities, NaN, truncation) taken from the C's own `strnfmt`.
-  All 55 cases of `form.json` match. This is the only real-number site M2 ports; the burden, the
+  All 55 cases of `form.json` matched at the M2 gate. The review found a `%#g` carry across
+  the fixed-to-exponent threshold that these cases missed. T3.15 (#274) adds those cases to
+  the reference and matches glibc's output. This is the only real-number site M2 ports. The burden, the
   statistics generator and the two upstream suites that use reals belong to P10.7, P9.6, P5.3 and
   P5.7 (RULES 26).
 

@@ -125,6 +125,18 @@ fn real_cases() -> Vec<(&'static str, &'static str, usize, f64)> {
         ("g-precision-3", "%.3g", 64, 1234.5),
         ("g-precision-10", "%.10g", 64, 0.1),
         ("g-alternate", "%#g", 64, 1.5),
+        ("g-alternate-carry-tie", "%#.3g", 64, 999.5),
+        ("g-alternate-carry", "%#.3g", 64, 999.9),
+        ("g-alternate-carry-near", "%#.3g", 64, 999.95),
+        ("g-alternate-carry-precision-2", "%#.2g", 64, 99.95),
+        ("g-alternate-below-carry", "%#.3g", 64, 999.49),
+        ("g-alternate-exact-power", "%#.3g", 64, 1000.0),
+        ("g-alternate-small-carry", "%#.3g", 64, 0.000099999),
+        ("G-alternate-carry-width", "%#12.3G|", 64, -999.9),
+        ("g-carry", "%.3g", 64, 999.9),
+        ("g-alternate-carry-default", "%#g", 64, 999999.9),
+        ("g-alternate-carry-precision-zero", "%#.0g", 64, 9.5),
+        ("g-alternate-already-exponent", "%#.3g", 64, 9999.5),
         ("g-zero", "%g", 64, 0.0),
         ("g-precision-0", "%.0g", 64, 0.5),
         ("g-width", "%10.4g|", 64, 3.14159265),
@@ -247,7 +259,7 @@ fn check(text: &str) -> CheckOutcome {
 #[test]
 fn the_rust_formatter_reproduces_every_case_of_the_recorded_form_vector() {
     match check(&candidate()) {
-        CheckOutcome::Match(message) => assert!(message.contains("55 cases"), "{message}"),
+        CheckOutcome::Match(message) => assert!(message.contains("67 cases"), "{message}"),
         CheckOutcome::Different(difference) => panic!("{difference:?}"),
     }
 }
