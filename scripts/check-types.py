@@ -453,8 +453,9 @@ FN_POINTER_RECORDS = {
 }
 
 # These fields are copied from parser text without UTF-8 conversion
-# (src/obj-init.c:229-299,873-906).
+# (src/obj-init.c:229-299,873-906,1447-1457,1607-1626).
 C_STRING_FIELDS = {
+    "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
     "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
 }
