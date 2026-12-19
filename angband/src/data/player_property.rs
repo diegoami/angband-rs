@@ -20,7 +20,7 @@ use crate::player::types::{PlayerAbility, PlayerAbilityId};
 use crate::types::misc::Errr;
 use crate::types::projection::Projection;
 use crate::types::state::VariadicArg;
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 
 /// A `bindui` directive as read by `src/init.c:1298-1339`.
 pub struct PlayerPropertyBinding {

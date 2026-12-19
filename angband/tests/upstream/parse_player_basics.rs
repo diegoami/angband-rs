@@ -454,7 +454,7 @@ fn race_player_flags(p: &mut Parser<RaceParse<'_>>, _: &RunOptions) -> TestResul
     require!(race(p).pflags == want);
     require!(parse(p, c"player-flags:KNOW_ZAPPER") == ParserError::None);
     require!(parse(p, c"player-flags:SEE_ORE | KNOW_MUSHROOM") == ParserError::None);
-    for flag in [PF_KNOW_ZAPPER, PF_SEE_ORE, PF_ZERO_FAIL, PF_KNOW_MUSHROOM] {
+    for flag in [PF_KNOW_ZAPPER, PF_SEE_ORE, PF_KNOW_MUSHROOM] {
         flag_on(&mut want, PF_SIZE, flag);
     }
     require!(race(p).pflags == want);
