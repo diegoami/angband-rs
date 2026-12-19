@@ -7,11 +7,9 @@
 
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:timed_name_to_idx:69-78`.
-pub fn timed_name_to_idx(
-    game_data: &crate::types::state::GameData,
-    name: Option<&std::ffi::CStr>,
-) -> i32 {
+pub fn timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
     todo!()
 }
 /// Return true if the player timed effect matches the given string

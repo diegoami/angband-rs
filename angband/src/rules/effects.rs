@@ -5,13 +5,37 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::dice::Dice;
+use crate::mon::types::Summon;
+use crate::obj::types::Effect;
+use crate::player::types::PlayerShape;
+use crate::types::misc::EffectId;
+use crate::types::state::{EventBus, Messages};
+use std::ffi::CStr;
+
+/// The effects and dice that belong to one table of loaded records.
+#[derive(Default)]
+pub struct EffectStore {
+    effects: Vec<Option<Effect>>,
+    dice: Vec<Option<Dice>>,
+}
+
+/// The data used to resolve effect subtype names while reading a file.
+pub struct EffectLookupContext<'a> {
+    pub shapes: &'a [PlayerShape],
+    pub summons: &'a [Summon],
+    pub messages: &'a mut Messages,
+    pub event_bus: &'a mut EventBus,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Free all the effects in a structure
 ///
 /// \param source the effects being freed
+/// Rust ownership signature.
 /// Port of `src/effects.c:free_effect:68-80`.
-pub fn free_effect(source: Option<&mut crate::obj::types::Effect>) {
+pub fn free_effect(source: Option<EffectId>, store: &mut EffectStore) {
     todo!()
 }
 /// Port of `src/effects.c:effect_valid:82-86`.
@@ -35,18 +59,18 @@ pub fn effect_lookup(name: Option<&std::ffi::CStr>) -> crate::types::state::Opaq
     todo!()
 }
 /// Translate a string to an effect parameter subtype index
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_subtype:137-277`.
 pub fn effect_subtype(
-    game_data: &crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
     index: i32,
-    r#type: Option<&std::ffi::CStr>,
+    r#type: Option<&CStr>,
+    context: &mut EffectLookupContext<'_>,
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_value_base_by_name:330-356`.
-pub fn effect_value_base_by_name(name: Option<&std::ffi::CStr>) -> Option<&dyn Fn() -> i32> {
+pub fn effect_value_base_by_name(name: Option<&CStr>) -> Option<&'static CStr> {
     todo!()
 }
 /// Execute an effect chain.
