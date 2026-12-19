@@ -50,7 +50,7 @@ domain_id!(PlayerShapeId, i32, "struct player_shape *");
 domain_id!(StartItemId, usize, "struct start_item *");
 domain_id!(MagicRealmId, usize, "struct magic_realm *");
 domain_id!(PlayerClassId, u32, "struct player_class *");
-domain_id!(PlayerAbilityId, u16, "struct player_ability *");
+domain_id!(PlayerAbilityId, usize, "struct player_ability *");
 domain_id!(HistoryEntryId, usize, "struct history_entry *");
 domain_id!(HistoryChartId, u32, "struct history_chart *");
 domain_id!(ChunkId, usize, "struct chunk *");
