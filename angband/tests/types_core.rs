@@ -86,12 +86,12 @@ fn projection_record_retains_every_c_field_kind() {
 
     let record = Projection {
         index: 3,
-        name: Some("cold".to_owned()),
-        r#type: Some("element".to_owned()),
-        desc: Some("cold".to_owned()),
-        player_desc: Some("cold".to_owned()),
-        blind_desc: Some("cold".to_owned()),
-        lash_desc: Some("cold".to_owned()),
+        name: Some(c"cold".to_owned()),
+        r#type: Some(c"element".to_owned()),
+        desc: Some(c"cold".to_owned()),
+        player_desc: Some(c"cold".to_owned()),
+        blind_desc: Some(c"cold".to_owned()),
+        lash_desc: Some(c"cold".to_owned()),
         numerator: 1,
         denominator: RandomValue {
             base: 3,

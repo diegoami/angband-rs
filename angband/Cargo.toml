@@ -82,6 +82,11 @@ path = "tests/upstream/parse_names.rs"
 harness = false
 
 [[test]]
+name = "upstream_parse_fight"
+path = "tests/upstream/parse_fight.rs"
+harness = false
+
+[[test]]
 name = "upstream_parse_simple"
 path = "tests/upstream/parse_simple.rs"
 harness = false
