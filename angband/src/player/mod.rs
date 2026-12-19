@@ -14,6 +14,41 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Port of `src/player.c:stat_name_to_idx:111-120`.
+pub fn stat_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
+    use crate::list::stats::STAT_COUNT;
+
+    const NAMES: [&str; STAT_COUNT + 1] = {
+        let mut names = ["MAX"; STAT_COUNT + 1];
+        let mut index = 0;
+        macro_rules! add_name {
+            ($name:ident) => {
+                names[index] = stringify!($name);
+                index += 1;
+            };
+        }
+        crate::list_stats_entries!(add_name);
+        assert!(index == STAT_COUNT);
+        names
+    };
+    let Some(name) = name else {
+        return -1;
+    };
+    NAMES
+        .iter()
+        .position(|candidate| name.to_bytes().eq_ignore_ascii_case(candidate.as_bytes()))
+        .map_or(-1, |index| index as i32)
+}
+
+#[test]
+fn stat_name_lookup_matches_the_pinned_list() {
+    use crate::list::stats::{STAT_MAX, STAT_STR};
+
+    assert_eq!(stat_name_to_idx(Some(c"str")), STAT_STR);
+    assert_eq!(stat_name_to_idx(Some(c"MAX")), STAT_MAX);
+    assert_eq!(stat_name_to_idx(Some(c"STRx")), -1);
+}
+
 pub mod attack;
 pub mod birth;
 pub mod calcs;
@@ -30,11 +65,6 @@ pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// player.c
-/// Port of `src/player.c:stat_name_to_idx:111-120`.
-pub fn stat_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
-    todo!()
-}
 /// Port of `src/player.c:stat_idx_to_name:122-128`.
 pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
     todo!()

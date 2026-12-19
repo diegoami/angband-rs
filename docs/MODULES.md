@@ -92,7 +92,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/mon/move.rs` | `src/mon-move.c` (P8.8); `src/mon-move.h` (P8.8) |
 | `angband/src/mon/predicate.rs` | `src/mon-predicate.c` (P6.2); `src/mon-predicate.h` (P6.2) |
 | `angband/src/mon/spell.rs` | `src/mon-spell.c` (T3.10) |
-| `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.10) |
+| `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.18) |
 | `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-group.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
 | `angband/src/mon/util.rs` | `src/mon-util.c` (T3.10, P6.2); `src/mon-util.h` (P6.2) |
 | `angband/src/obj/chest.rs` | `src/obj-chest.c` (P5.13, P8.11) |
@@ -111,7 +111,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/player/attack.rs` | `src/player-attack.c` (P8.6); `src/player-attack.h` (P8.6); `src/tests/object/attack.c` (P8.6) |
 | `angband/src/player/birth.rs` | `src/player-birth.c` (P6.7); `src/player-birth.h` (P6.7); `src/tests/player/birth.c` (P6.7) |
 | `angband/src/player/calcs.rs` | `src/player-calcs.c` (P6.9); `src/player-calcs.h` (P6.9) |
-| `angband/src/player/mod.rs` | `src/player.c` (T3.10) |
+| `angband/src/player/mod.rs` | `src/player.c` (T3.10, T3.18) |
 | `angband/src/player/path.rs` | `src/player-path.c` (P6.12); `src/player-path.h` (P6.12) |
 | `angband/src/player/spell.rs` | `src/player-spell.c` (T3.10, P6.9) |
 | `angband/src/player/types.rs` | `src/player-history.h` (T1.12); `src/player-path.h` (T1.12); `src/player-timed.h` (T1.12); `src/player.h` (T1.12) |
@@ -119,7 +119,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/rules/effects.rs` | `src/effects.c` (T3.10, P5.11) |
 | `angband/src/rules/handler_attack.rs` | `src/effect-handler-attack.c` (P8.3) |
 | `angband/src/rules/handler_general.rs` | `src/effect-handler-general.c` (P8.2); `src/effect-handler.h` (P8.2); `src/tests/effects/destruction.c` (P8.2); `src/tests/effects/earthquake.c` (P8.2); `src/tests/game/mage.c` (P8.2) |
-| `angband/src/rules/project/mod.rs` | `src/project.c` (T3.10, P6.2) |
+| `angband/src/rules/project/mod.rs` | `src/project.c` (T3.18, P6.2) |
 | `angband/src/rules/store.rs` | `src/store.c` (P8.10) |
 | `angband/src/rules/target.rs` | `src/target.c` (T7.8, P8.12); `src/target.h` (P8.12) |
 | `angband/src/types/cave.rs` | `src/cave.h` (T1.10) |

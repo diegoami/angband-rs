@@ -13,6 +13,45 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Port of `src/project.c:proj_name_to_idx:60-69`.
+pub fn proj_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
+    use crate::list::elements::ELEM_COUNT;
+    use crate::list::projections::PROJ_COUNT;
+
+    const NAMES: [&str; ELEM_COUNT + PROJ_COUNT + 1] = {
+        let mut names = ["MAX"; ELEM_COUNT + PROJ_COUNT + 1];
+        let mut index = 0;
+        macro_rules! add_name {
+            ($name:ident) => {
+                names[index] = stringify!($name);
+                index += 1;
+            };
+        }
+        crate::list_elements_entries!(add_name);
+        crate::list_projections_entries!(add_name);
+        assert!(index == ELEM_COUNT + PROJ_COUNT);
+        names
+    };
+    let Some(name) = name else {
+        return -1;
+    };
+    NAMES
+        .iter()
+        .position(|candidate| name.to_bytes().eq_ignore_ascii_case(candidate.as_bytes()))
+        .map_or(-1, |index| index as i32)
+}
+
+#[test]
+fn projection_name_lookup_matches_the_pinned_list() {
+    use crate::list::elements::ELEM_COLD;
+    use crate::list::projections::{PROJ_LIGHT_WEAK, PROJ_MAX};
+
+    assert_eq!(proj_name_to_idx(Some(c"cold")), ELEM_COLD);
+    assert_eq!(proj_name_to_idx(Some(c"light_weak")), PROJ_LIGHT_WEAK);
+    assert_eq!(proj_name_to_idx(Some(c"MAX")), PROJ_MAX);
+    assert_eq!(proj_name_to_idx(Some(c"LIGHT_WEAKx")), -1);
+}
+
 pub mod feat;
 pub mod mon;
 pub mod obj;
@@ -20,10 +59,6 @@ pub mod player;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Port of `src/project.c:proj_name_to_idx:60-69`.
-pub fn proj_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
-    todo!()
-}
 /// Port of `src/project.c:proj_idx_to_name:71-77`.
 pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
     todo!()

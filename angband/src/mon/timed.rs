@@ -5,15 +5,44 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Find the timed monster effect with the name `name`.
-///
-/// Returns -1 on failure.
 /// Port of `src/mon-timed.c:mon_timed_name_to_idx:61-69`.
 pub fn mon_timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
-    todo!()
+    use crate::list::mon_timed::{MON_TMD_COUNT, MON_TMD_MAX};
+
+    const NAMES: [&str; MON_TMD_COUNT] = {
+        let mut names = [""; MON_TMD_COUNT];
+        let mut index = 0;
+        macro_rules! add_name {
+            ($name:ident, $($metadata:tt)*) => {
+                names[index] = stringify!($name);
+                index += 1;
+            };
+        }
+        crate::list_mon_timed_entries!(add_name);
+        assert!(index == MON_TMD_COUNT);
+        names
+    };
+    let Some(name) = name else {
+        return -1;
+    };
+    NAMES[..MON_TMD_MAX as usize]
+        .iter()
+        .position(|candidate| name.to_bytes() == candidate.as_bytes())
+        .map_or(-1, |index| index as i32)
 }
+
+#[test]
+fn monster_timed_name_lookup_matches_the_pinned_list() {
+    use crate::list::mon_timed::{MON_TMD_CHANGED, MON_TMD_SLEEP};
+
+    assert_eq!(mon_timed_name_to_idx(Some(c"SLEEP")), MON_TMD_SLEEP);
+    assert_eq!(mon_timed_name_to_idx(Some(c"CHANGED")), MON_TMD_CHANGED);
+    assert_eq!(mon_timed_name_to_idx(Some(c"sleep")), -1);
+    assert_eq!(mon_timed_name_to_idx(Some(c"MAX")), -1);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Increases the timed effect `effect_type` by `timer`.
 ///
 /// Calculates the new timer, then passes that to mon_set_timed().
