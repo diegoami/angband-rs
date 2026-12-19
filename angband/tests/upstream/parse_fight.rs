@@ -2,7 +2,7 @@
 mod common;
 
 use angband::base::color::{Colors, COLOUR_BLUE, COLOUR_L_GREEN, COLOUR_L_RED, COLOUR_UMBER};
-use angband::base::dice::dice_test_values;
+use angband::base::dice::{dice_random_value, dice_test_values};
 use angband::base::util::{Log, TextHooks};
 use angband::data::activation::{cleanup_act, finish_parse_act, init_parse_act, ActivationParse};
 use angband::data::brand::{cleanup_brand, finish_parse_brand, init_parse_brand};
@@ -11,11 +11,13 @@ use angband::data::projection::{
     cleanup_projection, finish_parse_projection, init_parse_projection, ProjectionParse,
 };
 use angband::game::message::messages_init;
-use angband::list::effects::{EF_BALL, EF_BOLT, EF_CURE, EF_LIGHT_LEVEL, EF_LINE, EF_SPOT};
+use angband::list::effects::{
+    EF_BALL, EF_BOLT, EF_CURE, EF_LIGHT_LEVEL, EF_LINE, EF_SPOT, EF_TIMED_INC,
+};
 use angband::list::elements::{ELEM_ACID, ELEM_COUNT, ELEM_ELEC};
 use angband::list::message::{MSG_BR_ELEC, MSG_HIT};
 use angband::list::mon_race_flags::{RF_HURT_COLD, RF_HURT_FIRE, RF_IM_COLD, RF_IM_FIRE};
-use angband::list::player_timed::TMD_BLIND;
+use angband::list::player_timed::{TMD_BLIND, TMD_OPP_CONF};
 use angband::list::projections::{PROJ_ACID, PROJ_COLD, PROJ_ELEC, PROJ_FIRE, PROJ_LIGHT_WEAK};
 use angband::obj::types::{Activation, ActivationId, Brand, Effect};
 use angband::rules::effects::EffectLookupContext;
@@ -650,6 +652,89 @@ fn activation_dice_bad(fixture: &mut ActivationFixture, _: &RunOptions) -> TestR
     ok!()
 }
 
+// src/tests/parse/objact.c:test_missing_record_header0:33-58.
+fn activation_missing_header(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.parser();
+    for line in [
+        c"aim:0",
+        c"level:23",
+        c"power:102",
+        c"effect:DAMAGE",
+        c"effect-yx:10:20",
+        c"dice:3+$Nd4",
+        c"expr:N:PLAYER_LEVEL:/ 8",
+        c"msg:example message",
+        c"desc:example description",
+    ] {
+        require!(parse(&mut p, line) == ParserError::MissingRecordHeader);
+    }
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_expr0:242-253.
+fn activation_expr(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"effect:BREATH:COLD:0:30") == ParserError::None);
+    require!(parse(&mut p, c"dice:10d$S") == ParserError::None);
+    require!(parse(&mut p, c"expr:S:PLAYER_HP:+ 99 / 100") == ParserError::None);
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_expr_bad0:255-270.
+fn activation_expr_bad(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"effect:TIMED_INC:OPP_FIRE") == ParserError::None);
+    require!(parse(&mut p, c"dice:$B+d$S") == ParserError::None);
+    require!(parse(&mut p, c"expr:B:PLAYER_LEVEL:^ 2") == ParserError::BadExpressionString);
+    require!(parse(&mut p, c"expr:N:PLAYER_LEVEL:/ 5 + 1") == ParserError::UnboundExpression);
+    ok!()
+}
+
+fn activation_expr_bytes(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"effect:BREATH:COLD:0:30") == ParserError::None);
+    require!(parse(&mut p, c"dice:10d$S") == ParserError::None);
+    require!(parse(&mut p, c"expr:S:UNKNOWN_BASE:+ 5\xFF") == ParserError::None);
+    let dice_id = activation_tail(&mut p).dice.expect("effect dice");
+    let dice = parser_priv(&mut p)
+        .unwrap()
+        .table
+        .effects
+        .dice(dice_id)
+        .unwrap();
+    let mut value = RandomValue::default();
+    dice_random_value(dice, Some(&mut value));
+    require!(value.sides == 5);
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_missing_effect0:400-432.
+fn activation_missing_effect(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(activation(&mut p).effect.is_none());
+    for line in [
+        c"effect-yx:15:23",
+        c"dice:d$S",
+        c"expr:S:PLAYER_LEVEL:/ 10 + 4",
+    ] {
+        require!(parse(&mut p, line) == ParserError::None);
+        require!(activation(&mut p).effect.is_none());
+    }
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_missing_dice0:434-459.
+fn activation_missing_dice(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"effect:TIMED_INC:OPP_CONF") == ParserError::None);
+    require!(parse(&mut p, c"expr:B:PLAYER_LEVEL:* 2") == ParserError::None);
+    let effect = activation_tail(&mut p);
+    require!(i32::from(effect.index) == EF_TIMED_INC);
+    require!(effect.subtype == TMD_OPP_CONF);
+    require!(effect.dice.is_none());
+    ok!()
+}
+
 // src/tests/parse/objact.c:test_msg0:272-289.
 fn activation_msg(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
     let mut p = fixture.record_parser();
@@ -759,7 +844,8 @@ fn activation_finish_bytes(fixture: &mut ActivationFixture, _: &RunOptions) -> T
 }
 
 fn activation_suite() -> ExitCode {
-    let cases: [(&str, TestFunction<ActivationFixture>); 12] = [
+    let cases: [(&str, TestFunction<ActivationFixture>); 18] = [
+        ("missing_record_header0", activation_missing_header),
         ("name0", activation_name),
         ("aim0", activation_aim),
         ("level0", activation_level),
@@ -768,9 +854,17 @@ fn activation_suite() -> ExitCode {
         ("effect_bad0", activation_effect_bad),
         ("dice0", activation_dice),
         ("dice_bad0", activation_dice_bad),
+        ("expr0", activation_expr),
+        ("expr_bad0", activation_expr_bad),
         ("msg0", activation_msg),
         ("desc0", activation_desc),
         ("combined0", activation_combined),
+        ("missing_effect0", activation_missing_effect),
+        ("missing_dice0", activation_missing_dice),
+        (
+            "expression_preserves_operand_suffix_bytes",
+            activation_expr_bytes,
+        ),
         (
             "finish_preserves_bytes_and_table_order",
             activation_finish_bytes,

@@ -8,13 +8,16 @@
 use super::datafile::{parse_file_quit_not_found, FileParserContext};
 use super::init::grab_effect_data;
 use super::parser::{
-    parser_destroy, parser_getint, parser_getstr, parser_getuint, parser_new, parser_priv,
-    parser_reg, parser_setpriv, Parser, ParserError,
+    parser_destroy, parser_getint, parser_getstr, parser_getsym, parser_getuint, parser_new,
+    parser_priv, parser_reg, parser_setpriv, Parser, ParserError,
 };
-use crate::base::dice::{dice_new, dice_parse_string};
+use crate::base::dice::{dice_bind_expression, dice_new, dice_parse_string};
+use crate::base::expression::{
+    expression_add_operations_cstr, expression_new, expression_set_named_base_value,
+};
 use crate::base::util::{string_append, Log, Quit};
 use crate::obj::types::{Activation, ActivationId, Effect};
-use crate::rules::effects::{EffectLookupContext, EffectStore};
+use crate::rules::effects::{effect_value_base_by_name, EffectLookupContext, EffectStore};
 use crate::types::misc::{AngbandConstants, EffectId, Errr};
 
 /// The loaded activations and their owned effect and dice records
@@ -196,6 +199,46 @@ pub fn parse_act_dice(
     Ok(ParserError::None)
 }
 
+/// Port of `src/obj-init.c:parse_act_expr:1561-1605`.
+pub fn parse_act_expr(
+    p: &mut Parser<ActivationParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    let table = &state(p).table;
+    if table.records.is_empty() {
+        return Ok(ParserError::MissingRecordHeader);
+    }
+    let Some(id) = last_effect(table) else {
+        return Ok(ParserError::None);
+    };
+    let Some(dice_id) = table
+        .effects
+        .effect(id)
+        .expect("activation effect link")
+        .dice
+    else {
+        return Ok(ParserError::None);
+    };
+
+    let name = parser_getsym(p, log, c"name")?.to_owned();
+    let base = parser_getsym(p, log, c"base")?;
+    let operations = parser_getstr(p, log, c"expr")?;
+    let mut expression = expression_new();
+    expression_set_named_base_value(&mut expression, effect_value_base_by_name(Some(base)));
+    if expression_add_operations_cstr(Some(&mut expression), Some(operations)) < 0 {
+        return Ok(ParserError::BadExpressionString);
+    }
+    let dice = state(p)
+        .table
+        .effects
+        .dice_mut(dice_id)
+        .expect("activation dice link");
+    if dice_bind_expression(dice, &name, &expression) < 0 {
+        return Ok(ParserError::UnboundExpression);
+    }
+    Ok(ParserError::None)
+}
+
 /// Port of `src/obj-init.c:parse_act_msg:1607-1615`.
 pub fn parse_act_msg(
     p: &mut Parser<ActivationParse<'_>>,
@@ -282,15 +325,3 @@ pub fn finish_parse_act(
 pub fn cleanup_act(table: &mut ActivationTable) {
     *table = ActivationTable::default();
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Rust ownership signature.
-/// Port of `src/obj-init.c:parse_act_expr:1561-1605`.
-pub fn parse_act_expr(
-    p: &mut Parser<ActivationParse<'_>>,
-    log: &mut dyn Log,
-) -> Result<ParserError, Quit> {
-    todo!()
-}
-// END GENERATED SIGNATURE STUBS
