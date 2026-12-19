@@ -5,24 +5,36 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::datafile::FileParserContext;
+use crate::base::file::Host;
+use crate::base::util::Quit;
+use crate::types::option::{PlayerOptions, OPT_PAGE_MAX};
+use std::ffi::CStr;
+
+/// The indexed, sentinel-terminated pages in `src/option.c:25-27,345-366`.
+pub type OptionPages = [Vec<i32>; OPT_PAGE_MAX as usize];
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Given the option type, return a short name in all lower case.
 ///
 /// Each name must be unique.  If SHORT_DEFAULT_OPTION_FILENAMES is set, each
 /// name must be unique after truncating to the first five characters.
+/// Rust ownership signature.
 /// Port of `src/option.c:option_type_name:87-118`.
-pub fn option_type_name<'a>(page: i32) -> Option<&'a std::ffi::CStr> {
+pub fn option_type_name(page: i32) -> &'static CStr {
     todo!()
 }
 /// Given an option index, return its name
+/// Rust ownership signature.
 /// Port of `src/option.c:option_name:123-127`.
-pub fn option_name<'a>(opt: i32) -> Option<&'a std::ffi::CStr> {
+pub fn option_name(opt: i32) -> Option<&'static CStr> {
     todo!()
 }
 /// Given an option index, return its description
+/// Rust ownership signature.
 /// Port of `src/option.c:option_desc:132-136`.
-pub fn option_desc<'a>(opt: i32) -> Option<&'a std::ffi::CStr> {
+pub fn option_desc(opt: i32) -> Option<&'static CStr> {
     todo!()
 }
 /// Determine the type of option (score, birth etc)
@@ -45,22 +57,23 @@ pub fn options_init_cheat(player: &mut crate::player::types::Player) {
     todo!()
 }
 /// Set player default options
+/// Rust ownership signature.
 /// Port of `src/option.c:options_init_defaults:193-209`.
 pub fn options_init_defaults(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    opts: Option<&mut crate::types::option::PlayerOptions>,
-) {
+    context: &mut FileParserContext<'_>,
+    opts: &mut PlayerOptions,
+) -> Result<(), Quit> {
     todo!()
 }
 /// Record the options of type, page, for later recall.
 ///
 /// Return true if successful.  Return false if the operation failed.
+/// Rust ownership signature.
 /// Port of `src/option.c:options_save_custom:216-264`.
 pub fn options_save_custom(
-    paths: &crate::types::state::Paths,
-    opts: Option<&mut crate::types::option::PlayerOptions>,
+    user_dir: &CStr,
+    host: &mut dyn Host,
+    opts: &PlayerOptions,
     page: i32,
 ) -> bool {
     todo!()
@@ -71,32 +84,31 @@ pub fn options_save_custom(
 /// defaults are available.  When that happens, the options are reset to the
 /// maintainer's defaults.  Return false if the customized defaults are
 /// present but unreadable.
+/// Rust ownership signature.
 /// Port of `src/option.c:options_restore_custom:274-328`.
 pub fn options_restore_custom(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    opts: Option<&mut crate::types::option::PlayerOptions>,
+    context: &mut FileParserContext<'_>,
+    opts: &mut PlayerOptions,
     page: i32,
-) -> bool {
+) -> Result<bool, Quit> {
     todo!()
 }
 /// Reset the options of type, page, to the maintainer's defaults.
+/// Rust ownership signature.
 /// Port of `src/option.c:options_restore_maintainer:333-340`.
-pub fn options_restore_maintainer(
-    opts: Option<&mut crate::types::option::PlayerOptions>,
-    page: i32,
-) {
+pub fn options_restore_maintainer(opts: &mut PlayerOptions, page: i32) {
     todo!()
 }
 /// Initialise options package
+/// Rust ownership signature.
 /// Port of `src/option.c:init_options:345-366`.
-pub fn init_options(game_state: &mut crate::types::state::GameState) {
+pub fn init_options() -> OptionPages {
     todo!()
 }
 /// Cleanup options package
+/// Rust ownership signature.
 /// Port of `src/option.c:clean_options:371-379`.
-pub fn clean_options(game_state: &mut crate::types::state::GameState) {
+pub fn clean_options(pages: &mut OptionPages) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
