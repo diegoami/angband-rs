@@ -91,7 +91,7 @@ struct OptionParserContext<'a> {
     page: i32,
 }
 
-/// Port of `src/option.c:parse_option:45-79`.
+// Customized default directive from src/option.c:parse_option:45-79.
 fn parse_option(
     p: &mut Parser<OptionParserContext<'_>>,
     log: &mut dyn Log,
@@ -146,7 +146,7 @@ pub fn option_type(opt: i32) -> i32 {
     OPTIONS.get(opt as usize).map_or(0, |entry| entry.page)
 }
 
-/// Port of `src/option.c:option_is_cheat:148-151`.
+// src/option.c:option_is_cheat:148-151.
 fn option_is_cheat(opt: i32) -> bool {
     option_type(opt) == OP_CHEAT
 }
