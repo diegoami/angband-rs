@@ -59,8 +59,8 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // T2.14 removed the two time/uid-dependent death scores, The same loop
     // visits every remaining file, so neither an omission nor an extra passes.
     // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
-    // root files; T2.35 adds the post-textui data dump.
-    assert_eq!(total, 890, "unexpected reference artifact inventory");
+    // root files; T2.35 adds the post-textui data dump. T3.1 adds three data vectors.
+    assert_eq!(total, 893, "unexpected reference artifact inventory");
 }
 
 #[test]
