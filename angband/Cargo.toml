@@ -70,3 +70,8 @@ harness = false
 [[test]]
 name = "upstream_oracle_expected_outputs"
 path = "tests/upstream/oracle_expected_outputs.rs"
+
+[[test]]
+name = "upstream_parse_parse"
+path = "tests/upstream/parse_parse.rs"
+harness = false

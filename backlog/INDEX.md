@@ -108,7 +108,7 @@ Open: 1 items, about 1 lane-days.
 | T3.1 | task | 0 | parity | 1d | T1.4 | in progress | [#44](https://github.com/diegoami/angband-rs/issues/44) The data vectors from the oracle |
 | T3.13 | task | 0 | process | 1d | T2.13 | in progress | [#273](https://github.com/diegoami/angband-rs/issues/273) Fail Cargo when a ported upstream test case fails |
 | T3.14 | task | 1 | types | 1d | T1.14, T3.1 | in progress | [#284](https://github.com/diegoami/angband-rs/issues/284) Give the data parser owned Rust signatures |
-| T3.2 | task | 2 | data | 3d | T2.2, T1.14, T3.1, T3.14 | open | [#45](https://github.com/diegoami/angband-rs/issues/45) Port parser.c and datafile.c |
+| T3.2 | task | 2 | data | 3d | T2.2, T1.14, T3.1, T3.14 | in progress | [#45](https://github.com/diegoami/angband-rs/issues/45) Port parser.c and datafile.c |
 | T3.3 | task | 3 | data | 1d | T3.1, T3.2, T2.1 | open | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
 | T3.4 | task | 3 | data | 3d | T3.2 | open | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
 | T3.5 | task | 3 | data | 3d | T3.2 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
