@@ -5,7 +5,9 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::datafile::{parse_file_quit_not_found, FileParserContext};
+use super::datafile::{
+    parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError, FileParserContext,
+};
 use super::parser::{
     parser_destroy, parser_getint, parser_getsym, parser_new, parser_priv, parser_reg,
     parser_setpriv, Parser, ParserError,
@@ -24,6 +26,17 @@ pub struct WorldLevel {
     pub name: CString,
     pub up: Option<CString>,
     pub down: Option<CString>,
+}
+
+/// Load and validate the world table through the shared file driver.
+pub fn load_world(context: &mut FileParserContext<'_>) -> Result<Vec<WorldLevel>, FileParseError> {
+    run_parser_with_contextual_finish(
+        c"world",
+        init_parse_world,
+        run_parse_world,
+        context,
+        finish_parse_world,
+    )
 }
 
 /// Port of `src/init.c:parse_world_level:1095-1114`.

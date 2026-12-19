@@ -4,7 +4,9 @@ mod common;
 use angband::base::file::StdHost;
 use angband::base::util::{Log, TextHooks};
 use angband::data::constants::{cleanup_constants, finish_parse_constants, init_parse_constants};
-use angband::data::datafile::FileParserContext;
+use angband::data::datafile::{
+    run_parser_with_contextual_finish, FileParseError, FileParserContext,
+};
 use angband::data::parser::{parser_parse, parser_priv, Parser, ParserError};
 use angband::data::world::{cleanup_world, finish_parse_world, init_parse_world};
 use angband::list::message::{
@@ -76,7 +78,6 @@ fn world_reference_errors(_: &mut (), _: &RunOptions) -> TestResult {
         c"Invalid down level reference, Missing, for level Second",
     ];
     for (limit, total) in [(0, 3), (1, 1), (2, 2)] {
-        let mut parser = init_parse_world().expect("world parser initialized");
         let mut log = TestLog::default();
         let mut context = FileParserContext {
             user_dir: c".",
@@ -86,16 +87,29 @@ fn world_reference_errors(_: &mut (), _: &RunOptions) -> TestResult {
             log: &mut log,
             error_limit: limit,
         };
-        for line in [
-            c"level:0:First:Above:Below",
-            c"level:1:Second:First:Missing",
-        ] {
-            let result = parser_parse(&mut parser, line, context.text, context.log);
-            require!(result == Ok(ParserError::None));
-        }
-        require!(finish_parse_world(parser, &mut context) == Err(ParserError::InvalidValue as i32));
+        let result = run_parser_with_contextual_finish(
+            c"world",
+            init_parse_world,
+            |parser, context| {
+                for line in [
+                    c"level:0:First:Above:Below",
+                    c"level:1:Second:First:Missing",
+                ] {
+                    let result = parser_parse(parser, line, context.text, context.log)?;
+                    if result != ParserError::None {
+                        return Ok(result);
+                    }
+                }
+                Ok(ParserError::None)
+            },
+            &mut context,
+            finish_parse_world,
+        );
+        require!(result == Err(FileParseError::Parse(ParserError::InvalidValue as i32)));
         let found: Vec<_> = log.0.iter().map(CString::as_c_str).collect();
-        require!(found == expected[..total]);
+        require!(found.len() == total + 1);
+        require!(found[..total] == expected[..total]);
+        require!(found[total] == c"Parser finish error in world: invalid value");
     }
     ok!()
 }
