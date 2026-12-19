@@ -5,11 +5,18 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::parser::{Parser, ParserError};
-use crate::base::file::Host;
-use crate::base::util::{Log, Quit, TextHooks};
+use super::parser::{
+    c_space, parse_long, parser_error_message, parser_getstate, parser_parse, parser_setstate,
+    Parser, ParserError, ParserState,
+};
+use crate::base::bitflag::{flag_off, flag_on, FLAG_END, FLAG_START};
+use crate::base::dice::{dice_new, dice_parse_string, dice_random_value};
+use crate::base::file::{file_close, file_getl, file_open, path_build, FileMode, FileType, Host};
+use crate::base::form::{format, FormatBuffer};
+use crate::base::util::{plog, quit, Log, Quit, TextHooks};
+use crate::game::message::msg;
 use crate::types::misc::{Bitflag, Errr, RandomValue};
-use crate::types::state::{EventBus, Messages};
+use crate::types::state::{EventBus, Messages, VariadicArg};
 use std::ffi::{CStr, CString};
 
 /// File locations, host hooks and parse limits supplied by the caller.
@@ -39,120 +46,256 @@ pub enum FileParseError {
     Quit(Quit),
 }
 
-// Owned API signatures. T3.2 supplies the datafile behavior.
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// ------------------------------------------------------------------------
-/// Angband datafile parsing routines
-/// ------------------------------------------------------------------------
-/// Rust ownership signature.
 /// Port of `src/datafile.c:run_parser:45-61`.
 pub fn run_parser<T, O>(
     fp: &FileParser<T, O>,
     context: &mut FileParserContext<'_>,
 ) -> Result<O, FileParseError> {
-    todo!()
+    let mut parser = (fp.init)().ok_or(FileParseError::Parse(ParserError::Generic as Errr))?;
+    let result = (fp.run)(&mut parser, context).map_err(FileParseError::Quit)?;
+    if result != ParserError::None {
+        return Err(FileParseError::Parse(result as Errr));
+    }
+    (fp.finish)(parser).map_err(|code| {
+        if code != 0 {
+            let error = if code > 0 {
+                parser_error_message(code)
+            } else {
+                None
+            };
+            let args = [
+                VariadicArg::Text(fp.name.to_owned()),
+                VariadicArg::Text(error.unwrap_or(c"unspecified error").to_owned()),
+            ];
+            let mut buffer = FormatBuffer::default();
+            let message = format(&mut buffer, Some(c"Parser finish error in %s: %s"), &args);
+            plog(context.log, message);
+        }
+        FileParseError::Parse(code)
+    })
 }
-/// The basic file parsing function.  Attempt to load filename through
-/// parser and perform a quit if the file is not found.
-///
-/// \return PARSE_ERROR_NONE if no errors occurred.  Otherwise, return the
-/// PARSE_ERROR_* constant for the first error detected.  In that case,
-/// calling parser_getstate() will return the context of that error.
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:parse_file_quit_not_found:71-78`.
 pub fn parse_file_quit_not_found<T>(
     p: &mut Parser<T>,
     context: &mut FileParserContext<'_>,
     filename: &CStr,
 ) -> Result<ParserError, Quit> {
-    todo!()
+    let result = parse_file(p, context, filename)?;
+    if result == ParserError::NoFileFound {
+        let args = [VariadicArg::Text(filename.to_owned())];
+        let mut buffer = FormatBuffer::default();
+        let message = format(&mut buffer, Some(c"Cannot open '%s.txt'"), &args);
+        return Err(quit(context.log, Some(message)));
+    }
+    Ok(result)
 }
-/// The basic file parsing function.
-///
-/// \return PARSE_ERROR_NONE if no errors occurred.  Otherwise, return the
-/// PARSE_ERROR_* constant for the first error detected.  In that case,
-/// calling parser_getstate() will return the context of that error.
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:parse_file:87-142`.
 pub fn parse_file<T>(
     p: &mut Parser<T>,
     context: &mut FileParserContext<'_>,
     filename: &CStr,
 ) -> Result<ParserError, Quit> {
-    todo!()
+    let mut basename = filename.to_bytes().to_vec();
+    basename.extend_from_slice(b".txt");
+    let basename = CString::new(basename).unwrap();
+    let mut path = [0; 1024];
+    let dirs = [context.user_dir, context.gamedata_dir];
+    let opened = dirs.into_iter().find_map(|dir| {
+        path_build(context.host, &mut path, 1024, Some(dir), Some(&basename));
+        file_open(
+            context.host,
+            CStr::from_bytes_until_nul(&path).unwrap(),
+            FileMode::Read,
+            FileType::Text,
+        )
+    });
+    let Some(mut file) = opened else {
+        return Ok(ParserError::NoFileFound);
+    };
+
+    let path = CStr::from_bytes_until_nul(&path).unwrap();
+    let mut line = [0; 1024];
+    let mut first_error = None;
+    let mut errors = 0;
+    while file_getl(&mut file, &mut line, 1024) {
+        let raw = CStr::from_bytes_until_nul(&line).unwrap();
+        let result = parser_parse(p, raw, context.text, context.log)?;
+        if result == ParserError::None {
+            continue;
+        }
+        let mut state = ParserState::default();
+        parser_getstate(p, &mut state);
+        if first_error.is_none() {
+            first_error = Some((result, state.clone()));
+        }
+        let args = [
+            VariadicArg::Text(path.to_owned()),
+            VariadicArg::Signed(i64::from(state.line as i32)),
+            VariadicArg::Signed(i64::from(state.column as i32)),
+            VariadicArg::Text(state.message),
+            VariadicArg::Text(
+                parser_error_message(state.error as Errr)
+                    .unwrap()
+                    .to_owned(),
+            ),
+        ];
+        let mut buffer = FormatBuffer::default();
+        let message = format(
+            &mut buffer,
+            Some(c"Parse error in %s line %d column %d: %s: %s"),
+            &args,
+        );
+        plog(context.log, message);
+        if context.error_limit != 0 {
+            errors += 1;
+            if errors >= context.error_limit {
+                break;
+            }
+        }
+    }
+    file_close(file);
+    if let Some((result, first)) = first_error {
+        parser_setstate(p, result, first.line, first.column, &first.message);
+        return Ok(result);
+    }
+    Ok(ParserError::None)
 }
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:cleanup_parser:144-147`.
 pub fn cleanup_parser<T, O>(fp: &FileParser<T, O>, data: &mut O) {
-    todo!()
+    (fp.cleanup)(data);
 }
-/// Rust ownership signature.
+
+fn table_index(table: &[Option<&CStr>], name: &[u8]) -> Option<usize> {
+    table
+        .iter()
+        .map_while(|entry| *entry)
+        .position(|entry| entry.to_bytes() == name)
+}
+
 /// Port of `src/datafile.c:lookup_flag:149-159`.
 pub fn lookup_flag(flag_table: &[Option<&CStr>], flag_name: &CStr) -> i32 {
-    todo!()
+    let names = flag_table.get(FLAG_START as usize..).unwrap_or_default();
+    table_index(names, flag_name.to_bytes()).map_or(FLAG_END, |index| index as i32 + FLAG_START)
 }
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:code_index_in_array:161-173`.
 pub fn code_index_in_array(code_name: &[Option<&CStr>], code: &CStr) -> i32 {
-    todo!()
+    table_index(code_name, code.to_bytes()).map_or(-1, |index| index as i32)
 }
-/// Get the random value argument from a value expression and put it into the
-/// appropriate place in an array
-/// \param value the target array of values
-/// \param value_type the possible value strings
-/// \param name_and_value the value expression being matched
-/// \return 0 if successful, otherwise an error value
-/// Rust ownership signature.
+
+fn value_argument(input: &CStr) -> Option<(&[u8], &[u8])> {
+    let bytes = input.to_bytes();
+    let open = bytes.iter().position(|&b| b == b'[')?;
+    Some((&bytes[..open], &bytes[open + 1..]))
+}
+
+fn bounded_i32(value: i64) -> Option<i32> {
+    i32::try_from(value)
+        .ok()
+        .filter(|n| !matches!(*n, i32::MIN | i32::MAX))
+}
+
+/// Integer branch of src/datafile.c:find_value_arg:189-235.
+fn integer_argument(input: &CStr) -> Option<(&[u8], i32)> {
+    let (name, argument) = value_argument(input)?;
+    let (number, rest) = parse_long(argument, 10).unwrap_or((0, argument));
+    if rest.first() != Some(&b']') {
+        return None;
+    }
+    Some((name, bounded_i32(number)?))
+}
+
 /// Port of `src/datafile.c:grab_rand_value:245-277`.
 pub fn grab_rand_value(
     value: &mut [RandomValue],
     value_type: &[Option<&CStr>],
     name_and_value: &CStr,
 ) -> ParserError {
-    todo!()
+    let Some((name, argument)) = value_argument(name_and_value) else {
+        return ParserError::InvalidValue;
+    };
+    let Some(close) = argument
+        .iter()
+        .position(|&b| b == b']')
+        .filter(|&idx| idx < 40)
+    else {
+        return ParserError::InvalidValue;
+    };
+    let Some(index) = table_index(value_type, name) else {
+        return ParserError::Internal;
+    };
+    let mut dice = dice_new();
+    let spec = CString::new(&argument[..close]).unwrap();
+    if !dice_parse_string(Some(&mut dice), Some(&spec)) {
+        return ParserError::NotRandom;
+    }
+    dice_random_value(&dice, Some(&mut value[index]));
+    ParserError::None
 }
-/// Get the integer argument from a value expression and put it into the
-/// appropriate place in an array
-/// \param value the target array of integers
-/// \param value_type the possible value strings
-/// \param name_and_value the value expression being matched
-/// \return 0 if successful, otherwise an error value
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:grab_int_value:287-308`.
 pub fn grab_int_value(
     value: &mut [i32],
     value_type: &[Option<&CStr>],
     name_and_value: &CStr,
 ) -> ParserError {
-    todo!()
+    let Some((name, number)) = integer_argument(name_and_value) else {
+        return ParserError::InvalidValue;
+    };
+    let Some(index) = table_index(value_type, name) else {
+        return ParserError::Internal;
+    };
+    value[index] = number;
+    ParserError::None
 }
-/// Parse a string expected to be of the form "<int><whitespace>
-/// <optional fixed string><whitespace><int>".
-///
-/// \param lo will be dereferenced and set to the first integer in the string
-/// if the return value is PARSE_ERROR_NONE.
-/// \param hi will be dereferenced and set to the second integer in the string
-/// if the return value is PARSE_ERROR_NONE.
-/// \param range is the string to parse.
-/// \param sep is the optional string separating the two integers.  It may be
-/// NULL.  If not NULL, it must neither start nor end with whitespace.
-/// \return PARSE_ERROR_NONE if successful, otherwise an error value.
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:grab_int_range:323-362`.
 pub fn grab_int_range(lo: &mut i32, hi: &mut i32, range: &CStr, sep: Option<&CStr>) -> ParserError {
-    todo!()
+    let Some((lower, mut tail)) = parse_long(range.to_bytes(), 10) else {
+        return ParserError::InvalidValue;
+    };
+    let Some(lower) = bounded_i32(lower) else {
+        return ParserError::InvalidValue;
+    };
+    if !tail.first().copied().is_some_and(c_space) {
+        return ParserError::InvalidValue;
+    }
+    if let Some(separator) = sep {
+        let separator = separator.to_bytes();
+        let leading = tail
+            .iter()
+            .take_while(|&&ch| ch == b' ' || ch == b'\t')
+            .count();
+        let occurrence = if separator.is_empty() {
+            Some(0)
+        } else {
+            tail.windows(separator.len()).position(|at| at == separator)
+        };
+        if occurrence != Some(leading) {
+            return ParserError::InvalidValue;
+        }
+        tail = &tail[leading + separator.len()..];
+        if !tail.first().copied().is_some_and(c_space) {
+            return ParserError::InvalidValue;
+        }
+    }
+    let Some((upper, tail)) = parse_long(tail, 10) else {
+        return ParserError::InvalidValue;
+    };
+    let Some(upper) = bounded_i32(upper) else {
+        return ParserError::InvalidValue;
+    };
+    if !tail.iter().copied().all(c_space) {
+        return ParserError::InvalidValue;
+    }
+    *lo = lower;
+    *hi = upper;
+    ParserError::None
 }
-/// Get the integer argument from a value expression and the index in the
-/// value_type array of the suffix used to build the value string
-/// \param value the integer value
-/// \param index the information on where to put it (eg array index)
-/// \param value_type the variable suffix of the possible value strings
-/// \param prefix the constant prefix of the possible value strings
-/// \param name_and_value the value expression being matched
-/// \return 0 if successful, otherwise an error value
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:grab_index_and_int:374-402`.
 pub fn grab_index_and_int(
     value: &mut i32,
@@ -161,24 +304,37 @@ pub fn grab_index_and_int(
     prefix: &CStr,
     name_and_value: &CStr,
 ) -> ParserError {
-    todo!()
+    let Some((name, number)) = integer_argument(name_and_value) else {
+        return ParserError::InvalidValue;
+    };
+    *value = number;
+    let Some(position) = name
+        .strip_prefix(prefix.to_bytes())
+        .and_then(|suffix| table_index(value_type, suffix))
+    else {
+        return ParserError::Internal;
+    };
+    *index = position as i32;
+    ParserError::None
 }
-/// Get the integer argument from a slay value expression and the monster base
-/// name it is slaying
-/// \param value the integer value
-/// \param base the monster base name
-/// \param name_and_value the value expression being matched
-/// \return 0 if successful, otherwise an error value
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:grab_base_and_int:412-433`.
 pub fn grab_base_and_int(
     value: &mut i32,
     base: &mut Option<CString>,
     name_and_value: &CStr,
 ) -> ParserError {
-    todo!()
+    let Some((name, number)) = integer_argument(name_and_value) else {
+        return ParserError::InvalidValue;
+    };
+    *value = number;
+    let Some(name) = name.strip_prefix(b"SLAY_") else {
+        return ParserError::InvalidValue;
+    };
+    *base = Some(CString::new(name).unwrap());
+    ParserError::None
 }
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:grab_name:435-453`.
 pub fn grab_name(
     messages: &mut Messages,
@@ -189,9 +345,26 @@ pub fn grab_name(
     max: i32,
     num: &mut i32,
 ) -> ParserError {
-    todo!()
+    if let Some(index) = list
+        .iter()
+        .take(max.max(0) as usize)
+        .position(|&name| name == what)
+    {
+        *num = index as i32;
+        return ParserError::None;
+    }
+    msg(
+        messages,
+        event_bus,
+        Some(c"Unknown %s '%s'."),
+        &[
+            VariadicArg::Text(from.to_owned()),
+            VariadicArg::Text(what.to_owned()),
+        ],
+    );
+    ParserError::Generic
 }
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:grab_flag:455-463`.
 pub fn grab_flag(
     flags: &mut [Bitflag],
@@ -199,9 +372,14 @@ pub fn grab_flag(
     flag_table: &[Option<&CStr>],
     flag_name: &CStr,
 ) -> ParserError {
-    todo!()
+    let flag = lookup_flag(flag_table, flag_name);
+    if flag == FLAG_END {
+        return ParserError::InvalidFlag;
+    }
+    flag_on(flags, size, flag);
+    ParserError::None
 }
-/// Rust ownership signature.
+
 /// Port of `src/datafile.c:remove_flag:465-474`.
 pub fn remove_flag(
     flags: &mut [Bitflag],
@@ -209,8 +387,16 @@ pub fn remove_flag(
     flag_table: &[Option<&CStr>],
     flag_name: &CStr,
 ) -> ParserError {
-    todo!()
+    let flag = lookup_flag(flag_table, flag_name);
+    if flag == FLAG_END {
+        return ParserError::InvalidFlag;
+    }
+    flag_off(flags, size, flag);
+    ParserError::None
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Write the flag lines for a set of flags.
 /// Port of `src/datafile.c:write_flags:484-532`.
 pub fn write_flags(
