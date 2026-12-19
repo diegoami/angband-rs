@@ -452,6 +452,13 @@ FN_POINTER_RECORDS = {
     "CmdInfo", "PrefsData", "UiEntryDetails",
 }
 
+# These fields are copied from parser text without UTF-8 conversion
+# (src/obj-init.c:229-299,873-906).
+C_STRING_FIELDS = {
+    "Brand": {"code", "name", "verb"},
+    "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
+}
+
 RUST_NAMES = {}
 for records in RECORDS.values():
     for c_name, (_, rust_name) in records.items():
@@ -491,6 +498,8 @@ def expected_type(record, field, base, pointers, array):
         if pointers == 0:
             return "i8"  # a plain C `char` is signed on the oracle's x86-64
         if pointers == 1:
+            if field in C_STRING_FIELDS.get(record, ()):
+                return "Option<CString>"
             return "Option<String>"
         if pointers == 2:
             return "Vec<Option<String>>"
