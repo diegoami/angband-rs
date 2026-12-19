@@ -17,6 +17,8 @@
 use crate::types::misc::{MyRational, Wchar};
 use std::ffi::{CStr, CString};
 
+mod printable_c_utf8;
+
 // ---------------------------------------------------------------------------
 // h-basic.h: the math macros and the character manipulation.
 // ---------------------------------------------------------------------------
@@ -897,11 +899,8 @@ pub const MB_LEN_MAX: i32 = 16;
 ///
 /// The defaults stand for the C library calls the C falls back to
 /// (`mbstowcs`, `wctomb`, `MB_LEN_MAX`, `iswprint`, `wcschr`, `wcslen`) in the
-/// oracle's `C.UTF-8` locale. `iswprint` is the one that is only approximated:
-/// the engine takes no libc locale tables (GOALS D7, no `unsafe`), so the
-/// default is [`utf32_isprint`]. The two agree on the ASCII range and on the
-/// controls; they differ on some other code points (for example U+00A0 and
-/// U+2028).
+/// oracle's `C.UTF-8` locale. The default `iswprint` uses the return values
+/// captured from the pinned oracle in `vec-util`.
 #[derive(Default)]
 pub struct TextHooks {
     /// `size_t (*)(wchar_t *dest, const char *src, int n)`.
@@ -1050,7 +1049,7 @@ pub fn text_wcsz(hooks: &TextHooks) -> i32 {
 pub fn text_iswprint(hooks: &TextHooks, wc: u32) -> i32 {
     match &hooks.iswprint {
         Some(hook) => hook(wc),
-        None => i32::from(utf32_isprint(wc)),
+        None => printable_c_utf8::classify(wc),
     }
 }
 
@@ -2379,7 +2378,7 @@ mod tests {
         assert_eq!(text_wcschr(&hooks, &wide, 0x62), Some(1));
         assert_eq!(text_wcschr(&hooks, &wide, 0x7a), None);
         assert_eq!(text_wcschr(&hooks, &wide, 0), Some(3));
-        assert_eq!(text_iswprint(&hooks, 0x41), 1);
+        assert_eq!(text_iswprint(&hooks, 0x41), 0x4000);
         assert_eq!(text_iswprint(&hooks, 0x7f), 0);
     }
 

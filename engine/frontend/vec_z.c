@@ -18,6 +18,7 @@
 
 #include <inttypes.h>
 #include <limits.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -872,6 +873,38 @@ static void capture_utf8_clip(struct vector *v, const char *text)
 	case_end(v);
 }
 
+static void capture_wide_printability(struct vector *v)
+{
+	const uint32_t limit = 0x110000;
+	const uint32_t outside[] = { 0x110000, 0x1fffff, 0x7fffffff, UINT32_MAX };
+	int32_t outside_results[N_ELEMENTS(outside)];
+	uint32_t start = 0;
+	int classification = 0;
+	bool comma = false;
+	case_start(v, "text-iswprint-c-utf8");
+	field_string(v, "locale", setlocale(LC_CTYPE, NULL));
+	field_uint(v, "unicode_limit", limit);
+	fputs(", \"printable_ranges\": [", v->file);
+	for (uint32_t wc = 0; wc <= limit; ++wc) {
+		int current = wc < limit ? text_iswprint(wc) : 0;
+		if (current == classification) continue;
+		if (classification != 0) {
+			fprintf(v->file, "%s[%" PRIu32 ", %" PRIu32 ", %d]",
+				comma ? ", " : "", start, wc - 1, classification);
+			comma = true;
+		}
+		start = wc;
+		classification = current;
+	}
+	fputc(']', v->file);
+	for (size_t i = 0; i < N_ELEMENTS(outside); ++i) {
+		outside_results[i] = text_iswprint(outside[i]);
+	}
+	field_uint_array(v, "outside_unicode", outside, N_ELEMENTS(outside));
+	field_i32_array(v, "outside_result", outside_results, N_ELEMENTS(outside));
+	case_end(v);
+}
+
 static void capture_util(struct vector *v)
 {
 	static const char *const utf8[] = { "Test", "Lómin", "åéïø", "$¢€𐍈𐑙" };
@@ -1012,6 +1045,7 @@ static void capture_util(struct vector *v)
 		field_uint_array(v, "variance_fraction", (uint32_t[]){ fraction.n, fraction.d }, 2);
 	}
 	case_end(v);
+	capture_wide_printability(v);
 }
 
 static void capture_message_case(struct vector *v)
