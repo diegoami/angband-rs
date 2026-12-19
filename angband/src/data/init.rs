@@ -5,14 +5,34 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::parser::{Parser, ParserError};
+use super::datafile::grab_name;
+use super::parser::{parser_getint, parser_getsym, parser_hasval, Parser, ParserError};
 use crate::base::util::{Log, Quit};
+use crate::list::effects::EF_COUNT;
 use crate::obj::types::Effect;
-use crate::rules::effects::EffectLookupContext;
+use crate::rules::effects::{effect_subtype, EffectLookupContext};
+use std::ffi::CStr;
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Effect names from the table at `src/init.c:135-141`.
+const EFFECT_NAMES: [&CStr; EF_COUNT + 2] = {
+    let mut names = [c"MAX"; EF_COUNT + 2];
+    names[0] = c"NONE";
+    let mut index = 1;
+    macro_rules! add_name {
+        ($name:ident, $($metadata:tt)*) => {
+            names[index] =
+                match CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes()) {
+                    Ok(name) => name,
+                    Err(_) => panic!("effect name has an invalid terminator"),
+                };
+            index += 1;
+        };
+    }
+    crate::list_effects_entries!(add_name);
+    assert!(index == EF_COUNT + 1);
+    names
+};
 
-/// Rust ownership signature.
 /// Port of `src/init.c:grab_effect_data:175-206`.
 pub fn grab_effect_data<T>(
     p: &Parser<T>,
@@ -20,8 +40,114 @@ pub fn grab_effect_data<T>(
     context: &mut EffectLookupContext<'_>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    todo!()
+    let name = parser_getsym(p, log, c"eff")?;
+    let mut index = 0;
+    let result = grab_name(
+        context.messages,
+        context.event_bus,
+        c"effect",
+        name,
+        &EFFECT_NAMES,
+        EFFECT_NAMES.len() as i32,
+        &mut index,
+    );
+    if result != ParserError::None {
+        return Ok(ParserError::InvalidEffect);
+    }
+    effect.index = u16::try_from(index).expect("effect kind fits in the effect record");
+
+    if parser_hasval(p, c"type") {
+        let subtype = effect_subtype(index, Some(parser_getsym(p, log, c"type")?), context);
+        if subtype < 0 {
+            return Ok(ParserError::InvalidValue);
+        }
+        effect.subtype = subtype;
+    }
+    if parser_hasval(p, c"radius") {
+        effect.radius = parser_getint(p, log, c"radius")?;
+    }
+    if parser_hasval(p, c"other") {
+        effect.other = parser_getint(p, log, c"other")?;
+    }
+    Ok(ParserError::None)
 }
+
+#[test]
+fn shared_effect_parser_keeps_field_values_and_first_error() {
+    use crate::base::util::TextHooks;
+    use crate::data::parser::{ignored, parser_new, parser_parse, parser_reg};
+    use crate::game::message::{message_str, messages_init};
+    use crate::list::effects::{EF_CURE, EF_SPOT};
+    use crate::list::projections::PROJ_LIGHT_WEAK;
+    use crate::types::state::{EventBus, Messages};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut event_bus = EventBus::default();
+    let mut context = EffectLookupContext {
+        shapes: &[],
+        summons: &[],
+        messages: &mut messages,
+        event_bus: &mut event_bus,
+    };
+    let mut p = parser_new::<()>();
+    assert_eq!(
+        parser_reg(
+            &mut p,
+            c"effect sym eff ?sym type ?int radius ?int other",
+            ignored
+        ),
+        0
+    );
+    let mut log = TestLog;
+    let text = TextHooks::default();
+
+    assert_eq!(
+        parser_parse(&mut p, c"effect:SPOT:LIGHT_WEAK:2:10", &text, &mut log).unwrap(),
+        ParserError::None
+    );
+    let mut effect = Effect::default();
+    assert_eq!(
+        grab_effect_data(&p, &mut effect, &mut context, &mut log).unwrap(),
+        ParserError::None
+    );
+    assert_eq!(
+        (
+            i32::from(effect.index),
+            effect.subtype,
+            effect.radius,
+            effect.other
+        ),
+        (EF_SPOT, PROJ_LIGHT_WEAK, 2, 10)
+    );
+
+    assert_eq!(
+        parser_parse(&mut p, c"effect:CURE:XYZZY:8", &text, &mut log).unwrap(),
+        ParserError::None
+    );
+    let mut effect = Effect::default();
+    assert_eq!(
+        grab_effect_data(&p, &mut effect, &mut context, &mut log).unwrap(),
+        ParserError::InvalidValue
+    );
+    assert_eq!((i32::from(effect.index), effect.radius), (EF_CURE, 0));
+
+    assert_eq!(
+        parser_parse(&mut p, c"effect:XYZZY", &text, &mut log).unwrap(),
+        ParserError::None
+    );
+    assert_eq!(
+        grab_effect_data(&p, &mut effect, &mut context, &mut log).unwrap(),
+        ParserError::InvalidEffect
+    );
+    assert_eq!(message_str(context.messages, 0), c"Unknown effect 'XYZZY'.");
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Find the default paths to all of our important sub-directories.
 ///
 /// All of the sub-directories should, for a single-user install, be

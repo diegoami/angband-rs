@@ -43,7 +43,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/guid.rs` | `src/guid.c` (T3.2); `src/guid.h` (T3.2) |
 | `angband/src/data/hints.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/history.rs` | `src/init.c` (T3.4) |
-| `angband/src/data/init.rs` | `src/init.c` (T3.11); `src/init.h` (T3.11) |
+| `angband/src/data/init.rs` | `src/init.c` (T3.11, T3.21); `src/init.h` (T3.11) |
 | `angband/src/data/lore.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster_base.rs` | `src/mon-init.c` (T3.7) |
@@ -92,6 +92,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/mon/move.rs` | `src/mon-move.c` (P8.8); `src/mon-move.h` (P8.8) |
 | `angband/src/mon/predicate.rs` | `src/mon-predicate.c` (P6.2); `src/mon-predicate.h` (P6.2) |
 | `angband/src/mon/spell.rs` | `src/mon-spell.c` (T3.10) |
+| `angband/src/mon/summon.rs` | `src/mon-summon.c` (T3.21) |
 | `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.18) |
 | `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-group.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
 | `angband/src/mon/util.rs` | `src/mon-util.c` (T3.10, P6.2); `src/mon-util.h` (P6.2) |
@@ -114,9 +115,10 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/player/mod.rs` | `src/player.c` (T3.10, T3.18) |
 | `angband/src/player/path.rs` | `src/player-path.c` (P6.12); `src/player-path.h` (P6.12) |
 | `angband/src/player/spell.rs` | `src/player-spell.c` (T3.10, P6.9) |
+| `angband/src/player/timed.rs` | `src/player-timed.c` (T3.21) |
 | `angband/src/player/types.rs` | `src/player-history.h` (T1.12); `src/player-path.h` (T1.12); `src/player-timed.h` (T1.12); `src/player.h` (T1.12) |
-| `angband/src/player/util.rs` | `src/player-util.c` (T3.10) |
-| `angband/src/rules/effects.rs` | `src/effects.c` (T3.10, P5.11) |
+| `angband/src/player/util.rs` | `src/player-util.c` (T3.21) |
+| `angband/src/rules/effects.rs` | `src/effects.c` (T3.21, P5.11) |
 | `angband/src/rules/handler_attack.rs` | `src/effect-handler-attack.c` (P8.3) |
 | `angband/src/rules/handler_general.rs` | `src/effect-handler-general.c` (P8.2); `src/effect-handler.h` (P8.2); `src/tests/effects/destruction.c` (P8.2); `src/tests/effects/earthquake.c` (P8.2); `src/tests/game/mage.c` (P8.2) |
 | `angband/src/rules/project/mod.rs` | `src/project.c` (T3.18, P6.2) |

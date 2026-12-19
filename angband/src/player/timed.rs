@@ -5,13 +5,34 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Rust ownership signature.
 /// Port of `src/player-timed.c:timed_name_to_idx:69-78`.
 pub fn timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
-    todo!()
+    use crate::list::player_timed::TMD_COUNT;
+
+    const NAMES: [&str; TMD_COUNT] = {
+        let mut names = [""; TMD_COUNT];
+        let mut index = 0;
+        macro_rules! add_name {
+            ($name:ident, $($metadata:tt)*) => {
+                names[index] = stringify!($name);
+                index += 1;
+            };
+        }
+        crate::list_player_timed_entries!(add_name);
+        assert!(index == TMD_COUNT);
+        names
+    };
+    let Some(name) = name else {
+        return -1;
+    };
+    NAMES
+        .iter()
+        .position(|candidate| name.to_bytes().eq_ignore_ascii_case(candidate.as_bytes()))
+        .map_or(-1, |index| index as i32)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Return true if the player timed effect matches the given string
 /// Port of `src/player-timed.c:player_timed_grade_eq:736-747`.
 pub fn player_timed_grade_eq(
