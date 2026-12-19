@@ -106,7 +106,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/obj/pile.rs` | `src/obj-pile.c` (T3.10) |
 | `angband/src/obj/power.rs` | `src/obj-power.c` (P5.8); `src/obj-power.h` (P5.8) |
 | `angband/src/obj/randart.rs` | `src/obj-randart.c` (P5.9); `src/obj-randart.h` (P5.9); `src/tests/artifact/name.c` (P5.9) |
-| `angband/src/obj/tval.rs` | `src/obj-tval.c` (T3.10) |
+| `angband/src/obj/tval.rs` | `src/obj-tval.c` (T3.31) |
 | `angband/src/obj/types.rs` | `src/obj-properties.h` (T1.11); `src/object.h` (T1.11) |
 | `angband/src/obj/util.rs` | `src/obj-util.c` (T3.10) |
 | `angband/src/player/attack.rs` | `src/player-attack.c` (P8.6); `src/player-attack.h` (P8.6); `src/tests/object/attack.c` (P8.6) |
