@@ -1,19 +1,27 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+use angband::base::bitflag::flag_on;
 use angband::base::file::StdHost;
 use angband::base::util::{Log, TextHooks};
 use angband::data::body::{cleanup_body, finish_parse_body, init_parse_body, BodyTable};
 use angband::data::datafile::FileParserContext;
 use angband::data::hints::{cleanup_hints, finish_parse_hints, init_parse_hints};
 use angband::data::history::{finish_parse_history, init_parse_history, HistoryTable};
+use angband::data::p_race::{finish_parse_p_race, init_parse_p_race, RaceParse};
 use angband::data::parser::{parser_parse, parser_priv, Parser, ParserError};
 use angband::data::realm::{finish_parse_realm, init_parse_realm};
+use angband::list::elements::{ELEM_COLD, ELEM_DARK, ELEM_FIRE};
 use angband::list::equip_slots::{
     EQUIP_BODY_ARMOR, EQUIP_BOW, EQUIP_CLOAK, EQUIP_HAT, EQUIP_LIGHT, EQUIP_RING, EQUIP_WEAPON,
 };
+use angband::list::object_flags::{OF_FREE_ACT, OF_HOLD_LIFE, OF_SUST_DEX};
+use angband::list::player_flags::{PF_KNOW_MUSHROOM, PF_KNOW_ZAPPER, PF_SEE_ORE};
 use angband::list::stats::{STAT_INT, STAT_STR};
-use angband::player::types::{HistoryEntry, MagicRealm, MagicRealmId};
+use angband::player::types::{
+    HistoryChart, HistoryChartId, HistoryEntry, MagicRealm, MagicRealmId, PlayerRace, PlayerRaceId,
+    OF_SIZE, PF_SIZE,
+};
 use angband::types::misc::AngbandConstants;
 use common::runner::{no_setup, no_teardown, suite_main, RunOptions, TestCase, TestResult};
 use std::ffi::{CStr, CString};
@@ -355,6 +363,245 @@ fn realm_complete(_: &mut Parser<Vec<MagicRealm>>, _: &RunOptions) -> TestResult
     ok!()
 }
 
+fn setup_race(_: &RunOptions) -> Result<Parser<RaceParse<'static>>, String> {
+    static HISTORY: HistoryTable = HistoryTable {
+        head: None,
+        charts: Vec::new(),
+        entries: Vec::new(),
+    };
+    init_parse_p_race(&HISTORY).ok_or_else(|| "could not initialize race parser".into())
+}
+
+fn teardown_race(_: &mut Parser<RaceParse<'_>>) -> Result<(), String> {
+    Ok(())
+}
+
+fn race<'p>(p: &'p mut Parser<RaceParse<'_>>) -> &'p mut PlayerRace {
+    parser_priv(p).unwrap().records.last_mut().unwrap()
+}
+
+// src/tests/parse/p-info.c:test_missing_record_header0:25-75.
+fn race_missing_header(p: &mut Parser<RaceParse<'_>>, _: &RunOptions) -> TestResult {
+    require!(parser_priv(p).unwrap().records.is_empty());
+    for line in [
+        c"stats:0:1:-1:1:-1",
+        c"skill-disarm-phys:2",
+        c"skill-disarm-magic:2",
+        c"skill-device:3",
+        c"skill-save:3",
+        c"skill-stealth:1",
+        c"skill-search:3",
+        c"skill-melee:-1",
+        c"skill-shoot:5",
+        c"skill-throw:5",
+        c"skill-dig:0",
+        c"hitdie:10",
+        c"exp:120",
+        c"infravision:2",
+        c"history:4",
+        c"age:24:16",
+        c"height:71:8",
+        c"weight:115:25",
+        c"obj-flags:SUST_DEX",
+        c"player-flags:KNOW_MUSHROOM",
+        c"values:RES_LIGHT[1]",
+    ] {
+        require!(parse(p, line) == ParserError::MissingRecordHeader);
+    }
+    ok!()
+}
+
+// src/tests/parse/p-info.c:test_obj_flags0:278-308.
+fn race_object_flags(p: &mut Parser<RaceParse<'_>>, _: &RunOptions) -> TestResult {
+    let mut want = [0; OF_SIZE];
+    race(p).flags = want;
+    require!(parse(p, c"obj-flags:") == ParserError::None);
+    require!(race(p).flags == want);
+    require!(parse(p, c"obj-flags:SUST_DEX") == ParserError::None);
+    require!(parse(p, c"obj-flags:HOLD_LIFE | FREE_ACT") == ParserError::None);
+    for flag in [OF_SUST_DEX, OF_HOLD_LIFE, OF_FREE_ACT] {
+        flag_on(&mut want, OF_SIZE, flag);
+    }
+    require!(race(p).flags == want);
+    ok!()
+}
+
+// src/tests/parse/p-info.c:test_play_flags0:319-349.
+fn race_player_flags(p: &mut Parser<RaceParse<'_>>, _: &RunOptions) -> TestResult {
+    let mut want = [0; PF_SIZE];
+    race(p).flags[..PF_SIZE].fill(0);
+    require!(parse(p, c"player-flags:") == ParserError::None);
+    require!(race(p).pflags == want);
+    require!(parse(p, c"player-flags:KNOW_ZAPPER") == ParserError::None);
+    require!(parse(p, c"player-flags:SEE_ORE | KNOW_MUSHROOM") == ParserError::None);
+    for flag in [PF_KNOW_ZAPPER, PF_SEE_ORE, PF_KNOW_MUSHROOM] {
+        flag_on(&mut want, PF_SIZE, flag);
+    }
+    require!(race(p).pflags == want);
+    ok!()
+}
+
+// src/tests/parse/p-info.c:test_values0:360-391.
+fn race_values(p: &mut Parser<RaceParse<'_>>, _: &RunOptions) -> TestResult {
+    for element in &mut race(p).el_info {
+        element.res_level = 0;
+    }
+    require!(parse(p, c"values:RES_DARK[1]") == ParserError::None);
+    require!(parse(p, c"values:RES_FIRE[1] | RES_COLD[-1]") == ParserError::None);
+    for (index, element) in race(p).el_info.iter().enumerate() {
+        let expected = match index as i32 {
+            ELEM_DARK | ELEM_FIRE => 1,
+            ELEM_COLD => -1,
+            _ => 0,
+        };
+        require!(element.res_level == expected);
+    }
+    ok!()
+}
+
+fn race_finish(_: &mut Parser<RaceParse<'_>>, _: &RunOptions) -> TestResult {
+    let graph = HistoryTable {
+        head: Some(HistoryChartId(0)),
+        charts: vec![HistoryChart {
+            idx: 9,
+            ..HistoryChart::default()
+        }],
+        entries: Vec::new(),
+    };
+    let mut p = init_parse_p_race(&graph).unwrap();
+    require!(parse(&mut p, c"name:first\xFF") == ParserError::None);
+    require!(parse(&mut p, c"history:9") == ParserError::None);
+    require!(parse(&mut p, c"name:second") == ParserError::None);
+    require!(parse(&mut p, c"history:10") == ParserError::None);
+    let records = finish_parse_p_race(p);
+    require!(records.is_ok());
+    let records = records.unwrap();
+    require!(records.len() == 2);
+    require!(records[0].name.as_deref() == Some(c"second"));
+    require!(records[0].history.is_none() && records[0].ridx == 1);
+    require!(records[0].next == Some(PlayerRaceId(1)));
+    require!(records[1].name.as_deref() == Some(c"first\xFF"));
+    require!(records[1].history == Some(HistoryChartId(0)));
+    require!(records[1].ridx == 0 && records[1].body == 0 && records[1].next.is_none());
+    ok!()
+}
+
+macro_rules! race_case {
+    ($name:literal, $line:expr, $check:expr) => {
+        TestCase {
+            name: $name,
+            function: |p, _| {
+                require!(parse(p, $line) == ParserError::None);
+                require!($check(race(p)));
+                ok!()
+            },
+        }
+    };
+}
+
+// Cases are kept in the stateful order of src/tests/parse/p-info.c:414-441.
+fn race_suite() -> ExitCode {
+    suite_main(
+        "parse/p-info",
+        setup_race,
+        teardown_race,
+        &[
+            TestCase {
+                name: "missing_record_header0",
+                function: race_missing_header,
+            },
+            race_case!("name0", c"name:Half-Elf", |r: &PlayerRace| r
+                .name
+                .as_deref()
+                == Some(c"Half-Elf")),
+            race_case!("stats0", c"stats:1:-1:2:-2:3", |r: &PlayerRace| r.r_adj
+                == [1, -1, 2, -2, 3]),
+            race_case!(
+                "skill_disarm0",
+                c"skill-disarm-magic:1",
+                |r: &PlayerRace| r.r_skills[1] == 1
+            ),
+            race_case!("skill_device0", c"skill-device:3", |r: &PlayerRace| r
+                .r_skills[2]
+                == 3),
+            race_case!("skill_save0", c"skill-save:5", |r: &PlayerRace| r.r_skills
+                [3]
+                == 5),
+            race_case!("skill_stealth0", c"skill-stealth:7", |r: &PlayerRace| r
+                .r_skills[5]
+                == 7),
+            race_case!("skill_search0", c"skill-search:9", |r: &PlayerRace| r
+                .r_skills[4]
+                == 9),
+            race_case!("skill_melee0", c"skill-melee:4", |r: &PlayerRace| r
+                .r_skills[6]
+                == 4),
+            race_case!("skill_shoot0", c"skill-shoot:6", |r: &PlayerRace| r
+                .r_skills[7]
+                == 6),
+            race_case!("skill_throw0", c"skill-throw:8", |r: &PlayerRace| r
+                .r_skills[8]
+                == 8),
+            race_case!("skill_dig0", c"skill-dig:10", |r: &PlayerRace| r.r_skills
+                [9]
+                == 10),
+            race_case!("hitdie0", c"hitdie:10", |r: &PlayerRace| r.r_mhp == 10),
+            race_case!("exp0", c"exp:20", |r: &PlayerRace| r.r_exp == 20),
+            race_case!("infravision0", c"infravision:80", |r: &PlayerRace| r.infra
+                == 80),
+            race_case!("history0", c"history:0", |r: &PlayerRace| r
+                .history
+                .is_none()),
+            race_case!("age0", c"age:10:3", |r: &PlayerRace| (r.b_age, r.m_age)
+                == (10, 3)),
+            race_case!("height0", c"height:10:2", |r: &PlayerRace| (
+                r.base_hgt, r.mod_hgt
+            ) == (10, 2)),
+            race_case!("weight0", c"weight:80:10", |r: &PlayerRace| (
+                r.base_wgt, r.mod_wgt
+            ) == (80, 10)),
+            TestCase {
+                name: "object_flags0",
+                function: race_object_flags,
+            },
+            TestCase {
+                name: "object_flags_bad0",
+                function: |p, _| {
+                    require!(parse(p, c"obj-flags:XYZZY") == ParserError::InvalidFlag);
+                    ok!()
+                },
+            },
+            TestCase {
+                name: "player_flags0",
+                function: race_player_flags,
+            },
+            TestCase {
+                name: "player_flags_bad0",
+                function: |p, _| {
+                    require!(parse(p, c"player-flags:XYZZY") == ParserError::InvalidFlag);
+                    ok!()
+                },
+            },
+            TestCase {
+                name: "values0",
+                function: race_values,
+            },
+            TestCase {
+                name: "values_bad0",
+                function: |p, _| {
+                    require!(parse(p, c"values:XYZZY[2]") == ParserError::InvalidValue);
+                    require!(parse(p, c"values:RES_XYZZY[3]") == ParserError::InvalidValue);
+                    ok!()
+                },
+            },
+            TestCase {
+                name: "finish_order_history_and_raw_name",
+                function: race_finish,
+            },
+        ],
+    )
+}
+
 fn main() -> ExitCode {
     let hints = suite_main(
         "parse/hints",
@@ -467,7 +714,7 @@ fn main() -> ExitCode {
             },
         ],
     );
-    if [hints, body, history, realms]
+    if [hints, body, history, realms, race_suite()]
         .into_iter()
         .all(|status| status == ExitCode::SUCCESS)
     {
