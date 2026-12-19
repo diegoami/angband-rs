@@ -10,22 +10,27 @@ use angband::data::hints::{cleanup_hints, finish_parse_hints, init_parse_hints};
 use angband::data::history::{finish_parse_history, init_parse_history, HistoryTable};
 use angband::data::p_race::{finish_parse_p_race, init_parse_p_race, RaceParse};
 use angband::data::parser::{parser_parse, parser_priv, Parser, ParserError};
+use angband::data::player_property::{
+    cleanup_player_prop, finish_parse_player_prop, init_parse_player_prop, PlayerPropertyParse,
+};
 use angband::data::realm::{finish_parse_realm, init_parse_realm};
 use angband::list::elements::{ELEM_COLD, ELEM_DARK, ELEM_FIRE};
 use angband::list::equip_slots::{
     EQUIP_BODY_ARMOR, EQUIP_BOW, EQUIP_CLOAK, EQUIP_HAT, EQUIP_LIGHT, EQUIP_RING, EQUIP_WEAPON,
 };
-use angband::list::object_flags::{OF_FREE_ACT, OF_HOLD_LIFE, OF_SUST_DEX};
-use angband::list::player_flags::{PF_KNOW_MUSHROOM, PF_KNOW_ZAPPER, PF_SEE_ORE};
+use angband::list::object_flags::{OF_FREE_ACT, OF_HOLD_LIFE, OF_SUST_DEX, OF_SUST_STR};
+use angband::list::player_flags::{PF_KNOW_MUSHROOM, PF_KNOW_ZAPPER, PF_SEE_ORE, PF_ZERO_FAIL};
 use angband::list::stats::{STAT_INT, STAT_STR};
 use angband::player::types::{
-    HistoryChart, HistoryChartId, HistoryEntry, MagicRealm, MagicRealmId, PlayerRace, PlayerRaceId,
-    OF_SIZE, PF_SIZE,
+    HistoryChart, HistoryChartId, HistoryEntry, MagicRealm, MagicRealmId, PlayerAbilityId,
+    PlayerRace, PlayerRaceId, OF_SIZE, PF_SIZE,
 };
 use angband::types::misc::AngbandConstants;
+use angband::types::projection::Projection;
 use common::runner::{no_setup, no_teardown, suite_main, RunOptions, TestCase, TestResult};
 use std::ffi::{CStr, CString};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 
 #[derive(Default)]
 struct TestLog(Vec<CString>);
@@ -434,7 +439,7 @@ fn race_player_flags(p: &mut Parser<RaceParse<'_>>, _: &RunOptions) -> TestResul
     require!(race(p).pflags == want);
     require!(parse(p, c"player-flags:KNOW_ZAPPER") == ParserError::None);
     require!(parse(p, c"player-flags:SEE_ORE | KNOW_MUSHROOM") == ParserError::None);
-    for flag in [PF_KNOW_ZAPPER, PF_SEE_ORE, PF_KNOW_MUSHROOM] {
+    for flag in [PF_KNOW_ZAPPER, PF_SEE_ORE, PF_ZERO_FAIL, PF_KNOW_MUSHROOM] {
         flag_on(&mut want, PF_SIZE, flag);
     }
     require!(race(p).pflags == want);
@@ -602,6 +607,214 @@ fn race_suite() -> ExitCode {
     )
 }
 
+fn property_projections() -> &'static [Projection] {
+    static PROJECTIONS: OnceLock<Vec<Projection>> = OnceLock::new();
+    PROJECTIONS.get_or_init(|| {
+        let mut elements = Vec::new();
+        macro_rules! projection {
+            ($name:ident) => {
+                elements.push(Projection {
+                    name: Some(CString::new(stringify!($name).to_ascii_lowercase()).unwrap()),
+                    ..Projection::default()
+                });
+            };
+        }
+        angband::list_elements_entries!(projection);
+        elements
+    })
+}
+
+fn setup_property(_: &RunOptions) -> Result<Parser<PlayerPropertyParse<'static>>, String> {
+    init_parse_player_prop(property_projections())
+        .ok_or_else(|| "could not initialize player property parser".into())
+}
+
+// src/tests/parse/pprop.c:teardown_tests:34-197.
+fn teardown_property(p: &mut Parser<PlayerPropertyParse<'static>>) -> Result<(), String> {
+    let p = std::mem::replace(p, init_parse_player_prop(property_projections()).unwrap());
+    let mut table = finish_parse_player_prop(p)
+        .map_err(|code| format!("player property finish error {code}"))?;
+    let first = &table.records[0];
+    let second = &table.records[1];
+    if first.r#type.as_deref() != Some(c"player")
+        || first.index != PF_ZERO_FAIL as u16
+        || first.name.as_deref() != Some(c"Full Spellcaster")
+        || first.desc.as_deref() != Some(c"You may obtain a perfect success rate with magic.")
+        || first.value != 0
+        || second.r#type.as_deref() != Some(c"object")
+        || second.index != OF_SUST_STR as u16
+        || second.name.as_deref() != Some(c"Sustain Strength")
+        || second.desc.as_deref() != Some(c"Your strength is sustained")
+        || second.value != 0
+    {
+        return Err("player or object property differs after finalization".into());
+    }
+    for (index, projection) in property_projections().iter().enumerate() {
+        let record = &table.records[index + 2];
+        let lower_name = projection.name.as_deref().unwrap().to_str().unwrap();
+        let upper_name = lower_name[..1].to_ascii_uppercase() + &lower_name[1..];
+        if record.r#type.as_deref() != Some(c"element")
+            || record.index != index as u16
+            || record.name.as_deref().unwrap().to_bytes()
+                != format!("{upper_name} Vulnerability").as_bytes()
+            || record.desc.as_deref().unwrap().to_bytes()
+                != format!("You are vulnerable to {lower_name}.").as_bytes()
+            || record.value != -1
+        {
+            return Err(format!(
+                "element property {index} differs after finalization"
+            ));
+        }
+    }
+    cleanup_player_prop(&mut table);
+    Ok(())
+}
+
+// src/tests/parse/pprop.c:test_missing_record_header0:199-216.
+fn property_missing(p: &mut Parser<PlayerPropertyParse<'_>>, _: &RunOptions) -> TestResult {
+    require!(parser_priv(p).unwrap().prototypes.is_empty());
+    for line in [
+        c"code:ZERO_FAIL",
+        c"desc:You are made of rock.",
+        c"name:Rock",
+        c"value:3",
+        c"bindui:test_ui:0:1",
+    ] {
+        require!(parse(p, line) == ParserError::MissingRecordHeader);
+    }
+    ok!()
+}
+
+macro_rules! property_lines {
+    ($name:literal, $($line:expr),+ $(,)?) => {
+        TestCase {
+            name: $name,
+            function: |p, _| {
+                $(require!(parse(p, $line) == ParserError::None);)+
+                ok!()
+            },
+        }
+    };
+}
+
+// src/tests/parse/pprop.c:test_code_bad0:289-311.
+fn property_bad_code(p: &mut Parser<PlayerPropertyParse<'_>>, _: &RunOptions) -> TestResult {
+    for (kind, code) in [
+        (c"type:player", c"code:XYZZY"),
+        (c"type:object", c"code:XYZZY"),
+        (c"type:xyzzy", c"code:SUST_STR"),
+    ] {
+        require!(parse(p, kind) == ParserError::None);
+        require!(parse(p, code) == ParserError::InvalidPlayPropCode);
+    }
+    ok!()
+}
+
+// src/tests/parse/pprop.c:test_bindui_bad0:313-331.
+fn property_bad_binding(p: &mut Parser<PlayerPropertyParse<'_>>, _: &RunOptions) -> TestResult {
+    require!(parse(p, c"type:player") == ParserError::None);
+    require!(parse(p, c"bindui:test_ui:0:xyzzy") == ParserError::NotNumber);
+    require!(parse(p, c"bindui:test_ui:1:18446744073709551615") == ParserError::InvalidValue);
+    require!(parse(p, c"bindui:test_ui:1:-18446744073709551615") == ParserError::InvalidValue);
+    ok!()
+}
+
+fn property_bindings(_: &mut Parser<PlayerPropertyParse<'_>>, _: &RunOptions) -> TestResult {
+    let mut p = init_parse_player_prop(property_projections()).unwrap();
+    for line in [
+        c"type:player",
+        c"code:ZERO_FAIL",
+        c"value:7",
+        c"name:Raw\xFF",
+        c"desc:Text\xFE",
+        c"bindui:one:0:3",
+        c"bindui:two:1:special",
+        c"type:element",
+        c"value:-1",
+        c"name:Weakness",
+        c"desc:Weak to",
+        c"bindui:three:0:-1",
+    ] {
+        require!(parse(&mut p, line) == ParserError::None);
+    }
+    let table = finish_parse_player_prop(p);
+    require!(table.is_ok());
+    let table = table.unwrap();
+    require!(table.records[0].value == 0 && table.records[0].name.as_deref() == Some(c"Raw\xFF"));
+    require!(table.records[0].desc.as_deref() == Some(c"Text\xFE"));
+    require!(table.records[0].next == Some(PlayerAbilityId(1)));
+    let (id, binding) = &table.bindings[0];
+    require!(*id == PlayerAbilityId(0) && binding.name.as_c_str() == c"two");
+    require!(binding.is_special && binding.is_aux && binding.value == 0);
+    let (id, binding) = &table.bindings[1];
+    require!(*id == PlayerAbilityId(0) && binding.name.as_c_str() == c"one");
+    require!(!binding.is_special && !binding.is_aux && binding.value == 3);
+    let (id, binding) = &table.bindings[2];
+    require!(*id == PlayerAbilityId(1) && binding.name.as_c_str() == c"three<ACID>");
+    require!(!binding.is_special && !binding.is_aux && binding.value == -1);
+    ok!()
+}
+
+fn property_suite() -> ExitCode {
+    suite_main(
+        "parse/pprop",
+        setup_property,
+        teardown_property,
+        &[
+            TestCase {
+                name: "missing_record_header0",
+                function: property_missing,
+            },
+            // src/tests/parse/pprop.c:test_complete_player0:218-235.
+            property_lines!(
+                "complete_player0",
+                c"type:player",
+                c"code:ZERO_FAIL",
+                c"name:Full Spellcaster",
+                c"desc:You may obtain a perfect ",
+                c"desc:success rate with magic."
+            ),
+            // src/tests/parse/pprop.c:test_complete_object0:237-254.
+            property_lines!(
+                "complete_object0",
+                c"type:object",
+                c"code:SUST_STR",
+                c"bindui:test_ui:1:special",
+                c"name:Sustain Strength",
+                c"desc:Your strength is sustained"
+            ),
+            // src/tests/parse/pprop.c:test_complete_element0:256-273.
+            property_lines!(
+                "complete_element0",
+                c"type:element",
+                c"bindui:test_ui:0:-1",
+                c"name:Vulnerability",
+                c"desc:You are vulnerable to",
+                c"value:-1"
+            ),
+            // src/tests/parse/pprop.c:test_name_memleak0:275-287.
+            property_lines!(
+                "name_memleak0",
+                c"type:player",
+                c"name:First Name",
+                c"name:Second Name"
+            ),
+            TestCase {
+                name: "code_bad0",
+                function: property_bad_code,
+            },
+            TestCase {
+                name: "bindui_bad0",
+                function: property_bad_binding,
+            },
+            TestCase {
+                name: "binding_requests_and_raw_text",
+                function: property_bindings,
+            },
+        ],
+    )
+}
+
 fn main() -> ExitCode {
     let hints = suite_main(
         "parse/hints",
@@ -714,7 +927,7 @@ fn main() -> ExitCode {
             },
         ],
     );
-    if [hints, body, history, realms, race_suite()]
+    if [hints, body, history, realms, race_suite(), property_suite()]
         .into_iter()
         .all(|status| status == ExitCode::SUCCESS)
     {
