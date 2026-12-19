@@ -78,8 +78,6 @@ pub struct OpaqueOinfoDetailT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaquePfdistances;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueRandnameType;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueRuneVariety;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueSavefileGetter;
