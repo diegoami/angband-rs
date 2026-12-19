@@ -143,7 +143,7 @@ pub struct Effect {
     /// Extra parameter to be passed to the handler.
     pub other: i32,
     /// Message for death or whatever.
-    pub msg: Option<String>,
+    pub msg: Option<CString>,
 }
 
 /// Chest trap (`object.h:chest_trap:64-78`).
