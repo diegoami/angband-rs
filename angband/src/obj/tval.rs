@@ -65,6 +65,38 @@ pub fn tval_find_name<'a>(tval: i32) -> Option<&'a CStr> {
     Some(TVAL_NAMES.get(tval as usize).copied().unwrap_or(c"unknown"))
 }
 
+#[test]
+fn tval_names_match_the_pinned_numeric_order() {
+    for (index, &name) in TVAL_NAMES.iter().enumerate() {
+        assert_eq!(tval_find_name(index as i32), Some(name));
+        assert_eq!(tval_find_idx(Some(name)), index as i32);
+    }
+    assert_eq!(tval_find_name(-1), Some(c"unknown"));
+    assert_eq!(tval_find_name(TV_MAX), Some(c"unknown"));
+}
+
+#[test]
+fn tval_lookup_matches_the_c_number_and_armour_rules() {
+    use crate::list::tvals::{TV_CHEST, TV_HARD_ARMOR};
+
+    for (name, value) in [
+        (c"  +1\t", TV_CHEST),
+        (c"-18446744073709551615", TV_CHEST),
+        (c"18446744073709551616", -1),
+        (c"1\n", -1),
+        (c"36", -1),
+        (c"1chest", -1),
+        (c"1\xff", -1),
+        (c"HARD ARMOR", TV_HARD_ARMOR),
+        (c"Hard armour with suffix", TV_HARD_ARMOR),
+        (c"hard ARMOUR", -1),
+        (c"no such type", -1),
+    ] {
+        assert_eq!(tval_find_idx(Some(name)), value, "{name:?}");
+    }
+    assert_eq!(tval_find_idx(None), -1);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Port of `src/obj-tval.c:tval_is_staff:24-27`.
@@ -239,39 +271,3 @@ pub fn tval_sval_list(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::list::tvals::{TV_CHEST, TV_HARD_ARMOR};
-
-    #[test]
-    fn tval_names_match_the_pinned_numeric_order() {
-        for (index, &name) in TVAL_NAMES.iter().enumerate() {
-            assert_eq!(tval_find_name(index as i32), Some(name));
-            assert_eq!(tval_find_idx(Some(name)), index as i32);
-        }
-        assert_eq!(tval_find_name(-1), Some(c"unknown"));
-        assert_eq!(tval_find_name(TV_MAX), Some(c"unknown"));
-    }
-
-    #[test]
-    fn tval_lookup_matches_the_c_number_and_armour_rules() {
-        for (name, value) in [
-            (c"  +1\t", TV_CHEST),
-            (c"-18446744073709551615", TV_CHEST),
-            (c"18446744073709551616", -1),
-            (c"1\n", -1),
-            (c"36", -1),
-            (c"1chest", -1),
-            (c"1\xff", -1),
-            (c"HARD ARMOR", TV_HARD_ARMOR),
-            (c"Hard armour with suffix", TV_HARD_ARMOR),
-            (c"hard ARMOUR", -1),
-            (c"no such type", -1),
-        ] {
-            assert_eq!(tval_find_idx(Some(name)), value, "{name:?}");
-        }
-        assert_eq!(tval_find_idx(None), -1);
-    }
-}
