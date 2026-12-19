@@ -80,3 +80,8 @@ harness = false
 name = "upstream_parse_names"
 path = "tests/upstream/parse_names.rs"
 harness = false
+
+[[test]]
+name = "upstream_parse_simple"
+path = "tests/upstream/parse_simple.rs"
+harness = false
