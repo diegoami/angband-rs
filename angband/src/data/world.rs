@@ -70,9 +70,10 @@ pub fn run_parse_world(
 
 /// Port of `src/init.c:finish_parse_world:1128-1183`.
 pub fn finish_parse_world(
-    mut p: Parser<Vec<WorldLevel>>,
+    p: Parser<Vec<WorldLevel>>,
     context: &mut FileParserContext<'_>,
 ) -> Result<Vec<WorldLevel>, Errr> {
+    let mut p = p;
     let levels = std::mem::take(parser_priv(&mut p).expect("world parser state"));
     let mut invalid = false;
     let mut errors = 0;
