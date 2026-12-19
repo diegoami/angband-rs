@@ -74,6 +74,7 @@ pub fn finish_parse_world(
     context: &mut FileParserContext<'_>,
 ) -> Result<Vec<WorldLevel>, Errr> {
     let levels = std::mem::take(parser_priv(&mut p).expect("world parser state"));
+    let mut invalid = false;
     let mut errors = 0;
     let mut buffer = FormatBuffer::default();
     'levels: for level in &levels {
@@ -95,14 +96,17 @@ pub fn finish_parse_world(
                 VariadicArg::Text(level.name.clone()),
             ];
             plog(context.log, format(&mut buffer, Some(message), &args));
-            errors += 1;
-            if context.error_limit != 0 && errors >= context.error_limit {
-                break 'levels;
+            invalid = true;
+            if context.error_limit != 0 {
+                errors += 1;
+                if errors >= context.error_limit {
+                    break 'levels;
+                }
             }
         }
     }
     parser_destroy(p);
-    if errors != 0 {
+    if invalid {
         return Err(ParserError::InvalidValue as Errr);
     }
     Ok(levels)
