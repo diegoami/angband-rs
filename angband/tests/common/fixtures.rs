@@ -295,11 +295,11 @@ pub fn start_longsword() -> StartItem {
 
 pub fn test_realm() -> MagicRealm {
     MagicRealm {
-        name: text("realm"),
+        name: Some(c"realm".to_owned()),
         stat: 1,
-        verb: text("spell_verb"),
-        spell_noun: text("spell_noun"),
-        book_noun: text("spell_book"),
+        verb: Some(c"spell_verb".to_owned()),
+        spell_noun: Some(c"spell_noun".to_owned()),
+        book_noun: Some(c"spell_book".to_owned()),
         ..MagicRealm::default()
     }
 }
@@ -510,7 +510,7 @@ pub fn test_z_info() -> AngbandConstants {
 pub fn test_slot_light() -> EquipSlot {
     EquipSlot {
         r#type: 5,
-        name: text("light"),
+        name: Some(c"light".to_owned()),
         ..EquipSlot::default()
     }
 }
@@ -528,7 +528,7 @@ pub fn test_quest() -> Quest {
 
 pub fn test_player_body() -> PlayerBody {
     PlayerBody {
-        name: text("Humanoid"),
+        name: Some(c"Humanoid".to_owned()),
         count: 12,
         ..PlayerBody::default()
     }

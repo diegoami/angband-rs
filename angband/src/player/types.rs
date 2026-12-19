@@ -11,6 +11,7 @@ use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterId, MonsterRaceId, ObjectId, ObjectKindId, ObjectRef, StrBuf,
 };
 use crate::types::option::{PlayerOptions, PLAYER_NAME_LEN};
+use std::ffi::CString;
 
 /// C array bound `STAT_MAX` (`player.h:29-38`; `list-stats.h`).
 pub const STAT_MAX: usize = crate::list::stats::STAT_MAX as usize;
@@ -74,7 +75,7 @@ pub struct Quest {
 pub struct EquipSlot {
     pub next: Option<EquipSlotId>,
     pub r#type: u16,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     /// The worn item: a slot of the real gear list (`Player::gear`).
     pub obj: Option<ObjectId>,
 }
@@ -83,7 +84,7 @@ pub struct EquipSlot {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerBody {
     pub next: Option<PlayerBodyId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub count: u16,
     pub slots: Option<EquipSlotId>,
 }
@@ -154,11 +155,11 @@ pub struct StartItem {
 pub struct MagicRealm {
     pub next: Option<MagicRealmId>,
     pub code: Option<String>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub stat: i32,
-    pub verb: Option<String>,
-    pub spell_noun: Option<String>,
-    pub book_noun: Option<String>,
+    pub verb: Option<CString>,
+    pub spell_noun: Option<CString>,
+    pub book_noun: Option<CString>,
 }
 
 /// Class-dependent information on a spell (`player.h:class_spell:264-280`).
@@ -237,7 +238,7 @@ pub struct HistoryEntry {
     pub succ: Option<HistoryChartId>,
     pub isucc: i32,
     pub roll: i32,
-    pub text: Option<String>,
+    pub text: Option<CString>,
 }
 
 /// One chart in the history-generation graph (`player.h:history_chart:379-383`).
