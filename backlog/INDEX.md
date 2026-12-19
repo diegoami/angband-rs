@@ -111,18 +111,19 @@ Open: 1 items, about 1 lane-days.
 | T3.15 | task | 1 | base | 1d | T2.40, T3.1, T3.13 | in progress | [#274](https://github.com/diegoami/angband-rs/issues/274) Match glibc when alternate %g rounds into exponent notation |
 | T3.16 | task | 2 | base | 1d | T2.2, T3.15 | in progress | [#275](https://github.com/diegoami/angband-rs/issues/275) Match glibc iswprint in the pinned C.UTF-8 locale |
 | T3.2 | task | 2 | data | 3d | T2.2, T1.14, T3.1, T3.14 | in progress | [#45](https://github.com/diegoami/angband-rs/issues/45) Port parser.c and datafile.c |
-| T3.3 | task | 3 | data | 1d | T3.1, T3.2, T2.1 | open | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
+| T3.17 | task | 3 | types | 1d | T3.2, T2.1 | in progress | [#289](https://github.com/diegoami/angband-rs/issues/289) Give the names parser and generator owned signatures |
 | T3.4 | task | 3 | data | 3d | T3.2 | open | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
 | T3.5 | task | 3 | data | 3d | T3.2 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
 | T3.8 | task | 3 | data | 2d | T3.2 | open | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
 | T3.9 | task | 3 | data | 2d | T3.2 | open | [#50](https://github.com/diegoami/angband-rs/issues/50) Port option.c: the options table |
+| T3.3 | task | 4 | data | 1d | T3.1, T3.2, T2.1, T3.17 | open | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
 | T3.6 | task | 4 | data | 4d | T3.5 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
 | T3.7 | task | 4 | data | 4d | T3.5 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
 | T3.10 | task | 5 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
 | T3.11 | task | 6 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
 | T3.12 | task | 7 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 17 items, about 34 lane-days.
+Open: 18 items, about 35 lane-days.
 
 ## M4. The cave
 
@@ -283,4 +284,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 344 lane-days.
+All open work: about 345 lane-days.
