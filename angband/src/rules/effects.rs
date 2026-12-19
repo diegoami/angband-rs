@@ -192,7 +192,7 @@ fn shared_effect_subtype_uses_pinned_lookup_and_number_rules() {
     use crate::list::stats::STAT_STR;
 
     let shapes = [PlayerShape {
-        name: Some("WOLF".to_owned()),
+        name: Some(c"WOLF".to_owned()),
         sidx: 7,
         ..PlayerShape::default()
     }];

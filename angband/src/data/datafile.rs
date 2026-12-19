@@ -59,7 +59,7 @@ pub fn run_parser<T, O>(
 /// Run a file parser whose final validation uses the caller's context.
 pub fn run_parser_with_contextual_finish<T, O>(
     name: &CStr,
-    init: fn() -> Option<Parser<T>>,
+    init: impl FnOnce() -> Option<Parser<T>>,
     run: fn(&mut Parser<T>, &mut FileParserContext<'_>) -> Result<ParserError, Quit>,
     context: &mut FileParserContext<'_>,
     finish: impl FnOnce(Parser<T>, &mut FileParserContext<'_>) -> Result<O, Errr>,
