@@ -7,6 +7,7 @@
 
 use super::datafile::FileParserContext;
 use super::parser::{Parser, ParserError};
+use crate::base::color::Colors;
 use crate::base::util::{Log, Quit};
 use crate::obj::types::{Brand, Slay};
 use crate::player::types::{TimedEffectData, TimedEffectParseState, TimedFailure, TimedGrade};
@@ -40,6 +41,7 @@ pub struct TimedParse<'a> {
     pub cursor: TimedEffectParseState,
     pub brands: &'a [Brand],
     pub food_value: u16,
+    pub colors: &'a Colors,
     pub slays: &'a [Slay],
     pub lookup: Option<EffectLookupContext<'a>>,
 }
@@ -212,6 +214,7 @@ pub fn init_parse_player_timed<'a>(
     brands: &'a [Brand],
     slays: &'a [Slay],
     food_value: u16,
+    colors: &'a Colors,
     lookup: EffectLookupContext<'a>,
 ) -> Option<Parser<TimedParse<'a>>> {
     todo!()
