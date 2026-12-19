@@ -214,14 +214,14 @@ pub struct ElementInfo {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Activation {
     pub next: Option<ActivationId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub index: i32,
     pub aim: bool,
     pub level: i32,
     pub power: i32,
     pub effect: Option<EffectId>,
-    pub message: Option<String>,
-    pub desc: Option<String>,
+    pub message: Option<CString>,
+    pub desc: Option<CString>,
 }
 
 /// Information about object types, like rods, wands, etc.
