@@ -1,0 +1,478 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-parser",
+  "build": {
+    "impl": "oracle",
+    "build_name": "t31-data-vector-oracle",
+    "git_rev": "8f15e5b284949ebbc9087c5bdb4a0737b33074a8",
+    "inputs_dirty": "no",
+    "source_sha256": "ff5028f428bec79583b7fd02d8923bed79386f36e9605ee07ccf8c1e3ba8e498",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/t31-data-vector-oracle/game/angband",
+    "binary_sha256": "a621f5a7128eaf73726c9ad94c532b7ddac73e7d321e38f95198e3fca788b2c1",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "c_flags": "",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Release",
+    "angband_trace": "0",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "all-types",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:-12:0x2a:dagger:2+3d4M5:Ω:label:with:colons",
+      "signed": -12,
+      "unsigned": 42,
+      "symbol": "dagger",
+      "roll": {"base": 2, "dice": 3, "sides": 4, "m_bonus": 5},
+      "glyph": 937,
+      "text": "label:with:colons",
+      "result": 0,
+      "state_error": 0,
+      "line": 1,
+      "column": 7,
+      "detail": ""
+    },
+    {
+      "name": "optional-omitted",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:0x10tail:077:key:5:$",
+      "signed": 16,
+      "unsigned": 63,
+      "symbol": "key",
+      "roll": {"base": 5, "dice": 0, "sides": 0, "m_bonus": 0},
+      "glyph": 36,
+      "text": null,
+      "result": 0,
+      "state_error": 0,
+      "line": 2,
+      "column": 7,
+      "detail": ""
+    },
+    {
+      "name": "colon-character",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:0:1:key:5:::after colon",
+      "signed": 0,
+      "unsigned": 1,
+      "symbol": "key",
+      "roll": {"base": 5, "dice": 0, "sides": 0, "m_bonus": 0},
+      "glyph": 58,
+      "text": "after colon",
+      "result": 0,
+      "state_error": 0,
+      "line": 3,
+      "column": 7,
+      "detail": ""
+    },
+    {
+      "name": "unknown-directive",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "unknown:1",
+      "result": 54,
+      "state_error": 54,
+      "line": 4,
+      "column": 1,
+      "detail": "unknown"
+    },
+    {
+      "name": "comment-after-error",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "  # ignored",
+      "result": 0,
+      "state_error": 54,
+      "line": 5,
+      "column": 1,
+      "detail": "unknown"
+    },
+    {
+      "name": "blank-line",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": " \u0009",
+      "result": 0,
+      "state_error": 54,
+      "line": 6,
+      "column": 1,
+      "detail": "unknown"
+    },
+    {
+      "name": "missing-character",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:1:2:key:5",
+      "result": 32,
+      "state_error": 32,
+      "line": 7,
+      "column": 6,
+      "detail": "glyph"
+    },
+    {
+      "name": "invalid-signed",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:no-int:2:key:5:A",
+      "result": 43,
+      "state_error": 43,
+      "line": 8,
+      "column": 2,
+      "detail": "signed"
+    },
+    {
+      "name": "negative-unsigned",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:1:-2:key:5:A",
+      "result": 43,
+      "state_error": 43,
+      "line": 9,
+      "column": 3,
+      "detail": "unsigned"
+    },
+    {
+      "name": "invalid-random",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:1:2:key:no-dice:A",
+      "result": 44,
+      "state_error": 44,
+      "line": 10,
+      "column": 5,
+      "detail": "roll"
+    },
+    {
+      "name": "character-too-long",
+      "spec": "values int signed uint unsigned sym symbol rand roll char glyph ?str text",
+      "line_text": "values:1:2:key:5:AB",
+      "result": 3,
+      "state_error": 3,
+      "line": 11,
+      "column": 6,
+      "detail": "glyph"
+    },
+    {
+      "name": "NONE",
+      "error_code": 0,
+      "message": "(none)"
+    },
+    {
+      "name": "BAD_EXPRESSION_STRING",
+      "error_code": 1,
+      "message": "bad expression string"
+    },
+    {
+      "name": "ELEMENT_NAME_MISMATCH",
+      "error_code": 2,
+      "message": "element name mismatch"
+    },
+    {
+      "name": "FIELD_TOO_LONG",
+      "error_code": 3,
+      "message": "field too long"
+    },
+    {
+      "name": "GENERIC",
+      "error_code": 4,
+      "message": "generic error"
+    },
+    {
+      "name": "INTERNAL",
+      "error_code": 5,
+      "message": "internal error"
+    },
+    {
+      "name": "INVALID_ALLOCATION",
+      "error_code": 6,
+      "message": "invalid allocation"
+    },
+    {
+      "name": "INVALID_COLOR",
+      "error_code": 7,
+      "message": "invalid colour"
+    },
+    {
+      "name": "INVALID_DICE",
+      "error_code": 8,
+      "message": "invalid dice"
+    },
+    {
+      "name": "INVALID_EFFECT",
+      "error_code": 9,
+      "message": "invalid effect"
+    },
+    {
+      "name": "INVALID_EXPRESSION",
+      "error_code": 10,
+      "message": "invalid expression"
+    },
+    {
+      "name": "INVALID_FLAG",
+      "error_code": 11,
+      "message": "invalid flag"
+    },
+    {
+      "name": "INVALID_ID_TYPE",
+      "error_code": 12,
+      "message": "invalid object property id type"
+    },
+    {
+      "name": "INVALID_ITEM_NUMBER",
+      "error_code": 13,
+      "message": "invalid item number"
+    },
+    {
+      "name": "INVALID_ITERATE",
+      "error_code": 14,
+      "message": "invalid power calculation iterate"
+    },
+    {
+      "name": "INVALID_LIGHTING",
+      "error_code": 15,
+      "message": "invalid lighting"
+    },
+    {
+      "name": "INVALID_MESSAGE",
+      "error_code": 16,
+      "message": "invalid message"
+    },
+    {
+      "name": "INVALID_MONSTER_BASE",
+      "error_code": 17,
+      "message": "invalid monster base"
+    },
+    {
+      "name": "INVALID_MONSTER",
+      "error_code": 18,
+      "message": "invalid monster race"
+    },
+    {
+      "name": "INVALID_MONSTER_ROLE",
+      "error_code": 19,
+      "message": "invalid monster group role"
+    },
+    {
+      "name": "INVALID_OBJ_PROP_CODE",
+      "error_code": 20,
+      "message": "invalid object property code"
+    },
+    {
+      "name": "INVALID_OPTION",
+      "error_code": 21,
+      "message": "invalid option"
+    },
+    {
+      "name": "INVALID_OPERATION",
+      "error_code": 22,
+      "message": "invalid power calculation operation"
+    },
+    {
+      "name": "INVALID_PLAY_PROP_CODE",
+      "error_code": 23,
+      "message": "invalid player property code"
+    },
+    {
+      "name": "INVALID_PROPERTY",
+      "error_code": 24,
+      "message": "invalid object property type"
+    },
+    {
+      "name": "INVALID_SLAY",
+      "error_code": 25,
+      "message": "invalid slay"
+    },
+    {
+      "name": "INVALID_SPELL_FREQ",
+      "error_code": 26,
+      "message": "invalid spell frequency"
+    },
+    {
+      "name": "INVALID_SPELL_NAME",
+      "error_code": 27,
+      "message": "invalid spell name"
+    },
+    {
+      "name": "INVALID_SPELL_STAT",
+      "error_code": 28,
+      "message": "invalid spell stat"
+    },
+    {
+      "name": "INVALID_SUBTYPE",
+      "error_code": 29,
+      "message": "invalid object property subtype"
+    },
+    {
+      "name": "INVALID_VALUE",
+      "error_code": 30,
+      "message": "invalid value"
+    },
+    {
+      "name": "MISSING_BLOW_EFF_TYPE",
+      "error_code": 31,
+      "message": "missing blow effect type"
+    },
+    {
+      "name": "MISSING_FIELD",
+      "error_code": 32,
+      "message": "missing field"
+    },
+    {
+      "name": "MISSING_OBJ_PROP_TYPE",
+      "error_code": 33,
+      "message": "missing object property type"
+    },
+    {
+      "name": "MISSING_PLAY_PROP_TYPE",
+      "error_code": 34,
+      "message": "missing player property type"
+    },
+    {
+      "name": "MISSING_RECORD_HEADER",
+      "error_code": 35,
+      "message": "missing record header"
+    },
+    {
+      "name": "NO_ARTIFACT_NAME",
+      "error_code": 36,
+      "message": "artifact name not found"
+    },
+    {
+      "name": "NO_BUILDER_FOUND",
+      "error_code": 37,
+      "message": "no builder found"
+    },
+    {
+      "name": "NO_FILE_FOUND",
+      "error_code": 38,
+      "message": "no file found"
+    },
+    {
+      "name": "NO_KIND_FOR_EGO_TYPE",
+      "error_code": 39,
+      "message": "no kind for ego type"
+    },
+    {
+      "name": "NO_KIND_FOUND",
+      "error_code": 40,
+      "message": "no kind found"
+    },
+    {
+      "name": "NO_ROOM_FOUND",
+      "error_code": 41,
+      "message": "no room found"
+    },
+    {
+      "name": "NON_SEQUENTIAL_RECORDS",
+      "error_code": 42,
+      "message": "non-sequential records"
+    },
+    {
+      "name": "NOT_NUMBER",
+      "error_code": 43,
+      "message": "not a number"
+    },
+    {
+      "name": "NOT_RANDOM",
+      "error_code": 44,
+      "message": "not random"
+    },
+    {
+      "name": "NOT_SPECIAL_ARTIFACT",
+      "error_code": 45,
+      "message": "not a special artifact"
+    },
+    {
+      "name": "NOT_UTF8",
+      "error_code": 46,
+      "message": "invalid UTF-8 or null"
+    },
+    {
+      "name": "OBSOLETE_FILE",
+      "error_code": 47,
+      "message": "obsolete file"
+    },
+    {
+      "name": "OUT_OF_BOUNDS",
+      "error_code": 48,
+      "message": "out of bounds"
+    },
+    {
+      "name": "OUT_OF_MEMORY",
+      "error_code": 49,
+      "message": "out of memory"
+    },
+    {
+      "name": "REPEATED_DIRECTIVE",
+      "error_code": 50,
+      "message": "directive used more than once"
+    },
+    {
+      "name": "TOO_FEW_ENTRIES",
+      "error_code": 51,
+      "message": "too few entries"
+    },
+    {
+      "name": "TOO_MANY_ENTRIES",
+      "error_code": 52,
+      "message": "too many entries"
+    },
+    {
+      "name": "UNBOUND_EXPRESSION",
+      "error_code": 53,
+      "message": "unbound expression"
+    },
+    {
+      "name": "UNDEFINED_DIRECTIVE",
+      "error_code": 54,
+      "message": "undefined directive"
+    },
+    {
+      "name": "UNRECOGNISED_BLOW",
+      "error_code": 55,
+      "message": "unrecognized blow"
+    },
+    {
+      "name": "UNRECOGNISED_BRAND",
+      "error_code": 56,
+      "message": "unrecognized brand"
+    },
+    {
+      "name": "UNRECOGNISED_SLAY",
+      "error_code": 57,
+      "message": "unrecognized slay"
+    },
+    {
+      "name": "UNRECOGNISED_CURSE",
+      "error_code": 58,
+      "message": "unrecognized curse"
+    },
+    {
+      "name": "UNRECOGNISED_TRAP",
+      "error_code": 59,
+      "message": "unrecognized trap"
+    },
+    {
+      "name": "UNRECOGNISED_TVAL",
+      "error_code": 60,
+      "message": "unrecognized tval"
+    },
+    {
+      "name": "UNRECOGNISED_SVAL",
+      "error_code": 61,
+      "message": "unrecognized sval"
+    },
+    {
+      "name": "UNRECOGNISED_PARAMETER",
+      "error_code": 62,
+      "message": "unrecognized parameter"
+    },
+    {
+      "name": "VAULT_TOO_BIG",
+      "error_code": 63,
+      "message": "vault too big"
+    },
+    {
+      "name": "VAULT_DESC_WRONG_LENGTH",
+      "error_code": 64,
+      "message": "bad vault description line length"
+    }
+  ]
+}

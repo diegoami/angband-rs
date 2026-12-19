@@ -1,0 +1,91 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-randname",
+  "build": {
+    "impl": "oracle",
+    "build_name": "t31-data-vector-oracle",
+    "git_rev": "8f15e5b284949ebbc9087c5bdb4a0737b33074a8",
+    "inputs_dirty": "no",
+    "source_sha256": "ff5028f428bec79583b7fd02d8923bed79386f36e9605ee07ccf8c1e3ba8e498",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/t31-data-vector-oracle/game/angband",
+    "binary_sha256": "a621f5a7128eaf73726c9ad94c532b7ddac73e7d321e38f95198e3fca788b2c1",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "c_flags": "",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Release",
+    "angband_trace": "0",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "tolkien-one",
+      "section": 1,
+      "rng_mode": "quick",
+      "seed": 1,
+      "count": 1,
+      "min": 4,
+      "max": 8,
+      "names": [{"text": "dolmir", "length": 6}],
+      "final_rand_value": 3210001534
+    },
+    {
+      "name": "tolkien-four",
+      "section": 1,
+      "rng_mode": "quick",
+      "seed": 305419896,
+      "count": 4,
+      "min": 5,
+      "max": 9,
+      "names": [{"text": "lumin", "length": 5}, {"text": "andirie", "length": 7}, {"text": "glieni", "length": 6}, {"text": "loste", "length": 5}],
+      "final_rand_value": 2940822433
+    },
+    {
+      "name": "tolkien-twelve",
+      "section": 1,
+      "rng_mode": "quick",
+      "seed": 4294967295,
+      "count": 12,
+      "min": 6,
+      "max": 12,
+      "names": [{"text": "nalath", "length": 6}, {"text": "eltholorinya", "length": 12}, {"text": "lorlingil", "length": 9}, {"text": "nenolarodhre", "length": 12}, {"text": "minduras", "length": 8}, {"text": "iarmagon", "length": 8}, {"text": "celebrad", "length": 8}, {"text": "fronar", "length": 6}, {"text": "alarant", "length": 7}, {"text": "eguinuvardo", "length": 11}, {"text": "mirhurenn", "length": 9}, {"text": "finwen", "length": 6}],
+      "final_rand_value": 3436374030
+    },
+    {
+      "name": "scroll-one",
+      "section": 2,
+      "rng_mode": "quick",
+      "seed": 1,
+      "count": 1,
+      "min": 4,
+      "max": 8,
+      "names": [{"text": "exes", "length": 4}],
+      "final_rand_value": 3295386429
+    },
+    {
+      "name": "scroll-four",
+      "section": 2,
+      "rng_mode": "quick",
+      "seed": 305419896,
+      "count": 4,
+      "min": 5,
+      "max": 9,
+      "names": [{"text": "tustunio", "length": 8}, {"text": "asmando", "length": 7}, {"text": "nestusquo", "length": 9}, {"text": "inercer", "length": 7}],
+      "final_rand_value": 3723792747
+    },
+    {
+      "name": "scroll-twelve",
+      "section": 2,
+      "rng_mode": "quick",
+      "seed": 4294967295,
+      "count": 12,
+      "min": 6,
+      "max": 12,
+      "names": [{"text": "paltestus", "length": 9}, {"text": "gratiae", "length": 7}, {"text": "tortus", "length": 6}, {"text": "illido", "length": 6}, {"text": "prorrum", "length": 7}, {"text": "contrum", "length": 7}, {"text": "casceo", "length": 6}, {"text": "vitambreo", "length": 9}, {"text": "putoda", "length": 6}, {"text": "culabra", "length": 7}, {"text": "dileor", "length": 6}, {"text": "mervocupero", "length": 11}],
+      "final_rand_value": 4160606795
+    }
+  ]
+}

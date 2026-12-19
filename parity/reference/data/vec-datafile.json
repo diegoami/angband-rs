@@ -1,0 +1,205 @@
+{
+  "format": "angband-rs/vector@1",
+  "name": "vec-datafile",
+  "build": {
+    "impl": "oracle",
+    "build_name": "t31-data-vector-oracle",
+    "git_rev": "8f15e5b284949ebbc9087c5bdb4a0737b33074a8",
+    "inputs_dirty": "no",
+    "source_sha256": "ff5028f428bec79583b7fd02d8923bed79386f36e9605ee07ccf8c1e3ba8e498",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/t31-data-vector-oracle/game/angband",
+    "binary_sha256": "a621f5a7128eaf73726c9ad94c532b7ddac73e7d321e38f95198e3fca788b2c1",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "c_flags": "",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Release",
+    "angband_trace": "0",
+    "cmake": "cmake version 3.28.3"
+  },
+  "cases": [
+    {
+      "name": "random-value",
+      "helper": "grab_rand_value",
+      "input": "FIRE[2+3d4M5]",
+      "fire": {"base": 2, "dice": 3, "sides": 4, "m_bonus": 5},
+      "cold": {"base": 5, "dice": 6, "sides": 7, "m_bonus": 8},
+      "result": 0
+    },
+    {
+      "name": "invalid-random-value",
+      "helper": "grab_rand_value",
+      "input": "FIRE[bad dice]",
+      "fire": {"base": 1, "dice": 2, "sides": 3, "m_bonus": 4},
+      "cold": {"base": 5, "dice": 6, "sides": 7, "m_bonus": 8},
+      "result": 44
+    },
+    {
+      "name": "unknown-random-name",
+      "helper": "grab_rand_value",
+      "input": "LIGHT[2d4]",
+      "fire": {"base": 1, "dice": 2, "sides": 3, "m_bonus": 4},
+      "cold": {"base": 5, "dice": 6, "sides": 7, "m_bonus": 8},
+      "result": 5
+    },
+    {
+      "name": "integer-value",
+      "helper": "grab_int_value",
+      "input": "COLD[-7]",
+      "fire": 11,
+      "cold": -7,
+      "result": 0
+    },
+    {
+      "name": "unknown-integer-name",
+      "helper": "grab_int_value",
+      "input": "LIGHT[3]",
+      "fire": 11,
+      "cold": 22,
+      "result": 5
+    },
+    {
+      "name": "integer-trailing-bracket-text",
+      "helper": "grab_int_value",
+      "input": "COLD[7]suffix",
+      "fire": 11,
+      "cold": 7,
+      "result": 0
+    },
+    {
+      "name": "missing-bracket",
+      "helper": "grab_int_value",
+      "input": "FIRE[2",
+      "fire": 11,
+      "cold": 22,
+      "result": 30
+    },
+    {
+      "name": "overflow",
+      "helper": "grab_int_value",
+      "input": "FIRE[99999999999999999999]",
+      "fire": 11,
+      "cold": 22,
+      "result": 30
+    },
+    {
+      "name": "whitespace-range",
+      "helper": "grab_int_range",
+      "input": "-3 \u00099",
+      "lo": -3,
+      "hi": 9,
+      "result": 0
+    },
+    {
+      "name": "word-range",
+      "helper": "grab_int_range",
+      "input": "-3 to 9",
+      "argument": "to",
+      "lo": -3,
+      "hi": 9,
+      "result": 0
+    },
+    {
+      "name": "backwards-range",
+      "helper": "grab_int_range",
+      "input": "9 to -3",
+      "argument": "to",
+      "lo": 9,
+      "hi": -3,
+      "result": 0
+    },
+    {
+      "name": "unexpected-separator",
+      "helper": "grab_int_range",
+      "input": "-3 Xto 9",
+      "argument": "to",
+      "lo": 111,
+      "hi": 222,
+      "result": 30
+    },
+    {
+      "name": "trailing-range-text",
+      "helper": "grab_int_range",
+      "input": "-3 to 9 x",
+      "argument": "to",
+      "lo": 111,
+      "hi": 222,
+      "result": 30
+    },
+    {
+      "name": "prefixed-index",
+      "helper": "grab_index_and_int",
+      "input": "RES_COLD[25]",
+      "argument": "RES_",
+      "value": 25,
+      "index": 1,
+      "result": 0
+    },
+    {
+      "name": "unknown-index",
+      "helper": "grab_index_and_int",
+      "input": "RES_LIGHT[25]",
+      "argument": "RES_",
+      "value": 25,
+      "index": 222,
+      "result": 5
+    },
+    {
+      "name": "monster-base",
+      "helper": "grab_base_and_int",
+      "input": "SLAY_orc[3]",
+      "value": 3,
+      "base": "orc",
+      "result": 0
+    },
+    {
+      "name": "wrong-slay-prefix",
+      "helper": "grab_base_and_int",
+      "input": "BRAND_orc[3]",
+      "value": 3,
+      "base": null,
+      "result": 30
+    },
+    {
+      "name": "match-name",
+      "helper": "grab_name",
+      "input": "COLD",
+      "argument": "element",
+      "index": 1,
+      "result": 0
+    },
+    {
+      "name": "first-flag",
+      "helper": "lookup_grab_remove_flag",
+      "input": "FIRE",
+      "index": 1,
+      "after_grab": 1,
+      "remove_result": 0,
+      "after_remove": 0,
+      "result": 0
+    },
+    {
+      "name": "second-flag",
+      "helper": "lookup_grab_remove_flag",
+      "input": "COLD",
+      "index": 2,
+      "after_grab": 2,
+      "remove_result": 0,
+      "after_remove": 0,
+      "result": 0
+    },
+    {
+      "name": "unknown-flag",
+      "helper": "lookup_grab_remove_flag",
+      "input": "fire",
+      "index": 0,
+      "after_grab": 0,
+      "remove_result": 11,
+      "after_remove": 0,
+      "result": 11
+    }
+  ]
+}
