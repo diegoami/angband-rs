@@ -5,6 +5,19 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Return the monster base matching the given name.
+/// Port of `src/mon-util.c:lookup_monster_base:149-160`.
+pub fn lookup_monster_base(
+    bases: &[crate::mon::types::MonsterBase],
+    name: Option<&std::ffi::CStr>,
+) -> Option<crate::types::misc::MonsterBaseId> {
+    let name = name?;
+    bases
+        .iter()
+        .position(|base| base.name.as_deref() == Some(name))
+        .map(|index| crate::types::misc::MonsterBaseId(index as u32))
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a description for the given monster race flag.
@@ -40,14 +53,6 @@ pub fn lookup_monster<'a>(
     game_data: &'a mut crate::types::state::GameData,
     name: Option<&'a std::ffi::CStr>,
 ) -> Option<&'a mut crate::mon::types::MonsterRace> {
-    todo!()
-}
-/// Return the monster base matching the given name.
-/// Port of `src/mon-util.c:lookup_monster_base:149-160`.
-pub fn lookup_monster_base<'a>(
-    game_data: &'a crate::types::state::GameData,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::mon::types::MonsterBase> {
     todo!()
 }
 /// Return whether the given base matches any of the names given.

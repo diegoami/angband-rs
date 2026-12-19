@@ -5,108 +5,121 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::datafile::FileParserContext;
+use super::parser::{Parser, ParserError};
+use crate::base::util::{Log, Quit};
+use crate::mon::types::MonsterBase;
+use crate::obj::types::Slay;
+use crate::types::misc::{AngbandConstants, Errr};
+
+/// Slay records under construction and their monster base lookup table.
+pub struct SlayParse<'a> {
+    pub records: Vec<Slay>,
+    bases: &'a [MonsterBase],
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// ------------------------------------------------------------------------
 /// Initialize object slays
 /// ------------------------------------------------------------------------
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_code:680-689`.
 pub fn parse_slay_code(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_name:691-701`.
 pub fn parse_slay_name(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_race_flag:703-720`.
 pub fn parse_slay_race_flag(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_base:722-738`.
 pub fn parse_slay_base(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_multiplier:740-748`.
 pub fn parse_slay_multiplier(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_o_multiplier:750-758`.
 pub fn parse_slay_o_multiplier(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_power:760-768`.
 pub fn parse_slay_power(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_melee_verb:770-780`.
 pub fn parse_slay_melee_verb(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:parse_slay_range_verb:782-792`.
 pub fn parse_slay_range_verb(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<SlayParse<'_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:init_parse_slay:794-807`.
-pub fn init_parse_slay<'a>() -> Option<&'a mut crate::data::parser::Parser> {
+pub fn init_parse_slay(bases: &[MonsterBase]) -> Option<Parser<SlayParse<'_>>> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:run_parse_slay:809-811`.
 pub fn run_parse_slay(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+    p: &mut Parser<SlayParse<'_>>,
+    context: &mut FileParserContext<'_>,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:finish_parse_slay:813-845`.
 pub fn finish_parse_slay(
-    game_data: &mut crate::types::state::GameData,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+    p: Parser<SlayParse<'_>>,
+    constants: &mut AngbandConstants,
+    log: &mut dyn Log,
+) -> Result<Vec<Slay>, Errr> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:cleanup_slay:847-858`.
-pub fn cleanup_slay(game_data: &mut crate::types::state::GameData) {
+pub fn cleanup_slay(data: &mut Vec<Slay>) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
