@@ -5,75 +5,85 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::datafile::FileParserContext;
+use super::parser::{Parser, ParserError};
+use crate::base::util::{Log, Quit};
+use crate::mon::types::MonsterBase;
+use crate::types::misc::{AngbandConstants, Errr};
+
+/// Base records under construction and the initialized pain table bound.
+#[derive(Default)]
+pub struct MonsterBaseParse {
+    pub records: Vec<MonsterBase>,
+    pain_max: u16,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// ------------------------------------------------------------------------
 /// Initialize monster bases
 /// ------------------------------------------------------------------------
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:parse_mon_base_name:1000-1007`.
 pub fn parse_mon_base_name(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<MonsterBaseParse>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:parse_mon_base_glyph:1009-1017`.
 pub fn parse_mon_base_glyph(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<MonsterBaseParse>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:parse_mon_base_pain:1019-1033`.
 pub fn parse_mon_base_pain(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<MonsterBaseParse>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:parse_mon_base_flags:1035-1057`.
 pub fn parse_mon_base_flags(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<MonsterBaseParse>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:parse_mon_base_desc:1059-1066`.
 pub fn parse_mon_base_desc(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
+    p: &mut Parser<MonsterBaseParse>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:init_parse_mon_base:1069-1079`.
-pub fn init_parse_mon_base<'a>() -> Option<&'a mut crate::data::parser::Parser> {
+pub fn init_parse_mon_base(constants: &AngbandConstants) -> Option<Parser<MonsterBaseParse>> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:run_parse_mon_base:1081-1083`.
 pub fn run_parse_mon_base(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+    p: &mut Parser<MonsterBaseParse>,
+    context: &mut FileParserContext<'_>,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:finish_parse_mon_base:1085-1089`.
-pub fn finish_parse_mon_base(
-    game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+pub fn finish_parse_mon_base(p: Parser<MonsterBaseParse>) -> Result<Vec<MonsterBase>, Errr> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-init.c:cleanup_mon_base:1091-1103`.
-pub fn cleanup_mon_base(game_data: &crate::types::state::GameData) {
+pub fn cleanup_mon_base(data: &mut Vec<MonsterBase>) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

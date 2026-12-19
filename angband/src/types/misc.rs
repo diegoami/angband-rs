@@ -4,6 +4,7 @@
 //! pointee belongs to an arena; owning linked lists use `Box`, and C-owned
 //! arrays use `Vec`. No pointer is dereferenced by this M1 type frame.
 
+use std::ffi::CString;
 use std::fmt;
 
 /// `struct loc` (`z-type.h:24-27`).
@@ -31,7 +32,7 @@ pub struct PointSet {
 /// `struct hint` (`hint.h:7-10`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hint {
-    pub hint: Option<String>,
+    pub hint: Option<CString>,
     pub next: Option<Box<Hint>>,
 }
 
@@ -69,6 +70,11 @@ id_type!(
     "struct effect * (a link of an effect chain, not the effect kind effect.index)"
 );
 id_type!(CaveProfileId, u16, "cave_profile index");
+id_type!(
+    RoomProfileId,
+    usize,
+    "room_profile index within its cave profile"
+);
 id_type!(PitProfileId, u16, "pit_profile.pit_idx");
 id_type!(OwnerId, u32, "owner.oidx");
 id_type!(HostDataId, usize, "void * host/frontend data");
@@ -492,10 +498,10 @@ pub struct StreamerProfile {
 }
 
 /// `struct cave_profile` (`generate.h:221-236`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CaveProfile {
-    pub next: Option<Box<CaveProfile>>,
-    pub name: Option<String>,
+    pub next: Option<CaveProfileId>,
+    pub name: Option<CString>,
     pub builder: Option<CaveBuilder>,
     pub block_size: i32,
     pub dun_rooms: i32,
@@ -504,16 +510,16 @@ pub struct CaveProfile {
     pub n_room_profiles: i32,
     pub tun: TunnelProfile,
     pub str: StreamerProfile,
-    pub room_profiles: Option<Box<RoomProfile>>,
+    pub room_profiles: Vec<RoomProfile>,
     pub min_level: i32,
     pub alloc: i32,
 }
 
 /// `struct room_profile` (`generate.h:250-261`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomProfile {
-    pub next: Option<Box<RoomProfile>>,
-    pub name: Option<String>,
+    pub next: Option<RoomProfileId>,
+    pub name: Option<CString>,
     pub builder: Option<RoomBuilder>,
     pub rating: i32,
     pub height: i32,
@@ -525,12 +531,12 @@ pub struct RoomProfile {
 }
 
 /// `struct vault` (`generate.h:267-284`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Vault {
     pub next: Option<Box<Vault>>,
-    pub name: Option<String>,
-    pub text: Option<String>,
-    pub typ: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
+    pub typ: Option<CString>,
     pub flags: [Bitflag; ROOMF_SIZE],
     pub rat: u8,
     pub hgt: u8,
@@ -540,11 +546,11 @@ pub struct Vault {
 }
 
 /// `struct room_template` (`generate.h:291-307`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomTemplate {
     pub next: Option<Box<RoomTemplate>>,
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     pub flags: [Bitflag; ROOMF_SIZE],
     pub typ: u8,
     pub rat: u8,

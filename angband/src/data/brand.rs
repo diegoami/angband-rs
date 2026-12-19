@@ -18,7 +18,7 @@ use crate::types::misc::{AngbandConstants, Errr};
 use std::ffi::CStr;
 
 // Monster race flag names from src/obj-init.c:48-54.
-const RACE_FLAGS: [Option<&CStr>; RF_COUNT + 1] = {
+pub(super) const RACE_FLAGS: [Option<&CStr>; RF_COUNT + 1] = {
     let mut names = [None; RF_COUNT + 1];
     let mut index = 0;
     macro_rules! add_flag {
