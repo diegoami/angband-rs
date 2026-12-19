@@ -113,6 +113,7 @@ pub fn run_parse_slay(
 pub fn finish_parse_slay(
     p: Parser<SlayParse<'_>>,
     constants: &mut AngbandConstants,
+    log: &mut dyn Log,
 ) -> Result<Vec<Slay>, Errr> {
     todo!()
 }
