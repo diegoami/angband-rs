@@ -29,7 +29,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/blow_effects.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/blow_methods.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/body.rs` | `src/init.c` (T3.4) |
-| `angband/src/data/brand.rs` | `src/obj-init.c` (T3.5) |
+| `angband/src/data/brand.rs` | `src/obj-init.c` (T3.26) |
 | `angband/src/data/chest_trap.rs` | `src/obj-chest.c` (T3.8) |
 | `angband/src/data/class.rs` | `src/init.c` (T3.5) |
 | `angband/src/data/constants.rs` | `src/init.c` (T3.4) |
@@ -59,7 +59,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/pit.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/player_property.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/player_timed.rs` | `src/player-timed.c` (T3.4) |
-| `angband/src/data/projection.rs` | `src/obj-init.c` (T3.5) |
+| `angband/src/data/projection.rs` | `src/obj-init.c` (T3.26) |
 | `angband/src/data/quest.rs` | `src/player-quest.c` (T3.8) |
 | `angband/src/data/randname.rs` | `src/randname.c` (T3.3); `src/randname.h` (T3.3) |
 | `angband/src/data/realm.rs` | `src/init.c` (T3.4) |
