@@ -5,10 +5,17 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::project::proj_name_to_idx;
 use crate::base::dice::Dice;
+use crate::base::util::my_stricmp;
+use crate::mon::summon::summon_name_to_idx;
+use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
-use crate::obj::types::Effect;
+use crate::obj::types::{DiceId, Effect};
+use crate::player::stat_name_to_idx;
+use crate::player::timed::timed_name_to_idx;
 use crate::player::types::PlayerShape;
+use crate::player::util::shape_name_to_idx;
 use crate::types::misc::EffectId;
 use crate::types::state::{EventBus, Messages};
 use std::ffi::CStr;
@@ -28,16 +35,250 @@ pub struct EffectLookupContext<'a> {
     pub event_bus: &'a mut EventBus,
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+impl EffectStore {
+    pub fn insert_effect(&mut self, effect: Effect) -> Option<EffectId> {
+        let id = EffectId(u16::try_from(self.effects.len()).ok()?);
+        self.effects.push(Some(effect));
+        Some(id)
+    }
 
-/// Free all the effects in a structure
-///
-/// \param source the effects being freed
-/// Rust ownership signature.
+    pub fn effect(&self, id: EffectId) -> Option<&Effect> {
+        self.effects.get(usize::from(id.0))?.as_ref()
+    }
+
+    pub fn effect_mut(&mut self, id: EffectId) -> Option<&mut Effect> {
+        self.effects.get_mut(usize::from(id.0))?.as_mut()
+    }
+
+    pub fn insert_dice(&mut self, dice: Dice) -> DiceId {
+        let id = DiceId(self.dice.len());
+        self.dice.push(Some(dice));
+        id
+    }
+
+    pub fn dice(&self, id: DiceId) -> Option<&Dice> {
+        self.dice.get(id.0)?.as_ref()
+    }
+
+    pub fn dice_mut(&mut self, id: DiceId) -> Option<&mut Dice> {
+        self.dice.get_mut(id.0)?.as_mut()
+    }
+}
+
 /// Port of `src/effects.c:free_effect:68-80`.
 pub fn free_effect(source: Option<EffectId>, store: &mut EffectStore) {
-    todo!()
+    let mut next = source;
+    while let Some(id) = next {
+        let effect = store.effects[usize::from(id.0)]
+            .take()
+            .expect("effect chain link");
+        next = effect.next;
+        if let Some(dice) = effect.dice {
+            drop(store.dice[dice.0].take());
+        }
+    }
 }
+
+/// Port of `src/effects.c:effect_subtype:137-277`.
+pub fn effect_subtype(
+    index: i32,
+    r#type: Option<&CStr>,
+    context: &mut EffectLookupContext<'_>,
+) -> i32 {
+    use crate::list::effects::*;
+    use crate::types::trap::{GLYPH_DECOY, GLYPH_WARDING};
+
+    let Some(subtype) = r#type else {
+        return -1;
+    };
+    let bytes = subtype.to_bytes();
+    let space = |&byte: &u8| matches!(byte, b' ' | b'\t'..=b'\r');
+    let leading = bytes.iter().take_while(|byte| space(byte)).count();
+    let number = &bytes[leading..];
+    let sign = usize::from(matches!(number.first(), Some(b'+' | b'-')));
+    let digits = number[sign..]
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
+    if digits > 0 {
+        let end = sign + digits;
+        if !number[end..].iter().all(space) {
+            return -1;
+        }
+        return std::str::from_utf8(&number[..end])
+            .expect("the sign and digits are ASCII")
+            .parse::<i32>()
+            .ok()
+            .filter(|value| *value != i32::MIN && *value != i32::MAX)
+            .unwrap_or(-1);
+    }
+
+    match index {
+        EF_PROJECT_LOS | EF_PROJECT_LOS_AWARE | EF_DESTRUCTION | EF_SPOT | EF_SPHERE | EF_BALL
+        | EF_BREATH | EF_ARC | EF_SHORT_BEAM | EF_LASH | EF_SWARM | EF_STRIKE | EF_STAR
+        | EF_STAR_BALL | EF_BOLT | EF_BEAM | EF_BOLT_OR_BEAM | EF_LINE | EF_ALTER
+        | EF_BOLT_STATUS | EF_BOLT_STATUS_DAM | EF_BOLT_AWARE | EF_MELEE_BLOWS | EF_TOUCH
+        | EF_TOUCH_AWARE => proj_name_to_idx(Some(subtype)),
+        EF_CURE | EF_TIMED_SET | EF_TIMED_INC | EF_TIMED_INC_NO_RES | EF_TIMED_DEC => {
+            timed_name_to_idx(Some(subtype))
+        }
+        EF_NOURISH => match bytes {
+            b"INC_BY" => 0,
+            b"DEC_BY" => 1,
+            b"SET_TO" => 2,
+            b"INC_TO" => 3,
+            _ => -1,
+        },
+        EF_MON_TIMED_INC => mon_timed_name_to_idx(Some(subtype)),
+        EF_SUMMON => summon_name_to_idx(context.summons, Some(subtype)),
+        EF_RESTORE_STAT | EF_DRAIN_STAT | EF_LOSE_RANDOM_STAT | EF_GAIN_STAT => {
+            stat_name_to_idx(Some(subtype))
+        }
+        // ENCH_TO* values from src/effect-handler.h:28-31.
+        EF_ENCHANT => match bytes {
+            b"TOBOTH" => 0x03,
+            b"TOHIT" => 0x01,
+            b"TODAM" => 0x02,
+            b"TOAC" => 0x04,
+            _ => -1,
+        },
+        EF_SHAPECHANGE => shape_name_to_idx(
+            context.shapes,
+            context.messages,
+            context.event_bus,
+            Some(subtype),
+        ),
+        EF_EARTHQUAKE => match bytes {
+            b"TARGETED" => 1,
+            b"NONE" => 0,
+            _ => -1,
+        },
+        EF_GLYPH => match bytes {
+            b"WARDING" => GLYPH_WARDING,
+            b"DECOY" => GLYPH_DECOY,
+            _ => -1,
+        },
+        EF_TELEPORT if bytes == b"AWAY" => 1,
+        EF_TELEPORT_TO if bytes == b"SELF" => 1,
+        EF_TELEPORT | EF_TELEPORT_TO => -1,
+        _ if bytes == b"NONE" => 0,
+        _ => -1,
+    }
+}
+
+/// Port of `src/effects.c:effect_value_base_by_name:330-356`.
+pub fn effect_value_base_by_name(name: Option<&CStr>) -> Option<&'static CStr> {
+    const NAMES: [&CStr; 7] = [
+        c"SPELL_POWER",
+        c"PLAYER_LEVEL",
+        c"DUNGEON_LEVEL",
+        c"MAX_SIGHT",
+        c"WEAPON_DAMAGE",
+        c"PLAYER_HP",
+        c"MONSTER_PERCENT_HP_GONE",
+    ];
+    let name = name?;
+    NAMES
+        .into_iter()
+        .find(|candidate| my_stricmp(name, candidate) == 0)
+}
+
+#[test]
+fn shared_effect_subtype_uses_pinned_lookup_and_number_rules() {
+    use crate::list::effects::*;
+    use crate::list::elements::ELEM_COLD;
+    use crate::list::mon_timed::MON_TMD_SLEEP;
+    use crate::list::player_timed::TMD_POISONED;
+    use crate::list::stats::STAT_STR;
+
+    let shapes = [PlayerShape {
+        name: Some("WOLF".to_owned()),
+        sidx: 7,
+        ..PlayerShape::default()
+    }];
+    let summons = [Summon {
+        name: Some("KIN".to_owned()),
+        ..Summon::default()
+    }];
+    let mut context = EffectLookupContext {
+        shapes: &shapes,
+        summons: &summons,
+        messages: &mut Messages::default(),
+        event_bus: &mut EventBus::default(),
+    };
+    for (effect, subtype, expected) in [
+        (EF_BALL, c"cold", ELEM_COLD),
+        (EF_CURE, c"poisoned", TMD_POISONED),
+        (EF_MON_TIMED_INC, c"SLEEP", MON_TMD_SLEEP),
+        (EF_MON_TIMED_INC, c"sleep", -1),
+        (EF_SUMMON, c"KIN", 0),
+        (EF_SUMMON, c"kin", -1),
+        (EF_GAIN_STAT, c"str", STAT_STR),
+        (EF_SHAPECHANGE, c"WOLF", 7),
+        (EF_SHAPECHANGE, c"wolf", -1),
+        (EF_NOURISH, c"INC_TO", 3),
+        (EF_ENCHANT, c"TOBOTH", 3),
+        (EF_TELEPORT, c"AWAY", 1),
+        (EF_TELEPORT, c"NONE", -1),
+        (EF_TELEPORT_TO, c"SELF", 1),
+        (EF_DAMAGE, c"NONE", 0),
+        (EF_DAMAGE, c"\x0b-2 \t", -2),
+        (EF_DAMAGE, c"+14", 14),
+        (EF_DAMAGE, c"2x", -1),
+        (EF_DAMAGE, c"2147483647", -1),
+        (EF_DAMAGE, c"-2147483648", -1),
+    ] {
+        assert_eq!(
+            effect_subtype(effect, Some(subtype), &mut context),
+            expected,
+            "{effect}: {subtype:?}"
+        );
+    }
+    assert_eq!(
+        effect_value_base_by_name(Some(c"player_hp")),
+        Some(c"PLAYER_HP")
+    );
+    assert_eq!(effect_value_base_by_name(Some(c"PLAYER_HP_X")), None);
+}
+
+#[test]
+fn shared_effect_cleanup_releases_only_the_selected_chain() {
+    let mut store = EffectStore::default();
+    let first_dice = store.insert_dice(Dice::default());
+    let second_dice = store.insert_dice(Dice::default());
+    let tail = store
+        .insert_effect(Effect {
+            dice: Some(second_dice),
+            ..Effect::default()
+        })
+        .unwrap();
+    let head = store
+        .insert_effect(Effect {
+            dice: Some(first_dice),
+            ..Effect::default()
+        })
+        .unwrap();
+    store.effect_mut(head).unwrap().next = Some(tail);
+    let outside_dice = store.insert_dice(Dice::default());
+    store.dice_mut(outside_dice).unwrap().b = 12;
+    let outside = store
+        .insert_effect(Effect {
+            dice: Some(outside_dice),
+            ..Effect::default()
+        })
+        .unwrap();
+
+    free_effect(Some(head), &mut store);
+    assert!(store.effect(head).is_none());
+    assert!(store.effect(tail).is_none());
+    assert!(store.dice(first_dice).is_none());
+    assert!(store.dice(second_dice).is_none());
+    assert_eq!(store.effect(outside).unwrap().dice, Some(outside_dice));
+    assert_eq!(store.dice(outside_dice).unwrap().b, 12);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Port of `src/effects.c:effect_valid:82-86`.
 pub fn effect_valid(effect: Option<&crate::obj::types::Effect>) -> bool {
     todo!()
@@ -56,21 +297,6 @@ pub fn effect_desc(effect: Option<&crate::obj::types::Effect>) -> Option<&std::f
 }
 /// Port of `src/effects.c:effect_lookup:119-132`.
 pub fn effect_lookup(name: Option<&std::ffi::CStr>) -> crate::types::state::OpaqueEffectIndex {
-    todo!()
-}
-/// Translate a string to an effect parameter subtype index
-/// Rust ownership signature.
-/// Port of `src/effects.c:effect_subtype:137-277`.
-pub fn effect_subtype(
-    index: i32,
-    r#type: Option<&CStr>,
-    context: &mut EffectLookupContext<'_>,
-) -> i32 {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/effects.c:effect_value_base_by_name:330-356`.
-pub fn effect_value_base_by_name(name: Option<&CStr>) -> Option<&'static CStr> {
     todo!()
 }
 /// Execute an effect chain.
