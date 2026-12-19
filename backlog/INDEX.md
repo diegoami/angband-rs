@@ -104,7 +104,7 @@ Open: 1 items, about 1 lane-days.
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T3.0 | task | 0 | process | 1d | T2.13 | open | [#43](https://github.com/diegoami/angband-rs/issues/43) Source refresh |
+| T3.0 | task | 0 | process | 1d | T2.13 | in progress | [#43](https://github.com/diegoami/angband-rs/issues/43) Source refresh |
 | T3.1 | task | 0 | parity | 1d | T1.4 | open | [#44](https://github.com/diegoami/angband-rs/issues/44) The data vectors from the oracle |
 | T3.13 | task | 0 | process | 1d | T2.13 | in progress | [#273](https://github.com/diegoami/angband-rs/issues/273) Fail Cargo when a ported upstream test case fails |
 | T3.2 | task | 1 | data | 3d | T2.2, T1.14, T3.1 | open | [#45](https://github.com/diegoami/angband-rs/issues/45) Port parser.c and datafile.c |
