@@ -408,6 +408,54 @@ pub fn remove_flag(
     ParserError::None
 }
 
+#[test]
+fn finish_uses_the_caller_context_before_the_driver_reports_its_error() {
+    use crate::base::file::StdHost;
+    use crate::data::parser::parser_new;
+
+    #[derive(Default)]
+    struct TestLog(Vec<CString>);
+
+    impl Log for TestLog {
+        fn plog_aux(&mut self, message: &CStr) -> bool {
+            self.0.push(message.to_owned());
+            true
+        }
+    }
+
+    let mut log = TestLog::default();
+    let mut context = FileParserContext {
+        user_dir: c".",
+        gamedata_dir: c".",
+        text: &TextHooks::default(),
+        host: &mut StdHost,
+        log: &mut log,
+        error_limit: 2,
+    };
+    let result: Result<(), _> = run_parser_with_contextual_finish(
+        c"example",
+        || Some(parser_new::<()>()),
+        |_, _| Ok(ParserError::None),
+        &mut context,
+        |_, context| {
+            assert_eq!(context.error_limit, 2);
+            plog(context.log, c"Invalid example record");
+            Err(ParserError::InvalidValue as Errr)
+        },
+    );
+    assert_eq!(
+        result,
+        Err(FileParseError::Parse(ParserError::InvalidValue as Errr))
+    );
+    assert_eq!(
+        log.0.iter().map(CString::as_c_str).collect::<Vec<_>>(),
+        [
+            c"Invalid example record",
+            c"Parser finish error in example: invalid value"
+        ],
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Write the flag lines for a set of flags.
@@ -479,55 +527,3 @@ pub fn deactivate_randart_file(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
-
-#[cfg(test)]
-mod finish_tests {
-    use super::*;
-    use crate::base::file::StdHost;
-    use crate::data::parser::parser_new;
-
-    #[derive(Default)]
-    struct TestLog(Vec<CString>);
-
-    impl Log for TestLog {
-        fn plog_aux(&mut self, message: &CStr) -> bool {
-            self.0.push(message.to_owned());
-            true
-        }
-    }
-
-    #[test]
-    fn finish_uses_the_caller_context_before_the_driver_reports_its_error() {
-        let mut log = TestLog::default();
-        let mut context = FileParserContext {
-            user_dir: c".",
-            gamedata_dir: c".",
-            text: &TextHooks::default(),
-            host: &mut StdHost,
-            log: &mut log,
-            error_limit: 2,
-        };
-        let result: Result<(), _> = run_parser_with_contextual_finish(
-            c"example",
-            || Some(parser_new::<()>()),
-            |_, _| Ok(ParserError::None),
-            &mut context,
-            |_, context| {
-                assert_eq!(context.error_limit, 2);
-                plog(context.log, c"Invalid example record");
-                Err(ParserError::InvalidValue as Errr)
-            },
-        );
-        assert_eq!(
-            result,
-            Err(FileParseError::Parse(ParserError::InvalidValue as Errr))
-        );
-        assert_eq!(
-            log.0.iter().map(CString::as_c_str).collect::<Vec<_>>(),
-            [
-                c"Invalid example record",
-                c"Parser finish error in example: invalid value"
-            ],
-        );
-    }
-}
