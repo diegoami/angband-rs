@@ -116,7 +116,7 @@ Open: 1 items, about 1 lane-days.
 | T3.5 | task | 3 | data | 3d | T3.2 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
 | T3.8 | task | 3 | data | 2d | T3.2 | open | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
 | T3.9 | task | 3 | data | 2d | T3.2 | open | [#50](https://github.com/diegoami/angband-rs/issues/50) Port option.c: the options table |
-| T3.3 | task | 4 | data | 1d | T3.1, T3.2, T2.1, T3.17 | open | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
+| T3.3 | task | 4 | data | 1d | T3.1, T3.2, T2.1, T3.17 | in progress | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
 | T3.6 | task | 4 | data | 4d | T3.5 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
 | T3.7 | task | 4 | data | 4d | T3.5 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
 | T3.10 | task | 5 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
