@@ -259,6 +259,21 @@ pub fn expression_add_operations_string(
     expression: Option<&mut Expression>,
     string: Option<&str>,
 ) -> i16 {
+    expression_add_operations_bytes(expression, string.map(str::as_bytes))
+}
+
+/// Add operations from the original C string bytes supplied by a data reader.
+pub fn expression_add_operations_cstr(
+    expression: Option<&mut Expression>,
+    string: Option<&CStr>,
+) -> i16 {
+    expression_add_operations_bytes(expression, string.map(CStr::to_bytes))
+}
+
+fn expression_add_operations_bytes(
+    expression: Option<&mut Expression>,
+    string: Option<&[u8]>,
+) -> i16 {
     let (Some(expression), Some(string)) = (expression, string) else {
         return EXPRESSION_ERR_GENERIC;
     };
@@ -297,9 +312,11 @@ pub fn expression_add_operations_string(
 
     // strtok(parse_string, " "): runs of the delimiter are skipped, and the C string ends
     // at an embedded NUL
-    let parse_string = string.split('\0').next().unwrap_or("");
-    for token in parse_string.split(' ').filter(|token| !token.is_empty()) {
-        let token = token.as_bytes();
+    let parse_string = string.split(|&byte| byte == 0).next().unwrap_or_default();
+    for token in parse_string
+        .split(|&byte| byte == b' ')
+        .filter(|token| !token.is_empty())
+    {
         let (value, parsed) = strtol_base0(token);
         if !parsed {
             parsed_operator = expression_operator_from_token(token);
@@ -383,6 +400,21 @@ pub fn expression_test_copy(a: Option<&Expression>, b: Option<&Expression>) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cstr_operands_match_strtol_with_raw_suffix_bytes() {
+        let mut expression = expression_new();
+        assert_eq!(
+            expression_add_operations_cstr(Some(&mut expression), Some(c"+ 5\xFF")),
+            1
+        );
+        assert_eq!(expression_evaluate(&expression), 5);
+        assert_eq!(
+            expression_add_operations_cstr(Some(&mut expression), Some(c"+\xFF 5")),
+            EXPRESSION_ERR_INVALID_OPERATOR
+        );
+        assert_eq!(expression_evaluate(&expression), 5);
+    }
 
     #[test]
     fn named_expression_base_survives_copy_and_resolves_in_context() {
