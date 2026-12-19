@@ -51,12 +51,25 @@ pub fn run_parser<T, O>(
     fp: &FileParser<T, O>,
     context: &mut FileParserContext<'_>,
 ) -> Result<O, FileParseError> {
-    let mut parser = (fp.init)().ok_or(FileParseError::Parse(ParserError::Generic as Errr))?;
-    let result = (fp.run)(&mut parser, context).map_err(FileParseError::Quit)?;
+    run_parser_with_contextual_finish(fp.name, fp.init, fp.run, context, |parser, _| {
+        (fp.finish)(parser)
+    })
+}
+
+/// Run a file parser whose final validation uses the caller's context.
+pub fn run_parser_with_contextual_finish<T, O>(
+    name: &CStr,
+    init: fn() -> Option<Parser<T>>,
+    run: fn(&mut Parser<T>, &mut FileParserContext<'_>) -> Result<ParserError, Quit>,
+    context: &mut FileParserContext<'_>,
+    finish: impl FnOnce(Parser<T>, &mut FileParserContext<'_>) -> Result<O, Errr>,
+) -> Result<O, FileParseError> {
+    let mut parser = init().ok_or(FileParseError::Parse(ParserError::Generic as Errr))?;
+    let result = run(&mut parser, context).map_err(FileParseError::Quit)?;
     if result != ParserError::None {
         return Err(FileParseError::Parse(result as Errr));
     }
-    (fp.finish)(parser).map_err(|code| {
+    finish(parser, context).map_err(|code| {
         if code != 0 {
             let error = if code > 0 {
                 parser_error_message(code)
@@ -64,7 +77,7 @@ pub fn run_parser<T, O>(
                 None
             };
             let args = [
-                VariadicArg::Text(fp.name.to_owned()),
+                VariadicArg::Text(name.to_owned()),
                 VariadicArg::Text(error.unwrap_or(c"unspecified error").to_owned()),
             ];
             let mut buffer = FormatBuffer::default();
@@ -466,3 +479,55 @@ pub fn deactivate_randart_file(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
+
+#[cfg(test)]
+mod finish_tests {
+    use super::*;
+    use crate::base::file::StdHost;
+    use crate::data::parser::parser_new;
+
+    #[derive(Default)]
+    struct TestLog(Vec<CString>);
+
+    impl Log for TestLog {
+        fn plog_aux(&mut self, message: &CStr) -> bool {
+            self.0.push(message.to_owned());
+            true
+        }
+    }
+
+    #[test]
+    fn finish_uses_the_caller_context_before_the_driver_reports_its_error() {
+        let mut log = TestLog::default();
+        let mut context = FileParserContext {
+            user_dir: c".",
+            gamedata_dir: c".",
+            text: &TextHooks::default(),
+            host: &mut StdHost,
+            log: &mut log,
+            error_limit: 2,
+        };
+        let result: Result<(), _> = run_parser_with_contextual_finish(
+            c"example",
+            || Some(parser_new::<()>()),
+            |_, _| Ok(ParserError::None),
+            &mut context,
+            |_, context| {
+                assert_eq!(context.error_limit, 2);
+                plog(context.log, c"Invalid example record");
+                Err(ParserError::InvalidValue as Errr)
+            },
+        );
+        assert_eq!(
+            result,
+            Err(FileParseError::Parse(ParserError::InvalidValue as Errr))
+        );
+        assert_eq!(
+            log.0.iter().map(CString::as_c_str).collect::<Vec<_>>(),
+            [
+                c"Invalid example record",
+                c"Parser finish error in example: invalid value"
+            ],
+        );
+    }
+}

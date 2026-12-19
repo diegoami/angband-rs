@@ -19,6 +19,7 @@ use angband::player::types::{
 use angband::types::cave::{Chunk, Heatmap};
 use angband::types::misc::{AngbandConstants, Loc, MonsterBaseId, ObjectId, RandomValue};
 use angband::types::projection::Projection;
+use std::ffi::CString;
 
 // `player.h:118-130`. These private test indices are not a second game API.
 const SKILL_DISARM_PHYS: usize = 0;
@@ -619,13 +620,14 @@ pub fn test_cave() -> Chunk {
 }
 
 fn test_projection(index: i32, name: &str, color: i32) -> Projection {
+    let name = CString::new(name).expect("projection fixture name contains no NUL");
     Projection {
         index,
-        name: text(name),
-        r#type: text("element"),
-        desc: text(name),
-        player_desc: text(name),
-        blind_desc: text(name),
+        name: Some(name.clone()),
+        r#type: Some(c"element".to_owned()),
+        desc: Some(name.clone()),
+        player_desc: Some(name.clone()),
+        blind_desc: Some(name),
         numerator: 1,
         denominator: random(3),
         divisor: 3,

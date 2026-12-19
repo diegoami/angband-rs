@@ -8,6 +8,7 @@
 use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterRaceId, ObjectId, ObjectKindId, RandomValue, Wchar,
 };
+use std::ffi::CString;
 
 /// `quark_t` is `size_t` (`z-quark.h:quark_t:27-30`).
 pub type Quark = usize;
@@ -163,9 +164,9 @@ pub struct ChestTrap {
 /// Brand type (`object.h:brand:80-93`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Brand {
-    pub code: Option<String>,
-    pub name: Option<String>,
-    pub verb: Option<String>,
+    pub code: Option<CString>,
+    pub name: Option<CString>,
+    pub verb: Option<CString>,
     pub resist_flag: i32,
     pub vuln_flag: i32,
     pub multiplier: i32,
@@ -213,14 +214,14 @@ pub struct ElementInfo {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Activation {
     pub next: Option<ActivationId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub index: i32,
     pub aim: bool,
     pub level: i32,
     pub power: i32,
     pub effect: Option<EffectId>,
-    pub message: Option<String>,
-    pub desc: Option<String>,
+    pub message: Option<CString>,
+    pub desc: Option<CString>,
 }
 
 /// Information about object types, like rods, wands, etc.

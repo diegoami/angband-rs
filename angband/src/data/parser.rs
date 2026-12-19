@@ -265,7 +265,7 @@ pub(super) fn parse_long(input: &[u8], radix: u32) -> Option<(i64, &[u8])> {
     ))
 }
 
-fn parse_ulong(input: &[u8], radix: u32) -> Option<(u64, &[u8])> {
+pub(crate) fn parse_ulong(input: &[u8], radix: u32) -> Option<(u64, &[u8])> {
     let (value, negative, rest) = magnitude(input, radix)?;
     let value = match value {
         Some(n) if negative => n.wrapping_neg(),
