@@ -2,6 +2,7 @@
 mod common;
 
 use angband::base::bitflag::flag_on;
+use angband::base::dice::dice_test_values;
 use angband::base::file::StdHost;
 use angband::base::util::{Log, TextHooks};
 use angband::data::body::{cleanup_body, finish_parse_body, init_parse_body, BodyTable};
@@ -14,19 +15,33 @@ use angband::data::player_property::{
     cleanup_player_prop, finish_parse_player_prop, init_parse_player_prop, PlayerPropertyParse,
 };
 use angband::data::realm::{finish_parse_realm, init_parse_realm};
-use angband::list::elements::{ELEM_COLD, ELEM_DARK, ELEM_FIRE};
+use angband::data::shape::{
+    cleanup_shape, finish_parse_shape, init_parse_shape, ShapeParse, ShapeTable,
+};
+use angband::list::effects::{EF_CURE, EF_DAMAGE, EF_SPOT, EF_TIMED_INC};
+use angband::list::elements::{ELEM_COLD, ELEM_DARK, ELEM_FIRE, ELEM_POIS};
 use angband::list::equip_slots::{
     EQUIP_BODY_ARMOR, EQUIP_BOW, EQUIP_CLOAK, EQUIP_HAT, EQUIP_LIGHT, EQUIP_RING, EQUIP_WEAPON,
 };
-use angband::list::object_flags::{OF_FREE_ACT, OF_HOLD_LIFE, OF_SUST_DEX, OF_SUST_STR};
-use angband::list::player_flags::{PF_KNOW_MUSHROOM, PF_KNOW_ZAPPER, PF_SEE_ORE, PF_ZERO_FAIL};
+use angband::list::object_flags::{
+    OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE, OF_REGEN, OF_SUST_DEX, OF_SUST_STR,
+};
+use angband::list::object_modifiers::{OBJ_MOD_STEALTH, OBJ_MOD_STR};
+use angband::list::player_flags::{
+    PF_KNOW_MUSHROOM, PF_KNOW_ZAPPER, PF_ROCK, PF_SEE_ORE, PF_STEAL, PF_ZERO_FAIL,
+};
+use angband::list::player_timed::{TMD_POISONED, TMD_SHERO};
+use angband::list::projections::PROJ_LIGHT_WEAK;
 use angband::list::stats::{STAT_INT, STAT_STR};
+use angband::obj::types::{Effect, ElementInfo};
 use angband::player::types::{
     HistoryChart, HistoryChartId, HistoryEntry, MagicRealm, MagicRealmId, PlayerAbilityId,
-    PlayerRace, PlayerRaceId, OF_SIZE, PF_SIZE,
+    PlayerRace, PlayerRaceId, PlayerShape, OF_SIZE, PF_SIZE,
 };
+use angband::rules::effects::EffectLookupContext;
 use angband::types::misc::AngbandConstants;
 use angband::types::projection::Projection;
+use angband::types::state::{EventBus, Messages};
 use common::runner::{no_setup, no_teardown, suite_main, RunOptions, TestCase, TestResult};
 use std::ffi::{CStr, CString};
 use std::process::ExitCode;
@@ -815,6 +830,323 @@ fn property_suite() -> ExitCode {
     )
 }
 
+fn with_shape_parser<T>(
+    table: &mut ShapeTable,
+    run: impl FnOnce(&mut Parser<ShapeParse<'_>>) -> T,
+) -> T {
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let mut p = init_parse_shape(EffectLookupContext {
+        shapes: &[],
+        summons: &[],
+        messages: &mut messages,
+        event_bus: &mut events,
+    })
+    .unwrap();
+    parser_priv(&mut p).unwrap().table = std::mem::take(table);
+    let result = run(&mut p);
+    *table = std::mem::take(&mut parser_priv(&mut p).unwrap().table);
+    result
+}
+
+fn setup_shape(_: &RunOptions) -> Result<ShapeTable, String> {
+    Ok(ShapeTable::default())
+}
+
+fn teardown_shape(table: &mut ShapeTable) -> Result<(), String> {
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let mut p = init_parse_shape(EffectLookupContext {
+        shapes: &[],
+        summons: &[],
+        messages: &mut messages,
+        event_bus: &mut events,
+    })
+    .unwrap();
+    parser_priv(&mut p).unwrap().table = std::mem::take(table);
+    let mut constants = AngbandConstants::default();
+    let mut result = finish_parse_shape(p, &mut constants)
+        .map_err(|code| format!("shape finish error {code}"))?;
+    if usize::from(constants.shape_max) != result.records.len() {
+        return Err("shape count differs after finalization".into());
+    }
+    cleanup_shape(&mut result);
+    Ok(())
+}
+
+fn shape<'p>(p: &'p mut Parser<ShapeParse<'_>>) -> &'p mut PlayerShape {
+    parser_priv(p).unwrap().table.records.last_mut().unwrap()
+}
+
+fn shape_last_effect(table: &ShapeTable) -> &Effect {
+    let mut effect = table
+        .effects
+        .effect(table.records.last().unwrap().effect.unwrap())
+        .unwrap();
+    while let Some(next) = effect.next {
+        effect = table.effects.effect(next).unwrap();
+    }
+    effect
+}
+
+macro_rules! shape_case {
+    ($name:literal, |$p:ident| $body:block) => {
+        TestCase {
+            name: $name,
+            function: |table, _| with_shape_parser(table, |$p| $body),
+        }
+    };
+}
+
+macro_rules! shape_scalar_check {
+    ($name:literal, $line:expr, $index:expr, $val:expr) => {
+        shape_case!($name, |p| {
+            require!(parse(p, $line) == ParserError::None);
+            require!(shape(p).skills[$index] == $val);
+            ok!()
+        })
+    };
+}
+
+// src/tests/parse/shape.c:32-631.
+fn shape_suite() -> ExitCode {
+    suite_main(
+        "parser/shape",
+        setup_shape,
+        teardown_shape,
+        &[
+            shape_case!("missing_record_header0", |p| {
+                require!(parser_priv(p).unwrap().table.records.is_empty());
+                for line in [
+                    c"combat:-3:-4:2",
+                    c"skill-disarm-phys:-5",
+                    c"skill-disarm-magic:-10",
+                    c"skill-save:20",
+                    c"skill-stealth:13",
+                    c"skill-search:5",
+                    c"skill-melee:10",
+                    c"skill-throw:-5",
+                    c"skill-dig:25",
+                    c"obj-flags:FEATHER | FREE_ACT",
+                    c"player-flags:STEAL",
+                    c"values:SPEED[3] | STEALTH[3] | INFRA[5]",
+                    c"effect:DAMAGE",
+                    c"effect-yx:11:23",
+                    c"dice:1d$S",
+                    c"expr:S:PLAYER_LEVEL:+ 0",
+                    c"effect-msg:turning into a bat",
+                    c"blow:bite",
+                ] {
+                    require!(parse(p, line) == ParserError::MissingRecordHeader);
+                }
+                ok!()
+            }),
+            shape_case!("name0", |p| {
+                let index = i32::from(parser_priv(p).unwrap().table.shape_max);
+                require!(parse(p, c"name:fox") == ParserError::None);
+                require!(
+                    *shape(p)
+                        == PlayerShape {
+                            name: Some(c"fox".to_owned()),
+                            sidx: index,
+                            ..PlayerShape::default()
+                        }
+                );
+                ok!()
+            }),
+            shape_case!("combat0", |p| {
+                require!(parse(p, c"combat:5:2:-2") == ParserError::None);
+                let shape = shape(p);
+                require!((shape.to_a, shape.to_h, shape.to_d) == (-2, 5, 2));
+                ok!()
+            }),
+            shape_scalar_check!("disarm_phys0", c"skill-disarm-phys:-5", 0, -5),
+            shape_scalar_check!("disarm_magic0", c"skill-disarm-magic:-10", 1, -10),
+            shape_scalar_check!("save0", c"skill-save:20", 3, 20),
+            shape_scalar_check!("stealth0", c"skill-stealth:-7", 5, -7),
+            shape_scalar_check!("search0", c"skill-search:12", 4, 12),
+            shape_scalar_check!("melee0", c"skill-melee:9", 6, 9),
+            shape_scalar_check!("throw0", c"skill-throw:3", 8, 3),
+            shape_scalar_check!("dig0", c"skill-dig:8", 9, 8),
+            shape_case!("obj_flags0", |p| {
+                let mut want = [0; OF_SIZE];
+                shape(p).flags = want;
+                require!(parse(p, c"obj-flags:") == ParserError::None);
+                require!(shape(p).flags == want);
+                require!(parse(p, c"obj-flags:FEATHER") == ParserError::None);
+                require!(parse(p, c"obj-flags:FREE_ACT | REGEN") == ParserError::None);
+                for flag in [OF_FEATHER, OF_FREE_ACT, OF_REGEN] {
+                    flag_on(&mut want, OF_SIZE, flag);
+                }
+                require!(shape(p).flags == want);
+                ok!()
+            }),
+            shape_case!("obj_flags_bad0", |p| {
+                require!(parse(p, c"obj-flags:XYZZY") == ParserError::InvalidFlag);
+                ok!()
+            }),
+            shape_case!("player_flags0", |p| {
+                let mut want = [0; PF_SIZE];
+                shape(p).pflags = want;
+                require!(parse(p, c"player-flags:") == ParserError::None);
+                require!(shape(p).pflags == want);
+                require!(parse(p, c"player-flags:STEAL") == ParserError::None);
+                require!(parse(p, c"player-flags:SEE_ORE | ROCK") == ParserError::None);
+                for flag in [PF_STEAL, PF_SEE_ORE, PF_ROCK] {
+                    flag_on(&mut want, PF_SIZE, flag);
+                }
+                require!(shape(p).pflags == want);
+                ok!()
+            }),
+            shape_case!("player_flags_bad0", |p| {
+                require!(parse(p, c"player-flags:XYZZY") == ParserError::InvalidFlag);
+                ok!()
+            }),
+            shape_case!("values0", |p| {
+                shape(p).modifiers.fill(0);
+                shape(p).el_info.fill(ElementInfo::default());
+                require!(parse(p, c"values:STR[-2]") == ParserError::None);
+                require!(parse(p, c"values:RES_POIS[3] | STEALTH[4]") == ParserError::None);
+                let shape = shape(p);
+                for (index, value) in shape.modifiers.iter().enumerate() {
+                    let expected = match index as i32 {
+                        OBJ_MOD_STR => -2,
+                        OBJ_MOD_STEALTH => 4,
+                        _ => 0,
+                    };
+                    require!(*value == expected);
+                }
+                for (index, element) in shape.el_info.iter().enumerate() {
+                    require!(element.res_level == if index == ELEM_POIS as usize { 3 } else { 0 });
+                    require!(element.flags == 0);
+                }
+                ok!()
+            }),
+            shape_case!("values_bad0", |p| {
+                require!(parse(p, c"values:XYZZY[5]") == ParserError::InvalidValue);
+                require!(parse(p, c"values:RES_XYZZY[1]") == ParserError::InvalidValue);
+                ok!()
+            }),
+            shape_case!("missing_effect0", |p| {
+                require!(shape(p).effect.is_none());
+                for line in [
+                    c"effect-yx:7:15",
+                    c"dice:7+2d$S",
+                    c"expr:S:PLAYER_LEVEL:* 2",
+                    c"effect-msg:turning into a vampire",
+                ] {
+                    require!(parse(p, line) == ParserError::None);
+                    require!(shape(p).effect.is_none());
+                }
+                ok!()
+            }),
+            shape_case!("effect0", |p| {
+                for (line, kind, subtype, radius, other) in [
+                    (c"effect:DAMAGE", EF_DAMAGE, 0, 0, 0),
+                    (c"effect:CURE:POISONED", EF_CURE, TMD_POISONED, 0, 0),
+                    (c"effect:SPOT:LIGHT_WEAK:2", EF_SPOT, PROJ_LIGHT_WEAK, 2, 0),
+                    (c"effect:TIMED_INC:SHERO:0:5", EF_TIMED_INC, TMD_SHERO, 0, 5),
+                ] {
+                    require!(parse(p, line) == ParserError::None);
+                    let effect = shape_last_effect(&parser_priv(p).unwrap().table);
+                    require!(effect.index == kind as u16 && effect.subtype == subtype);
+                    require!(
+                        (effect.y, effect.x, effect.radius, effect.other) == (0, 0, radius, other)
+                    );
+                    require!(effect.dice.is_none() && effect.msg.is_none());
+                }
+                ok!()
+            }),
+            shape_case!("effect_yx0", |p| {
+                require!(parse(p, c"effect:DAMAGE") == ParserError::None);
+                require!(parse(p, c"effect-yx:7:15") == ParserError::None);
+                let effect = shape_last_effect(&parser_priv(p).unwrap().table);
+                require!((effect.y, effect.x) == (7, 15));
+                ok!()
+            }),
+            shape_case!("dice0", |p| {
+                require!(parse(p, c"effect:DAMAGE") == ParserError::None);
+                require!(parse(p, c"dice:5+6d7") == ParserError::None);
+                let table = &parser_priv(p).unwrap().table;
+                let effect = shape_last_effect(table);
+                require!(effect.dice.is_some_and(|id| table
+                    .effects
+                    .dice(id)
+                    .is_some_and(|dice| dice_test_values(dice, 5, 6, 7, 0))));
+                ok!()
+            }),
+            shape_case!("dice_bad0", |p| {
+                require!(parse(p, c"effect:DAMAGE") == ParserError::None);
+                require!(parse(p, c"dice:2d8+2d10-3") == ParserError::InvalidDice);
+                ok!()
+            }),
+            shape_case!("missing_dice0", |p| {
+                require!(parse(p, c"effect:DAMAGE") == ParserError::None);
+                require!(parse(p, c"expr:S:PLAYER_LEVEL:/ 5 + 2") == ParserError::None);
+                require!(shape_last_effect(&parser_priv(p).unwrap().table)
+                    .dice
+                    .is_none());
+                ok!()
+            }),
+            shape_case!("expr0", |p| {
+                require!(parse(p, c"effect:DAMAGE") == ParserError::None);
+                require!(parse(p, c"dice:$B+4d$S") == ParserError::None);
+                require!(parse(p, c"expr:B:PLAYER_LEVEL:* 2") == ParserError::None);
+                ok!()
+            }),
+            shape_case!("expr_bad0", |p| {
+                require!(parse(p, c"effect:DAMAGE") == ParserError::None);
+                require!(parse(p, c"dice:$B+4d$S") == ParserError::None);
+                require!(parse(p, c"expr:B:PLAYER_LEVEL:% 5") == ParserError::BadExpressionString);
+                require!(
+                    parse(p, c"expr:N:PLAYER_LEVEL:/ 5 + 1") == ParserError::UnboundExpression
+                );
+                ok!()
+            }),
+            shape_case!("effect_msg0", |p| {
+                require!(parse(p, c"effect:DAMAGE") == ParserError::None);
+                require!(parse(p, c"effect-msg:turning into") == ParserError::None);
+                require!(
+                    shape_last_effect(&parser_priv(p).unwrap().table)
+                        .msg
+                        .as_deref()
+                        == Some(c"turning into")
+                );
+                require!(parse(p, c"effect-msg: a bat") == ParserError::None);
+                require!(
+                    shape_last_effect(&parser_priv(p).unwrap().table)
+                        .msg
+                        .as_deref()
+                        == Some(c"turning into a bat")
+                );
+                ok!()
+            }),
+            shape_case!("blow0", |p| {
+                let old_count = shape(p).num_blows;
+                require!(old_count >= 0);
+                for line in [c"blow:bite", c"blow:bite", c"blow:sting"] {
+                    require!(parse(p, line) == ParserError::None);
+                }
+                require!(shape(p).num_blows == old_count + 3);
+                let mut link = shape(p).blows;
+                let table = &parser_priv(p).unwrap().table;
+                for name in [c"sting", c"bite", c"bite"] {
+                    require!(link.is_some());
+                    let blow = &table.blows[link.unwrap().0];
+                    require!(blow.name.as_deref() == Some(name));
+                    link = blow.next;
+                }
+                for _ in 0..old_count {
+                    require!(link.is_some());
+                    link = table.blows[link.unwrap().0].next;
+                }
+                require!(link.is_none());
+                ok!()
+            }),
+        ],
+    )
+}
+
 fn main() -> ExitCode {
     let hints = suite_main(
         "parse/hints",
@@ -927,9 +1259,17 @@ fn main() -> ExitCode {
             },
         ],
     );
-    if [hints, body, history, realms, race_suite(), property_suite()]
-        .into_iter()
-        .all(|status| status == ExitCode::SUCCESS)
+    if [
+        hints,
+        body,
+        history,
+        realms,
+        race_suite(),
+        property_suite(),
+        shape_suite(),
+    ]
+    .into_iter()
+    .all(|status| status == ExitCode::SUCCESS)
     {
         ExitCode::SUCCESS
     } else {
