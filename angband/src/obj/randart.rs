@@ -16,7 +16,7 @@ pub fn run_parse_randart(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
@@ -24,7 +24,7 @@ pub fn run_parse_randart(
 pub fn finish_parse_randart(
     game_data: &mut crate::types::state::GameData,
     artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

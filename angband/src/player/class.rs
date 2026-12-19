@@ -11,7 +11,7 @@
 /// Port of `src/player-class.c:player_id2class:22-29`.
 pub fn player_id2class(
     game_data: &crate::types::state::GameData,
-    id: crate::types::state::OpaqueGuid,
+    id: crate::data::guid::Guid,
 ) -> Option<&mut crate::player::types::PlayerClass> {
     todo!()
 }

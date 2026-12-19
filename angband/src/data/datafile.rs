@@ -5,17 +5,53 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::parser::{Parser, ParserError};
+use crate::base::file::Host;
+use crate::base::util::{Log, Quit, TextHooks};
+use crate::types::misc::{Bitflag, Errr, RandomValue};
+use crate::types::state::{EventBus, Messages};
+use std::ffi::{CStr, CString};
+
+/// File locations, host hooks and parse limits supplied by the caller.
+pub struct FileParserContext<'a> {
+    pub user_dir: &'a CStr,
+    pub gamedata_dir: &'a CStr,
+    pub text: &'a TextHooks,
+    pub host: &'a mut dyn Host,
+    pub log: &'a mut dyn Log,
+    pub error_limit: i32,
+}
+
+/// The init, run, finish and cleanup callbacks in src/datafile.h:25-31.
+/// A successful finish transfers the loaded data to the caller.
+pub struct FileParser<T = (), O = ()> {
+    pub name: &'static CStr,
+    pub init: fn() -> Option<Parser<T>>,
+    pub run: fn(&mut Parser<T>, &mut FileParserContext<'_>) -> Result<ParserError, Quit>,
+    pub finish: fn(Parser<T>) -> Result<O, Errr>,
+    pub cleanup: fn(&mut O),
+}
+
+/// The file driver returns the C error code or propagates a requested exit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileParseError {
+    Parse(Errr),
+    Quit(Quit),
+}
+
+// Owned API signatures. T3.2 supplies the datafile behavior.
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// ------------------------------------------------------------------------
 /// Angband datafile parsing routines
 /// ------------------------------------------------------------------------
+/// Rust ownership signature.
 /// Port of `src/datafile.c:run_parser:45-61`.
-pub fn run_parser(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    fp: Option<&mut crate::types::state::OpaqueFileParser>,
-) -> crate::types::misc::Errr {
+pub fn run_parser<T, O>(
+    fp: &FileParser<T, O>,
+    context: &mut FileParserContext<'_>,
+) -> Result<O, FileParseError> {
     todo!()
 }
 /// The basic file parsing function.  Attempt to load filename through
@@ -24,14 +60,13 @@ pub fn run_parser(
 /// \return PARSE_ERROR_NONE if no errors occurred.  Otherwise, return the
 /// PARSE_ERROR_* constant for the first error detected.  In that case,
 /// calling parser_getstate() will return the context of that error.
+/// Rust ownership signature.
 /// Port of `src/datafile.c:parse_file_quit_not_found:71-78`.
-pub fn parse_file_quit_not_found(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-    filename: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+pub fn parse_file_quit_not_found<T>(
+    p: &mut Parser<T>,
+    context: &mut FileParserContext<'_>,
+    filename: &CStr,
+) -> Result<ParserError, Quit> {
     todo!()
 }
 /// The basic file parsing function.
@@ -39,32 +74,28 @@ pub fn parse_file_quit_not_found(
 /// \return PARSE_ERROR_NONE if no errors occurred.  Otherwise, return the
 /// PARSE_ERROR_* constant for the first error detected.  In that case,
 /// calling parser_getstate() will return the context of that error.
+/// Rust ownership signature.
 /// Port of `src/datafile.c:parse_file:87-142`.
-pub fn parse_file(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-    filename: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+pub fn parse_file<T>(
+    p: &mut Parser<T>,
+    context: &mut FileParserContext<'_>,
+    filename: &CStr,
+) -> Result<ParserError, Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/datafile.c:cleanup_parser:144-147`.
-pub fn cleanup_parser(fp: Option<&mut crate::types::state::OpaqueFileParser>) {
+pub fn cleanup_parser<T, O>(fp: &FileParser<T, O>, data: &mut O) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/datafile.c:lookup_flag:149-159`.
-pub fn lookup_flag(
-    flag_table: &mut [Option<&std::ffi::CStr>],
-    flag_name: Option<&std::ffi::CStr>,
-) -> i32 {
+pub fn lookup_flag(flag_table: &[Option<&CStr>], flag_name: &CStr) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/datafile.c:code_index_in_array:161-173`.
-pub fn code_index_in_array(
-    code_name: &mut [Option<&std::ffi::CStr>],
-    code: Option<&std::ffi::CStr>,
-) -> i32 {
+pub fn code_index_in_array(code_name: &[Option<&CStr>], code: &CStr) -> i32 {
     todo!()
 }
 /// Get the random value argument from a value expression and put it into the
@@ -73,13 +104,13 @@ pub fn code_index_in_array(
 /// \param value_type the possible value strings
 /// \param name_and_value the value expression being matched
 /// \return 0 if successful, otherwise an error value
+/// Rust ownership signature.
 /// Port of `src/datafile.c:grab_rand_value:245-277`.
 pub fn grab_rand_value(
-    game_state: &mut crate::types::state::GameState,
-    value: &mut [crate::types::misc::RandomValue],
-    value_type: Option<&mut Option<&std::ffi::CStr>>,
-    name_and_value: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+    value: &mut [RandomValue],
+    value_type: &[Option<&CStr>],
+    name_and_value: &CStr,
+) -> ParserError {
     todo!()
 }
 /// Get the integer argument from a value expression and put it into the
@@ -88,12 +119,13 @@ pub fn grab_rand_value(
 /// \param value_type the possible value strings
 /// \param name_and_value the value expression being matched
 /// \return 0 if successful, otherwise an error value
+/// Rust ownership signature.
 /// Port of `src/datafile.c:grab_int_value:287-308`.
 pub fn grab_int_value(
     value: &mut [i32],
-    value_type: Option<&mut Option<&std::ffi::CStr>>,
-    name_and_value: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+    value_type: &[Option<&CStr>],
+    name_and_value: &CStr,
+) -> ParserError {
     todo!()
 }
 /// Parse a string expected to be of the form "<int><whitespace>
@@ -107,13 +139,9 @@ pub fn grab_int_value(
 /// \param sep is the optional string separating the two integers.  It may be
 /// NULL.  If not NULL, it must neither start nor end with whitespace.
 /// \return PARSE_ERROR_NONE if successful, otherwise an error value.
+/// Rust ownership signature.
 /// Port of `src/datafile.c:grab_int_range:323-362`.
-pub fn grab_int_range(
-    lo: Option<&mut i32>,
-    hi: Option<&mut i32>,
-    range: Option<&std::ffi::CStr>,
-    sep: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+pub fn grab_int_range(lo: &mut i32, hi: &mut i32, range: &CStr, sep: Option<&CStr>) -> ParserError {
     todo!()
 }
 /// Get the integer argument from a value expression and the index in the
@@ -124,14 +152,15 @@ pub fn grab_int_range(
 /// \param prefix the constant prefix of the possible value strings
 /// \param name_and_value the value expression being matched
 /// \return 0 if successful, otherwise an error value
+/// Rust ownership signature.
 /// Port of `src/datafile.c:grab_index_and_int:374-402`.
 pub fn grab_index_and_int(
-    value: Option<&mut i32>,
-    index: Option<&mut i32>,
-    value_type: Option<&mut Option<&std::ffi::CStr>>,
-    prefix: Option<&std::ffi::CStr>,
-    name_and_value: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+    value: &mut i32,
+    index: &mut i32,
+    value_type: &[Option<&CStr>],
+    prefix: &CStr,
+    name_and_value: &CStr,
+) -> ParserError {
     todo!()
 }
 /// Get the integer argument from a slay value expression and the monster base
@@ -140,42 +169,46 @@ pub fn grab_index_and_int(
 /// \param base the monster base name
 /// \param name_and_value the value expression being matched
 /// \return 0 if successful, otherwise an error value
+/// Rust ownership signature.
 /// Port of `src/datafile.c:grab_base_and_int:412-433`.
 pub fn grab_base_and_int(
-    value: Option<&mut i32>,
-    base: Option<&mut Option<&mut std::ffi::CStr>>,
-    name_and_value: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+    value: &mut i32,
+    base: &mut Option<CString>,
+    name_and_value: &CStr,
+) -> ParserError {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/datafile.c:grab_name:435-453`.
 pub fn grab_name(
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    from: Option<&std::ffi::CStr>,
-    what: Option<&std::ffi::CStr>,
-    list: &mut [Option<&std::ffi::CStr>],
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    from: &CStr,
+    what: &CStr,
+    list: &[&CStr],
     max: i32,
-    num: Option<&mut i32>,
-) -> crate::types::misc::Errr {
+    num: &mut i32,
+) -> ParserError {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/datafile.c:grab_flag:455-463`.
 pub fn grab_flag(
-    flags: &mut [crate::types::misc::Bitflag],
+    flags: &mut [Bitflag],
     size: usize,
-    flag_table: &mut [Option<&std::ffi::CStr>],
-    flag_name: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+    flag_table: &[Option<&CStr>],
+    flag_name: &CStr,
+) -> ParserError {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/datafile.c:remove_flag:465-474`.
 pub fn remove_flag(
-    flags: &mut [crate::types::misc::Bitflag],
+    flags: &mut [Bitflag],
     size: usize,
-    flag_table: &mut [Option<&std::ffi::CStr>],
-    flag_name: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
+    flag_table: &[Option<&CStr>],
+    flag_name: &CStr,
+) -> ParserError {
     todo!()
 }
 /// Write the flag lines for a set of flags.

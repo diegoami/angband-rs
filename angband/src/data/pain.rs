@@ -14,20 +14,20 @@
 pub fn parse_pain_type(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/mon-init.c:parse_pain_message:501-514`.
 pub fn parse_pain_message(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/mon-init.c:init_parse_pain:516-523`.
-pub fn init_parse_pain<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_pain<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/mon-init.c:run_parse_pain:525-527`.
@@ -35,14 +35,14 @@ pub fn run_parse_pain(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/mon-init.c:finish_parse_pain:529-556`.
 pub fn finish_parse_pain(
     game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

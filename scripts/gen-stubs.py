@@ -1532,8 +1532,27 @@ def ported_names(base):
     return {name for name in re.findall(r"(?m)^pub fn (?:r#)?(\w+)\s*[<(]", base)}
 
 
+REVIEWED_SIGNATURE_MARK = "/// Rust ownership signature."
+
+
+def reviewed_signatures(base):
+    """Keep signatures from a types task inside the audited stub inventory."""
+    _, found, rest = base.partition(MARK_BEGIN)
+    if not found:
+        return {}
+    block = rest.partition(MARK_END)[0]
+    overrides = dict(re.findall(
+        r"^" + re.escape(REVIEWED_SIGNATURE_MARK)
+        + r"\n/// Port of `([^`]+)`\.\n(pub fn [^{}]+) \{\n    todo!\(\)\n\}$",
+        block, re.M,
+    ))
+    if block.count(REVIEWED_SIGNATURE_MARK) != len(overrides):
+        raise ValueError("a reviewed Rust signature lacks a unique C citation or stub body")
+    return overrides
+
+
 def render_function(function, declaration, resolver, requirements, direct, used_names,
-                    ported=frozenset()):
+                    ported=frozenset(), reviewed_signature=None):
     """The stub of a C function, or None when the module already ports it."""
     rust_name = rust_identifier(function.name)
     if rust_name in used_names:
@@ -1571,8 +1590,13 @@ def render_function(function, declaration, resolver, requirements, direct, used_
     doc = function.doc or (declaration.doc if declaration else "")
     if doc:
         lines.extend(f"/// {line}" if line else "///" for line in doc.splitlines())
+    if reviewed_signature:
+        if not re.match(rf"pub fn {re.escape(rust_name)}[<(]", reviewed_signature):
+            raise ValueError(f"{function.citation}: reviewed Rust signature has the wrong name")
+        lines.append(REVIEWED_SIGNATURE_MARK)
     lines.append(f"/// Port of `{function.citation}`.")
-    lines.append(f"pub fn {rust_name}{generic}({rendered}){suffix} {{")
+    signature = reviewed_signature or f"pub fn {rust_name}{generic}({rendered}){suffix}"
+    lines.append(signature + " {")
     lines.append("    todo!()")
     lines.append("}")
     return "\n".join(lines)
@@ -1982,16 +2006,20 @@ def build_inventory(task=None):
         used_names = set()
         rendered = []
         ported = ported_names(base)
+        reviewed = reviewed_signatures(base)
         left_alone = set()
         for function in by_module.get(module, []):
             declaration = declaration_for_key.get(function.key)
             text = render_function(
                 function, declaration, resolver, requirements, direct, used_names, ported,
+                reviewed_signature=reviewed.pop(function.citation, None),
             )
             if text is None:
                 left_alone.add(rust_identifier(function.name).removeprefix("r#"))
                 continue
             rendered.append(text)
+        if reviewed:
+            raise ValueError(f"{module}: reviewed signatures have no C definition or declaration: {sorted(reviewed)}")
         if left_alone:
             ported_by_module[module] = left_alone
         outputs[module] = replace_generated(with_generated_allows(base, rendered), rendered)

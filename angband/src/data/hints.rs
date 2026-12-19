@@ -14,12 +14,12 @@
 pub fn parse_hint(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:init_parse_hints:4376-4380`.
-pub fn init_parse_hints<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_hints<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/init.c:run_parse_hints:4382-4384`.
@@ -27,14 +27,14 @@ pub fn run_parse_hints(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/init.c:finish_parse_hints:4386-4390`.
 pub fn finish_parse_hints(
     game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

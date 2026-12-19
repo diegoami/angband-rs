@@ -50,13 +50,9 @@ pub struct OpaqueEffectObjectProperty;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueEgoDesc;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueFileParser;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueGridCounterPred;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueGridCounts;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueGuid;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueIgnoreTypeT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,12 +75,6 @@ pub struct OpaqueObjectListT;
 pub struct OpaqueObjectStackT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueOinfoDetailT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueParser;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueParserError;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueParserState;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaquePfdistances;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -12,8 +12,8 @@ pub fn parse_flavor_flavor(
     game_data: &mut crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:parse_flavor_kind:4304-4313`.
@@ -21,12 +21,12 @@ pub fn parse_flavor_kind(
     game_data: &mut crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/init.c:init_parse_flavor:4315-4324`.
-pub fn init_parse_flavor<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
+pub fn init_parse_flavor<'a>() -> Option<&'a mut crate::data::parser::Parser> {
     todo!()
 }
 /// Port of `src/init.c:run_parse_flavor:4326-4328`.
@@ -34,14 +34,14 @@ pub fn run_parse_flavor(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
 /// Port of `src/init.c:finish_parse_flavor:4330-4334`.
 pub fn finish_parse_flavor(
     game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

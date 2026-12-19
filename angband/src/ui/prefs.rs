@@ -97,8 +97,8 @@ pub fn prefs_save(
 }
 /// Port of `src/ui-prefs.c:parse_prefs_dummy:1124-1127`.
 pub fn parse_prefs_dummy(
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Port of `src/ui-prefs.c:process_pref_file_command:1185-1192`.
