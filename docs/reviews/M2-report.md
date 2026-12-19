@@ -183,6 +183,9 @@ handover note keeps its counts, the defects found and the limits.
    establish their own borrows.
 9. **Review acceptance is pending.** The owner names the reviewer and merges the review. Nothing here
    authorizes M3.
+10. **Default wide-character printability was outside the M2 vectors.** The M2 `text_iswprint`
+    fallback used `utf32_isprint`; the oracle used glibc `iswprint` in `C.UTF-8`. T3.16 (#275)
+    records the exact return values across Unicode and uses that classification for the Rust default.
 
 CI's Node.js deprecation annotations were non-failing platform warnings, not test failures or skips.
 
