@@ -1,3 +1,4 @@
+#![allow(clippy::ptr_arg)]
 #![allow(dead_code, unused_variables)]
 #![allow(
     clippy::too_many_arguments,
