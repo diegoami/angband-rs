@@ -5,18 +5,21 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::parser::{Parser, ParserError};
+use crate::base::util::{Log, Quit};
+use crate::obj::types::Effect;
+use crate::rules::effects::EffectLookupContext;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/init.c:grab_effect_data:175-206`.
-pub fn grab_effect_data(
-    game_data: &crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-    effect: Option<&mut crate::obj::types::Effect>,
-) -> crate::types::misc::Errr {
+pub fn grab_effect_data<T>(
+    p: &Parser<T>,
+    effect: &mut Effect,
+    context: &mut EffectLookupContext<'_>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
     todo!()
 }
 /// Find the default paths to all of our important sub-directories.

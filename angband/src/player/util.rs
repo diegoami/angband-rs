@@ -309,19 +309,21 @@ pub fn player_take_terrain_damage(
     todo!()
 }
 /// Find a player shape from the name
+/// Rust ownership signature.
 /// Port of `src/player-util.c:lookup_player_shape:971-982`.
 pub fn lookup_player_shape<'a>(
-    game_data: &'a crate::types::state::GameData,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::player::types::PlayerShape> {
+    shapes: &'a [crate::player::types::PlayerShape],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    name: Option<&std::ffi::CStr>,
+) -> Option<&'a crate::player::types::PlayerShape> {
     todo!()
 }
 /// Find a player shape index from the shape name
+/// Rust ownership signature.
 /// Port of `src/player-util.c:shape_name_to_idx:987-995`.
 pub fn shape_name_to_idx(
-    game_data: &crate::types::state::GameData,
+    shapes: &[crate::player::types::PlayerShape],
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     name: Option<&std::ffi::CStr>,

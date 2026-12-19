@@ -8,9 +8,10 @@
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Lookup function to translate names of summons to indices
+/// Rust ownership signature.
 /// Port of `src/mon-summon.c:summon_name_to_idx:227-237`.
 pub fn summon_name_to_idx(
-    game_data: &crate::types::state::GameData,
+    summons: &[crate::mon::types::Summon],
     name: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
