@@ -3,21 +3,21 @@
   "name": "vec-form",
   "build": {
     "impl": "oracle",
-    "build_name": "oracle-trace-debug",
-    "git_rev": "adb302945a79e3d9a5644beaee9314584af81f40",
+    "build_name": "t315-form-oracle",
+    "git_rev": "434dabe15ac452af114a49322d8e5581904c6beb",
     "inputs_dirty": "yes",
-    "source_sha256": "4bd6349be0a9b042ecee1b2b476cedae85ec959af11b81d1d791a5b5d4118f0d",
+    "source_sha256": "da274ae55768e4e9a8e8138178d65d348b767a7b24ba7f05c4c5872030c194c0",
     "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
-    "binary": "build/oracle-trace-debug/game/angband",
-    "binary_sha256": "2ce339afe6abf6b97b6d810c1e935a3f6da3661972aec8fcd6fe2ee52ff9b45e",
+    "binary": "build/t315-form-oracle/game/angband",
+    "binary_sha256": "4383275fe67cda48c98a676bc43056109085ed5c082fc86f8bbdb58d371eec18",
     "platform": "Linux-x86_64",
     "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
     "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
-    "c_flags": "-DANGBAND_TRACE",
+    "c_flags": "",
     "arg_order": "rtl",
     "allow_other_games": "0",
-    "build_type": "Debug",
-    "angband_trace": "1",
+    "build_type": "Release",
+    "angband_trace": "0",
     "cmake": "cmake version 3.28.3"
   },
   "cases": [
@@ -448,6 +448,126 @@
       "text_hex": "312e3530303030",
       "append_end": 9,
       "append_text_hex": "6162312e3530303030"
+    },
+    {
+      "name": "g-alternate-carry-tie",
+      "format": "%#.3g",
+      "max": 64,
+      "value_bits": 4652002910794678272,
+      "result": 6,
+      "text_hex": "312e652b3033",
+      "append_end": 8,
+      "append_text_hex": "6162312e652b3033"
+    },
+    {
+      "name": "g-alternate-carry",
+      "format": "%#.3g",
+      "max": 64,
+      "value_bits": 4652006429231887155,
+      "result": 6,
+      "text_hex": "312e652b3033",
+      "append_end": 8,
+      "append_text_hex": "6162312e652b3033"
+    },
+    {
+      "name": "g-alternate-carry-near",
+      "format": "%#.3g",
+      "max": 64,
+      "value_bits": 4652006869036538266,
+      "result": 6,
+      "text_hex": "312e652b3033",
+      "append_end": 8,
+      "append_text_hex": "6162312e652b3033"
+    },
+    {
+      "name": "g-alternate-carry-precision-2",
+      "format": "%#.2g",
+      "max": 64,
+      "value_bits": 4636733772917427405,
+      "result": 6,
+      "text_hex": "312e652b3032",
+      "append_end": 8,
+      "append_text_hex": "6162312e652b3032"
+    },
+    {
+      "name": "g-alternate-below-carry",
+      "format": "%#.3g",
+      "max": 64,
+      "value_bits": 4652002822833748050,
+      "result": 4,
+      "text_hex": "3939392e",
+      "append_end": 6,
+      "append_text_hex": "61623939392e"
+    },
+    {
+      "name": "g-alternate-exact-power",
+      "format": "%#.3g",
+      "max": 64,
+      "value_bits": 4652007308841189376,
+      "result": 8,
+      "text_hex": "312e3030652b3033",
+      "append_end": 10,
+      "append_text_hex": "6162312e3030652b3033"
+    },
+    {
+      "name": "g-alternate-small-carry",
+      "format": "%#.3g",
+      "max": 64,
+      "value_bits": 4547007048231967494,
+      "result": 8,
+      "text_hex": "302e303030313030",
+      "append_end": 10,
+      "append_text_hex": "6162302e303030313030"
+    },
+    {
+      "name": "G-alternate-carry-width",
+      "format": "%#12.3G|",
+      "max": 64,
+      "value_bits": 13875378466086662963,
+      "result": 13,
+      "text_hex": "20202020202d312e452b30337c",
+      "append_end": 15,
+      "append_text_hex": "616220202020202d312e452b30337c"
+    },
+    {
+      "name": "g-carry",
+      "format": "%.3g",
+      "max": 64,
+      "value_bits": 4652006429231887155,
+      "result": 5,
+      "text_hex": "31652b3033",
+      "append_end": 7,
+      "append_text_hex": "616231652b3033"
+    },
+    {
+      "name": "g-alternate-carry-default",
+      "format": "%#g",
+      "max": 64,
+      "value_bits": 4696837145825692877,
+      "result": 6,
+      "text_hex": "312e652b3036",
+      "append_end": 8,
+      "append_text_hex": "6162312e652b3036"
+    },
+    {
+      "name": "g-alternate-carry-precision-zero",
+      "format": "%#.0g",
+      "max": 64,
+      "value_bits": 4621537642612260864,
+      "result": 6,
+      "text_hex": "312e652b3031",
+      "append_end": 8,
+      "append_text_hex": "6162312e652b3031"
+    },
+    {
+      "name": "g-alternate-already-exponent",
+      "format": "%#.3g",
+      "max": 64,
+      "value_bits": 4666722897589436416,
+      "result": 8,
+      "text_hex": "312e3030652b3034",
+      "append_end": 10,
+      "append_text_hex": "6162312e3030652b3034"
     },
     {
       "name": "g-zero",
