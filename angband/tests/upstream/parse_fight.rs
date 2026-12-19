@@ -2,18 +2,26 @@
 mod common;
 
 use angband::base::color::{Colors, COLOUR_BLUE, COLOUR_L_GREEN, COLOUR_L_RED, COLOUR_UMBER};
+use angband::base::dice::dice_test_values;
 use angband::base::util::{Log, TextHooks};
+use angband::data::activation::{cleanup_act, finish_parse_act, init_parse_act, ActivationParse};
 use angband::data::brand::{cleanup_brand, finish_parse_brand, init_parse_brand};
 use angband::data::parser::{parser_parse, parser_priv, Parser, ParserError};
 use angband::data::projection::{
     cleanup_projection, finish_parse_projection, init_parse_projection, ProjectionParse,
 };
+use angband::game::message::messages_init;
+use angband::list::effects::{EF_BALL, EF_BOLT, EF_CURE, EF_LIGHT_LEVEL, EF_LINE, EF_SPOT};
 use angband::list::elements::{ELEM_ACID, ELEM_COUNT, ELEM_ELEC};
 use angband::list::message::{MSG_BR_ELEC, MSG_HIT};
 use angband::list::mon_race_flags::{RF_HURT_COLD, RF_HURT_FIRE, RF_IM_COLD, RF_IM_FIRE};
-use angband::obj::types::Brand;
+use angband::list::player_timed::TMD_BLIND;
+use angband::list::projections::{PROJ_ACID, PROJ_COLD, PROJ_ELEC, PROJ_FIRE, PROJ_LIGHT_WEAK};
+use angband::obj::types::{Activation, ActivationId, Brand, Effect};
+use angband::rules::effects::EffectLookupContext;
 use angband::types::misc::{AngbandConstants, RandomValue};
 use angband::types::projection::{Projection, ProjectionId};
+use angband::types::state::{EventBus, Messages};
 use common::runner::{suite_main, RunOptions, TestCase, TestFunction, TestResult};
 use std::ffi::{CStr, CString};
 use std::process::ExitCode;
@@ -483,10 +491,307 @@ fn projection_suite() -> ExitCode {
     )
 }
 
+struct ActivationFixture {
+    messages: Messages,
+    events: EventBus,
+}
+
+impl ActivationFixture {
+    fn parser(&mut self) -> Parser<ActivationParse<'_>> {
+        init_parse_act(EffectLookupContext {
+            shapes: &[],
+            summons: &[],
+            messages: &mut self.messages,
+            event_bus: &mut self.events,
+        })
+        .expect("activation parser initialized")
+    }
+
+    fn record_parser(&mut self) -> Parser<ActivationParse<'_>> {
+        let mut p = self.parser();
+        assert_eq!(parse(&mut p, c"name:EXAMPLE"), ParserError::None);
+        p
+    }
+}
+
+fn setup_activation(_: &RunOptions) -> Result<ActivationFixture, String> {
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    Ok(ActivationFixture {
+        messages,
+        events: EventBus::default(),
+    })
+}
+
+fn teardown_activation(_: &mut ActivationFixture) -> Result<(), String> {
+    Ok(())
+}
+
+fn activation<'p>(p: &'p mut Parser<ActivationParse<'_>>) -> &'p Activation {
+    parser_priv(p)
+        .expect("activation parser state")
+        .table
+        .records
+        .last()
+        .expect("activation record")
+}
+
+fn activation_tail<'p>(p: &'p mut Parser<ActivationParse<'_>>) -> &'p Effect {
+    let table = &parser_priv(p).expect("activation parser state").table;
+    let mut id = table.records.last().unwrap().effect.unwrap();
+    loop {
+        let effect = table.effects.effect(id).unwrap();
+        let Some(next) = effect.next else {
+            return effect;
+        };
+        id = next;
+    }
+}
+
+// src/tests/parse/objact.c:test_name0:60-77.
+fn activation_name(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(
+        *activation(&mut p)
+            == Activation {
+                name: Some(c"EXAMPLE".to_owned()),
+                ..Activation::default()
+            }
+    );
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_aim0:79-98.
+fn activation_aim(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"aim:1") == ParserError::None);
+    require!(activation(&mut p).aim);
+    require!(parse(&mut p, c"aim:0") == ParserError::None);
+    require!(!activation(&mut p).aim);
+    require!(parse(&mut p, c"aim:10") == ParserError::None);
+    require!(activation(&mut p).aim);
+    require!(parse(&mut p, c"aim:0") == ParserError::None);
+    require!(!activation(&mut p).aim);
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_level0:100-110.
+fn activation_level(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"level:23") == ParserError::None);
+    require!(activation(&mut p).level == 23);
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_power0:112-122.
+fn activation_power(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"power:105") == ParserError::None);
+    require!(activation(&mut p).power == 105);
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_effect0:124-193.
+fn activation_effect(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    for (line, index, subtype, radius, other) in [
+        (c"effect:LIGHT_LEVEL", EF_LIGHT_LEVEL, 0, 0, 0),
+        (c"effect:CURE:BLIND", EF_CURE, TMD_BLIND, 0, 0),
+        (c"effect:BALL:COLD:3", EF_BALL, PROJ_COLD, 3, 0),
+        (
+            c"effect:SPOT:LIGHT_WEAK:2:10",
+            EF_SPOT,
+            PROJ_LIGHT_WEAK,
+            2,
+            10,
+        ),
+    ] {
+        require!(parse(&mut p, line) == ParserError::None);
+        require!(
+            *activation_tail(&mut p)
+                == Effect {
+                    index: index as u16,
+                    subtype,
+                    radius,
+                    other,
+                    ..Effect::default()
+                }
+        );
+    }
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_effect_bad0:195-205.
+fn activation_effect_bad(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"effect:XYZZY") == ParserError::InvalidEffect);
+    require!(parse(&mut p, c"effect:CURE:XYZZY") == ParserError::InvalidValue);
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_dice0:207-229.
+fn activation_dice(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"effect:BOLT_OR_BEAM:FIRE") == ParserError::None);
+    for (line, base, count, sides) in [(c"dice:10+2d12", 10, 2, 12), (c"dice:8+3d6", 8, 3, 6)] {
+        require!(parse(&mut p, line) == ParserError::None);
+        let id = activation_tail(&mut p).dice.expect("effect dice");
+        let dice = parser_priv(&mut p).unwrap().table.effects.dice(id).unwrap();
+        require!(dice_test_values(dice, base, count, sides, 0));
+    }
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_dice_bad0:231-240.
+fn activation_dice_bad(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"effect:TIMED_INC:OPP_COLD") == ParserError::None);
+    require!(parse(&mut p, c"dice:2+1d4+1d6") == ParserError::InvalidDice);
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_msg0:272-289.
+fn activation_msg(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"msg:first message") == ParserError::None);
+    require!(activation(&mut p).message.as_deref() == Some(c"first message"));
+    require!(parse(&mut p, c"msg: and second") == ParserError::None);
+    require!(activation(&mut p).message.as_deref() == Some(c"first message and second"));
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_desc0:291-307.
+fn activation_desc(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    require!(parse(&mut p, c"desc:first description") == ParserError::None);
+    require!(activation(&mut p).desc.as_deref() == Some(c"first description"));
+    require!(parse(&mut p, c"desc: with more detail") == ParserError::None);
+    require!(activation(&mut p).desc.as_deref() == Some(c"first description with more detail"));
+    ok!()
+}
+
+// src/tests/parse/objact.c:test_combined0:309-398.
+fn activation_combined(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.record_parser();
+    for line in [
+        c"aim:1",
+        c"level:5",
+        c"power:4",
+        c"effect:LINE:LIGHT_WEAK",
+        c"effect:BOLT:FIRE",
+        c"dice:1d10",
+        c"effect:BOLT:COLD",
+        c"dice:1d8",
+        c"effect:BOLT:ACID",
+        c"dice:1d6",
+        c"effect:BOLT:ELEC",
+        c"dice:1d4",
+        c"msg:combined message",
+        c"desc:combined description",
+    ] {
+        require!(parse(&mut p, line) == ParserError::None);
+    }
+    let table = &parser_priv(&mut p).unwrap().table;
+    let record = table.records.last().unwrap();
+    require!(record.name.as_deref() == Some(c"EXAMPLE"));
+    require!(record.aim && (record.level, record.power) == (5, 4));
+    require!(record.message.as_deref() == Some(c"combined message"));
+    require!(record.desc.as_deref() == Some(c"combined description"));
+    let mut next = record.effect;
+    for (index, subtype, sides) in [
+        (EF_LINE, PROJ_LIGHT_WEAK, None),
+        (EF_BOLT, PROJ_FIRE, Some(10)),
+        (EF_BOLT, PROJ_COLD, Some(8)),
+        (EF_BOLT, PROJ_ACID, Some(6)),
+        (EF_BOLT, PROJ_ELEC, Some(4)),
+    ] {
+        let effect = table.effects.effect(next.expect("effect link")).unwrap();
+        require!(i32::from(effect.index) == index && effect.subtype == subtype);
+        require!((effect.y, effect.x, effect.radius, effect.other) == (0, 0, 0, 0));
+        if let Some(sides) = sides {
+            let dice = table
+                .effects
+                .dice(effect.dice.expect("effect dice"))
+                .unwrap();
+            require!(dice_test_values(dice, 0, 1, sides, 0));
+        } else {
+            require!(effect.dice.is_none());
+        }
+        next = effect.next;
+    }
+    require!(next.is_none());
+    ok!()
+}
+
+fn activation_finish_bytes(fixture: &mut ActivationFixture, _: &RunOptions) -> TestResult {
+    let mut p = fixture.parser();
+    for line in [
+        c"name:first\xFF",
+        c"level:-3",
+        c"power:4294967295",
+        c"msg:one\xFE",
+        c"msg:two",
+        c"desc:description\xFF",
+        c"effect:LIGHT_LEVEL",
+        c"effect-yx:3:4",
+        c"name:second",
+    ] {
+        require!(parse(&mut p, line) == ParserError::None);
+    }
+    let mut constants = AngbandConstants::default();
+    let mut table = finish_parse_act(p, &mut constants).expect("activation finish succeeds");
+    require!(constants.act_max == 3 && table.records.len() == 3);
+    require!(table.records[0] == Activation::default());
+    require!(table.records[1].name.as_deref() == Some(c"second"));
+    require!(table.records[1].next == Some(ActivationId(2)));
+    let first = &table.records[2];
+    require!(first.index == 2 && first.next.is_none());
+    require!(first.name.as_deref() == Some(c"first\xFF"));
+    require!((first.level, first.power) == (-3, -1));
+    require!(first.message.as_deref() == Some(c"one\xFEtwo"));
+    require!(first.desc.as_deref() == Some(c"description\xFF"));
+    let id = first.effect.expect("effect link");
+    let effect = table.effects.effect(id).unwrap();
+    require!((effect.y, effect.x) == (3, 4));
+    cleanup_act(&mut table);
+    require!(table.records.is_empty() && table.effects.effect(id).is_none());
+    ok!()
+}
+
+fn activation_suite() -> ExitCode {
+    let cases: [(&str, TestFunction<ActivationFixture>); 12] = [
+        ("name0", activation_name),
+        ("aim0", activation_aim),
+        ("level0", activation_level),
+        ("power0", activation_power),
+        ("effect0", activation_effect),
+        ("effect_bad0", activation_effect_bad),
+        ("dice0", activation_dice),
+        ("dice_bad0", activation_dice_bad),
+        ("msg0", activation_msg),
+        ("desc0", activation_desc),
+        ("combined0", activation_combined),
+        (
+            "finish_preserves_bytes_and_table_order",
+            activation_finish_bytes,
+        ),
+    ];
+    suite_main(
+        "parse/objact",
+        setup_activation,
+        teardown_activation,
+        &cases.map(|(name, function)| TestCase { name, function }),
+    )
+}
+
 fn main() -> ExitCode {
     let brand = brand_suite();
     let projection = projection_suite();
-    if brand == ExitCode::SUCCESS && projection == ExitCode::SUCCESS {
+    let activation = activation_suite();
+    if [brand, projection, activation]
+        .into_iter()
+        .all(|status| status == ExitCode::SUCCESS)
+    {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
