@@ -228,7 +228,7 @@ pub struct Activation {
 /// (`object.h:object_base:155-173`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectBase {
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub tval: i32,
     pub next: Option<ObjectBaseId>,
     pub attr: i32,
@@ -249,7 +249,7 @@ pub struct ObjectBase {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectKind {
     pub name: Option<CString>,
-    pub text: Option<String>,
+    pub text: Option<CString>,
     pub base: Option<ObjectBaseId>,
     pub next: Option<ObjectKindId>,
     pub kidx: u32,
@@ -303,8 +303,8 @@ pub struct ObjectKind {
     pub effect: Option<EffectId>,
     /// Power of the item effect.
     pub power: i32,
-    pub effect_msg: Option<String>,
-    pub vis_msg: Option<String>,
+    pub effect_msg: Option<CString>,
+    pub vis_msg: Option<CString>,
     /// Recharge time (rods/activation).
     pub time: RandomValue,
     /// Number of charges (staves/wands).
@@ -333,8 +333,8 @@ pub struct ObjectKind {
 /// Unchanging information about artifacts (`object.h:artifact:257-302`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Artifact {
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     pub aidx: u32,
     pub next: Option<ArtifactId>,
     /// General artifact type (see `TV_` macros).
@@ -375,7 +375,7 @@ pub struct Artifact {
     pub alloc_max: i32,
     /// Artifact activation.
     pub activation: Option<ActivationId>,
-    pub alt_msg: Option<String>,
+    pub alt_msg: Option<CString>,
     /// Recharge time (if appropriate).
     pub time: RandomValue,
 }
@@ -406,8 +406,8 @@ pub struct PossItem {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EgoItem {
     pub next: Option<EgoItemId>,
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     pub eidx: u32,
     /// Ego-item "cost".
     pub cost: i32,
@@ -559,7 +559,7 @@ pub struct Object {
 /// Object flavor (`object.h:flavor:518-529`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Flavor {
-    pub text: Option<String>,
+    pub text: Option<CString>,
     pub next: Option<FlavorId>,
     pub fidx: u32,
     /// Associated object type.

@@ -461,23 +461,28 @@ FN_POINTER_RECORDS = {
 # src/player-timed.c:113-165,244-341,550-561; src/store.c:236-252;
 # src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46;
 # src/mon-init.c:1123; src/obj-init.c:1047-1058,1280-1321,1717,3189-3203,3353-3399;
-# src/init.c:1551-1562,1893-1943,2058-2071,2153-2235).
+# src/init.c:1551-1562,1893-1943,2058-2071,2153-2235,4268-4302;
+# src/obj-init.c:514-533,2002-2040,2256-2270,2527-2535,2701-2717,2920-2928,2962-2970).
 C_STRING_FIELDS = {
     "ClassSpell": {"name", "text"},
     "PlayerClass": {"name", "title"},
     "Activation": {"name", "message", "desc"},
+    "Artifact": {"name", "text", "alt_msg"},
     "Brand": {"code", "name", "verb"},
     "CaveProfile": {"name"},
     "ChestTrap": {"name", "code", "msg", "msg_death"},
     "Effect": {"msg"},
+    "EgoItem": {"name", "text"},
     "EquipSlot": {"name"},
+    "Flavor": {"text"},
     "Hint": {"hint"},
     "HistoryEntry": {"text"},
     "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
     "MonsterBase": {"name", "text"},
     "MonsterPain": {"messages"},
     "MonsterRace": {"name"},
-    "ObjectKind": {"name"},
+    "ObjectBase": {"name"},
+    "ObjectKind": {"name", "text", "effect_msg", "vis_msg"},
     "Owner": {"name"},
     "PlayerAbility": {"type", "name", "desc"},
     "PlayerBlow": {"name"},

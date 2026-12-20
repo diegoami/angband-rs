@@ -55,7 +55,7 @@ pub fn test_timed() -> [i16; 53] {
 
 pub fn sword_base() -> ObjectBase {
     ObjectBase {
-        name: text("Test Sword"),
+        name: Some(c"Test Sword".to_owned()),
         tval: TV_SWORD,
         break_perc: 50,
         ..ObjectBase::default()
@@ -64,7 +64,7 @@ pub fn sword_base() -> ObjectBase {
 
 pub fn light_base() -> ObjectBase {
     ObjectBase {
-        name: text("Test Light~"),
+        name: Some(c"Test Light~".to_owned()),
         tval: TV_LIGHT,
         break_perc: 50,
         ..ObjectBase::default()
@@ -73,7 +73,7 @@ pub fn light_base() -> ObjectBase {
 
 pub fn flask_base() -> ObjectBase {
     ObjectBase {
-        name: text("Test Flask~"),
+        name: Some(c"Test Flask~".to_owned()),
         tval: TV_FLASK,
         break_perc: 100,
         ..ObjectBase::default()
@@ -82,7 +82,7 @@ pub fn flask_base() -> ObjectBase {
 
 pub fn rod_base() -> ObjectBase {
     ObjectBase {
-        name: text("Test Rod~"),
+        name: Some(c"Test Rod~".to_owned()),
         tval: TV_ROD,
         ..ObjectBase::default()
     }
@@ -90,8 +90,8 @@ pub fn rod_base() -> ObjectBase {
 
 pub fn test_artifact_sword() -> Artifact {
     Artifact {
-        name: text("Test Artifact"),
-        text: text("A test artifact."),
+        name: Some(c"Test Artifact".to_owned()),
+        text: Some(c"A test artifact.".to_owned()),
         aidx: 0,
         tval: TV_SWORD,
         sval: 8,
@@ -110,7 +110,7 @@ pub fn test_artifact_sword() -> Artifact {
 pub fn test_longsword() -> ObjectKind {
     ObjectKind {
         name: Some(c"Test Longsword".to_owned()),
-        text: text("A test longsword [0]."),
+        text: Some(c"A test longsword [0].".to_owned()),
         base: Some(ObjectBaseId(SWORD_BASE)),
         kidx: 0,
         tval: TV_SWORD,
@@ -135,7 +135,7 @@ pub fn test_torch() -> ObjectKind {
     modifiers[OBJ_MOD_LIGHT as usize] = random(1);
     ObjectKind {
         name: Some(c"Test Torch".to_owned()),
-        text: text("A test torch [1]."),
+        text: Some(c"A test torch [1].".to_owned()),
         base: Some(ObjectBaseId(LIGHT_BASE)),
         kidx: 2,
         tval: TV_LIGHT,
@@ -168,7 +168,7 @@ pub fn test_lantern() -> ObjectKind {
     };
     ObjectKind {
         name: Some(c"Test Lantern".to_owned()),
-        text: text("A test lantern."),
+        text: Some(c"A test lantern.".to_owned()),
         base: Some(ObjectBaseId(LIGHT_BASE)),
         kidx: 3,
         tval: TV_LIGHT,
@@ -193,7 +193,7 @@ pub fn test_lantern() -> ObjectKind {
 pub fn test_flask() -> ObjectKind {
     ObjectKind {
         name: Some(c"Text Flask".to_owned()),
-        text: text("A text flask."),
+        text: Some(c"A text flask.".to_owned()),
         base: Some(ObjectBaseId(FLASK_BASE)),
         kidx: 1,
         tval: TV_FLASK,
@@ -216,7 +216,7 @@ pub fn test_flask() -> ObjectKind {
 pub fn test_rod_treasure_location() -> ObjectKind {
     ObjectKind {
         name: Some(c"Test Rod of Treasure Location".to_owned()),
-        text: text("A test rod of treasure location."),
+        text: Some(c"A test rod of treasure location.".to_owned()),
         base: Some(ObjectBaseId(ROD_BASE)),
         kidx: 1,
         tval: TV_ROD,
@@ -235,7 +235,7 @@ pub fn test_rod_treasure_location() -> ObjectKind {
 pub fn test_gold() -> ObjectKind {
     ObjectKind {
         name: Some(c"Test Gold".to_owned()),
-        text: text("Test gold [2]."),
+        text: Some(c"Test gold [2].".to_owned()),
         kidx: 2,
         tval: TV_GOLD,
         dd: 1,
