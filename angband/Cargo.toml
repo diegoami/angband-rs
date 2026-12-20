@@ -87,6 +87,21 @@ path = "tests/upstream/parse_fight.rs"
 harness = false
 
 [[test]]
+name = "upstream_parse_simple"
+path = "tests/upstream/parse_simple.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_player_basics"
+path = "tests/upstream/parse_player_basics.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_timed"
+path = "tests/upstream/parse_timed.rs"
+harness = false
+
+[[test]]
 name = "upstream_parse_dungeon"
 path = "tests/upstream/parse_dungeon.rs"
 harness = false
