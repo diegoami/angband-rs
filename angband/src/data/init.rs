@@ -182,7 +182,7 @@ pub fn init_game_constants(
     }
 }
 
-/// Port of `src/init.c:cleanup_game_constants:1086-1089`.
+/// Release the loaded constants (`src/init.c:cleanup_game_constants:1086-1089`).
 pub fn cleanup_game_constants(data: AngbandConstants) {
     let mut constants = data;
     cleanup_constants(&mut constants);
