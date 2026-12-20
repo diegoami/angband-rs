@@ -1,3 +1,9 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 use super::blow_effects::findeff;
 use super::blow_methods::findmeth;
 use super::brand::RACE_FLAGS;
@@ -1068,6 +1074,3 @@ pub fn load_monsters(
         |p, context| finish_parse_monster(p, constants, context.error_limit, context.log),
     )
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-// END GENERATED SIGNATURE STUBS

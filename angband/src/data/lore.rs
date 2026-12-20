@@ -1,3 +1,9 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 use super::blow_effects::findeff;
 use super::blow_methods::findmeth;
 use super::brand::RACE_FLAGS;
@@ -550,6 +556,3 @@ pub fn load_lore(
         |p, _| finish_parse_lore(p, constants),
     )
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-// END GENERATED SIGNATURE STUBS

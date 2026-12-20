@@ -1,3 +1,9 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 use super::datafile::{
     grab_name, parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError,
     FileParserContext,
@@ -468,6 +474,3 @@ pub fn load_monster_spells(
         |p, _| finish_parse_mon_spell(p),
     )
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-// END GENERATED SIGNATURE STUBS

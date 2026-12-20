@@ -1,3 +1,9 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 use super::brand::RACE_FLAGS;
 use super::datafile::{
     grab_flag, parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError,
@@ -308,6 +314,3 @@ pub fn load_pits(
         |p, _| finish_parse_pit(p, constants),
     )
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-// END GENERATED SIGNATURE STUBS

@@ -1,3 +1,9 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 use super::datafile::{
     parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError, FileParserContext,
 };
@@ -198,6 +204,3 @@ pub fn load_blow_methods(
         |p, _| finish_parse_meth(p, constants),
     )
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-// END GENERATED SIGNATURE STUBS
