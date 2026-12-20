@@ -460,7 +460,7 @@ FN_POINTER_RECORDS = {
 # src/init.c:1230-1427,2608-2618,3019-3028,3295-3326;
 # src/player-timed.c:113-165,244-341,550-561; src/store.c:236-252;
 # src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46;
-# src/mon-init.c and src/obj-init.c copy race and kind names).
+# src/mon-init.c:1123 and src/obj-init.c:1717).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},

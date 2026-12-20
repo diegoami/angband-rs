@@ -95,3 +95,8 @@ harness = false
 name = "upstream_parse_monster_base"
 path = "tests/upstream/parse_monster_base.rs"
 harness = false
+
+[[test]]
+name = "upstream_parse_slay"
+path = "tests/upstream/parse_slay.rs"
+harness = false
