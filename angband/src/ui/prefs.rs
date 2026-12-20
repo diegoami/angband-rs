@@ -169,7 +169,7 @@ pub fn parse_prefs_dummy(
 /// Port of `src/ui-prefs.c:process_pref_file_command:1185-1192`.
 pub fn process_pref_file_command(
     context: &mut VisualPreferenceContext<'_>,
-    line: &CStr,
+    s: &CStr,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
     todo!()
@@ -196,6 +196,7 @@ pub fn process_pref_file(
     context: &mut VisualPreferenceContext<'_>,
     name: &CStr,
     quiet: bool,
+    user: bool,
     log: &mut dyn Log,
 ) -> Result<bool, Quit> {
     todo!()
