@@ -101,6 +101,12 @@ and Rust check (`parity check <level>`):
 | **saves** | a save at each scenario's checkpoints | load it and continue identically; write saves the oracle loads | M9, G1 |
 | **frames** | the terminal buffers after every redraw, at every key | show the same frames in the terminal build | M10, G2 |
 
+M3 includes the visual preference loading and reset exercised by the
+upstream `parse/graphics` cases `prefs` and `defaults`. Those cases use the
+loaded game data for tile preferences and default glyphs. M10 covers the
+remaining preference directives, rendering and the complete
+`after-textui-init` comparison. [T3.45 handover](handover/2026-12-20-T3.45-graphics-parser-suite.md)
+
 A difference at any level is a bug or a declared divergence (§7).
 
 **The path rule.** A milestone's exit check runs a path of the C. Every
