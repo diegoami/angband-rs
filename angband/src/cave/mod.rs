@@ -48,6 +48,33 @@ fn terrain_code_lookup_uses_the_c_codes_and_order() {
     assert_eq!(lookup_feat_code(Some(c"XYZZY")), -1);
 }
 
+/// Find a terrain feature index by its printable name.
+/// Port of `src/cave.c:lookup_feat:286-304`.
+pub fn lookup_feat(
+    features: &[crate::types::cave::Feature],
+    log: &mut dyn crate::types::state::Log,
+    name: Option<&std::ffi::CStr>,
+) -> Result<i32, crate::base::util::Quit> {
+    if let Some(index) = name.and_then(|name| {
+        features
+            .iter()
+            .take(crate::list::terrain::FEAT_COUNT)
+            .position(|feature| feature.name.as_deref() == Some(name))
+    }) {
+        return Ok(index as i32);
+    }
+    let mut buffer = crate::base::form::FormatBuffer::default();
+    let name = name.map_or(crate::types::state::VariadicArg::Pointer(0), |name| {
+        crate::types::state::VariadicArg::Text(name.to_owned())
+    });
+    let message = crate::base::form::format(
+        &mut buffer,
+        Some(c"Failed to find terrain feature %s"),
+        &[name],
+    );
+    Err(crate::base::util::quit(log, Some(message)))
+}
+
 pub mod map;
 pub mod square;
 pub mod trap;
@@ -68,16 +95,6 @@ pub fn motion_dir(start: crate::types::misc::Loc, finish: crate::types::misc::Lo
 /// Given a grid and a direction, extract the adjacent grid in that direction
 /// Port of `src/cave.c:next_grid:278-281`.
 pub fn next_grid(grid: crate::types::misc::Loc, dir: i32) -> crate::types::misc::Loc {
-    todo!()
-}
-/// Find a terrain feature index by its printable name.
-/// Rust ownership signature.
-/// Port of `src/cave.c:lookup_feat:286-304`.
-pub fn lookup_feat(
-    features: &[crate::types::cave::Feature],
-    log: &mut dyn crate::types::state::Log,
-    name: Option<&std::ffi::CStr>,
-) -> Result<i32, crate::base::util::Quit> {
     todo!()
 }
 /// Return the code name of feature, specified as an index.  Will return NULL

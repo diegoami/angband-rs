@@ -5,6 +5,12 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Initialize the object list module.
+/// Port of `src/obj-list.c:object_list_init:77-80`.
+pub fn object_list_init(game_state: &mut crate::types::state::GameState) {
+    game_state.object_list_subwindow = None;
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Allocate a new object list.
@@ -15,11 +21,6 @@ pub fn object_list_new<'a>() -> Option<&'a mut crate::types::state::OpaqueObject
 /// Free an object list.
 /// Port of `src/obj-list.c:object_list_free:56-67`.
 pub fn object_list_free(list: Option<&mut crate::types::state::OpaqueObjectListT>) {
-    todo!()
-}
-/// Initialize the object list module.
-/// Port of `src/obj-list.c:object_list_init:77-80`.
-pub fn object_list_init(game_state: &mut crate::types::state::GameState) {
     todo!()
 }
 /// Tear down the object list module.

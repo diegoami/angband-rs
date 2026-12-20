@@ -5,6 +5,12 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Initialize the monster list module.
+/// Port of `src/mon-list.c:monster_list_init:75-78`.
+pub fn monster_list_init(game_state: &mut crate::types::state::GameState) {
+    game_state.monster_list_subwindow = None;
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Allocate a new monster list based on the size of the current cave's monster
@@ -18,11 +24,6 @@ pub fn monster_list_new(
 /// Free a monster list.
 /// Port of `src/mon-list.c:monster_list_free:53-65`.
 pub fn monster_list_free(list: Option<&mut crate::types::state::OpaqueMonsterListT>) {
-    todo!()
-}
-/// Initialize the monster list module.
-/// Port of `src/mon-list.c:monster_list_init:75-78`.
-pub fn monster_list_init(game_state: &mut crate::types::state::GameState) {
     todo!()
 }
 /// Tear down the monster list module.

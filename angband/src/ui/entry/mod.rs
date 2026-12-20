@@ -13,11 +13,6 @@
     clippy::doc_lazy_continuation
 )]
 
-pub mod combiner;
-pub mod renderers;
-
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Binds an object property, given by type and index, to a user interface
 /// entry configured in ui_entry.txt.
 ///
@@ -51,8 +46,10 @@ pub fn bind_object_property_to_ui_entry_by_name(
     have_value: bool,
     isaux: bool,
 ) -> i32 {
-    todo!()
+    // M3 does not initialize ui_entry.txt. ui_entry_search() finds no entry.
+    1
 }
+
 /// Binds a player ability to to a user interface entry configured in
 /// ui_entry.txt.
 ///
@@ -80,8 +77,15 @@ pub fn bind_player_ability_to_ui_entry_by_name(
     have_value: bool,
     isaux: bool,
 ) -> i32 {
-    todo!()
+    // M3 has no loaded UI entries to receive this binding.
+    1
 }
+
+pub mod combiner;
+pub mod renderers;
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Query whether a user interface entry is part of a specific category.
 ///
 /// \param entry points to the user interface entry of interest.

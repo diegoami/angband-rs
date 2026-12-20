@@ -501,7 +501,7 @@ pub fn write_curse_kinds(
             let next = table.objects.len();
             let known = ObjectId(u16::try_from(next).expect("bounded curse object indices"));
             table.objects[index].known = Some(known);
-            table.objects.push(Object::default());
+            table.objects.push(crate::obj::pile::object_new());
             known
         };
         let known = &mut table.objects[known.0 as usize];
