@@ -167,10 +167,11 @@ Open: 1 items, about 1 lane-days.
 | T4.2 | task | 1 | world | 3d | T1.15, T2.13, T4.1 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.8 | task | 1 | data | 2h | T4.7 | in progress | [#366](https://github.com/diegoami/angband-rs/issues/366) Match the file-parser names in finish diagnostics |
 | T4.3 | task | 2 | world | 4d | T4.2 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
+| T4.9 | task | 2 | data | 2h | T4.8 | in progress | [#367](https://github.com/diegoami/angband-rs/issues/367) Match the C parser trailing space and tab checks |
 | T4.4 | task | 3 | world | 4d | T4.3, T3.45 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
-| T4.6 | task | 4 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.6 | task | 4 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 8 items, about 15 lane-days.
+Open: 9 items, about 15 lane-days.
 
 ## M5. Objects
 

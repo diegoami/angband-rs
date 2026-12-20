@@ -5,7 +5,9 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::util::{quit, text_mbstowcs, utf8_fskip, Log, Quit, TextHooks};
+use crate::base::util::{
+    contains_only_space_bytes, quit, text_mbstowcs, utf8_fskip, Log, Quit, TextHooks,
+};
 use crate::types::misc::{Errr, RandomValue, Wchar};
 use std::ffi::{CStr, CString};
 
@@ -306,7 +308,7 @@ fn parse_random(mut input: &[u8]) -> Option<RandomValue> {
             }
             _ => {
                 let Some((number, rest)) = parse_ulong(input, 10) else {
-                    if index < minimum || !input.iter().copied().all(c_space) {
+                    if index < minimum || !contains_only_space_bytes(input) {
                         return None;
                     }
                     break;
@@ -323,7 +325,7 @@ fn parse_random(mut input: &[u8]) -> Option<RandomValue> {
                             minimum = 3;
                         }
                         _ => {
-                            if !rest.iter().copied().all(c_space) {
+                            if !contains_only_space_bytes(rest) {
                                 return None;
                             }
                             values[0] = number as i32;
@@ -661,4 +663,20 @@ pub fn get_parser_error_limit(env_limit: Option<&CStr>) -> i32 {
         .map_or(DEFAULT_LIMIT, |(limit, _)| {
             limit.min(i64::from(i32::MAX)) as i32
         })
+}
+
+#[test]
+fn simple_random_value_accepts_only_trailing_space_and_tab() {
+    assert!(parse_random(b"\r7 \t").is_some());
+    for input in [b"7 \n", b"7 \r", b"7 \x0b", b"7 \x0c"] {
+        assert!(parse_random(input).is_none(), "accepted {input:?}");
+    }
+}
+
+#[test]
+fn dice_random_value_accepts_only_trailing_space_and_tab() {
+    assert!(parse_random(b"2d6 \t").is_some());
+    for input in [b"2d6 \n", b"2d6 \r", b"2d6 \x0b", b"2d6 \x0c"] {
+        assert!(parse_random(input).is_none(), "accepted {input:?}");
+    }
 }
