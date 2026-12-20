@@ -180,9 +180,10 @@ Open: 0 items, about 0 lane-days.
 | T4.18 | task | 11 | process | 1h | T4.17 | in progress | [#376](https://github.com/diegoami/angband-rs/issues/376) Document the approved M3 graphics preference scope |
 | T4.19 | task | 12 | data | 1h | T4.18 | in progress | [#377](https://github.com/diegoami/angband-rs/issues/377) Match the pinned graphics test system suffix |
 | T4.20 | task | 13 | data | 1h | T4.19 | in progress | [#378](https://github.com/diegoami/angband-rs/issues/378) Record the oversized table finish behavior |
-| T4.6 | task | 14 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17, T4.18, T4.19, T4.20 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.21 | task | 14 | data | 1h | T4.20 | in progress | [#379](https://github.com/diegoami/angband-rs/issues/379) Record the chest-trap integer behavior |
+| T4.6 | task | 15 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17, T4.18, T4.19, T4.20, T4.21 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 20 items, about 15 lane-days.
+Open: 21 items, about 15 lane-days.
 
 ## M5. Objects
 
