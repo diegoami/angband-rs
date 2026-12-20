@@ -5,26 +5,6 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Get an attribute for a color cycle in a color cycle group from the module
-/// table.
-///
-/// \param group_name The color cycle group to search.
-/// \param cycle_name The color cycle to use.
-/// \param frame An arbitrary value used to select which color in the flicker
-/// cycle to return.
-/// \return An attribute in the color cycle, or \c BASIC_COLORS if an error
-/// occurred.
-/// Port of `src/ui-visuals.c:visuals_cycler_get_attr_for_frame:384-397`.
-pub fn visuals_cycler_get_attr_for_frame(
-    game_state: &crate::types::state::GameState,
-    group_name: Option<&std::ffi::CStr>,
-    cycle_name: Option<&std::ffi::CStr>,
-    frame: usize,
-) -> u8 {
-    todo!()
-}
 /// Set a color cycle for a monster race. If a matching color cycle cannot be
 /// found, the monster race will not be color cycled.
 ///
@@ -45,6 +25,27 @@ pub fn visuals_cycler_set_cycle_for_race(
     group_name: Option<&std::ffi::CStr>,
     cycle_name: Option<&std::ffi::CStr>,
 ) {
+    // M3 has no UI color-cycle table. The C exits on the null table.
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Get an attribute for a color cycle in a color cycle group from the module
+/// table.
+///
+/// \param group_name The color cycle group to search.
+/// \param cycle_name The color cycle to use.
+/// \param frame An arbitrary value used to select which color in the flicker
+/// cycle to return.
+/// \return An attribute in the color cycle, or \c BASIC_COLORS if an error
+/// occurred.
+/// Port of `src/ui-visuals.c:visuals_cycler_get_attr_for_frame:384-397`.
+pub fn visuals_cycler_get_attr_for_frame(
+    game_state: &crate::types::state::GameState,
+    group_name: Option<&std::ffi::CStr>,
+    cycle_name: Option<&std::ffi::CStr>,
+    frame: usize,
+) -> u8 {
     todo!()
 }
 /// Get an attribute from a monster race's color cycle.
