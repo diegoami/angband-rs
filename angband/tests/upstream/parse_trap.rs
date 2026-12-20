@@ -243,7 +243,7 @@ macro_rules! effect_case {
                 require!(
                     effect
                         == &Effect {
-                            index,
+                            index: index as u16,
                             subtype,
                             radius,
                             other,
@@ -465,7 +465,7 @@ fn complete0(fixture: &mut Fixture, _: &RunOptions) -> TestResult {
     require!(
         first
             == &Effect {
-                index: EF_DAMAGE,
+                index: EF_DAMAGE as u16,
                 dice: first.dice,
                 next: first.next,
                 ..Effect::default()
@@ -474,7 +474,7 @@ fn complete0(fixture: &mut Fixture, _: &RunOptions) -> TestResult {
     require!(
         second
             == &Effect {
-                index: EF_TIMED_INC_NO_RES,
+                index: EF_TIMED_INC_NO_RES as u16,
                 subtype: TMD_SLOW,
                 dice: second.dice,
                 ..Effect::default()
