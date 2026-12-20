@@ -181,8 +181,10 @@ handover note keeps its counts, the defects found and the limits.
    evidence levels belong to M3–M10; nothing here is a Rust gameplay parity claim.
 8. **Opaque markers and the generated stubs are not ownership proofs** (as for M1): implementations
    establish their own borrows.
-9. **Review acceptance is pending.** The owner names the reviewer and merges the review. Nothing here
-   authorizes M3.
+9. **Review recorded and merged.** MiniMax M3.1 requested changes on the
+   reviewed commit `2853a3e4`. The owner merged PR #272 into `reviewed` on
+   2026-12-18 at `775349bf`. Review findings were filed in M3 as #273–#280.
+   [Review and addendum record](M2-REVIEW-MiniMax-M3.1.md)
 10. **Default wide-character printability was outside the M2 vectors.** The M2 `text_iswprint`
     fallback used `utf32_isprint`; the oracle used glibc `iswprint` in `C.UTF-8`. T3.16 (#275)
     records the exact return values across Unicode and uses that classification for the Rust default.
