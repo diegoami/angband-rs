@@ -2,11 +2,13 @@ mod common;
 
 use angband::base::file::StdHost;
 use angband::base::util::{Log, TextHooks};
+use angband::data::chest_trap::{cleanup_chest_trap, load_chest_trap, ChestTrapTable};
 use angband::data::datafile::FileParserContext;
 use angband::data::parser::ParserError;
 use angband::gen::generate::{cleanup_template_parser, run_template_parser};
+use angband::rules::effects::EffectLookupContext;
 use angband::types::misc::{AngbandConstants, CaveProfile, RoomProfile, RoomTemplate, Vault};
-use angband::types::state::EventBus;
+use angband::types::state::{EventBus, Messages};
 use angband_parity::json::JsonValue;
 use angband_parity::reference::JsonLinesReader;
 use common::{repository_root, TempDir};
@@ -284,4 +286,124 @@ fn dungeon_templates_match_the_pinned_initialization_dump() {
     assert_eq!((cave_index, room_index, vault_index), (9, 415, 161));
     cleanup_template_parser(&mut data);
     assert!(data.profiles.is_empty() && data.rooms.is_none() && data.vaults.is_none());
+}
+
+// engine/frontend/dump_data.c:dump_chest_traps:1432-1451.
+fn chest_trap_fields(table: &ChestTrapTable, i: usize) -> JsonValue {
+    let trap = &table.records[i];
+    let effects: Vec<_> =
+        std::iter::successors(trap.effect, |id| table.effects.effect(*id).unwrap().next)
+            .enumerate()
+            .map(|(index, id)| {
+                let effect = table.effects.effect(id).unwrap();
+                let dice = effect.dice.map_or(JsonValue::Null, |id| {
+                    let dice = table.effects.dice(id).unwrap();
+                    assert!(dice.expressions.is_none());
+                    object([
+                        ("b", integer(dice.b)),
+                        ("x", integer(dice.x)),
+                        ("y", integer(dice.y)),
+                        ("m", integer(dice.m)),
+                        ("ex_b", JsonValue::Bool(dice.ex_b)),
+                        ("ex_x", JsonValue::Bool(dice.ex_x)),
+                        ("ex_y", JsonValue::Bool(dice.ex_y)),
+                        ("ex_m", JsonValue::Bool(dice.ex_m)),
+                        ("expressions", JsonValue::Null),
+                    ])
+                });
+                object([
+                    (
+                        "next",
+                        effect.next.map_or(JsonValue::Null, |_| integer(index + 1)),
+                    ),
+                    ("index", integer(effect.index)),
+                    ("dice", dice),
+                    ("y", integer(effect.y)),
+                    ("x", integer(effect.x)),
+                    ("subtype", integer(effect.subtype)),
+                    ("radius", integer(effect.radius)),
+                    ("other", integer(effect.other)),
+                    ("msg", text(effect.msg.as_deref())),
+                ])
+            })
+            .collect();
+    let next = trap.next.map_or(JsonValue::Null, |id| {
+        object([
+            ("table", text(Some(c"chest_traps"))),
+            ("index", integer(id.0)),
+        ])
+    });
+    object([
+        ("next", next),
+        ("name", text(trap.name.as_deref())),
+        ("code", text(trap.code.as_deref())),
+        ("level", integer(trap.level)),
+        ("pval", integer(trap.pval)),
+        ("destroy", JsonValue::Bool(trap.destroy)),
+        ("magic", JsonValue::Bool(trap.magic)),
+        ("msg", text(trap.msg.as_deref())),
+        ("msg_death", text(trap.msg_death.as_deref())),
+        (
+            "effect",
+            if effects.is_empty() {
+                JsonValue::Null
+            } else {
+                JsonValue::Array(effects)
+            },
+        ),
+    ])
+}
+
+#[test]
+fn chest_traps_match_the_pinned_initialization_dump() {
+    let root = repository_root();
+    let user = TempDir::new("chest-traps-user");
+    let user_dir = CString::new(user.path().as_os_str().as_encoded_bytes()).unwrap();
+    let gamedata = root.join("engine/angband/lib/gamedata");
+    let gamedata_dir = CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap();
+    let mut log = CheckLog::default();
+    let mut context = FileParserContext {
+        user_dir: &user_dir,
+        gamedata_dir: &gamedata_dir,
+        text: &TextHooks::default(),
+        host: &mut StdHost,
+        log: &mut log,
+        error_limit: 20,
+    };
+    let mut table = load_chest_trap(
+        EffectLookupContext {
+            shapes: &[],
+            summons: &[],
+            messages: &mut Messages::default(),
+            event_bus: &mut EventBus::default(),
+        },
+        &mut context,
+    )
+    .unwrap();
+    assert!(log.0.is_empty());
+    let mut expected =
+        JsonLinesReader::open(&root.join("parity/reference/data/data-after-init.jsonl")).unwrap();
+    let mut seen = 0;
+    while let Some(row) = expected.next_value().unwrap() {
+        if row.get("record").and_then(JsonValue::as_str) != Some("entry")
+            || row.get("table").and_then(JsonValue::as_str) != Some("chest_traps")
+        {
+            continue;
+        }
+        assert_eq!(row.get("index"), Some(&integer(seen)));
+        let fields = row.get("fields").unwrap();
+        let actual = chest_trap_fields(&table, seen);
+        assert_eq!(
+            actual.as_object().unwrap().len(),
+            fields.as_object().unwrap().len()
+        );
+        for (field, value) in actual.as_object().unwrap() {
+            assert_eq!(fields.get(field), Some(value), "chest trap {seen} {field}");
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, table.records.len());
+    assert_eq!(seen, 7);
+    cleanup_chest_trap(&mut table);
+    assert!(table.records.is_empty());
 }
