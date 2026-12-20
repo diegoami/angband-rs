@@ -454,11 +454,17 @@ FN_POINTER_RECORDS = {
 
 # These fields are copied from parser text without UTF-8 conversion
 # (src/obj-init.c:229-299,873-906,1447-1457,1607-1626;
-# src/generate.c:94-110,151-187,319-327,423-430,480-497,582-594).
+# src/generate.c:94-110,151-187,319-327,423-430,480-497,582-594;
+# src/init.c:2346-2383,2505-2513,2909-2967,4365-4374).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
     "CaveProfile": {"name"},
+    "EquipSlot": {"name"},
+    "Hint": {"hint"},
+    "HistoryEntry": {"text"},
+    "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
+    "PlayerBody": {"name"},
     "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
     "RoomProfile": {"name"},
     "RoomTemplate": {"name", "text"},
