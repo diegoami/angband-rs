@@ -1615,6 +1615,9 @@ STATE_PARTS = [
 # task adds the part's fields in its own file. Homing another part is a
 # signature-fix task of its own (RULES 23): add its entry here and define the struct.
 STATE_HOMES = {
+    "Paths": "game/paths.rs",
+    "GameData": "data/gamedata.rs",
+    "GameState": "data/gamedata.rs",
     "Rng": "base/rand.rs",
     "Messages": "game/message.rs",
     "EventBus": "game/event.rs",
