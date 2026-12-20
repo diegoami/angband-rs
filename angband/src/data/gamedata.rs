@@ -32,6 +32,7 @@ use super::summon::SummonTable;
 use super::trap::TrapTable;
 use super::vault::Vaults;
 use super::world::WorldLevel;
+use crate::base::quark::Quarks;
 use crate::game::message::Messages;
 use crate::mon::types::{BlowEffect, MonsterBase, MonsterPain};
 use crate::obj::types::{ArtifactUpkeep, Brand, ObjectBase, Slay};
@@ -90,6 +91,7 @@ pub struct GameData {
 /// Per-game state initialized along with the M3 data tables.
 #[derive(Default)]
 pub struct GameState {
+    pub quarks: Quarks,
     pub messages: Messages,
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,
@@ -98,4 +100,11 @@ pub struct GameState {
     pub object_list_subwindow: Option<OpaqueObjectListT>,
     pub seed_flavor: u32,
     pub seed_randart: u32,
+}
+
+/// Initial flavor and random-artifact seeds owned by this loaded game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GameSeeds {
+    pub flavor: u32,
+    pub randart: u32,
 }
