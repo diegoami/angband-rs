@@ -65,8 +65,8 @@ pub(super) const OBJECT_MODIFIERS: [Option<&CStr>; OBJ_MOD_MAX + 1] = {
     names
 };
 
-/// Port of `src/obj-init.c:grab_element_flag:88-111`.
-pub fn grab_element_flag(info: &mut [ElementInfo], flag_name: &CStr) -> bool {
+/// Read the ignore or hate bit for an element (`src/obj-init.c:grab_element_flag:88-111`).
+pub(super) fn grab_element_flag(info: &mut [ElementInfo], flag_name: &CStr) -> bool {
     let bytes = flag_name.to_bytes();
     let Some(under) = bytes.iter().position(|&byte| byte == b'_') else {
         return false;
@@ -483,7 +483,7 @@ pub fn cleanup_curse(data: &mut CurseTable) {
     *data = CurseTable::default();
 }
 
-/// Port of `src/obj-init.c:write_curse_kinds:174-196`.
+/// Fill the curse-template kind and known object (`src/obj-init.c:write_curse_kinds:174-196`).
 pub fn write_curse_kinds(
     table: &mut CurseTable,
     kinds: &[ObjectKind],
