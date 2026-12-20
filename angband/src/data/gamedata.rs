@@ -108,3 +108,30 @@ pub struct GameSeeds {
     pub flavor: u32,
     pub randart: u32,
 }
+
+impl GameData {
+    /// Read the data files from the supplied paths and return their tables and per-game state.
+    pub fn load(
+        paths: &crate::types::state::Paths,
+        seeds: GameSeeds,
+    ) -> Result<(Self, GameState), super::datafile::FileParseError> {
+        struct LoadLog;
+        impl crate::base::util::Log for LoadLog {}
+
+        let mut data = Self::default();
+        let mut state = GameState {
+            seed_flavor: seeds.flavor,
+            seed_randart: seeds.randart,
+            ..GameState::default()
+        };
+        super::init::init_angband(
+            paths,
+            &mut data,
+            &mut crate::types::state::Rng::default(),
+            &mut crate::types::state::EventBus::default(),
+            &mut state,
+            &mut LoadLog,
+        )?;
+        Ok((data, state))
+    }
+}
