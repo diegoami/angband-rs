@@ -7,11 +7,10 @@ use angband::data::datafile::FileParserContext;
 use angband::data::grafmode::{
     close_graphics_modes, get_graphics_mode, init_graphics_modes, is_dh_tile, GraphicsModes,
 };
-use angband::data::parser::ParserError;
 use angband::data::quest::load_quest;
 use angband::data::store::StoreLookups;
 use angband::gen::generate::{cleanup_template_parser, run_template_parser};
-use angband::mon::types::MonsterRace;
+use angband::mon::types::{MonsterRace, Summon};
 use angband::obj::types::{ObjectBase, ObjectKind};
 use angband::player::types::{ClassBook, ClassMagic, PlayerClass, Quest};
 use angband::rules::effects::EffectLookupContext;
@@ -374,6 +373,30 @@ fn chest_traps_match_the_pinned_initialization_dump() {
     let user_dir = CString::new(user.path().as_os_str().as_encoded_bytes()).unwrap();
     let gamedata = root.join("engine/angband/lib/gamedata");
     let gamedata_dir = CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap();
+    let mut expected =
+        JsonLinesReader::open(&root.join("parity/reference/data/data-after-init.jsonl")).unwrap();
+    let mut summons = Vec::new();
+    let mut chest_traps = Vec::new();
+    while let Some(row) = expected.next_value().unwrap() {
+        if row.get("record").and_then(JsonValue::as_str) != Some("entry") {
+            continue;
+        }
+        match row.get("table").and_then(JsonValue::as_str) {
+            Some("summons") => {
+                assert_eq!(row.get("index"), Some(&integer(summons.len())));
+                let fields = row.get("fields").unwrap();
+                summons.push(Summon {
+                    name: fields
+                        .get("name")
+                        .and_then(JsonValue::as_str)
+                        .map(str::to_owned),
+                    ..Summon::default()
+                });
+            }
+            Some("chest_traps") => chest_traps.push(row),
+            _ => {}
+        }
+    }
     let mut log = CheckLog::default();
     let mut context = FileParserContext {
         user_dir: &user_dir,
@@ -386,7 +409,7 @@ fn chest_traps_match_the_pinned_initialization_dump() {
     let mut table = load_chest_trap(
         EffectLookupContext {
             shapes: &[],
-            summons: &[],
+            summons: &summons,
             messages: &mut Messages::default(),
             event_bus: &mut EventBus::default(),
         },
@@ -394,15 +417,7 @@ fn chest_traps_match_the_pinned_initialization_dump() {
     )
     .unwrap();
     assert!(log.0.is_empty());
-    let mut expected =
-        JsonLinesReader::open(&root.join("parity/reference/data/data-after-init.jsonl")).unwrap();
-    let mut seen = 0;
-    while let Some(row) = expected.next_value().unwrap() {
-        if row.get("record").and_then(JsonValue::as_str) != Some("entry")
-            || row.get("table").and_then(JsonValue::as_str) != Some("chest_traps")
-        {
-            continue;
-        }
+    for (seen, row) in chest_traps.iter().enumerate() {
         assert_eq!(row.get("index"), Some(&integer(seen)));
         let fields = row.get("fields").unwrap();
         let actual = chest_trap_fields(&table, seen);
@@ -413,10 +428,9 @@ fn chest_traps_match_the_pinned_initialization_dump() {
         for (field, value) in actual.as_object().unwrap() {
             assert_eq!(fields.get(field), Some(value), "chest trap {seen} {field}");
         }
-        seen += 1;
     }
-    assert_eq!(seen, table.records.len());
-    assert_eq!(seen, 7);
+    assert_eq!(chest_traps.len(), table.records.len());
+    assert_eq!(chest_traps.len(), 7);
     cleanup_chest_trap(&mut table);
     assert!(table.records.is_empty());
 }
