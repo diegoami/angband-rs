@@ -478,7 +478,7 @@ pub fn load_ego_items(
     context: &mut FileParserContext<'_>,
 ) -> Result<EgoTable, FileParseError> {
     run_parser_with_contextual_finish(
-        c"ego-items",
+        c"ego_item",
         || init_parse_ego(lookups),
         run_parse_ego,
         context,

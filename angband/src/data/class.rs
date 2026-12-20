@@ -904,7 +904,7 @@ pub fn load_classes(
     context: &mut FileParserContext<'_>,
 ) -> Result<ClassTable, FileParseError> {
     run_parser_with_contextual_finish(
-        c"player classes",
+        c"class",
         || init_parse_class(lookups, effects),
         run_parse_class,
         context,

@@ -165,7 +165,7 @@ pub fn load_flavors(
     context: &mut FileParserContext<'_>,
 ) -> Result<FlavorTable, FileParseError> {
     run_parser_with_contextual_finish(
-        c"flavours",
+        c"flavor",
         || init_parse_flavor(object_kinds, colors),
         run_parse_flavor,
         context,
