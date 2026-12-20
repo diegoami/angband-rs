@@ -462,7 +462,9 @@ FN_POINTER_RECORDS = {
 # src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46;
 # src/mon-init.c:1123; src/obj-init.c:1047-1058,1280-1321,1717,3189-3203,3353-3399;
 # src/init.c:1551-1562,1893-1943,2058-2071,2153-2235,4268-4302;
-# src/obj-init.c:514-533,2002-2040,2256-2270,2527-2535,2701-2717,2920-2928,2962-2970).
+# src/obj-init.c:514-533,2002-2040,2256-2270,2527-2535,2701-2717,2920-2928,2962-2970;
+# src/mon-init.c:102-196,289-386,769-928,1374-1381,1470-1485,1591-1621,1685-1718,1995-2004;
+# src/mon-summon.c:63-71,130-142).
 C_STRING_FIELDS = {
     "ClassSpell": {"name", "text"},
     "PlayerClass": {"name", "title"},
@@ -480,7 +482,7 @@ C_STRING_FIELDS = {
     "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
     "MonsterBase": {"name", "text"},
     "MonsterPain": {"messages"},
-    "MonsterRace": {"name"},
+    "MonsterRace": {"name", "text", "plural"},
     "ObjectBase": {"name"},
     "ObjectKind": {"name", "text", "effect_msg", "vis_msg"},
     "Owner": {"name"},
@@ -502,6 +504,15 @@ C_STRING_FIELDS = {
     "Object": {"effect_msg"},
     "ObjProperty": {"name", "adjective", "neg_adj", "msg", "desc"},
     "TrapKind": {"name", "text", "desc", "msg", "msg_good", "msg_bad", "msg_xtra"},
+    "BlowMessage": {"act_msg"},
+    "BlowMethod": {"name", "desc"},
+    "BlowEffect": {"name", "desc", "effect_type"},
+    "MonsterAltmsg": {"message"},
+    "MonsterFriends": {"name"},
+    "MonsterShape": {"name"},
+    "MonsterSpellLevel": {"lore_desc", "message", "blind_message", "miss_message", "save_message"},
+    "Summon": {"name", "fallback_name", "desc"},
+    "PitProfile": {"name"},
 }
 
 RUST_NAMES = {}
@@ -560,6 +571,7 @@ def expected_type(record, field, base, pointers, array):
         ("Owner", "next"): "Option<Box<Owner>>",
         ("DunData", "profile"): "Option<CaveProfileId>",
         ("DunData", "pit_type"): "Option<PitProfileId>",
+        ("PitProfile", "next"): "Option<PitProfileId>",
         ("DunData", "curr_join"): "Option<ConnectorId>",
         ("CaveProfile", "room_profiles"): "Vec<RoomProfile>",
         ("RoomProfile", "next"): "Option<RoomProfileId>",

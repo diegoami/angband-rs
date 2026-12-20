@@ -197,7 +197,7 @@ fn shared_effect_subtype_uses_pinned_lookup_and_number_rules() {
         ..PlayerShape::default()
     }];
     let summons = [Summon {
-        name: Some("KIN".to_owned()),
+        name: Some(c"KIN".to_owned()),
         ..Summon::default()
     }];
     let mut context = EffectLookupContext {
