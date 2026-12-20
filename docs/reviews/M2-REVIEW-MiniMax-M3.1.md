@@ -162,6 +162,6 @@ remained **request changes**. [Posted addendum](https://github.com/diegoami/angb
 | F13 | The C signed division overflows for the minimum integer divided by minus one. The Rust expression implementation uses explicit wrapping for that case. |
 | F14 | The reviewer found additional mutation cases that the vectors and upstream suites did not detect. |
 
-The addendum also clarified the formatting of comparator output and the
-scope of the M3 data checks. The upstream defects and follow-ups were
+The addendum also discussed vector pin and case-count reporting and
+clarified the C expression grammar and colour-name lookup. The upstream defects and follow-ups were
 recorded during M3. [M3 report](M3-report.md)
