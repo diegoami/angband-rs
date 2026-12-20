@@ -455,7 +455,8 @@ FN_POINTER_RECORDS = {
 # These fields are copied from parser text without UTF-8 conversion
 # (src/obj-init.c:229-299,873-906,1447-1457,1607-1626;
 # src/generate.c:94-110,151-187,319-327,423-430,480-497,582-594;
-# src/init.c:2346-2383,2505-2513,2909-2967,4365-4374).
+# src/init.c:2346-2383,2505-2513,2909-2967,4365-4374;
+# src/mon-init.c:501-514,1000-1007,1059-1066; src/obj-init.c:680-792).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
@@ -464,10 +465,13 @@ C_STRING_FIELDS = {
     "Hint": {"hint"},
     "HistoryEntry": {"text"},
     "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
+    "MonsterBase": {"name", "text"},
+    "MonsterPain": {"messages"},
     "PlayerBody": {"name"},
     "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
     "RoomProfile": {"name"},
     "RoomTemplate": {"name", "text"},
+    "Slay": {"code", "name", "base", "melee_verb", "range_verb"},
     "Vault": {"name", "text", "typ"},
 }
 
@@ -499,7 +503,8 @@ def expected_type(record, field, base, pointers, array):
         if base == "char" and pointers == 0:
             return f"StrBuf<{array}>"
         if base == "char" and pointers == 1:
-            return f"[Option<String>; {array}]"
+            inner = "CString" if field in C_STRING_FIELDS.get(record, ()) else "String"
+            return f"[Option<{inner}>; {array}]"
         inner = PRIMITIVES.get(base) or RUST_NAMES.get(base)
         if inner is None:
             raise ValueError(f"no array mapping for {record}.{field}: {base}")

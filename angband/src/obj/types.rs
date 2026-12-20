@@ -178,11 +178,11 @@ pub struct Brand {
 /// Slay type (`object.h:slay:95-109`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slay {
-    pub code: Option<String>,
-    pub name: Option<String>,
-    pub base: Option<String>,
-    pub melee_verb: Option<String>,
-    pub range_verb: Option<String>,
+    pub code: Option<CString>,
+    pub name: Option<CString>,
+    pub base: Option<CString>,
+    pub melee_verb: Option<CString>,
+    pub range_verb: Option<CString>,
     pub race_flag: i32,
     pub multiplier: i32,
     pub o_multiplier: i32,

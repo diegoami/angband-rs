@@ -371,8 +371,8 @@ pub fn test_class() -> PlayerClass {
 
 pub fn test_rb_info() -> MonsterBase {
     MonsterBase {
-        name: text("townsfolk"),
-        text: text("Townsfolk"),
+        name: Some(c"townsfolk".to_owned()),
+        text: Some(c"Townsfolk".to_owned()),
         d_char: 116,
         ..MonsterBase::default()
     }

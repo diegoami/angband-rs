@@ -13,6 +13,7 @@ use crate::types::misc::{
     RandomValue, Wchar,
 };
 use crate::types::target::Target;
+use std::ffi::CString;
 
 /// Byte length of `MFLAG` sets (`monster.h:35-43`; `z-bitflag.h:27,42-44`).
 pub const MFLAG_SIZE: usize = crate::types::misc::flag_size(MFLAG_MAX as usize);
@@ -175,7 +176,7 @@ pub struct MonsterBlow {
 /// Monster pain messages (`monster.h:monster_pain:155-163`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MonsterPain {
-    pub messages: [Option<String>; 7],
+    pub messages: [Option<CString>; 7],
     pub pain_idx: i32,
     pub next: Option<MonsterPainId>,
 }
@@ -253,9 +254,9 @@ pub struct MonsterAltmsg {
 pub struct MonsterBase {
     pub next: Option<MonsterBaseId>,
     /// Name for recognition in code
-    pub name: Option<String>,
+    pub name: Option<CString>,
     /// In-game name
-    pub text: Option<String>,
+    pub text: Option<CString>,
     /// Flags
     pub flags: [Bitflag; RF_SIZE],
     /// Default monster character
