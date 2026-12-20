@@ -1,17 +1,24 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use angband::base::bitflag::flag_has;
+use angband::base::bitflag::{flag_has, flag_on};
 use angband::base::util::{Log, TextHooks};
 use angband::data::dungeon_profile::{finish_parse_profile, init_parse_profile};
 use angband::data::parser::{parser_parse, parser_priv, Parser, ParserError};
 use angband::data::room_template::{finish_parse_room, init_parse_room};
+use angband::data::store::{finish_parse_stores, init_parse_stores, StoreLookups, StoreParse};
 use angband::data::vault::{cleanup_vault, finish_parse_vault, init_parse_vault, VaultParse};
 use angband::list::room_flags::ROOMF_FEW_ENTRANCES;
+use angband::list::terrain::{FEAT_COUNT, FEAT_STORE_ARMOR};
+use angband::list::terrain_flags::TF_SHOP;
 use angband::list::tvals::TV_CHEST;
+use angband::obj::types::ObjectKind;
+use angband::types::cave::{Feature, TF_SIZE};
 use angband::types::misc::{
     AngbandConstants, CaveBuilder, CaveProfileId, RoomBuilder, RoomProfileId, Vault, ROOMF_SIZE,
 };
+use angband::types::state::{EventBus, Messages};
+use angband::types::store::Store;
 use common::runner::{no_setup, no_teardown, suite_main, RunOptions, TestCase, TestResult};
 use std::ffi::CStr;
 use std::process::ExitCode;
@@ -199,6 +206,165 @@ fn profile_order(_: &mut (), _: &RunOptions) -> TestResult {
     ok!()
 }
 
+struct StoreCases {
+    records: Option<Vec<Store>>,
+    shop: Option<usize>,
+    constants: AngbandConstants,
+    features: Vec<Feature>,
+    kinds: Vec<ObjectKind>,
+    messages: Messages,
+    events: EventBus,
+}
+
+// src/tests/parse/readstore.c:setup_tests:8-24.
+fn setup_store(_: &RunOptions) -> Result<StoreCases, String> {
+    let blank = Feature {
+        name: None,
+        desc: None,
+        fidx: 0,
+        mimic: None,
+        priority: 0,
+        shopnum: 0,
+        dig: 0,
+        flags: [0; TF_SIZE],
+        d_attr: 0,
+        d_char: 0,
+        walk_msg: None,
+        run_msg: None,
+        hurt_msg: None,
+        die_msg: None,
+        confused_msg: None,
+        look_prefix: None,
+        look_in_preposition: None,
+        resist_flag: 0,
+    };
+    let mut features = vec![blank; FEAT_COUNT];
+    let armour = &mut features[FEAT_STORE_ARMOR as usize];
+    flag_on(&mut armour.flags, TF_SIZE, TF_SHOP);
+    armour.shopnum = 3;
+    let kinds = vec![
+        ObjectKind::default(),
+        ObjectKind {
+            tval: 3,
+            sval: 5,
+            kidx: 1,
+            ..ObjectKind::default()
+        },
+    ];
+    Ok(StoreCases {
+        records: None,
+        shop: None,
+        constants: AngbandConstants {
+            store_max: 6,
+            store_inven_max: 24,
+            k_max: 2,
+            ordinary_kind_max: 2,
+            ..AngbandConstants::default()
+        },
+        features,
+        kinds,
+        messages: Messages::default(),
+        events: EventBus::default(),
+    })
+}
+
+fn with_store(
+    suite: &mut StoreCases,
+    check: impl FnOnce(&mut Parser<StoreParse<'_>>) -> TestResult,
+) -> TestResult {
+    let mut p = init_parse_stores(
+        &suite.constants,
+        StoreLookups {
+            features: &suite.features,
+            bases: &[],
+            kinds: &suite.kinds,
+            classes: &[],
+            messages: &mut suite.messages,
+            event_bus: &mut suite.events,
+        },
+    )
+    .expect("store parser");
+    let parse = parser_priv(&mut p).unwrap();
+    if let Some(records) = suite.records.take() {
+        parse.records = records;
+    }
+    parse.shop = suite.shop;
+    let result = check(&mut p);
+    suite.shop = parser_priv(&mut p).unwrap().shop;
+    let records = finish_parse_stores(p);
+    require!(records.is_ok());
+    suite.records = Some(records.unwrap());
+    result
+}
+
+fn teardown_store(suite: &mut StoreCases) -> Result<(), String> {
+    suite.records.take();
+    Ok(())
+}
+
+fn shop<'p>(p: &'p mut Parser<StoreParse<'_>>) -> &'p Store {
+    let state = parser_priv(p).unwrap();
+    &state.records[state.shop.unwrap()]
+}
+
+macro_rules! store_case {
+    ($name:literal, |$p:ident| $body:block) => {
+        TestCase {
+            name: $name,
+            function: |suite, _| with_store(suite, |$p| $body),
+        }
+    };
+}
+
+// Cases are kept in the stateful order of src/tests/parse/readstore.c:44-123.
+fn stores_suite() -> ExitCode {
+    suite_main(
+        "parse/store",
+        setup_store,
+        teardown_store,
+        &[
+            store_case!("store_bad0", |p| {
+                require!(parse(p, c"store:XYZZY") == ParserError::InvalidValue);
+                require!(parse(p, c"store:FLOOR") == ParserError::InvalidValue);
+                ok!()
+            }),
+            store_case!("store0", |p| {
+                require!(parse(p, c"store:STORE_ARMOR") == ParserError::None);
+                require!(parser_priv(p).unwrap().shop == Some(2));
+                require!(
+                    *shop(p)
+                        == Store {
+                            feat: FEAT_STORE_ARMOR,
+                            stock_size: 24,
+                            ..Store::default()
+                        }
+                );
+                ok!()
+            }),
+            store_case!("slots0", |p| {
+                require!(parse(p, c"slots:2:33") == ParserError::None);
+                require!((shop(p).normal_stock_min, shop(p).normal_stock_max) == (2, 33));
+                ok!()
+            }),
+            store_case!("owner0", |p| {
+                require!(parse(p, c"owner:5000:Foo") == ParserError::None);
+                let owner = shop(p).owners.as_deref().unwrap();
+                require!(owner.max_cost == 5000 && owner.name.as_deref() == Some(c"Foo"));
+                ok!()
+            }),
+            store_case!("i0", |p| {
+                require!(parse(p, c"normal:3:5") == ParserError::None);
+                let stock = shop(p);
+                require!((stock.normal_num, stock.normal_size) == (1, 16));
+                let id = stock.normal_table[0];
+                let kind = &parser_priv(p).unwrap().lookups.kinds[id.0 as usize];
+                require!((kind.tval, kind.sval) == (3, 5));
+                ok!()
+            }),
+        ],
+    )
+}
+
 fn main() -> ExitCode {
     let vaults = vault_suite();
     let templates = suite_main(
@@ -216,7 +382,11 @@ fn main() -> ExitCode {
             },
         ],
     );
-    if vaults == ExitCode::SUCCESS && templates == ExitCode::SUCCESS {
+    let stores = stores_suite();
+    if [vaults, templates, stores]
+        .into_iter()
+        .all(|result| result == ExitCode::SUCCESS)
+    {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
