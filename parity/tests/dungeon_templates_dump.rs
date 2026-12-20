@@ -4,6 +4,9 @@ use angband::base::file::StdHost;
 use angband::base::util::{Log, TextHooks};
 use angband::data::chest_trap::{cleanup_chest_trap, load_chest_trap, ChestTrapTable};
 use angband::data::datafile::FileParserContext;
+use angband::data::grafmode::{
+    close_graphics_modes, get_graphics_mode, init_graphics_modes, is_dh_tile, GraphicsModes,
+};
 use angband::data::parser::ParserError;
 use angband::data::quest::load_quest;
 use angband::data::store::StoreLookups;
@@ -712,4 +715,86 @@ fn shops_and_quests_match_the_pinned_dump_using_captured_lookup_records() {
     }
     assert_eq!((store_count, quest_count), (stores.len(), quests.len()));
     assert_eq!((store_count, quest_count), (8, 2));
+}
+
+#[test]
+fn graphics_modes_match_the_pinned_dump() {
+    let root = repository_root();
+    let tile_path = root.join("engine/angband/lib/tiles");
+    let tiles = CString::new(tile_path.as_os_str().as_encoded_bytes()).unwrap();
+    let user = TempDir::new("graphics-modes-user");
+    let user_dir = CString::new(user.path().as_os_str().as_encoded_bytes()).unwrap();
+    let mut log = CheckLog::default();
+    let mut context = FileParserContext {
+        user_dir: &user_dir,
+        gamedata_dir: c".",
+        text: &TextHooks::default(),
+        host: &mut StdHost,
+        log: &mut log,
+        error_limit: 20,
+    };
+    let mut modes = GraphicsModes::default();
+    assert!(
+        init_graphics_modes(&tiles, &mut context, &mut EventBus::default(), &mut modes).unwrap()
+    );
+    assert!(log.0.is_empty());
+    let mut expected =
+        JsonLinesReader::open(&root.join("parity/reference/data/graphics.jsonl")).unwrap();
+    for mode in &modes.modes {
+        let path = CStr::from_bytes_until_nul(&mode.path.0).unwrap().to_bytes();
+        let path = if path.is_empty() {
+            String::new()
+        } else {
+            let suffix = path
+                .strip_prefix(tiles.to_bytes())
+                .expect("tiles path prefix");
+            format!("./lib/tiles{}", std::str::from_utf8(suffix).unwrap())
+        };
+        let fields = object([
+            ("record", text(Some(c"graphics"))),
+            ("id", integer(mode.graf_id)),
+            ("alphablend", integer(mode.alphablend)),
+            ("overdrawRow", integer(mode.overdraw_row)),
+            ("overdrawMax", integer(mode.overdraw_max)),
+            ("cell_width", integer(mode.cell_width)),
+            ("cell_height", integer(mode.cell_height)),
+            ("path", JsonValue::String(path)),
+            (
+                "pref",
+                text(Some(CStr::from_bytes_until_nul(&mode.pref.0).unwrap())),
+            ),
+            (
+                "file",
+                text(Some(CStr::from_bytes_until_nul(&mode.file.0).unwrap())),
+            ),
+            (
+                "menuname",
+                text(Some(CStr::from_bytes_until_nul(&mode.menuname.0).unwrap())),
+            ),
+        ]);
+        assert_eq!(expected.next_value().unwrap(), Some(fields));
+    }
+    assert!(expected.next_value().unwrap().is_none());
+    assert_eq!(modes.modes.len(), 7);
+    assert_eq!(
+        modes.high_id,
+        i32::from(modes.modes.iter().map(|mode| mode.graf_id).max().unwrap())
+    );
+    assert_eq!(modes.current, Some(modes.modes.len() - 1));
+    assert_eq!(get_graphics_mode(&mut modes, 0).unwrap().graf_id, 0);
+    for index in 0..modes.modes.len() {
+        let first = modes.modes[index].overdraw_row;
+        let last = modes.modes[index].overdraw_max;
+        modes.current = Some(index);
+        for attribute in 0..=u8::MAX {
+            let expected =
+                attribute & 0x80 != 0 && first != 0 && (first..=last).contains(&(attribute & 0x7f));
+            assert_eq!(
+                is_dh_tile(&modes, i32::from(attribute), 0),
+                i32::from(expected)
+            );
+        }
+    }
+    close_graphics_modes(&mut modes);
+    assert!(modes.modes.is_empty() && modes.current.is_none());
 }
