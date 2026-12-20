@@ -18,6 +18,9 @@ pub fn lookup_monster_base(
         .map(|index| crate::types::misc::MonsterBaseId(index as u32))
 }
 
+/// Returns the monster with the given name. If no monster has the exact name
+/// given, returns the first monster with the given name as a (case-insensitive)
+/// substring.
 /// Port of `src/mon-util.c:lookup_monster:122-144`.
 pub fn lookup_monster<'a>(
     races: &'a [crate::mon::types::MonsterRace],
@@ -92,9 +95,6 @@ pub fn create_mon_flag_mask(
 ) {
     todo!()
 }
-/// Returns the monster with the given name. If no monster has the exact name
-/// given, returns the first monster with the given name as a (case-insensitive)
-/// substring.
 /// Return whether the given base matches any of the names given.
 ///
 /// Accepts a variable-length list of name strings. The list must end with NULL.

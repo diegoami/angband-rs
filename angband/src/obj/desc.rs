@@ -5,6 +5,15 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Formats 'fmt' into 'buf', with the following formatting characters:
+///
+/// '~' at the end of a word (e.g. "fridge~") will pluralise
+///
+/// '|x|y|' will be output as 'x' if singular or 'y' if plural
+/// (e.g. "kni|fe|ves|")
+///
+/// '#' will be replaced with 'modstr' (which may contain the pluralising
+/// formats given above).
 /// Port of `src/obj-desc.c:obj_desc_name_format:231-293`.
 pub fn obj_desc_name_format(
     buf: &mut [u8],
@@ -122,15 +131,6 @@ pub fn object_kind_name(
 ) {
     todo!()
 }
-/// Formats 'fmt' into 'buf', with the following formatting characters:
-///
-/// '~' at the end of a word (e.g. "fridge~") will pluralise
-///
-/// '|x|y|' will be output as 'x' if singular or 'y' if plural
-/// (e.g. "kni|fe|ves|")
-///
-/// '#' will be replaced with 'modstr' (which may contain the pluralising
-/// formats given above).
 /// Describes item `obj` into buffer `buf` of size `max`.
 ///
 /// \param buf is the buffer for the description.  Must have space for at least

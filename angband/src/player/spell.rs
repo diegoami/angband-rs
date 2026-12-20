@@ -6,6 +6,7 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Get the spellbook structure from any object which is a book
 /// Port of `src/player-spell.c:object_kind_to_book:216-231`.
 pub fn object_kind_to_book<'a>(
     classes: &'a [crate::player::types::PlayerClass],
@@ -42,7 +43,6 @@ pub fn class_magic_realms<'a>(
 ) -> Option<&'a mut crate::player::types::MagicRealm> {
     todo!()
 }
-/// Get the spellbook structure from any object which is a book
 /// Get the spellbook structure from an object which is a book the player can
 /// cast from
 /// Port of `src/player-spell.c:player_object_to_book:237-248`.
