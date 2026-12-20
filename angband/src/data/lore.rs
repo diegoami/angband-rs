@@ -549,7 +549,7 @@ pub fn load_lore(
     context: &mut FileParserContext<'_>,
 ) -> Result<LoreTable, FileParseError> {
     run_parser_with_contextual_finish(
-        c"monster lore",
+        c"lore",
         || init_parse_lore(races, records, lookups, constants.mon_blows_max),
         run_parse_lore,
         context,

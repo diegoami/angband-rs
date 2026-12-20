@@ -242,7 +242,7 @@ pub fn load_object_bases(
     context: &mut FileParserContext<'_>,
 ) -> Result<ObjectBaseTable, FileParseError> {
     run_parser_with_contextual_finish(
-        c"object bases",
+        c"object_base",
         || init_parse_object_base(colors),
         run_parse_object_base,
         context,

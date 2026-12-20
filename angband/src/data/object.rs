@@ -683,7 +683,7 @@ pub fn load_object_kinds(
     context: &mut FileParserContext<'_>,
 ) -> Result<ObjectKindTable, FileParseError> {
     run_parser_with_contextual_finish(
-        c"objects",
+        c"object",
         || init_parse_object(lookups, effects),
         run_parse_object,
         context,

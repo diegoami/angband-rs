@@ -152,3 +152,61 @@ fn integrated_m3_tables_match_after_store_init() {
         println!("flavor seed {}: {}", seeds.flavor, stdout.trim_end());
     }
 }
+
+#[test]
+fn monster_finish_error_names_the_file_parser() {
+    use angband::base::file::StdHost;
+    use angband::base::util::Log;
+    use angband::data::datafile::{FileParseError, FileParserContext};
+    use angband::data::monster::{load_monsters, MonsterLookups};
+    use angband::data::parser::ParserError;
+    use angband::types::misc::{AngbandConstants, Errr};
+    use std::ffi::CStr;
+
+    #[derive(Default)]
+    struct TestLog(Vec<CString>);
+
+    impl Log for TestLog {
+        fn plog_aux(&mut self, message: &CStr) -> bool {
+            self.0.push(message.to_owned());
+            true
+        }
+    }
+
+    let scratch = TempDir::new("monster-finish-error");
+    fs::write(
+        scratch.path().join("monster.txt"),
+        "name:Test record\nfriends:100:1d1:missing-record\n",
+    )
+    .unwrap();
+    let directory = CString::new(scratch.path().as_os_str().as_encoded_bytes()).unwrap();
+    let mut log = TestLog::default();
+    let mut context = FileParserContext {
+        user_dir: &directory,
+        gamedata_dir: &directory,
+        text: &Default::default(),
+        host: &mut StdHost,
+        log: &mut log,
+        error_limit: 2,
+    };
+    let result = load_monsters(
+        MonsterLookups {
+            bases: &[],
+            kinds: &[],
+            methods: &[],
+            effects: &[],
+            colors: &Default::default(),
+            messages: &mut Default::default(),
+            event_bus: &mut Default::default(),
+        },
+        &mut AngbandConstants::default(),
+        &mut context,
+    );
+    assert!(
+        matches!(result, Err(FileParseError::Parse(code)) if code == ParserError::InvalidMonster as Errr)
+    );
+    assert_eq!(
+        log.0.last().map(CString::as_c_str),
+        Some(c"Parser finish error in monster: invalid monster race")
+    );
+}

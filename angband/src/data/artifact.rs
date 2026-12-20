@@ -626,7 +626,7 @@ pub fn load_artifacts(
     context: &mut FileParserContext<'_>,
 ) -> Result<ArtifactTable, FileParseError> {
     run_parser_with_contextual_finish(
-        c"artifacts",
+        c"artifact",
         || init_parse_artifact(lookups),
         run_parse_artifact,
         context,
