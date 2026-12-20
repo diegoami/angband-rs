@@ -5,12 +5,21 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::datafile::grab_name;
+use super::constants::{
+    cleanup_constants, finish_parse_constants, init_parse_constants, run_parse_constants,
+};
+use super::datafile::{
+    grab_name, run_parser_with_contextual_finish, FileParseError, FileParserContext,
+};
 use super::parser::{parser_getint, parser_getsym, parser_hasval, Parser, ParserError};
-use crate::base::util::{Log, Quit};
+use crate::base::util::{quit, Log, Quit};
+use crate::game::event::event_signal_message;
 use crate::list::effects::EF_COUNT;
 use crate::obj::types::Effect;
 use crate::rules::effects::{effect_subtype, EffectLookupContext};
+use crate::types::event::GameEventType;
+use crate::types::misc::AngbandConstants;
+use crate::types::state::EventBus;
 use std::ffi::CStr;
 
 /// Effect names from the table at `src/init.c:135-141`.
@@ -146,6 +155,39 @@ fn shared_effect_parser_keeps_field_values_and_first_error() {
     assert_eq!(message_str(context.messages, 0), c"Unknown effect 'XYZZY'.");
 }
 
+/// Initialize game constants before loading the other data files.
+/// Port of `src/init.c:init_game_constants:1076-1081`.
+pub fn init_game_constants(
+    event_bus: &mut EventBus,
+    context: &mut FileParserContext<'_>,
+) -> Result<AngbandConstants, Quit> {
+    event_signal_message(
+        event_bus,
+        GameEventType::EVENT_INITSTATUS,
+        0,
+        Some("Initializing constants"),
+    );
+    match run_parser_with_contextual_finish(
+        c"constants",
+        init_parse_constants,
+        run_parse_constants,
+        context,
+        |p, context| finish_parse_constants(p, context.log),
+    ) {
+        Ok(constants) => Ok(constants),
+        Err(FileParseError::Parse(_)) => {
+            Err(quit(context.log, Some(c"Cannot initialize constants.")))
+        }
+        Err(FileParseError::Quit(request)) => Err(request),
+    }
+}
+
+/// Port of `src/init.c:cleanup_game_constants:1086-1089`.
+pub fn cleanup_game_constants(data: AngbandConstants) {
+    let mut constants = data;
+    cleanup_constants(&mut constants);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Find the default paths to all of our important sub-directories.
@@ -199,17 +241,6 @@ pub fn create_needed_dirs(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
 ) {
-    todo!()
-}
-/// Initialize game constants.
-///
-/// Assumption: Paths are set up correctly before calling this function.
-/// Rust ownership signature.
-/// Port of `src/init.c:init_game_constants:1076-1081`.
-pub fn init_game_constants(
-    event_bus: &mut crate::types::state::EventBus,
-    context: &mut crate::data::datafile::FileParserContext<'_>,
-) -> Result<crate::types::misc::AngbandConstants, crate::base::util::Quit> {
     todo!()
 }
 /// Initialize just the internal arrays.
