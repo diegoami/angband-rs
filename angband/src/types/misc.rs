@@ -32,7 +32,7 @@ pub struct PointSet {
 /// `struct hint` (`hint.h:7-10`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hint {
-    pub hint: Option<String>,
+    pub hint: Option<CString>,
     pub next: Option<Box<Hint>>,
 }
 
