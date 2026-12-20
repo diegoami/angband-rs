@@ -17,7 +17,7 @@ pub fn lookup_player_shape<'a>(
         shape
             .name
             .as_ref()
-            .is_some_and(|candidate| candidate.as_bytes() == name.to_bytes())
+            .is_some_and(|candidate| candidate.as_c_str() == name)
     }) {
         return Some(shape);
     }

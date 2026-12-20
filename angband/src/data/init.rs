@@ -204,14 +204,12 @@ pub fn create_needed_dirs(
 /// Initialize game constants.
 ///
 /// Assumption: Paths are set up correctly before calling this function.
+/// Rust ownership signature.
 /// Port of `src/init.c:init_game_constants:1076-1081`.
 pub fn init_game_constants(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-) {
+    context: &mut crate::data::datafile::FileParserContext<'_>,
+) -> Result<crate::types::misc::AngbandConstants, crate::base::util::Quit> {
     todo!()
 }
 /// Initialize just the internal arrays.
