@@ -5,6 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Return the object kind with the given `tval` and `sval`, or NULL.
 /// Port of `src/obj-util.c:lookup_kind:492-506`.
 pub fn lookup_kind<'a>(
     kinds: &'a [crate::obj::types::ObjectKind],
@@ -38,6 +39,8 @@ pub fn lookup_kind<'a>(
     None
 }
 
+/// Return the numeric sval of the object kind with the given `tval` and
+/// name `name`.
 /// Port of `src/obj-util.c:lookup_sval:580-605`.
 pub fn lookup_sval(
     kinds: &[crate::obj::types::ObjectKind],
@@ -226,7 +229,6 @@ pub fn check_for_inscrip_with_int(
 ) -> u32 {
     todo!()
 }
-/// Return the object kind with the given `tval` and `sval`, or NULL.
 /// Port of `src/obj-util.c:objkind_byid:508-512`.
 pub fn objkind_byid(
     game_data: &mut crate::types::state::GameData,
@@ -257,8 +259,6 @@ pub fn lookup_ego_item<'a>(
 ) -> Option<&'a mut crate::obj::types::EgoItem> {
     todo!()
 }
-/// Return the numeric sval of the object kind with the given `tval` and
-/// name `name`.
 /// Port of `src/obj-util.c:object_short_name:607-621`.
 pub fn object_short_name(buf: &mut [u8], max: usize, name: Option<&std::ffi::CStr>) {
     todo!()
