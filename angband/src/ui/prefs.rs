@@ -65,7 +65,6 @@ pub struct VisualPreferenceContext<'a> {
     pub events: &'a mut EventBus,
     pub host: &'a mut dyn Host,
     pub text: &'a TextHooks,
-    pub log: &'a mut dyn Log,
     pub variables: PreferenceVariables<'a>,
     pub error_limit: i32,
 }
@@ -171,6 +170,7 @@ pub fn parse_prefs_dummy(
 pub fn process_pref_file_command(
     context: &mut VisualPreferenceContext<'_>,
     line: &CStr,
+    log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
     todo!()
 }
@@ -194,6 +194,7 @@ pub fn process_pref_file(
     context: &mut VisualPreferenceContext<'_>,
     name: &CStr,
     quiet: bool,
+    log: &mut dyn Log,
 ) -> Result<bool, Quit> {
     todo!()
 }
@@ -210,13 +211,17 @@ pub fn reset_visuals(
     context: &mut VisualPreferenceContext<'_>,
     use_graphics: u8,
     load_prefs: bool,
+    log: &mut dyn Log,
 ) -> Result<(), Quit> {
     todo!()
 }
 /// Initialise the glyphs for monsters, objects, traps, flavors and terrain
 /// Rust ownership signature.
 /// Port of `src/ui-prefs.c:textui_prefs_init:1427-1451`.
-pub fn textui_prefs_init(context: &mut VisualPreferenceContext<'_>) -> Result<(), Quit> {
+pub fn textui_prefs_init(
+    context: &mut VisualPreferenceContext<'_>,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
     todo!()
 }
 /// Free the glyph arrays for monsters, objects, traps, flavors and terrain
