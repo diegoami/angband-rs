@@ -41,7 +41,7 @@ macro_rules! domain_id {
     };
 }
 
-domain_id!(QuestId, u8, "struct quest *");
+domain_id!(QuestId, usize, "struct quest *");
 domain_id!(EquipSlotId, usize, "struct equip_slot *");
 domain_id!(PlayerBodyId, usize, "struct player_body *");
 domain_id!(PlayerRaceId, u32, "struct player_race *");
