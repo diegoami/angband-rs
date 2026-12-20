@@ -1,5 +1,7 @@
 //! Trap records (`trap.h:49-94` at the pin).
 
+use std::ffi::CString;
+
 use super::misc::{Bitflag, EffectId, Loc, RandomValue, TrapId, TrapKindId, Wchar};
 
 /// Array-length form of the C enum sentinel (`trap.h`; `list-trap-flags.h`).
@@ -11,15 +13,15 @@ pub const GLYPH_WARDING: i32 = 1;
 pub const GLYPH_DECOY: i32 = 2;
 
 /// `struct trap_kind` (`trap.h:49-75`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrapKind {
-    pub name: Option<String>,
-    pub text: Option<String>,
-    pub desc: Option<String>,
-    pub msg: Option<String>,
-    pub msg_good: Option<String>,
-    pub msg_bad: Option<String>,
-    pub msg_xtra: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
+    pub desc: Option<CString>,
+    pub msg: Option<CString>,
+    pub msg_good: Option<CString>,
+    pub msg_bad: Option<CString>,
+    pub msg_xtra: Option<CString>,
     pub next: Option<TrapKindId>,
     pub tidx: i32,
     pub d_attr: u8,

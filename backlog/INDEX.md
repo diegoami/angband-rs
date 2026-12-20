@@ -135,16 +135,17 @@ Open: 1 items, about 1 lane-days.
 | T3.36 | task | 13 | types | 1d | T3.34 | in progress | [#324](https://github.com/diegoami/angband-rs/issues/324) Give the remaining player data readers owned parser records |
 | T3.38 | task | 14 | types | 1d | T3.36 | in progress | [#329](https://github.com/diegoami/angband-rs/issues/329) Give shop, quest, and chest-trap readers owned parser records |
 | T3.4 | task | 14 | data | 3d | T3.2, T3.18, T3.19, T3.20, T3.21, T3.22, T3.28, T3.29, T3.33, T3.36 | open | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
-| T3.5 | task | 14 | data | 3d | T3.2, T3.18, T3.21, T3.26, T3.27, T3.30, T3.31, T3.34, T3.35 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
 | T3.39 | task | 15 | types | 1d | T3.35, T3.38 | in progress | [#330](https://github.com/diegoami/angband-rs/issues/330) Give data-record lookups typed tables |
-| T3.6 | task | 15 | data | 4d | T3.5, T3.31 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
-| T3.7 | task | 15 | data | 4d | T3.5, T3.34, T3.35 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
 | T3.8 | task | 15 | data | 2d | T3.2, T3.23, T3.31, T3.32, T3.38 | open | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
-| T3.10 | task | 16 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
-| T3.11 | task | 17 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
-| T3.12 | task | 18 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
+| T3.41 | task | 16 | types | 1d | T3.39 | in progress | [#333](https://github.com/diegoami/angband-rs/issues/333) Give terrain, trap, curse, and object-property readers typed state |
+| T3.5 | task | 17 | data | 3d | T3.2, T3.18, T3.21, T3.26, T3.27, T3.30, T3.31, T3.34, T3.35, T3.41 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
+| T3.6 | task | 18 | data | 4d | T3.5, T3.31 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
+| T3.7 | task | 18 | data | 4d | T3.5, T3.34, T3.35 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
+| T3.10 | task | 19 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
+| T3.11 | task | 20 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
+| T3.12 | task | 21 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 39 items, about 57 lane-days.
+Open: 40 items, about 58 lane-days.
 
 ## M4. The cave
 
@@ -305,4 +306,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 367 lane-days.
+All open work: about 368 lane-days.

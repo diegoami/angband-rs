@@ -194,13 +194,13 @@ pub struct Slay {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Curse {
     pub next: Option<CurseId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub poss: Vec<bool>,
     /// The curse template object, owned separately from this link.
     pub obj: Option<ObjectId>,
-    pub conflict: Option<String>,
+    pub conflict: Option<CString>,
     pub conflict_flags: [Bitflag; OF_SIZE],
-    pub desc: Option<String>,
+    pub desc: Option<CString>,
 }
 
 /// Element info type (`object.h:element_info:130-136`).
@@ -531,7 +531,7 @@ pub struct Object {
     /// Effect this item produces (`effects.c`).
     pub effect: Option<EffectId>,
     /// Message on use.
-    pub effect_msg: Option<String>,
+    pub effect_msg: Option<CString>,
     /// Artifact activation, if applicable.
     pub activation: Option<ActivationId>,
     /// Recharge time (rods/activation).
@@ -591,13 +591,13 @@ pub struct ObjProperty {
     /// Relative weight rating specific to object type.
     pub type_mult: [i32; TV_MAX],
     /// Property name.
-    pub name: Option<String>,
+    pub name: Option<CString>,
     /// Adjective for property.
-    pub adjective: Option<String>,
+    pub adjective: Option<CString>,
     /// Adjective for negative of property.
-    pub neg_adj: Option<String>,
+    pub neg_adj: Option<CString>,
     /// Message on noticing property.
-    pub msg: Option<String>,
+    pub msg: Option<CString>,
     /// Extra text for object info.
-    pub desc: Option<String>,
+    pub desc: Option<CString>,
 }
