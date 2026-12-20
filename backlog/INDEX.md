@@ -128,6 +128,7 @@ Open: 1 items, about 1 lane-days.
 | T3.29 | task | 7 | types | 1d | T3.28 | in progress | [#315](https://github.com/diegoami/angband-rs/issues/315) Pass file parser context to finish callbacks |
 | T3.30 | task | 8 | types | 1d | T3.19, T3.27 | in progress | [#316](https://github.com/diegoami/angband-rs/issues/316) Accept C strings in the expression parser |
 | T3.31 | task | 9 | data | 1d | T3.23, T3.30 | in progress | [#317](https://github.com/diegoami/angband-rs/issues/317) Port the shared object type name lookups |
+| T3.44 | task | 9 | process | 1h | T3.13, T3.15, T3.16, T3.30 | in progress | [#276](https://github.com/diegoami/angband-rs/issues/276) Record the M2 findings about unspecified C results |
 | T3.32 | task | 10 | types | 1d | T3.31 | in progress | [#318](https://github.com/diegoami/angband-rs/issues/318) Give template readers owned byte-preserving records |
 | T3.33 | task | 11 | types | 1d | T3.29, T3.32 | in progress | [#320](https://github.com/diegoami/angband-rs/issues/320) Give the remaining basic readers owned text and history state |
 | T3.34 | task | 12 | types | 1d | T3.33 | in progress | [#321](https://github.com/diegoami/angband-rs/issues/321) Give the monster base, pain, and slay readers owned types |
@@ -145,9 +146,9 @@ Open: 1 items, about 1 lane-days.
 | T3.7 | task | 19 | data | 4d | T3.5, T3.34, T3.35, T3.40 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
 | T3.10 | task | 20 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39, T3.40 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
 | T3.11 | task | 21 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
-| T3.12 | task | 22 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
+| T3.12 | task | 22 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 42 items, about 61 lane-days.
+Open: 43 items, about 61 lane-days.
 
 ## M4. The cave
 
