@@ -33,8 +33,9 @@ The per-task CI jobs use the pinned container.
   byte-identical.
 - The options and graphics-mode dump checks matched the pinned references.
 - All 37 required upstream parser suites passed, covering 716 upstream cases
-  and 21 additional Rust regression cases. The scope assigns `ui_knowledge.c`
-  to M10.
+  and 21 additional Rust regression cases. The Rust-only dungeon-template
+  suite adds two cases, for 739 passing cases across 38 parser suites. The
+  scope assigns `ui_knowledge.c` to M10.
 - The original pinned C and Rust `parse/graphics` runners each passed
   `prefs` and `defaults`. The `prefs` case loaded six tile modes. The Rust
   fixture uses the default race and class names already present in the
@@ -120,6 +121,10 @@ SH
 | `parse/world` | 2 | 1 |
 | `parse/z-info` | 97 | 95 |
 | `parser/shape` | 27 | 27 |
+| `parse/dungeon-templates` (Rust-only) | 2 | 0 |
+
+The Rust CI job audits the workspace test log using
+`python3 scripts/check-parser-suites.py <workspace-test-log>`.
 
 ## Merged implementation tasks
 
