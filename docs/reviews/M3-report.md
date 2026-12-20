@@ -205,6 +205,25 @@ locations (#279), and mutation coverage (#280). Other open issues include
 undefined vector inputs (#240), C citations in the RNG source (#257), and
 backlog refresh concurrency (#159).
 
+### Oversized slay, brand and curse tables
+
+At the C pin, each finish handler reports `PARSE_ERROR_TOO_MANY_ENTRIES`
+above 254 records. It still installs a truncated table with slot zero
+reserved, sets its maximum to 255 and returns the error
+(`obj-init.c:finish_parse_slay:813-845`,
+`obj-init.c:finish_parse_brand:986-1019`,
+`obj-init.c:finish_parse_curse:1371-1412`). The Rust finish handlers also
+set the maximum to 255 and return `TooManyEntries` without publishing a
+table. The curse handlers in both languages still check the weight
+adjustments and retain the oversized-table error if an adjustment fails.
+
+The C startup quits on that parser error (`init.c:init_arrays:4480-4481`).
+The Rust startup returns `FileParseError::Quit` before returning loaded
+state (`angband/src/data/init.rs`). The error paths were checked in source.
+The shipped files contain 11 slays, 10 brands and 27 curses, so the
+startup capture exercises the successful paths.
+[M3 review finding F14](https://github.com/diegoami/angband-rs/issues/378)
+
 ### After-store table coverage
 
 The raw `after-store-init` reference has 69 tables and 100,185 entries.
