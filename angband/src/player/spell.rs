@@ -6,6 +6,23 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Get the spellbook structure from any object which is a book
+/// Port of `src/player-spell.c:object_kind_to_book:216-231`.
+pub fn object_kind_to_book<'a>(
+    classes: &'a [crate::player::types::PlayerClass],
+    kind: Option<&crate::obj::types::ObjectKind>,
+) -> Option<&'a crate::player::types::ClassBook> {
+    let kind = kind?;
+    classes.iter().find_map(|class| {
+        class
+            .magic
+            .books
+            .iter()
+            .take(class.magic.num_books.max(0) as usize)
+            .find(|book| kind.tval == book.tval && kind.sval == book.sval)
+    })
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Initialise player spells
@@ -24,15 +41,6 @@ pub fn class_magic_realms<'a>(
     c: Option<&'a crate::player::types::PlayerClass>,
     count: Option<&'a mut i32>,
 ) -> Option<&'a mut crate::player::types::MagicRealm> {
-    todo!()
-}
-/// Get the spellbook structure from any object which is a book
-/// Rust ownership signature.
-/// Port of `src/player-spell.c:object_kind_to_book:216-231`.
-pub fn object_kind_to_book<'a>(
-    classes: &'a [crate::player::types::PlayerClass],
-    kind: Option<&crate::obj::types::ObjectKind>,
-) -> Option<&'a crate::player::types::ClassBook> {
     todo!()
 }
 /// Get the spellbook structure from an object which is a book the player can
