@@ -187,6 +187,8 @@ pub fn process_pref_file_command(
 ///
 /// \param name is the name of the pref file.
 /// \param quiet means "don't complain about not finding the file".
+/// \param user should be true if the pref file is user-specific and not a game
+/// default.
 /// \returns true if everything worked OK, false otherwise.
 /// Rust ownership signature.
 /// Port of `src/ui-prefs.c:process_pref_file:1308-1341`.
