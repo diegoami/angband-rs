@@ -13,9 +13,6 @@
     clippy::doc_lazy_continuation
 )]
 
-pub mod combiner;
-pub mod renderers;
-
 /// Binds an object property, given by type and index, to a user interface
 /// entry configured in ui_entry.txt.
 ///
@@ -83,6 +80,9 @@ pub fn bind_player_ability_to_ui_entry_by_name(
     // M3 has no loaded UI entries to receive this binding.
     1
 }
+
+pub mod combiner;
+pub mod renderers;
 
 // BEGIN GENERATED SIGNATURE STUBS
 

@@ -48,11 +48,6 @@ fn terrain_code_lookup_uses_the_c_codes_and_order() {
     assert_eq!(lookup_feat_code(Some(c"XYZZY")), -1);
 }
 
-pub mod map;
-pub mod square;
-pub mod trap;
-pub mod view;
-
 /// Find a terrain feature index by its printable name.
 /// Port of `src/cave.c:lookup_feat:286-304`.
 pub fn lookup_feat(
@@ -79,6 +74,11 @@ pub fn lookup_feat(
     );
     Err(crate::base::util::quit(log, Some(message)))
 }
+
+pub mod map;
+pub mod square;
+pub mod trap;
+pub mod view;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
