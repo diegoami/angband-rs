@@ -189,7 +189,7 @@ fn effect0(fixture: &mut Fixture, _: &RunOptions) -> TestResult {
         require!(
             effect
                 == &Effect {
-                    index,
+                    index: index as u16,
                     subtype,
                     radius,
                     other,
@@ -370,7 +370,7 @@ fn combined0(fixture: &mut Fixture, _: &RunOptions) -> TestResult {
         require!(
             effect
                 == &Effect {
-                    index,
+                    index: index as u16,
                     subtype,
                     dice: effect.dice,
                     next: effect.next,
@@ -412,7 +412,7 @@ fn missing_dice(fixture: &mut Fixture, _: &RunOptions) -> TestResult {
     require!(parse(&mut p, c"effect:DAMAGE") == ParserError::None);
     require!(parse(&mut p, c"expr:B:PLAYER_LEVEL:+ 0") == ParserError::None);
     let (effect, _) = last_effect(&mut p);
-    require!(effect.index == EF_DAMAGE);
+    require!(i32::from(effect.index) == EF_DAMAGE);
     require!(effect.dice.is_none());
     ok!()
 }

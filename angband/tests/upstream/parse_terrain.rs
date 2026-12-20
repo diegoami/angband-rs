@@ -261,7 +261,7 @@ fn finish_orders_shops_and_preserves_bytes(
 }
 
 fn main() -> ExitCode {
-    let cases: [(&str, TestFunction<TerrainParser>); 23] = [
+    let cases: [(&str, TestFunction<TerrainParser>); 24] = [
         ("missing_header_record0", missing_header_record0),
         ("code_bad0", code_bad0),
         ("code0", code0),
@@ -285,13 +285,15 @@ fn main() -> ExitCode {
         ("look_in_preposition0", look_in_preposition0),
         ("resist_flag0", resist_flag0),
         ("resist_flag_bad0", resist_flag_bad0),
+        (
+            "finish_orders_shops_and_preserves_bytes",
+            finish_orders_shops_and_preserves_bytes,
+        ),
     ];
-    let mut cases = cases
-        .map(|(name, function)| TestCase { name, function })
-        .to_vec();
-    cases.push(TestCase {
-        name: "finish_orders_shops_and_preserves_bytes",
-        function: finish_orders_shops_and_preserves_bytes,
-    });
-    suite_main("parse/f-info", setup, |_| Ok(()), &cases)
+    suite_main(
+        "parse/f-info",
+        setup,
+        |_| Ok(()),
+        &cases.map(|(name, function)| TestCase { name, function }),
+    )
 }
