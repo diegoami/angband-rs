@@ -176,9 +176,10 @@ Open: 0 items, about 0 lane-days.
 | T4.14 | task | 7 | parity | 2h | T4.13 | in progress | [#372](https://github.com/diegoami/angband-rs/issues/372) Audit the required M3 parser suite reports |
 | T4.15 | task | 8 | process | 1h | T4.14 | in progress | [#373](https://github.com/diegoami/angband-rs/issues/373) Refresh the milestone path counts and estimates |
 | T4.16 | task | 9 | process | 1h | T4.15 | in progress | [#374](https://github.com/diegoami/angband-rs/issues/374) Correct the M2 tag note in the M3 report |
-| T4.6 | task | 10 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.17 | task | 10 | parity | 2h | T4.16 | in progress | [#375](https://github.com/diegoami/angband-rs/issues/375) Account for the raw after-store tables outside M3 |
+| T4.6 | task | 11 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 16 items, about 15 lane-days.
+Open: 17 items, about 15 lane-days.
 
 ## M5. Objects
 
