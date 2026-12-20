@@ -24,11 +24,13 @@ The host gate ran on merged main at
 `86e73d8935dbd2e80a11ee3ab417f8a37d871ad8`.
 The per-task CI jobs use the pinned container.
 
-- The parity CLI matched all 43 after-store tables and 4,158 entries for
-  fresh pinned C captures at seeds 1, 17, and 314159. Each comparison checked
-  4,202 records including the header and table summaries. The comparison
-  normalizes JSON object keys and preserves table, entry, and array order.
-  The workspace run also matched the committed after-store fixture.
+- The default workspace test compared each of three Rust loads with the
+  same committed after-store fixture. A separate host run used fresh pinned
+  C captures made with driver seeds 1, 17, and 314159. Both runs matched 43
+  tables and 4,158 entries, or 4,202 records including the header and table
+  summaries, for each Rust load. The comparison normalizes JSON object keys
+  and preserves table, entry, and array order. The three fresh C files were
+  byte-identical.
 - The options and graphics-mode dump checks matched the pinned references.
 - All 37 required upstream parser suites passed, covering 716 upstream cases
   and 21 additional Rust regression cases. The scope assigns `ui_knowledge.c`
@@ -45,6 +47,37 @@ The per-task CI jobs use the pinned container.
   exclusions, and zero unclaimed functions.
 - The exit task synchronized backlog status with GitHub REST using
   `backlog.py sync --write`.
+
+### Reproduce the after-store comparison
+
+The oracle captures this boundary during module initialization, before
+`init_angband` calls `Rand_init`. Rust's `GameData::load` copies the requested
+seeds into `GameState` and passes a default RNG to initialization. The three
+loads verify the same startup data boundary. Seed-dependent comparisons
+belong at a later boundary. [M3 review finding F1](https://github.com/diegoami/angband-rs/issues/365)
+
+Run from the repository root with the usual oracle build tools and Rust
+workspace toolchain. The capture directories contain the C build identity
+alongside each dump. The test reports `4202 records` for each seed.
+
+```sh
+flock /tmp/angband-validation.lock bash <<'SH'
+set -euo pipefail
+oracle=$(BUILD_NAME=m3-after-store-proof harness/build.sh)
+captures=$(mktemp -d "$PWD/build/m3-captures.XXXXXXXX")
+for seed in 1 17 314159; do
+    case_file="$captures/seed-$seed.case"
+    printf 'seed %s\n--\ndump-data after-store-init\nquit\n' "$seed" > "$case_file"
+    ANGBAND_BIN="$oracle" RUN_TIMEOUT_SECONDS=120 \
+        harness/run.sh "$captures/seed-$seed" "$case_file"
+done
+dump=data-after-store-init.jsonl
+cmp "$captures/seed-1/$dump" "$captures/seed-17/$dump"
+cmp "$captures/seed-1/$dump" "$captures/seed-314159/$dump"
+ANGBAND_M3_ORACLE_CAPTURES="$captures" \
+    cargo test -p angband-parity --test data_dump -- --nocapture
+SH
+```
 
 ### Parser suite results
 
