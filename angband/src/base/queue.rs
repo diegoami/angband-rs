@@ -98,6 +98,7 @@ pub fn q_resize(q: &mut Queue, size: usize) -> bool {
     }
     assert!(q.size > 0);
     if size < q.size - 1 && q.head != q.tail && (q.head > size || q.tail > size) {
+        // The C mem_alloc branch leaves any uncopied slots unspecified.
         let mut new_data = vec![0usize; size + 1];
 
         if q.tail > q.head {
