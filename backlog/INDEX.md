@@ -151,10 +151,11 @@ Open: 1 items, about 1 lane-days.
 | T3.48 | task | 22 | types | 1d | T3.7, T3.17, T3.43, T3.47 | in progress | [#353](https://github.com/diegoami/angband-rs/issues/353) Give data initialization owned state |
 | T3.10 | task | 23 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39, T3.40, T3.48 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
 | T3.11 | task | 24 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.42 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
-| T3.45 | task | 25 | data | 1d | T3.8, T3.11 | open | [#340](https://github.com/diegoami/angband-rs/issues/340) Run both graphics parser cases with loaded data |
-| T3.12 | task | 26 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44, T3.45 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
+| T3.49 | task | 25 | types | 1d | T3.8, T3.11 | in progress | [#360](https://github.com/diegoami/angband-rs/issues/360) Give the graphics preference reader owned state |
+| T3.45 | task | 26 | data | 1d | T3.8, T3.11, T3.49 | open | [#340](https://github.com/diegoami/angband-rs/issues/340) Run both graphics parser cases with loaded data |
+| T3.12 | task | 27 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44, T3.45 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 49 items, about 68 lane-days.
+Open: 50 items, about 69 lane-days.
 
 ## M4. The cave
 
@@ -315,4 +316,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 378 lane-days.
+All open work: about 379 lane-days.

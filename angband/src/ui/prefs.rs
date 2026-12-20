@@ -5,6 +5,71 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::file::Host;
+use crate::base::util::{Log, Quit, TextHooks};
+use crate::data::parser::ParserError;
+use crate::list::projections::PROJ_MAX;
+use crate::types::cave::LIGHTING_MAX;
+use crate::types::misc::Wchar;
+use crate::types::state::{EventBus, GameData, Messages, Paths};
+use std::ffi::CStr;
+
+const LIGHTING_COUNT: usize = LIGHTING_MAX as usize;
+// The five directions in src/project.h:53-60.
+const BOLT_DIRECTIONS: usize = 5;
+
+/// The paired attribute and wide character of a configured glyph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VisualGlyph {
+    pub attr: u8,
+    pub ch: Wchar,
+}
+
+/// The visual tables configured by the graphics preference reader.
+pub struct VisualPreferences {
+    pub monsters: Vec<VisualGlyph>,
+    pub objects: Vec<VisualGlyph>,
+    pub features: [Vec<VisualGlyph>; LIGHTING_COUNT],
+    pub traps: [Vec<VisualGlyph>; LIGHTING_COUNT],
+    pub flavors: Vec<VisualGlyph>,
+    pub projections: [[VisualGlyph; BOLT_DIRECTIONS]; PROJ_MAX as usize],
+}
+
+impl Default for VisualPreferences {
+    fn default() -> Self {
+        Self {
+            monsters: Vec::new(),
+            objects: Vec::new(),
+            features: Default::default(),
+            traps: Default::default(),
+            flavors: Vec::new(),
+            projections: [[VisualGlyph::default(); BOLT_DIRECTIONS]; PROJ_MAX as usize],
+        }
+    }
+}
+
+/// Values available to preference conditionals.
+#[derive(Clone, Copy)]
+pub struct PreferenceVariables<'a> {
+    pub system: &'a CStr,
+    pub race: Option<&'a CStr>,
+    pub class: Option<&'a CStr>,
+}
+
+/// Inputs and mutable state used to read visual preferences.
+pub struct VisualPreferenceContext<'a> {
+    pub paths: &'a Paths,
+    pub data: &'a mut GameData,
+    pub visuals: &'a mut VisualPreferences,
+    pub messages: &'a mut Messages,
+    pub events: &'a mut EventBus,
+    pub host: &'a mut dyn Host,
+    pub text: &'a TextHooks,
+    pub log: &'a mut dyn Log,
+    pub variables: PreferenceVariables<'a>,
+    pub error_limit: i32,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Dump monsters
@@ -101,8 +166,12 @@ pub fn parse_prefs_dummy(
 ) -> crate::data::parser::ParserError {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/ui-prefs.c:process_pref_file_command:1185-1192`.
-pub fn process_pref_file_command(s: Option<&std::ffi::CStr>) -> crate::types::misc::Errr {
+pub fn process_pref_file_command(
+    context: &mut VisualPreferenceContext<'_>,
+    line: &CStr,
+) -> Result<ParserError, Quit> {
     todo!()
 }
 /// Look for a pref file at its base location (falling back to another path if
@@ -118,20 +187,14 @@ pub fn process_pref_file_command(s: Option<&std::ffi::CStr>) -> crate::types::mi
 ///
 /// \param name is the name of the pref file.
 /// \param quiet means "don't complain about not finding the file".
-/// \param user should be true if the pref file is user-specific and not a game
-/// default.
 /// \returns true if everything worked OK, false otherwise.
+/// Rust ownership signature.
 /// Port of `src/ui-prefs.c:process_pref_file:1308-1341`.
 pub fn process_pref_file(
-    paths: &crate::types::state::Paths,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-    name: Option<&std::ffi::CStr>,
+    context: &mut VisualPreferenceContext<'_>,
+    name: &CStr,
     quiet: bool,
-    user: bool,
-) -> bool {
+) -> Result<bool, Quit> {
     todo!()
 }
 /// Reset the "visual" lists
@@ -141,33 +204,25 @@ pub fn process_pref_file(
 /// If the "prefs" flag is true, then we will also load the appropriate
 /// "user pref file" based on the current setting of the "use_graphics"
 /// flag.  This is useful for switching "graphics" on/off.
+/// Rust ownership signature.
 /// Port of `src/ui-prefs.c:reset_visuals:1352-1422`.
 pub fn reset_visuals(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
+    context: &mut VisualPreferenceContext<'_>,
+    use_graphics: u8,
     load_prefs: bool,
-) {
+) -> Result<(), Quit> {
     todo!()
 }
 /// Initialise the glyphs for monsters, objects, traps, flavors and terrain
+/// Rust ownership signature.
 /// Port of `src/ui-prefs.c:textui_prefs_init:1427-1451`.
-pub fn textui_prefs_init(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-) {
+pub fn textui_prefs_init(context: &mut VisualPreferenceContext<'_>) -> Result<(), Quit> {
     todo!()
 }
 /// Free the glyph arrays for monsters, objects, traps, flavors and terrain
+/// Rust ownership signature.
 /// Port of `src/ui-prefs.c:textui_prefs_free:1456-1474`.
-pub fn textui_prefs_free(game_state: &mut crate::types::state::GameState) {
+pub fn textui_prefs_free(visuals: &mut VisualPreferences) {
     todo!()
 }
 /// Ask for a "user pref line" and process it
