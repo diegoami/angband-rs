@@ -54,7 +54,8 @@ impl Fixture {
             host: &mut self.host,
             text: &self.text,
             variables: PreferenceVariables {
-                system: c"test",
+                // Default system suffix in src/init.c:84.
+                system: c"xxx",
                 race: Some(&self.race),
                 class: Some(&self.class),
             },
