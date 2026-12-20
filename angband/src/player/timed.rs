@@ -31,10 +31,7 @@ pub fn timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
         .map_or(-1, |index| index as i32)
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Return true if the player timed effect matches the given string
-/// Rust ownership signature.
 /// Port of `src/player-timed.c:player_timed_grade_eq:736-747`.
 pub fn player_timed_grade_eq(
     table: &crate::data::player_timed::TimedTable,
@@ -42,8 +39,26 @@ pub fn player_timed_grade_eq(
     idx: i32,
     r#match: Option<&std::ffi::CStr>,
 ) -> bool {
-    todo!()
+    let duration = i32::from(p.timed[idx as usize]);
+    if duration == 0 {
+        return false;
+    }
+    let mut grade = table.records[idx as usize]
+        .grade
+        .expect("active timed effect grade");
+    while duration > table.grades[grade.0].max {
+        grade = table.grades[grade.0]
+            .next
+            .expect("timed duration exceeds grade maximum");
+    }
+    table.grades[grade.0]
+        .name
+        .as_deref()
+        .is_some_and(|name| Some(name) == r#match)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Set a timed effect.
 ///
 /// \param p is the player to affect.
