@@ -3,11 +3,10 @@ mod common;
 use angband::base::file::StdHost;
 use angband::base::util::{Log, TextHooks};
 use angband::data::datafile::FileParserContext;
-use angband::data::dungeon_profile::{finish_parse_profile, init_parse_profile, run_parse_profile};
 use angband::data::parser::ParserError;
-use angband::data::room_template::{finish_parse_room, init_parse_room, run_parse_room};
-use angband::data::vault::{finish_parse_vault, init_parse_vault, run_parse_vault};
+use angband::gen::generate::{cleanup_template_parser, run_template_parser};
 use angband::types::misc::{AngbandConstants, CaveProfile, RoomProfile, RoomTemplate, Vault};
+use angband::types::state::EventBus;
 use angband_parity::json::JsonValue;
 use angband_parity::reference::JsonLinesReader;
 use common::{repository_root, TempDir};
@@ -226,25 +225,11 @@ fn dungeon_templates_match_the_pinned_initialization_dump() {
         log: &mut log,
         error_limit: 20,
     };
-    let mut profiles = init_parse_profile().unwrap();
-    assert_eq!(
-        run_parse_profile(&mut profiles, &mut context).unwrap(),
-        ParserError::None
-    );
-    let profiles = finish_parse_profile(profiles, &mut constants).unwrap();
-    let mut rooms = init_parse_room().unwrap();
-    assert_eq!(
-        run_parse_room(&mut rooms, &mut context).unwrap(),
-        ParserError::None
-    );
-    let templates = finish_parse_room(rooms).unwrap();
-    let mut vaults = init_parse_vault(&constants).unwrap();
-    assert_eq!(
-        run_parse_vault(&mut vaults, &mut context).unwrap(),
-        ParserError::None
-    );
-    let vaults = finish_parse_vault(vaults).unwrap();
-    assert!(log.0.is_empty());
+    let mut data =
+        run_template_parser(&mut constants, &mut EventBus::default(), &mut context).unwrap();
+    let profiles = &data.profiles;
+    let templates = &data.rooms;
+    let vaults = &data.vaults;
     let mut template = templates.as_deref();
     let mut current_vault = vaults.as_deref();
     let (mut cave_index, mut room_index, mut vault_index) = (0, 0, 0);
@@ -297,4 +282,6 @@ fn dungeon_templates_match_the_pinned_initialization_dump() {
     assert!(template.is_none());
     assert!(current_vault.is_none());
     assert_eq!((cave_index, room_index, vault_index), (9, 415, 161));
+    cleanup_template_parser(&mut data);
+    assert!(data.profiles.is_empty() && data.rooms.is_none() && data.vaults.is_none());
 }
