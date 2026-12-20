@@ -1,6 +1,7 @@
 //! Store records (`store.h:28-85` at the pin).
 
 use super::misc::{ObjectId, ObjectKindId, OwnerId};
+use std::ffi::CString;
 
 /// `struct object_buy` (`store.h:28-32`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub struct ObjectBuy {
 pub struct Owner {
     pub oidx: u32,
     pub next: Option<Box<Owner>>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub max_cost: i32,
 }
 

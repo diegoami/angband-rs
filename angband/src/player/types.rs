@@ -50,7 +50,7 @@ domain_id!(PlayerShapeId, i32, "struct player_shape *");
 domain_id!(StartItemId, usize, "struct start_item *");
 domain_id!(MagicRealmId, usize, "struct magic_realm *");
 domain_id!(PlayerClassId, u32, "struct player_class *");
-domain_id!(PlayerAbilityId, u16, "struct player_ability *");
+domain_id!(PlayerAbilityId, usize, "struct player_ability *");
 domain_id!(HistoryEntryId, usize, "struct history_entry *");
 domain_id!(HistoryChartId, u32, "struct history_chart *");
 domain_id!(ChunkId, usize, "struct chunk *");
@@ -63,7 +63,7 @@ domain_id!(TimedEffectDataId, usize, "struct timed_effect_data *");
 pub struct Quest {
     pub next: Option<QuestId>,
     pub index: u8,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub level: u8,
     pub race: Option<MonsterRaceId>,
     pub cur_num: i32,
@@ -93,7 +93,7 @@ pub struct PlayerBody {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerRace {
     pub next: Option<PlayerRaceId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub ridx: u32,
     pub r_mhp: i32,
     pub r_exp: i32,
@@ -117,14 +117,14 @@ pub struct PlayerRace {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerBlow {
     pub next: Option<PlayerBlowId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
 }
 
 /// Player shapechange info (`player.h:player_shape:213-236`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerShape {
     pub next: Option<PlayerShapeId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub sidx: i32,
     pub to_a: i32,
     pub to_h: i32,
@@ -224,9 +224,9 @@ pub struct PlayerClass {
 pub struct PlayerAbility {
     pub next: Option<PlayerAbilityId>,
     pub index: u16,
-    pub r#type: Option<String>,
-    pub name: Option<String>,
-    pub desc: Option<String>,
+    pub r#type: Option<CString>,
+    pub name: Option<CString>,
+    pub desc: Option<CString>,
     pub group: i32,
     pub value: i32,
 }
@@ -494,9 +494,9 @@ pub struct TimedGrade {
     pub grade: i32,
     pub color: u8,
     pub max: i32,
-    pub name: Option<String>,
-    pub up_msg: Option<String>,
-    pub down_msg: Option<String>,
+    pub name: Option<CString>,
+    pub up_msg: Option<CString>,
+    pub down_msg: Option<CString>,
     pub next: Option<TimedGradeId>,
 }
 
@@ -514,10 +514,10 @@ pub struct TimedEffectData {
     pub name: Option<String>,
     pub flag_redraw: u32,
     pub flag_update: u32,
-    pub desc: Option<String>,
-    pub on_end: Option<String>,
-    pub on_increase: Option<String>,
-    pub on_decrease: Option<String>,
+    pub desc: Option<CString>,
+    pub on_end: Option<CString>,
+    pub on_increase: Option<CString>,
+    pub on_decrease: Option<CString>,
     pub msgt: i32,
     pub fail: Option<TimedFailureId>,
     pub grade: Option<TimedGradeId>,

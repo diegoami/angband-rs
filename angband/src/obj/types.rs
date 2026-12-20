@@ -143,22 +143,22 @@ pub struct Effect {
     /// Extra parameter to be passed to the handler.
     pub other: i32,
     /// Message for death or whatever.
-    pub msg: Option<String>,
+    pub msg: Option<CString>,
 }
 
 /// Chest trap (`object.h:chest_trap:64-78`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChestTrap {
     pub next: Option<ChestTrapId>,
-    pub name: Option<String>,
-    pub code: Option<String>,
+    pub name: Option<CString>,
+    pub code: Option<CString>,
     pub level: i32,
     pub effect: Option<EffectId>,
     pub pval: i32,
     pub destroy: bool,
     pub magic: bool,
-    pub msg: Option<String>,
-    pub msg_death: Option<String>,
+    pub msg: Option<CString>,
+    pub msg_death: Option<CString>,
 }
 
 /// Brand type (`object.h:brand:80-93`).
@@ -178,11 +178,11 @@ pub struct Brand {
 /// Slay type (`object.h:slay:95-109`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slay {
-    pub code: Option<String>,
-    pub name: Option<String>,
-    pub base: Option<String>,
-    pub melee_verb: Option<String>,
-    pub range_verb: Option<String>,
+    pub code: Option<CString>,
+    pub name: Option<CString>,
+    pub base: Option<CString>,
+    pub melee_verb: Option<CString>,
+    pub range_verb: Option<CString>,
     pub race_flag: i32,
     pub multiplier: i32,
     pub o_multiplier: i32,

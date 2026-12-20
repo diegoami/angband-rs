@@ -248,7 +248,7 @@ pub fn test_gold() -> ObjectKind {
 
 pub fn test_race() -> PlayerRace {
     let mut record = PlayerRace {
-        name: text("TestRace"),
+        name: Some(c"TestRace".to_owned()),
         r_mhp: 10,
         r_exp: 110,
         b_age: 14,
@@ -371,8 +371,8 @@ pub fn test_class() -> PlayerClass {
 
 pub fn test_rb_info() -> MonsterBase {
     MonsterBase {
-        name: text("townsfolk"),
-        text: text("Townsfolk"),
+        name: Some(c"townsfolk".to_owned()),
+        text: Some(c"Townsfolk".to_owned()),
         d_char: 116,
         ..MonsterBase::default()
     }
@@ -518,7 +518,7 @@ pub fn test_slot_light() -> EquipSlot {
 pub fn test_quest() -> Quest {
     Quest {
         index: 0,
-        name: text("Test"),
+        name: Some(c"Test".to_owned()),
         level: 1,
         race: Some(angband::types::misc::MonsterRaceId(0)),
         max_num: 4,
@@ -547,7 +547,7 @@ pub fn test_player_knowledge() -> Object {
 
 pub fn test_player_shape() -> PlayerShape {
     PlayerShape {
-        name: text("normal"),
+        name: Some(c"normal".to_owned()),
         ..PlayerShape::default()
     }
 }
