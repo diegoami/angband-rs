@@ -5,6 +5,9 @@
     clippy::doc_lazy_continuation
 )]
 
+/// ------------------------------------------------------------------------
+/// Other init stuff
+/// ------------------------------------------------------------------------
 /// Port of `src/store.c:store_init:334-338`.
 pub fn store_init(
     constants: &crate::types::misc::AngbandConstants,
@@ -52,9 +55,6 @@ pub fn cleanup_stores(
 ) {
     todo!()
 }
-/// ------------------------------------------------------------------------
-/// Other init stuff
-/// ------------------------------------------------------------------------
 /// Port of `src/store.c:store_reset:340-357`.
 pub fn store_reset(
     paths: &crate::types::state::Paths,
