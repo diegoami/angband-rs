@@ -5,6 +5,87 @@
     clippy::doc_lazy_continuation
 )]
 
+// src/mon-spell.h:mon_spell_type:30-45.
+pub(crate) const RST_NONE: i32 = 0x0000;
+const RST_BOLT: i32 = 0x0001;
+const RST_BALL: i32 = 0x0002;
+pub(crate) const RST_BREATH: i32 = 0x0004;
+const RST_DIRECT: i32 = 0x0008;
+const RST_ANNOY: i32 = 0x0010;
+const RST_HASTE: i32 = 0x0020;
+const RST_HEAL: i32 = 0x0040;
+const RST_HEAL_OTHER: i32 = 0x0080;
+const RST_TACTIC: i32 = 0x0100;
+const RST_ESCAPE: i32 = 0x0200;
+const RST_SUMMON: i32 = 0x0400;
+pub(crate) const RST_INNATE: i32 = 0x0800;
+const RST_ARCHERY: i32 = 0x1000;
+
+/// Set the flags whose spell type intersects a type in `args` before `RST_NONE`.
+/// Port of `src/mon-spell.c:create_mon_spell_mask:660-682`.
+pub fn create_mon_spell_mask(
+    f: &mut [crate::types::misc::Bitflag],
+    args: &[crate::types::state::VariadicArg],
+) {
+    use crate::base::bitflag::{flag_on, flag_wipe};
+    use crate::list::mon_spells::{RSF_COUNT, RSF_MAX};
+    use crate::types::misc::RSF_SIZE;
+    use crate::types::state::VariadicArg;
+
+    // src/mon-spell.c:mon_spell_types:397-404.
+    const SPELL_TYPES: [i32; RSF_COUNT] = {
+        let mut types = [RST_NONE; RSF_COUNT];
+        let mut index = 0;
+        macro_rules! category {
+            ($name:ident, $kind:expr) => {
+                types[index] = $kind;
+                index += 1;
+            };
+        }
+        crate::list_mon_spells_entries!(category);
+        assert!(index == RSF_COUNT);
+        types
+    };
+
+    flag_wipe(f, RSF_SIZE);
+    for arg in args {
+        let kind = match arg {
+            VariadicArg::Signed(value) => *value as i32,
+            VariadicArg::Unsigned(value) => *value as i32,
+            other => panic!("expected a monster spell type, got {other:?}"),
+        };
+        if kind == RST_NONE {
+            break;
+        }
+        for (index, candidate) in SPELL_TYPES[..RSF_MAX as usize].iter().enumerate() {
+            if candidate & kind != 0 {
+                flag_on(f, RSF_SIZE, index as i32);
+            }
+        }
+    }
+}
+
+#[test]
+fn monster_spell_mask_matches_any_bit_and_stops_at_the_sentinel() {
+    use crate::base::bitflag::flag_has;
+    use crate::list::mon_spells::{RSF_BR_ACID, RSF_HASTE, RSF_SHRIEK};
+    use crate::types::misc::RSF_SIZE;
+    use crate::types::state::VariadicArg::Signed;
+
+    let mut flags = [u8::MAX; RSF_SIZE];
+    create_mon_spell_mask(
+        &mut flags,
+        &[
+            Signed(i64::from(RST_INNATE | RST_BREATH)),
+            Signed(i64::from(RST_NONE)),
+            Signed(i64::from(RST_HASTE)),
+        ],
+    );
+    assert!(flag_has(&flags, RSF_SIZE, RSF_BR_ACID));
+    assert!(flag_has(&flags, RSF_SIZE, RSF_SHRIEK));
+    assert!(!flag_has(&flags, RSF_SIZE, RSF_HASTE));
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Port of `src/mon-spell.c:monster_spell_by_index:276-285`.
@@ -84,22 +165,6 @@ pub fn unset_spells(
 /// \param hp is the monster's hp
 /// Port of `src/mon-spell.c:breath_dam:614-627`.
 pub fn breath_dam(game_data: &mut crate::types::state::GameData, r#type: i32, hp: i32) -> i32 {
-    todo!()
-}
-/// Create a mask of monster spell flags of a specific type.
-///
-/// \param f is the flag array we're filling.  Given the contents of ..., the
-/// result in f is known at compile time:  it only depends on ... and what is in
-/// list-mon-spells.h.  So, if used repeatedly, compute the result once and
-/// memorize it for later use.
-/// \param ... is the list of flags we're looking for
-///
-/// N.B. RST_NONE must be the last item in the ... list
-/// Port of `src/mon-spell.c:create_mon_spell_mask:660-682`.
-pub fn create_mon_spell_mask(
-    f: &mut [crate::types::misc::Bitflag],
-    args: &[crate::types::state::VariadicArg],
-) {
     todo!()
 }
 /// Port of `src/mon-spell.c:mon_spell_lore_description:684-699`.

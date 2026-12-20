@@ -144,7 +144,7 @@ Open: 1 items, about 1 lane-days.
 | T3.43 | task | 18 | types | 1d | T3.36, T3.41 | open | [#337](https://github.com/diegoami/angband-rs/issues/337) Give the class reader owned parser records |
 | T3.5 | task | 18 | data | 3d | T3.2, T3.4, T3.18, T3.21, T3.26, T3.27, T3.30, T3.31, T3.34, T3.35, T3.37, T3.40, T3.41 | in progress | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
 | T3.46 | task | 19 | types | 1d | T3.5, T3.43 | open | [#347](https://github.com/diegoami/angband-rs/issues/347) Give the object readers owned parser records |
-| T3.7 | task | 19 | data | 4d | T3.5, T3.34, T3.35, T3.40 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
+| T3.7 | task | 19 | data | 4d | T3.5, T3.34, T3.35, T3.40 | in progress | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
 | T3.6 | task | 20 | data | 4d | T3.5, T3.31, T3.40, T3.46 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
 | T3.10 | task | 21 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39, T3.40 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
 | T3.42 | task | 21 | data | 2d | T3.4, T3.6, T3.9, T3.40, T3.43 | open | [#336](https://github.com/diegoami/angband-rs/issues/336) Read class, book, and spell data after object kinds |

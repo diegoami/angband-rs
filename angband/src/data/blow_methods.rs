@@ -5,6 +5,25 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Look up a name in the finished blow method table
+/// (`src/mon-init.c:findmeth:92-100`).
+pub(super) fn findmeth(
+    methods: &[crate::mon::types::BlowMethod],
+    meth_name: &std::ffi::CStr,
+) -> Option<crate::mon::types::BlowMethodId> {
+    methods
+        .iter()
+        .enumerate()
+        .skip(1)
+        .find(|(_, method)| {
+            method
+                .name
+                .as_ref()
+                .is_some_and(|name| name.as_bytes() == meth_name.to_bytes())
+        })
+        .map(|(index, _)| crate::mon::types::BlowMethodId(index as u16))
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Port of `src/mon-init.c:parse_meth_name:102-112`.

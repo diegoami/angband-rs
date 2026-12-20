@@ -5,6 +5,35 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::datafile::code_index_in_array;
+use super::p_race::OBJECT_FLAG_NAMES;
+use crate::mon::types::{BlowEffect, BlowEffectId};
+use std::ffi::CStr;
+
+/// Look up a name in the finished blow effect table
+/// (`src/mon-init.c:findeff:279-287`).
+pub(super) fn findeff(effects: &[BlowEffect], eff_name: &CStr) -> Option<BlowEffectId> {
+    effects
+        .iter()
+        .position(|effect| {
+            effect
+                .name
+                .as_ref()
+                .is_some_and(|name| name.as_bytes() == eff_name.to_bytes())
+        })
+        .map(|index| BlowEffectId(index as u16))
+}
+
+// src/mon-init.c:flag_index_by_name:75-85. Its flag table ends in the
+// empty string rather than the NULL terminator of OBJECT_FLAG_NAMES.
+fn flag_index_by_name(name: &CStr) -> i32 {
+    if name.is_empty() {
+        (OBJECT_FLAG_NAMES.len() - 1) as i32
+    } else {
+        code_index_in_array(&OBJECT_FLAG_NAMES, name)
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Port of `src/mon-init.c:parse_eff_name:289-299`.

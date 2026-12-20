@@ -5,6 +5,28 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::list::mon_spells::RSF_COUNT;
+use std::ffi::CStr;
+
+// src/mon-init.c:r_info_spell_flags:55-61.
+pub(super) const SPELL_FLAGS: [Option<&CStr>; RSF_COUNT + 1] = {
+    let mut flags = [None; RSF_COUNT + 1];
+    let mut index = 0;
+    macro_rules! add_spell {
+        ($name:ident, $kind:expr) => {
+            flags[index] =
+                match CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes()) {
+                    Ok(name) => Some(name),
+                    Err(_) => panic!("spell name contains a NUL"),
+                };
+            index += 1;
+        };
+    }
+    crate::list_mon_spells_entries!(add_spell);
+    assert!(index == RSF_COUNT);
+    flags
+};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// ------------------------------------------------------------------------
