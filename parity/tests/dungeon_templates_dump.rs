@@ -5,10 +5,20 @@ use angband::base::util::{Log, TextHooks};
 use angband::data::chest_trap::{cleanup_chest_trap, load_chest_trap, ChestTrapTable};
 use angband::data::datafile::FileParserContext;
 use angband::data::parser::ParserError;
+use angband::data::quest::load_quest;
+use angband::data::store::StoreLookups;
 use angband::gen::generate::{cleanup_template_parser, run_template_parser};
+use angband::mon::types::MonsterRace;
+use angband::obj::types::{ObjectBase, ObjectKind};
+use angband::player::types::{ClassBook, ClassMagic, PlayerClass, Quest};
 use angband::rules::effects::EffectLookupContext;
-use angband::types::misc::{AngbandConstants, CaveProfile, RoomProfile, RoomTemplate, Vault};
+use angband::rules::store::store_init;
+use angband::types::cave::Feature;
+use angband::types::misc::{
+    AngbandConstants, CaveProfile, ObjectKindId, RoomProfile, RoomTemplate, Vault,
+};
 use angband::types::state::{EventBus, Messages};
+use angband::types::store::Store;
 use angband_parity::json::JsonValue;
 use angband_parity::reference::JsonLinesReader;
 use common::{repository_root, TempDir};
@@ -406,4 +416,300 @@ fn chest_traps_match_the_pinned_initialization_dump() {
     assert_eq!(seen, 7);
     cleanup_chest_trap(&mut table);
     assert!(table.records.is_empty());
+}
+
+#[derive(Default)]
+struct ShopAndQuestInputs {
+    constants: AngbandConstants,
+    features: Vec<Feature>,
+    object_bases: Vec<ObjectBase>,
+    object_kinds: Vec<ObjectKind>,
+    classes: Vec<PlayerClass>,
+    races: Vec<MonsterRace>,
+}
+
+fn capture_number(fields: &JsonValue, key: &str) -> i32 {
+    let JsonValue::Number(number) = fields.get(key).unwrap() else {
+        panic!("expected number for {key}")
+    };
+    number.parse().unwrap()
+}
+
+fn capture_text(fields: &JsonValue, key: &str) -> Option<CString> {
+    fields
+        .get(key)
+        .unwrap()
+        .as_str()
+        .map(|text| CString::new(text).unwrap())
+}
+
+// Construct only the input fields these two readers consult. The integrated
+// GameData check exercises their actual upstream loaders in T3.11.
+fn read_shop_and_quest_inputs(reader: &mut JsonLinesReader) -> ShopAndQuestInputs {
+    let mut inputs = ShopAndQuestInputs::default();
+    while let Some(row) = reader.next_value().unwrap() {
+        if row.get("record").and_then(JsonValue::as_str) != Some("entry") {
+            continue;
+        }
+        let fields = row.get("fields").unwrap();
+        match row.get("table").and_then(JsonValue::as_str) {
+            Some("z_info") => {
+                inputs.constants.store_max = capture_number(fields, "store_max") as u16;
+                inputs.constants.store_inven_max = capture_number(fields, "store_inven_max") as u16;
+            }
+            Some("features") => {
+                let flags: Vec<u8> = fields
+                    .get("flags")
+                    .unwrap()
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|flag| {
+                        let JsonValue::Number(number) = flag else {
+                            panic!("expected feature flag byte")
+                        };
+                        number.parse().unwrap()
+                    })
+                    .collect();
+                inputs.features.push(Feature {
+                    name: None,
+                    desc: None,
+                    fidx: capture_number(fields, "fidx"),
+                    mimic: None,
+                    priority: 0,
+                    shopnum: capture_number(fields, "shopnum") as u8,
+                    dig: 0,
+                    flags: flags.try_into().unwrap(),
+                    d_attr: 0,
+                    d_char: 0,
+                    walk_msg: None,
+                    run_msg: None,
+                    hurt_msg: None,
+                    die_msg: None,
+                    confused_msg: None,
+                    look_prefix: None,
+                    look_in_preposition: None,
+                    resist_flag: 0,
+                });
+            }
+            Some("object_bases") => inputs.object_bases.push(ObjectBase {
+                tval: capture_number(fields, "tval"),
+                num_svals: capture_number(fields, "num_svals"),
+                ..ObjectBase::default()
+            }),
+            Some("objects") => inputs.object_kinds.push(ObjectKind {
+                name: capture_text(fields, "name"),
+                kidx: capture_number(fields, "kidx") as u32,
+                tval: capture_number(fields, "tval"),
+                sval: capture_number(fields, "sval"),
+                ..ObjectKind::default()
+            }),
+            Some("player_classes") => {
+                let magic = fields.get("magic").unwrap();
+                let books = magic
+                    .get("books")
+                    .unwrap()
+                    .as_array()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|book| ClassBook {
+                        tval: capture_number(book, "tval"),
+                        sval: capture_number(book, "sval"),
+                        dungeon: book.get("dungeon") == Some(&JsonValue::Bool(true)),
+                        ..ClassBook::default()
+                    })
+                    .collect();
+                inputs.classes.push(PlayerClass {
+                    magic: ClassMagic {
+                        num_books: capture_number(magic, "num_books"),
+                        books,
+                        ..ClassMagic::default()
+                    },
+                    ..PlayerClass::default()
+                });
+            }
+            Some("monsters") => inputs.races.push(MonsterRace {
+                name: capture_text(fields, "name"),
+                ridx: capture_number(fields, "ridx") as u32,
+                ..MonsterRace::default()
+            }),
+            _ => (),
+        }
+    }
+    inputs
+}
+
+fn stock_array(stock: &[ObjectKindId]) -> JsonValue {
+    if stock.is_empty() {
+        JsonValue::Null
+    } else {
+        JsonValue::Array(
+            stock
+                .iter()
+                .map(|kind| {
+                    object([
+                        ("table", text(Some(c"object_kind"))),
+                        ("index", integer(kind.0)),
+                    ])
+                })
+                .collect(),
+        )
+    }
+}
+
+// engine/frontend/dump_data.c:dump_stores:2790-2835.
+fn store_fields(store: &Store) -> JsonValue {
+    let owners: Vec<_> =
+        std::iter::successors(store.owners.as_deref(), |owner| owner.next.as_deref())
+            .enumerate()
+            .map(|(index, owner)| {
+                object([
+                    ("oidx", integer(owner.oidx)),
+                    (
+                        "next",
+                        owner
+                            .next
+                            .as_ref()
+                            .map_or(JsonValue::Null, |_| integer(index + 1)),
+                    ),
+                    ("name", text(owner.name.as_deref())),
+                    ("max_cost", integer(owner.max_cost)),
+                ])
+            })
+            .collect();
+    let buys: Vec<_> = std::iter::successors(store.buy.as_deref(), |buy| buy.next.as_deref())
+        .enumerate()
+        .map(|(index, buy)| {
+            object([
+                (
+                    "next",
+                    buy.next
+                        .as_ref()
+                        .map_or(JsonValue::Null, |_| integer(index + 1)),
+                ),
+                ("tval", integer(buy.tval)),
+                ("flag", integer(buy.flag)),
+            ])
+        })
+        .collect();
+    assert!(store.owner.is_none() && store.stock.is_none() && store.stock_k.is_none());
+    object([
+        (
+            "owners",
+            if owners.is_empty() {
+                JsonValue::Null
+            } else {
+                JsonValue::Array(owners)
+            },
+        ),
+        ("owner", JsonValue::Null),
+        ("feat", integer(store.feat)),
+        ("stock_num", integer(store.stock_num)),
+        ("stock_size", integer(store.stock_size)),
+        ("stock", JsonValue::Null),
+        ("stock_k", JsonValue::Null),
+        ("always_size", integer(store.always_size)),
+        ("always_num", integer(store.always_num)),
+        ("always_table", stock_array(&store.always_table)),
+        ("normal_size", integer(store.normal_size)),
+        ("normal_num", integer(store.normal_num)),
+        ("normal_table", stock_array(&store.normal_table)),
+        (
+            "buy",
+            if buys.is_empty() {
+                JsonValue::Null
+            } else {
+                JsonValue::Array(buys)
+            },
+        ),
+        ("turnover", integer(store.turnover)),
+        ("normal_stock_min", integer(store.normal_stock_min)),
+        ("normal_stock_max", integer(store.normal_stock_max)),
+    ])
+}
+
+fn quest_fields(quest: &Quest) -> JsonValue {
+    object([
+        (
+            "next",
+            quest.next.map_or(JsonValue::Null, |id| {
+                object([("table", text(Some(c"quests"))), ("index", integer(id.0))])
+            }),
+        ),
+        ("index", integer(quest.index)),
+        ("name", text(quest.name.as_deref())),
+        ("level", integer(quest.level)),
+        (
+            "race",
+            quest.race.map_or(JsonValue::Null, |id| {
+                object([("table", text(Some(c"monsters"))), ("index", integer(id.0))])
+            }),
+        ),
+        ("cur_num", integer(quest.cur_num)),
+        ("max_num", integer(quest.max_num)),
+    ])
+}
+
+#[test]
+fn shops_and_quests_match_the_pinned_dump_using_captured_lookup_records() {
+    let root = repository_root();
+    let user = TempDir::new("shops-and-quests-user");
+    let user_dir = CString::new(user.path().as_os_str().as_encoded_bytes()).unwrap();
+    let gamedata = root.join("engine/angband/lib/gamedata");
+    let gamedata_dir = CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap();
+    let mut log = CheckLog::default();
+    let mut context = FileParserContext {
+        user_dir: &user_dir,
+        gamedata_dir: &gamedata_dir,
+        text: &TextHooks::default(),
+        host: &mut StdHost,
+        log: &mut log,
+        error_limit: 20,
+    };
+    let dump = root.join("parity/reference/data/data-after-store-init.jsonl");
+    let mut inputs = read_shop_and_quest_inputs(&mut JsonLinesReader::open(&dump).unwrap());
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let stores = store_init(
+        &inputs.constants,
+        StoreLookups {
+            features: &inputs.features,
+            bases: &inputs.object_bases,
+            kinds: &inputs.object_kinds,
+            classes: &inputs.classes,
+            messages: &mut messages,
+            event_bus: &mut events,
+        },
+        &mut context,
+    )
+    .unwrap();
+    let quests = load_quest(&inputs.races, &mut inputs.constants, &mut context).unwrap();
+    assert!(log.0.is_empty());
+    let (mut store_count, mut quest_count) = (0, 0);
+    let mut reader = JsonLinesReader::open(&dump).unwrap();
+    while let Some(row) = reader.next_value().unwrap() {
+        if row.get("record").and_then(JsonValue::as_str) != Some("entry") {
+            continue;
+        }
+        let (actual, count) = match row.get("table").and_then(JsonValue::as_str) {
+            Some("stores") => (store_fields(&stores[store_count]), &mut store_count),
+            Some("quests") => (quest_fields(&quests[quest_count]), &mut quest_count),
+            _ => continue,
+        };
+        assert_eq!(row.get("index"), Some(&integer(*count)));
+        let fields = row.get("fields").unwrap();
+        let actual = actual.as_object().unwrap();
+        assert_eq!(actual.len(), fields.as_object().unwrap().len());
+        for (field, value) in actual {
+            assert_eq!(
+                fields.get(field),
+                Some(value),
+                "table {:?}, index {count}, field {field}",
+                row.get("table")
+            );
+        }
+        *count += 1;
+    }
+    assert_eq!((store_count, quest_count), (stores.len(), quests.len()));
+    assert_eq!((store_count, quest_count), (8, 2));
 }
