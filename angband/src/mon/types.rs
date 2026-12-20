@@ -378,7 +378,7 @@ pub struct MonsterShape {
 pub struct MonsterRace {
     pub next: Option<MonsterRaceId>,
     pub ridx: u32,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub text: Option<String>,
     /// Optional pluralized name
     pub plural: Option<String>,

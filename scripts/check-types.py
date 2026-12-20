@@ -459,7 +459,8 @@ FN_POINTER_RECORDS = {
 # src/mon-init.c:501-514,1000-1007,1059-1066; src/obj-init.c:680-792;
 # src/init.c:1230-1427,2608-2618,3019-3028,3295-3326;
 # src/player-timed.c:113-165,244-341,550-561; src/store.c:236-252;
-# src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46).
+# src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46;
+# src/mon-init.c:1123 and src/obj-init.c:1717).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
@@ -472,6 +473,8 @@ C_STRING_FIELDS = {
     "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
     "MonsterBase": {"name", "text"},
     "MonsterPain": {"messages"},
+    "MonsterRace": {"name"},
+    "ObjectKind": {"name"},
     "Owner": {"name"},
     "PlayerAbility": {"type", "name", "desc"},
     "PlayerBlow": {"name"},
