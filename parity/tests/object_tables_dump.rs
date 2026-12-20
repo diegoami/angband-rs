@@ -415,7 +415,7 @@ fn object_readers_match_the_pinned_after_store_dump() {
                     name: fields
                         .get("name")
                         .and_then(JsonValue::as_str)
-                        .map(str::to_owned),
+                        .map(|name| CString::new(name).unwrap()),
                     ..Summon::default()
                 });
             }
