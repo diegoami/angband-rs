@@ -49,20 +49,6 @@ fn stat_name_lookup_matches_the_pinned_list() {
     assert_eq!(stat_name_to_idx(Some(c"STRx")), -1);
 }
 
-pub mod attack;
-pub mod birth;
-pub mod calcs;
-pub mod class;
-pub mod history;
-pub mod path;
-pub mod properties;
-pub mod quest;
-pub mod race;
-pub mod spell;
-pub mod timed;
-pub mod types;
-pub mod util;
-
 /// Port of `src/player.c:lookup_realm:130-143`.
 pub fn lookup_realm(
     realms: &[crate::player::types::MagicRealm],
@@ -122,6 +108,20 @@ fn realm_lookup_preserves_first_match_and_failure_message() {
         ))
     );
 }
+
+pub mod attack;
+pub mod birth;
+pub mod calcs;
+pub mod class;
+pub mod history;
+pub mod path;
+pub mod properties;
+pub mod quest;
+pub mod race;
+pub mod spell;
+pub mod timed;
+pub mod types;
+pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
