@@ -19,6 +19,9 @@ pub struct ObjectBaseParse<'a> {
     pub colors: &'a Colors,
 }
 
+/// Final object-base slots indexed by tval.
+pub type ObjectBaseTable = [ObjectBase; TV_MAX];
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Rust ownership signature.
@@ -84,14 +87,12 @@ pub fn run_parse_object_base(
 }
 /// Rust ownership signature.
 /// Port of `src/obj-init.c:finish_parse_object_base:632-654`.
-pub fn finish_parse_object_base(
-    p: Parser<ObjectBaseParse<'_>>,
-) -> Result<[ObjectBase; TV_MAX], Errr> {
+pub fn finish_parse_object_base(p: Parser<ObjectBaseParse<'_>>) -> Result<ObjectBaseTable, Errr> {
     todo!()
 }
 /// Rust ownership signature.
 /// Port of `src/obj-init.c:cleanup_object_base:656-663`.
-pub fn cleanup_object_base(data: &mut [ObjectBase; TV_MAX]) {
+pub fn cleanup_object_base(data: &mut ObjectBaseTable) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
