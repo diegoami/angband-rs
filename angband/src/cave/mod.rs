@@ -71,13 +71,13 @@ pub fn next_grid(grid: crate::types::misc::Loc, dir: i32) -> crate::types::misc:
     todo!()
 }
 /// Find a terrain feature index by its printable name.
+/// Rust ownership signature.
 /// Port of `src/cave.c:lookup_feat:286-304`.
 pub fn lookup_feat(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
+    features: &[crate::types::cave::Feature],
     log: &mut dyn crate::types::state::Log,
     name: Option<&std::ffi::CStr>,
-) -> i32 {
+) -> Result<i32, crate::base::util::Quit> {
     todo!()
 }
 /// Return the code name of feature, specified as an index.  Will return NULL

@@ -147,13 +147,14 @@ Open: 1 items, about 1 lane-days.
 | T3.47 | task | 20 | types | 1d | T3.8, T3.46 | in progress | [#349](https://github.com/diegoami/angband-rs/issues/349) Give the monster readers owned parser records |
 | T3.6 | task | 20 | data | 4d | T3.5, T3.31, T3.40, T3.46 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
 | T3.42 | task | 21 | data | 2d | T3.4, T3.6, T3.9, T3.40, T3.43 | open | [#336](https://github.com/diegoami/angband-rs/issues/336) Read class, book, and spell data after object kinds |
+| T3.48 | task | 21 | types | 1d | T3.17, T3.43, T3.47 | in progress | [#353](https://github.com/diegoami/angband-rs/issues/353) Give data initialization owned state |
 | T3.7 | task | 21 | data | 4d | T3.5, T3.34, T3.35, T3.40, T3.47 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
-| T3.10 | task | 22 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39, T3.40 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
+| T3.10 | task | 22 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39, T3.40, T3.48 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
 | T3.11 | task | 23 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.42 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
 | T3.45 | task | 24 | data | 1d | T3.8, T3.11 | open | [#340](https://github.com/diegoami/angband-rs/issues/340) Run both graphics parser cases with loaded data |
 | T3.12 | task | 25 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44, T3.45 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 48 items, about 67 lane-days.
+Open: 49 items, about 68 lane-days.
 
 ## M4. The cave
 
@@ -314,4 +315,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 377 lane-days.
+All open work: about 378 lane-days.
