@@ -5,6 +5,96 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Port of `src/obj-desc.c:obj_desc_name_format:231-293`.
+pub fn obj_desc_name_format(
+    buf: &mut [u8],
+    max: usize,
+    end: usize,
+    fmt: Option<&std::ffi::CStr>,
+    modstr: Option<&std::ffi::CStr>,
+    pluralise: bool,
+) -> usize {
+    use crate::base::form::strnfcat;
+    use crate::types::state::VariadicArg;
+    use std::ffi::CString;
+    let bytes = fmt.expect("object description format").to_bytes();
+    let mut end = end;
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'&' => {
+                while bytes.get(index).is_some_and(|b| matches!(b, b' ' | b'&')) {
+                    index += 1;
+                }
+                continue;
+            }
+            b'~' => {
+                if pluralise {
+                    let suffix = if index > 0 && matches!(bytes[index - 1], b's' | b'h' | b'x') {
+                        c"es"
+                    } else {
+                        c"s"
+                    };
+                    strnfcat(buf, max, &mut end, Some(suffix), &[]);
+                }
+            }
+            b'|' => {
+                let rest = &bytes[index + 1..];
+                let Some(split) = rest.iter().position(|&b| b == b'|') else {
+                    return end;
+                };
+                let plural = &rest[split + 1..];
+                let Some(stop) = plural.iter().position(|&b| b == b'|') else {
+                    return end;
+                };
+                let selected = if pluralise {
+                    &plural[..stop]
+                } else {
+                    &rest[..split]
+                };
+                let selected = CString::new(selected).expect("object name token");
+                strnfcat(
+                    buf,
+                    max,
+                    &mut end,
+                    Some(c"%s"),
+                    &[VariadicArg::Text(selected)],
+                );
+                index += split + stop + 2;
+            }
+            b'#' if modstr.is_some() => {
+                end = obj_desc_name_format(buf, max, end, modstr, None, pluralise);
+            }
+            byte => {
+                buf[end] = byte;
+                end += 1;
+            }
+        }
+        index += 1;
+    }
+    buf[end] = 0;
+    end
+}
+
+#[test]
+fn object_name_format_keeps_regular_irregular_and_modifier_order() {
+    use std::ffi::CStr;
+    for (pattern, modifier, plural, expected) in [
+        (c"&  Torch~", None, false, c"Torch"),
+        (c"&  Torch~", None, true, c"Torches"),
+        (c"& Kni|fe|ves|", None, false, c"Knife"),
+        (c"& Kni|fe|ves|", None, true, c"Knives"),
+        (c"& # Wand~", Some(c"old box~"), true, c"old boxes Wands"),
+    ] {
+        let mut buffer = [0; 64];
+        let end = obj_desc_name_format(&mut buffer, 64, 0, Some(pattern), modifier, plural);
+        assert_eq!(
+            CStr::from_bytes_with_nul(&buffer[..=end]).unwrap(),
+            expected
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Puts the object base kind's name into buf.
@@ -41,17 +131,6 @@ pub fn object_kind_name(
 ///
 /// '#' will be replaced with 'modstr' (which may contain the pluralising
 /// formats given above).
-/// Port of `src/obj-desc.c:obj_desc_name_format:231-293`.
-pub fn obj_desc_name_format(
-    buf: &mut [u8],
-    max: usize,
-    end: usize,
-    fmt: Option<&std::ffi::CStr>,
-    modstr: Option<&std::ffi::CStr>,
-    pluralise: bool,
-) -> usize {
-    todo!()
-}
 /// Describes item `obj` into buffer `buf` of size `max`.
 ///
 /// \param buf is the buffer for the description.  Must have space for at least
