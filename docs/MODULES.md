@@ -31,7 +31,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/body.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/brand.rs` | `src/obj-init.c` (T3.26) |
 | `angband/src/data/chest_trap.rs` | `src/obj-chest.c` (T3.8) |
-| `angband/src/data/class.rs` | `src/init.c` (T3.5) |
+| `angband/src/data/class.rs` | `src/init.c` (T3.42) |
 | `angband/src/data/constants.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/curse.rs` | `src/obj-init.c` (T3.5) |
 | `angband/src/data/datafile.rs` | `src/datafile.c` (T3.2); `src/datafile.h` (T3.2) |
