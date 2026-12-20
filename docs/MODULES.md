@@ -65,7 +65,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/realm.rs` | `src/init.c` (T3.4) |
 | `angband/src/data/room_template.rs` | `src/generate.c` (T3.8) |
 | `angband/src/data/shape.rs` | `src/init.c` (T3.4) |
-| `angband/src/data/slay.rs` | `src/obj-init.c` (T3.5) |
+| `angband/src/data/slay.rs` | `src/obj-init.c` (T3.37) |
 | `angband/src/data/store.rs` | `src/store.c` (T3.8) |
 | `angband/src/data/summon.rs` | `src/mon-summon.c` (T3.7) |
 | `angband/src/data/terrain.rs` | `src/init.c` (T3.5) |

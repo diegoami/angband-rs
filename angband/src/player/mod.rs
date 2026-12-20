@@ -63,19 +63,70 @@ pub mod timed;
 pub mod types;
 pub mod util;
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Port of `src/player.c:stat_idx_to_name:122-128`.
-pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Rust ownership signature.
 /// Port of `src/player.c:lookup_realm:130-143`.
 pub fn lookup_realm(
     realms: &[crate::player::types::MagicRealm],
     log: &mut dyn crate::types::state::Log,
     name: Option<&std::ffi::CStr>,
 ) -> Result<crate::player::types::MagicRealmId, crate::base::util::Quit> {
+    use crate::base::form::{format, FormatBuffer};
+    use crate::base::util::{my_stricmp, quit};
+    use crate::player::types::MagicRealmId;
+    use crate::types::state::VariadicArg;
+    if let Some(index) = name.and_then(|name| {
+        realms.iter().position(|realm| {
+            realm
+                .name
+                .as_deref()
+                .is_some_and(|candidate| my_stricmp(name, candidate) == 0)
+        })
+    }) {
+        return Ok(MagicRealmId(index));
+    }
+    let name = name.map_or(VariadicArg::Pointer(0), |name| {
+        VariadicArg::Text(name.to_owned())
+    });
+    let mut buffer = FormatBuffer::default();
+    let message = format(&mut buffer, Some(c"Failed to find %s magic realm"), &[name]);
+    Err(quit(log, Some(message)))
+}
+
+#[test]
+fn realm_lookup_preserves_first_match_and_failure_message() {
+    use crate::base::util::{Log, Quit};
+    use crate::player::types::{MagicRealm, MagicRealmId};
+    struct TestLog;
+    impl Log for TestLog {
+        fn plog_aux(&mut self, _: &std::ffi::CStr) -> bool {
+            true
+        }
+    }
+    let realms = [
+        MagicRealm {
+            name: Some(c"first".to_owned()),
+            ..MagicRealm::default()
+        },
+        MagicRealm {
+            name: Some(c"FIRST".to_owned()),
+            ..MagicRealm::default()
+        },
+    ];
+    assert_eq!(
+        lookup_realm(&realms, &mut TestLog, Some(c"FiRsT")),
+        Ok(MagicRealmId(0))
+    );
+    assert_eq!(
+        lookup_realm(&realms, &mut TestLog, Some(c"missing")),
+        Err(Quit::Fatal(
+            c"Failed to find missing magic realm".to_owned()
+        ))
+    );
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Port of `src/player.c:stat_idx_to_name:122-128`.
+pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
     todo!()
 }
 /// Port of `src/player.c:player_stat_inc:145-169`.
