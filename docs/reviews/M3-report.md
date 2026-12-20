@@ -203,8 +203,7 @@ M2 findings #273 through #276 closed during M3. The outstanding findings
 include M2 report wording (#277), message event bytes (#278), RNG trace
 locations (#279), and mutation coverage (#280). Other open issues include
 undefined vector inputs (#240), C citations in the RNG source (#257), and
-backlog refresh concurrency (#159). The annotated M2 tag still needs the
-owner's push.
+backlog refresh concurrency (#159).
 
 ### Form and utility vector provenance
 
