@@ -68,6 +68,74 @@ fn monster_name_lookup_prefers_exact_then_first_substring() {
     assert!(lookup_monster(&races, Some(c"missing")).is_none());
 }
 
+/// Set the flags whose category occurs in `args` before `RFT_MAX`.
+/// Port of `src/mon-util.c:create_mon_flag_mask:90-110`.
+pub fn create_mon_flag_mask(
+    f: &mut [crate::types::misc::Bitflag],
+    args: &[crate::types::state::VariadicArg],
+) {
+    use crate::base::bitflag::{flag_on, flag_wipe};
+    use crate::list::mon_race_flags::RF_COUNT;
+    use crate::mon::types::MonsterFlagType::{self, *};
+    use crate::types::misc::RF_SIZE;
+    use crate::types::state::VariadicArg;
+
+    // src/mon-util.c:monster_flag_table:54-60.
+    const FLAG_TYPES: [MonsterFlagType; RF_COUNT] = {
+        let mut types = [RFT_NONE; RF_COUNT];
+        let mut index = 0;
+        macro_rules! category {
+            ($name:ident, $kind:ident, $desc:literal) => {
+                types[index] = $kind;
+                index += 1;
+            };
+        }
+        crate::list_mon_race_flags_entries!(category);
+        assert!(index == RF_COUNT);
+        types
+    };
+
+    flag_wipe(f, RF_SIZE);
+    for arg in args {
+        let kind = match arg {
+            VariadicArg::Signed(value) => *value as i32,
+            VariadicArg::Unsigned(value) => *value as i32,
+            other => panic!("expected a monster flag category, got {other:?}"),
+        };
+        if kind == RFT_MAX as i32 {
+            break;
+        }
+        for (index, candidate) in FLAG_TYPES.iter().enumerate() {
+            if *candidate as i32 == kind {
+                flag_on(f, RF_SIZE, index as i32);
+            }
+        }
+    }
+}
+
+#[test]
+fn monster_flag_mask_clears_old_flags_and_stops_at_the_sentinel() {
+    use crate::base::bitflag::flag_has;
+    use crate::list::mon_race_flags::{RF_CHAR_CLEAR, RF_FORCE_DEPTH, RF_UNIQUE};
+    use crate::mon::types::MonsterFlagType::{RFT_DISP, RFT_GEN, RFT_MAX, RFT_OBV};
+    use crate::types::misc::RF_SIZE;
+    use crate::types::state::VariadicArg::Signed;
+
+    let mut flags = [u8::MAX; RF_SIZE];
+    create_mon_flag_mask(
+        &mut flags,
+        &[
+            Signed(RFT_OBV as i64),
+            Signed(RFT_DISP as i64),
+            Signed(RFT_MAX as i64),
+            Signed(RFT_GEN as i64),
+        ],
+    );
+    assert!(flag_has(&flags, RF_SIZE, RF_UNIQUE));
+    assert!(flag_has(&flags, RF_SIZE, RF_CHAR_CLEAR));
+    assert!(!flag_has(&flags, RF_SIZE, RF_FORCE_DEPTH));
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a description for the given monster race flag.
@@ -77,22 +145,6 @@ fn monster_name_lookup_prefers_exact_then_first_substring() {
 /// \param flag is one of the RF_ flags.
 /// Port of `src/mon-util.c:describe_race_flag:69-77`.
 pub fn describe_race_flag<'a>(flag: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Create a mask of monster flags of a specific type.
-///
-/// \param f is the flag array we're filling.  Given the contents of ..., the
-/// result in f is known at compile time:  it only depends on ... and what is
-/// in list-mon-race-flags.h.  So, if used repeatedly, compute the result once
-/// and memorize it for later use.
-/// \param ... is the list of flags we're looking for
-///
-/// N.B. RFT_MAX must be the last item in the ... list
-/// Port of `src/mon-util.c:create_mon_flag_mask:90-110`.
-pub fn create_mon_flag_mask(
-    f: &mut [crate::types::misc::Bitflag],
-    args: &[crate::types::state::VariadicArg],
-) {
     todo!()
 }
 /// Return whether the given base matches any of the names given.
