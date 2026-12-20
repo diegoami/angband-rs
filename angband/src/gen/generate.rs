@@ -5,21 +5,28 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Owned data from the three template parsers in `src/generate.c:641-659`.
+pub struct TemplateTables {
+    pub profiles: Vec<crate::types::misc::CaveProfile>,
+    pub rooms: crate::data::room_template::RoomTemplates,
+    pub vaults: crate::data::vault::Vaults,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/generate.c:run_template_parser:641-659`.
 pub fn run_template_parser(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
+    constants: &mut crate::types::misc::AngbandConstants,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-) {
+    context: &mut crate::data::datafile::FileParserContext<'_>,
+) -> Result<TemplateTables, crate::base::util::Quit> {
     todo!()
 }
 /// Free the template arrays
+/// Rust ownership signature.
 /// Port of `src/generate.c:cleanup_template_parser:665-670`.
-pub fn cleanup_template_parser(game_data: &mut crate::types::state::GameData) {
+pub fn cleanup_template_parser(data: &mut TemplateTables) {
     todo!()
 }
 /// Prepare the level the player is about to enter, either by generating

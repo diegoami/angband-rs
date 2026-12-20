@@ -518,7 +518,7 @@ pub fn test_slot_light() -> EquipSlot {
 pub fn test_quest() -> Quest {
     Quest {
         index: 0,
-        name: text("Test"),
+        name: Some(c"Test".to_owned()),
         level: 1,
         race: Some(angband::types::misc::MonsterRaceId(0)),
         max_num: 4,
