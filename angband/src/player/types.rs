@@ -41,7 +41,7 @@ macro_rules! domain_id {
     };
 }
 
-domain_id!(QuestId, u8, "struct quest *");
+domain_id!(QuestId, usize, "struct quest *");
 domain_id!(EquipSlotId, usize, "struct equip_slot *");
 domain_id!(PlayerBodyId, usize, "struct player_body *");
 domain_id!(PlayerRaceId, u32, "struct player_race *");
@@ -63,7 +63,7 @@ domain_id!(TimedEffectDataId, usize, "struct timed_effect_data *");
 pub struct Quest {
     pub next: Option<QuestId>,
     pub index: u8,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub level: u8,
     pub race: Option<MonsterRaceId>,
     pub cur_num: i32,

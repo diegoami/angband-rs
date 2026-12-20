@@ -150,15 +150,15 @@ pub struct Effect {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChestTrap {
     pub next: Option<ChestTrapId>,
-    pub name: Option<String>,
-    pub code: Option<String>,
+    pub name: Option<CString>,
+    pub code: Option<CString>,
     pub level: i32,
     pub effect: Option<EffectId>,
     pub pval: i32,
     pub destroy: bool,
     pub magic: bool,
-    pub msg: Option<String>,
-    pub msg_death: Option<String>,
+    pub msg: Option<CString>,
+    pub msg_death: Option<CString>,
 }
 
 /// Brand type (`object.h:brand:80-93`).

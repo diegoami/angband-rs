@@ -458,11 +458,13 @@ FN_POINTER_RECORDS = {
 # src/init.c:2346-2383,2505-2513,2909-2967,4365-4374;
 # src/mon-init.c:501-514,1000-1007,1059-1066; src/obj-init.c:680-792;
 # src/init.c:1230-1427,2608-2618,3019-3028,3295-3326;
-# src/player-timed.c:113-165,244-341,550-561).
+# src/player-timed.c:113-165,244-341,550-561; src/store.c:236-252;
+# src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
     "CaveProfile": {"name"},
+    "ChestTrap": {"name", "code", "msg", "msg_death"},
     "Effect": {"msg"},
     "EquipSlot": {"name"},
     "Hint": {"hint"},
@@ -470,12 +472,14 @@ C_STRING_FIELDS = {
     "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
     "MonsterBase": {"name", "text"},
     "MonsterPain": {"messages"},
+    "Owner": {"name"},
     "PlayerAbility": {"type", "name", "desc"},
     "PlayerBlow": {"name"},
     "PlayerBody": {"name"},
     "PlayerRace": {"name"},
     "PlayerShape": {"name"},
     "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
+    "Quest": {"name"},
     "RoomProfile": {"name"},
     "RoomTemplate": {"name", "text"},
     "Slay": {"code", "name", "base", "melee_verb", "range_verb"},

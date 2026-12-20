@@ -128,22 +128,24 @@ Open: 1 items, about 1 lane-days.
 | T3.29 | task | 7 | types | 1d | T3.28 | in progress | [#315](https://github.com/diegoami/angband-rs/issues/315) Pass file parser context to finish callbacks |
 | T3.30 | task | 8 | types | 1d | T3.19, T3.27 | in progress | [#316](https://github.com/diegoami/angband-rs/issues/316) Accept C strings in the expression parser |
 | T3.31 | task | 9 | data | 1d | T3.23, T3.30 | in progress | [#317](https://github.com/diegoami/angband-rs/issues/317) Port the shared object type name lookups |
+| T3.44 | task | 9 | process | 1h | T3.13, T3.15, T3.16, T3.30 | in progress | [#276](https://github.com/diegoami/angband-rs/issues/276) Record the M2 findings about unspecified C results |
 | T3.32 | task | 10 | types | 1d | T3.31 | in progress | [#318](https://github.com/diegoami/angband-rs/issues/318) Give template readers owned byte-preserving records |
 | T3.33 | task | 11 | types | 1d | T3.29, T3.32 | in progress | [#320](https://github.com/diegoami/angband-rs/issues/320) Give the remaining basic readers owned text and history state |
-| T3.8 | task | 11 | data | 2d | T3.2, T3.23, T3.31, T3.32 | open | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
 | T3.34 | task | 12 | types | 1d | T3.33 | in progress | [#321](https://github.com/diegoami/angband-rs/issues/321) Give the monster base, pain, and slay readers owned types |
 | T3.35 | task | 13 | data | 1d | T3.34 | in progress | [#322](https://github.com/diegoami/angband-rs/issues/322) Port the early monster base and pain readers |
 | T3.36 | task | 13 | types | 1d | T3.34 | in progress | [#324](https://github.com/diegoami/angband-rs/issues/324) Give the remaining player data readers owned parser records |
 | T3.37 | task | 14 | data | 1d | T3.35, T3.36 | in progress | [#327](https://github.com/diegoami/angband-rs/issues/327) Port the slay table before timed effects |
+| T3.38 | task | 14 | types | 1d | T3.36 | in progress | [#329](https://github.com/diegoami/angband-rs/issues/329) Give shop, quest, and chest-trap readers owned parser records |
 | T3.4 | task | 15 | data | 3d | T3.2, T3.18, T3.19, T3.20, T3.21, T3.22, T3.28, T3.29, T3.33, T3.36, T3.37 | open | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
+| T3.8 | task | 15 | data | 2d | T3.2, T3.23, T3.31, T3.32, T3.38 | open | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
 | T3.5 | task | 16 | data | 3d | T3.2, T3.4, T3.18, T3.21, T3.26, T3.27, T3.30, T3.31, T3.34, T3.35, T3.37 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
 | T3.6 | task | 17 | data | 4d | T3.5, T3.31 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
 | T3.7 | task | 17 | data | 4d | T3.5, T3.34, T3.35 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
 | T3.10 | task | 18 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
 | T3.11 | task | 19 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
-| T3.12 | task | 20 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
+| T3.12 | task | 20 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 38 items, about 56 lane-days.
+Open: 40 items, about 57 lane-days.
 
 ## M4. The cave
 
@@ -304,4 +306,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 366 lane-days.
+All open work: about 367 lane-days.
