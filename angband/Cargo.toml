@@ -120,3 +120,8 @@ harness = false
 name = "upstream_parse_trap"
 path = "tests/upstream/parse_trap.rs"
 harness = false
+
+[[test]]
+name = "upstream_parse_object_property"
+path = "tests/upstream/parse_object_property.rs"
+harness = false
