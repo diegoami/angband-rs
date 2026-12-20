@@ -248,7 +248,7 @@ pub fn test_gold() -> ObjectKind {
 
 pub fn test_race() -> PlayerRace {
     let mut record = PlayerRace {
-        name: text("TestRace"),
+        name: Some(c"TestRace".to_owned()),
         r_mhp: 10,
         r_exp: 110,
         b_age: 14,
@@ -547,7 +547,7 @@ pub fn test_player_knowledge() -> Object {
 
 pub fn test_player_shape() -> PlayerShape {
     PlayerShape {
-        name: text("normal"),
+        name: Some(c"normal".to_owned()),
         ..PlayerShape::default()
     }
 }
