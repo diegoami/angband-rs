@@ -66,7 +66,7 @@ pub(super) const OBJECT_MODIFIERS: [Option<&CStr>; OBJ_MOD_MAX + 1] = {
 };
 
 /// Port of `src/obj-init.c:grab_element_flag:88-111`.
-pub(super) fn grab_element_flag(info: &mut [ElementInfo], flag_name: &CStr) -> bool {
+pub fn grab_element_flag(info: &mut [ElementInfo], flag_name: &CStr) -> bool {
     let bytes = flag_name.to_bytes();
     let Some(under) = bytes.iter().position(|&byte| byte == b'_') else {
         return false;
