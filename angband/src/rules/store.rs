@@ -5,6 +5,30 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Port of `src/store.c:store_init:334-338`.
+pub fn store_init(
+    constants: &crate::types::misc::AngbandConstants,
+    lookups: crate::data::store::StoreLookups<'_>,
+    context: &mut crate::data::datafile::FileParserContext<'_>,
+) -> Result<Vec<crate::types::store::Store>, crate::base::util::Quit> {
+    use crate::base::util::quit;
+    use crate::data::datafile::FileParseError;
+    use crate::data::store::load_stores;
+    use crate::game::event::event_signal_message;
+    use crate::types::event::GameEventType;
+    event_signal_message(
+        lookups.event_bus,
+        GameEventType::EVENT_INITSTATUS,
+        0,
+        Some("Initializing stores..."),
+    );
+    match load_stores(constants, lookups, context) {
+        Ok(data) => Ok(data),
+        Err(FileParseError::Parse(_)) => Err(quit(context.log, Some(c"Can't initialize stores"))),
+        Err(FileParseError::Quit(request)) => Err(request),
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return the store instance at the given location
@@ -31,15 +55,6 @@ pub fn cleanup_stores(
 /// ------------------------------------------------------------------------
 /// Other init stuff
 /// ------------------------------------------------------------------------
-/// Rust ownership signature.
-/// Port of `src/store.c:store_init:334-338`.
-pub fn store_init(
-    constants: &crate::types::misc::AngbandConstants,
-    lookups: crate::data::store::StoreLookups<'_>,
-    context: &mut crate::data::datafile::FileParserContext<'_>,
-) -> Result<Vec<crate::types::store::Store>, crate::base::util::Quit> {
-    todo!()
-}
 /// Port of `src/store.c:store_reset:340-357`.
 pub fn store_reset(
     paths: &crate::types::state::Paths,
