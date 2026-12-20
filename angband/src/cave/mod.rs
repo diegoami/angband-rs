@@ -18,6 +18,40 @@ pub mod square;
 pub mod trap;
 pub mod view;
 
+/// Port of `src/cave.c:lookup_feat_code:316-331`.
+pub fn lookup_feat_code(code: Option<&std::ffi::CStr>) -> i32 {
+    use crate::list::terrain::FEAT_COUNT;
+    const CODES: [&str; FEAT_COUNT] = {
+        let mut names = [""; FEAT_COUNT];
+        let mut n = 0;
+        macro_rules! feature {
+            ($name:ident) => {
+                names[n] = stringify!($name);
+                n += 1;
+            };
+        }
+        crate::list_terrain_entries!(feature);
+        assert!(n == FEAT_COUNT);
+        names
+    };
+    let Some(code) = code else {
+        return -1;
+    };
+    CODES
+        .iter()
+        .position(|name| name.as_bytes() == code.to_bytes())
+        .map_or(-1, |index| index as i32)
+}
+
+#[test]
+fn terrain_code_lookup_uses_the_c_codes_and_order() {
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_STORE_ARMOR};
+    assert_eq!(lookup_feat_code(Some(c"FLOOR")), FEAT_FLOOR);
+    assert_eq!(lookup_feat_code(Some(c"STORE_ARMOR")), FEAT_STORE_ARMOR);
+    assert_eq!(lookup_feat_code(Some(c"floor")), -1);
+    assert_eq!(lookup_feat_code(Some(c"XYZZY")), -1);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Given a "start" and "finish" location, extract a "direction",
@@ -46,10 +80,6 @@ pub fn lookup_feat(
     todo!()
 }
 /// Find a terrain feature by its code name.
-/// Port of `src/cave.c:lookup_feat_code:316-331`.
-pub fn lookup_feat_code(code: Option<&std::ffi::CStr>) -> i32 {
-    todo!()
-}
 /// Return the code name of feature, specified as an index.  Will return NULL
 /// if the index is invalid.
 /// Port of `src/cave.c:get_feat_code_name:337-340`.
