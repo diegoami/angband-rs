@@ -7,8 +7,9 @@
 
 //! The expression evaluator of `z-expression.c`: a prefix-notation list of integer
 //! operations applied to an optional base value (`+ 1 2 3`, `n / 3`), parsed by a
-//! small state table. Integer arithmetic only: `i32` values with the C's wrapping,
-//! `i16` operands.
+//! small state table. It uses `i32` values and `i16` operands. Rust wraps
+//! signed arithmetic overflow explicitly. The C evaluator has no defined
+//! result when the exact result exceeds the signed 32-bit range.
 //!
 //! The C hides the type (`expression_t *`, allocated by `expression_new`); here
 //! [`Expression`] is an owned value, `expression_free` consumes it and the "may be
