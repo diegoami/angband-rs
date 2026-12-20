@@ -7,8 +7,8 @@
 pub trait Ui {}
 pub use crate::base::util::Log;
 
-pub struct Paths;
-pub struct GameData;
+pub use crate::data::gamedata::GameData;
+pub use crate::game::paths::Paths;
 pub struct ChunkList;
 pub struct Dun;
 pub struct Stores;
@@ -17,8 +17,8 @@ pub struct ArtifactUpkeep;
 pub use crate::base::rand::Rng;
 pub use crate::game::message::Messages;
 pub struct CommandQueue;
+pub use crate::data::gamedata::GameState;
 pub use crate::game::event::EventBus;
-pub struct GameState;
 pub struct Terminals;
 pub struct VaList;
 

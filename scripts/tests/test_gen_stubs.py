@@ -333,8 +333,10 @@ class StateHomeTest(unittest.TestCase):
         self.assertIn("pub use crate::base::rand::Rng;", text)
         self.assertIn("pub use crate::game::message::Messages;", text)
         self.assertIn("pub use crate::game::event::EventBus;", text)
+        self.assertIn("pub use crate::game::paths::Paths;", text)
+        self.assertIn("pub use crate::data::gamedata::GameData;", text)
+        self.assertIn("pub use crate::data::gamedata::GameState;", text)
         self.assertNotIn("pub struct Rng;", text)
-        self.assertIn("pub struct Paths;", text)
         self.assertIn("pub struct CommandQueue;", text)
 
     def test_a_frontend_reexports_through_the_engine_crate(self):
@@ -358,10 +360,11 @@ class StateHomeTest(unittest.TestCase):
         import tempfile
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for relative in GEN.STATE_HOMES.values():
+            for part, relative in GEN.STATE_HOMES.items():
                 path = root / "angband/src" / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("pub struct Rng {}\npub struct Messages {}\npub struct EventBus {}\n")
+                with path.open("a") as source:
+                    source.write(f"pub struct {part} {{}}\n")
             hidden = root / "angband/src/base/rand.rs"
             hidden.write_text(f"{GEN.MARK_BEGIN}\npub struct Rng {{}}\n{GEN.MARK_END}\n")
             with mock.patch.object(GEN, "ROOT", root):

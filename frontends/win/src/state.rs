@@ -7,8 +7,8 @@
 pub trait Ui {}
 pub use angband::base::util::Log;
 
-pub struct Paths;
-pub struct GameData;
+pub use angband::data::gamedata::GameData;
+pub use angband::game::paths::Paths;
 pub struct ChunkList;
 pub struct Dun;
 pub struct Stores;
@@ -17,8 +17,8 @@ pub struct ArtifactUpkeep;
 pub use angband::base::rand::Rng;
 pub use angband::game::message::Messages;
 pub struct CommandQueue;
+pub use angband::data::gamedata::GameState;
 pub use angband::game::event::EventBus;
-pub struct GameState;
 pub struct Terminals;
 pub struct VaList;
 

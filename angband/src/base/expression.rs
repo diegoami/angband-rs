@@ -72,6 +72,20 @@ pub struct Expression {
     operations: Vec<Operation>,
 }
 
+impl Expression {
+    /// The allocated operation slots recorded by the data oracle.
+    pub fn operations_size(&self) -> usize {
+        self.operations_size
+    }
+
+    /// The original operator codes and operands in evaluation order.
+    pub fn operations(&self) -> impl ExactSizeIterator<Item = (u8, i16)> + '_ {
+        self.operations
+            .iter()
+            .map(|operation| (operation.operator as u8, operation.operand))
+    }
+}
+
 // States and inputs of the parser's table (`z-expression.c:expression_state_e:50-55`
 // and `expression_input_e:60-66`).
 const STATE_START: i32 = 0;

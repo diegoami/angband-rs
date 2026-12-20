@@ -63,15 +63,17 @@ pub fn pile_contains(
     todo!()
 }
 /// Create a new object and return it
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_new:284-287`.
-pub fn object_new<'a>() -> Option<&'a mut crate::obj::types::Object> {
+pub fn object_new() -> crate::obj::types::Object {
     todo!()
 }
 /// Free up an object
 ///
 /// This doesn't affect any game state outside of the object itself
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_free:294-300`.
-pub fn object_free(obj: Option<&mut crate::obj::types::Object>) {
+pub fn object_free(obj: crate::obj::types::Object) {
     todo!()
 }
 /// Delete an object and free its memory, and set its pointer to NULL
