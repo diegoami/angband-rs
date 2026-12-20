@@ -153,9 +153,9 @@ Open: 0 items, about 0 lane-days.
 | T3.11 | task | 24 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.42 | merged | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
 | T3.49 | task | 25 | types | 1d | T3.8, T3.11 | merged | [#360](https://github.com/diegoami/angband-rs/issues/360) Give the graphics preference reader owned state |
 | T3.45 | task | 26 | data | 1d | T3.8, T3.11, T3.49 | merged | [#340](https://github.com/diegoami/angband-rs/issues/340) Run both graphics parser cases with loaded data |
-| T3.12 | task | 27 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44, T3.45 | in progress | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
+| T3.12 | task | 27 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44, T3.45 | merged | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 1 items, about 1 lane-days.
+Open: 0 items, about 0 lane-days.
 
 ## M4. The cave
 
@@ -171,9 +171,10 @@ Open: 1 items, about 1 lane-days.
 | T4.10 | task | 3 | data | 1h | T4.9 | in progress | [#368](https://github.com/diegoami/angband-rs/issues/368) Record the lifetime of object-property parser links |
 | T4.4 | task | 3 | world | 4d | T4.3, T3.45 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
 | T4.11 | task | 4 | parity | 2h | T4.10 | in progress | [#369](https://github.com/diegoami/angband-rs/issues/369) Record the form and utility vector build provenance |
-| T4.6 | task | 5 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.12 | task | 5 | process | 1h | T4.11 | in progress | [#370](https://github.com/diegoami/angband-rs/issues/370) Synchronize the recorded T3.12 status |
+| T4.6 | task | 6 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 11 items, about 15 lane-days.
+Open: 12 items, about 15 lane-days.
 
 ## M5. Objects
 
@@ -321,4 +322,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 309 lane-days.
+All open work: about 308 lane-days.
