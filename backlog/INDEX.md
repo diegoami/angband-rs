@@ -161,7 +161,7 @@ Open: 1 items, about 1 lane-days.
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T4.0 | task | 0 | process | 1d | T3.12 | open | [#56](https://github.com/diegoami/angband-rs/issues/56) Source refresh |
+| T4.0 | task | 0 | process | 1d | T3.12 | in progress | [#56](https://github.com/diegoami/angband-rs/issues/56) Source refresh |
 | T4.1 | task | 0 | parity | 2d | T1.4 | open | [#57](https://github.com/diegoami/angband-rs/issues/57) The cave vectors from the oracle |
 | T4.2 | task | 1 | world | 3d | T1.15, T2.13, T4.1 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.3 | task | 2 | world | 4d | T4.2 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
