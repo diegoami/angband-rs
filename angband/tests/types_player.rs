@@ -94,7 +94,7 @@ fn saved_record_sizes_are_deliberate_regression_pins() {
     assert_eq!(size_of::<PlayerState>(), 288);
     assert_eq!(size_of::<PlayerUpkeep>(), 176);
     assert_eq!(size_of::<PlayerRace>(), 248);
-    assert_eq!(size_of::<PlayerClass>(), 464);
+    assert_eq!(size_of::<PlayerClass>(), 376);
     assert_eq!(size_of::<HistoryInfo>(), 92);
     assert_eq!(size_of::<TimedEffectData>(), 168);
     assert_eq!(size_of::<EquipSlot>(), 40);

@@ -165,8 +165,8 @@ pub struct MagicRealm {
 /// Class-dependent information on a spell (`player.h:class_spell:264-280`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClassSpell {
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     pub effect: Option<EffectId>,
     pub realm: Option<MagicRealmId>,
     pub sidx: i32,
@@ -202,9 +202,9 @@ pub struct ClassMagic {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlayerClass {
     pub next: Option<PlayerClassId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub cidx: u32,
-    pub title: [Option<String>; 10],
+    pub title: [Option<CString>; 10],
     pub c_adj: [i32; STAT_MAX],
     pub c_skills: [i32; SKILL_MAX],
     pub x_skills: [i32; SKILL_MAX],

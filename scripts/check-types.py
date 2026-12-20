@@ -463,6 +463,8 @@ FN_POINTER_RECORDS = {
 # src/mon-init.c:1123; src/obj-init.c:1047-1058,1280-1321,1717,3189-3203,3353-3399;
 # src/init.c:1551-1562,1893-1943,2058-2071,2153-2235).
 C_STRING_FIELDS = {
+    "ClassSpell": {"name", "text"},
+    "PlayerClass": {"name", "title"},
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
     "CaveProfile": {"name"},

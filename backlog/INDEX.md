@@ -141,7 +141,7 @@ Open: 1 items, about 1 lane-days.
 | T3.40 | task | 16 | data | 2d | T3.37, T3.39 | in progress | [#331](https://github.com/diegoami/angband-rs/issues/331) Port early lookups for the class, object, quest, and shop readers |
 | T3.41 | task | 17 | types | 1d | T3.39, T3.40 | in progress | [#333](https://github.com/diegoami/angband-rs/issues/333) Give terrain, trap, curse, and object-property readers typed state |
 | T3.8 | task | 17 | data | 2d | T3.2, T3.23, T3.31, T3.32, T3.38, T3.40 | open | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
-| T3.43 | task | 18 | types | 1d | T3.36, T3.41 | open | [#337](https://github.com/diegoami/angband-rs/issues/337) Give the class reader owned parser records |
+| T3.43 | task | 18 | types | 1d | T3.36, T3.41 | in progress | [#337](https://github.com/diegoami/angband-rs/issues/337) Give the class reader owned parser records |
 | T3.5 | task | 18 | data | 3d | T3.2, T3.4, T3.18, T3.21, T3.26, T3.27, T3.30, T3.31, T3.34, T3.35, T3.37, T3.40, T3.41 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
 | T3.6 | task | 19 | data | 4d | T3.5, T3.31, T3.40 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
 | T3.7 | task | 19 | data | 4d | T3.5, T3.34, T3.35, T3.40 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
