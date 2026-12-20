@@ -139,14 +139,15 @@ pub fn check_for_inscrip_with_int(
     todo!()
 }
 /// Return the object kind with the given `tval` and `sval`, or NULL.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:lookup_kind:492-506`.
 pub fn lookup_kind<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
+    kinds: &'a [crate::obj::types::ObjectKind],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
     tval: i32,
     sval: i32,
-) -> Option<&'a mut crate::obj::types::ObjectKind> {
+) -> Option<&'a crate::obj::types::ObjectKind> {
     todo!()
 }
 /// Port of `src/obj-util.c:objkind_byid:508-512`.
@@ -181,9 +182,10 @@ pub fn lookup_ego_item<'a>(
 }
 /// Return the numeric sval of the object kind with the given `tval` and
 /// name `name`.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:lookup_sval:580-605`.
 pub fn lookup_sval(
-    game_data: &mut crate::types::state::GameData,
+    kinds: &[crate::obj::types::ObjectKind],
     tval: i32,
     name: Option<&std::ffi::CStr>,
 ) -> i32 {

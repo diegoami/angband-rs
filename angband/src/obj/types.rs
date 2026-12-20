@@ -248,7 +248,7 @@ pub struct ObjectBase {
 /// about splitting those bits into a separate record does not change this frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectKind {
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub text: Option<String>,
     pub base: Option<ObjectBaseId>,
     pub next: Option<ObjectKindId>,

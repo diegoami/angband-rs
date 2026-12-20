@@ -69,12 +69,13 @@ pub mod util;
 pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player.c:lookup_realm:130-143`.
-pub fn lookup_realm<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a crate::player::types::MagicRealm> {
+pub fn lookup_realm(
+    realms: &[crate::player::types::MagicRealm],
+    log: &mut dyn crate::types::state::Log,
+    name: Option<&std::ffi::CStr>,
+) -> Result<crate::player::types::MagicRealmId, crate::base::util::Quit> {
     todo!()
 }
 /// Port of `src/player.c:player_stat_inc:145-169`.

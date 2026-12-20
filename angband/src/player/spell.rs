@@ -27,10 +27,11 @@ pub fn class_magic_realms<'a>(
     todo!()
 }
 /// Get the spellbook structure from any object which is a book
+/// Rust ownership signature.
 /// Port of `src/player-spell.c:object_kind_to_book:216-231`.
 pub fn object_kind_to_book<'a>(
-    game_data: &'a crate::types::state::GameData,
-    kind: Option<&'a crate::obj::types::ObjectKind>,
+    classes: &'a [crate::player::types::PlayerClass],
+    kind: Option<&crate::obj::types::ObjectKind>,
 ) -> Option<&'a crate::player::types::ClassBook> {
     todo!()
 }

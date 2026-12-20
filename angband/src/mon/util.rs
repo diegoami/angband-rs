@@ -48,11 +48,12 @@ pub fn create_mon_flag_mask(
 /// Returns the monster with the given name. If no monster has the exact name
 /// given, returns the first monster with the given name as a (case-insensitive)
 /// substring.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:lookup_monster:122-144`.
 pub fn lookup_monster<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::mon::types::MonsterRace> {
+    races: &'a [crate::mon::types::MonsterRace],
+    name: Option<&std::ffi::CStr>,
+) -> Option<&'a crate::mon::types::MonsterRace> {
     todo!()
 }
 /// Return whether the given base matches any of the names given.
