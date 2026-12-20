@@ -205,6 +205,28 @@ locations (#279), and mutation coverage (#280). Other open issues include
 undefined vector inputs (#240), C citations in the RNG source (#257), and
 backlog refresh concurrency (#159).
 
+### After-store table coverage
+
+The raw `after-store-init` reference has 69 tables and 100,185 entries.
+The M3 projection selects 43 tables and 4,158 entries for the 39 data
+files and the state they load. The other 26 tables contain 96,027 entries.
+[M3 review finding F11](https://github.com/diegoami/angband-rs/issues/375)
+
+| Scope | Tables outside the M3 projection | Entries |
+| --- | --- | ---: |
+| M5 object allocation, ignore levels and runes | `alloc_ego_table`, `ego_ignore`, `ignore_level`, `money_type`, `obj_alloc`, `obj_alloc_great`, `obj_total_tval`, `obj_total_tval_great`, `runes` | 93,453 |
+| M6 monster allocation | `alloc_race_table` | 617 |
+| Runtime monster-base selection | `monster_base_singletons` | 2 |
+| M10 UI entries, knowledge and keymaps | `keymap_state`, `ui_entries`, `ui_entry_renderer_state`, `ui_entry_renderers`, `ui_entry_state`, `ui_knowledge_state` | 74 |
+| M10 visual dump state | `visual_features`, `visual_flavors`, `visual_monsters`, `visual_objects`, `visual_projections`, `visual_traps`, `visuals_cyclers`, `visuals_flickers`, `visuals_race_cycles` | 1,881 |
+
+`monster_base_singletons` holds `kin_base` and `shape_base`. Both values
+are `null` at the captured startup boundary. The C sets them during
+monster shape selection (`mon-util.c:monster_change_shape:1594-1664`), so
+the table represents runtime monster selection state. The projection
+includes `object_kind_singletons`, which holds four object-kind references
+initialized with the loaded artifact data.
+
 ### Form and utility vector provenance
 
 The committed `form.json` and `util.json` captures carry `inputs_dirty: yes`.
