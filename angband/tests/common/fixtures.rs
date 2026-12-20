@@ -316,8 +316,10 @@ pub fn test_book() -> ClassBook {
 
 pub fn test_class() -> PlayerClass {
     let mut record = PlayerClass {
-        name: text("TestClass"),
-        title: std::array::from_fn(|index| Some(format!("TestTitle{index}"))),
+        name: Some(c"TestClass".to_owned()),
+        title: std::array::from_fn(|index| {
+            Some(CString::new(format!("TestTitle{index}")).unwrap())
+        }),
         c_mhp: 9,
         c_exp: 0,
         max_attacks: 6,
@@ -657,7 +659,7 @@ mod tests {
         assert_eq!(test_longsword().dd, 4);
         assert_eq!(test_torch().modifiers[OBJ_MOD_LIGHT as usize].base, 1);
         assert_eq!(test_lantern().el_info[ELEM_FIRE as usize].flags, 4);
-        assert_eq!(test_class().title[9].as_deref(), Some("TestTitle9"));
+        assert_eq!(test_class().title[9].as_deref(), Some(c"TestTitle9"));
         assert_eq!(test_class().c_skills[SKILL_TO_HIT_MELEE], 70);
         assert_eq!(test_race().r_adj[STAT_STR as usize], 2);
         assert_eq!(test_r_human().blow[0].dice.dice, 3);
