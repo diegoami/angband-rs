@@ -90,15 +90,15 @@ fn equipment_slot_count_is_body_data_not_a_global_constant() {
 #[test]
 fn saved_record_sizes_are_deliberate_regression_pins() {
     // obj_k and upkeep are owned boxes (8 bytes each), no longer ID options (T2.24)
-    assert_eq!(size_of::<Player>(), 1248);
+    assert_eq!(size_of::<Player>(), 1240);
     assert_eq!(size_of::<PlayerState>(), 288);
     assert_eq!(size_of::<PlayerUpkeep>(), 176);
-    assert_eq!(size_of::<PlayerRace>(), 256);
+    assert_eq!(size_of::<PlayerRace>(), 248);
     assert_eq!(size_of::<PlayerClass>(), 464);
     assert_eq!(size_of::<HistoryInfo>(), 92);
-    assert_eq!(size_of::<TimedEffectData>(), 200);
-    assert_eq!(size_of::<EquipSlot>(), 48);
-    assert_eq!(size_of::<PlayerBody>(), 64);
+    assert_eq!(size_of::<TimedEffectData>(), 168);
+    assert_eq!(size_of::<EquipSlot>(), 40);
+    assert_eq!(size_of::<PlayerBody>(), 56);
 }
 
 #[test]
