@@ -46,7 +46,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/init.rs` | `src/init.c` (T3.11, T3.21); `src/init.h` (T3.11) |
 | `angband/src/data/lore.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/monster.rs` | `src/mon-init.c` (T3.7) |
-| `angband/src/data/monster_base.rs` | `src/mon-init.c` (T3.7) |
+| `angband/src/data/monster_base.rs` | `src/mon-init.c` (T3.35) |
 | `angband/src/data/monster_spell.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/names.rs` | `src/init.c` (T3.3) |
 | `angband/src/data/object.rs` | `src/obj-init.c` (T3.6) |
@@ -54,7 +54,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/object_property.rs` | `src/obj-init.c` (T3.5) |
 | `angband/src/data/option.rs` | `src/list-options.h` (T3.9); `src/option.c` (T3.9); `src/option.h` (T3.9) |
 | `angband/src/data/p_race.rs` | `src/init.c` (T3.4) |
-| `angband/src/data/pain.rs` | `src/mon-init.c` (T3.7) |
+| `angband/src/data/pain.rs` | `src/mon-init.c` (T3.35) |
 | `angband/src/data/parser.rs` | `src/list-parser-errors.h` (T3.2); `src/parser.c` (T3.2); `src/parser.h` (T3.2) |
 | `angband/src/data/pit.rs` | `src/mon-init.c` (T3.7) |
 | `angband/src/data/player_property.rs` | `src/init.c` (T3.4) |
@@ -95,7 +95,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/mon/summon.rs` | `src/mon-summon.c` (T3.21) |
 | `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.18) |
 | `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-group.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
-| `angband/src/mon/util.rs` | `src/mon-util.c` (T3.10, P6.2); `src/mon-util.h` (P6.2) |
+| `angband/src/mon/util.rs` | `src/mon-util.c` (T3.10, T3.35, P6.2); `src/mon-util.h` (P6.2) |
 | `angband/src/obj/chest.rs` | `src/obj-chest.c` (P5.13, P8.11) |
 | `angband/src/obj/curse.rs` | `src/obj-curse.c` (P5.11); `src/obj-curse.h` (P5.11) |
 | `angband/src/obj/desc.rs` | `src/obj-desc.c` (T3.10, P5.4); `src/obj-desc.h` (P5.4) |
