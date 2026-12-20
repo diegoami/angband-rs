@@ -389,7 +389,7 @@ fn chest_traps_match_the_pinned_initialization_dump() {
                     name: fields
                         .get("name")
                         .and_then(JsonValue::as_str)
-                        .map(str::to_owned),
+                        .map(|name| CString::new(name).unwrap()),
                     ..Summon::default()
                 });
             }
