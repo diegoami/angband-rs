@@ -108,7 +108,7 @@ fn graphics0(p: &mut TerrainParser, _: &RunOptions) -> TestResult {
     ] {
         require!(parse(p, line) == ParserError::None);
         require!(current(p).d_char == glyph as i32);
-        require!(i32::from(current(p).d_attr) == attr);
+        require!(current(p).d_attr == attr);
     }
     ok!()
 }

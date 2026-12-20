@@ -11,16 +11,16 @@ use angband::game::message::messages_init;
 use angband::list::effects::{
     EF_DAMAGE, EF_DRAIN_STAT, EF_SPHERE, EF_SPOT, EF_TIMED_INC, EF_TIMED_INC_NO_RES, EF_WAKE,
 };
-use angband::list::obj_flags::{OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE};
+use angband::list::object_flags::{OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE};
 use angband::list::player_timed::TMD_SLOW;
 use angband::list::projections::{PROJ_ACID, PROJ_FIRE, PROJ_LIGHT_WEAK};
+use angband::list::stats::STAT_STR;
 use angband::list::trap_flags::{TRF_FLOOR, TRF_SAVE_ARMOR, TRF_TRAP, TRF_VISIBLE};
 use angband::obj::types::Effect;
 use angband::rules::effects::{EffectLookupContext, EffectStore};
 use angband::types::misc::{
     AngbandConstants, EffectId, RandomValue, TrapKindId, OF_SIZE, TRF_SIZE,
 };
-use angband::types::player::STAT_STR;
 use angband::types::state::{EventBus, Messages};
 use angband::types::trap::TrapKind;
 use common::runner::{suite_main, RunOptions, TestCase, TestFunction, TestResult};
@@ -138,7 +138,7 @@ fn graphics0(fixture: &mut Fixture, _: &RunOptions) -> TestResult {
         require!(parse(&mut p, line) == ParserError::None);
         let trap = record(&mut p);
         require!(trap.d_char == glyph as i32);
-        require!(i32::from(trap.d_attr) == attr);
+        require!(trap.d_attr == attr);
     }
     ok!()
 }
@@ -444,7 +444,7 @@ fn complete0(fixture: &mut Fixture, _: &RunOptions) -> TestResult {
     require!(trap.msg_good.as_deref() == Some(c"Success"));
     require!(trap.msg_bad.as_deref() == Some(c"Failure"));
     require!(trap.msg_xtra.is_none());
-    require!(i32::from(trap.d_attr) == COLOUR_RED);
+    require!(trap.d_attr == COLOUR_RED);
     require!(trap.d_char == '^' as i32);
     require!((trap.rarity, trap.min_depth, trap.max_num) == (1, 2, 0));
     require!(
