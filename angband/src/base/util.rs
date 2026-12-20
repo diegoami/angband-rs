@@ -875,7 +875,12 @@ pub fn strunescape(s: &mut [u8]) {
 /// returns true if string only contains spaces
 /// Port of `src/z-util.c:contains_only_spaces:801-806`.
 pub fn contains_only_spaces(s: &CStr) -> bool {
-    s.to_bytes().iter().all(|&c| c == b' ' || c == b'\t')
+    contains_only_space_bytes(s.to_bytes())
+}
+
+/// Apply the same rule to a byte slice without a NUL terminator.
+pub(crate) fn contains_only_space_bytes(bytes: &[u8]) -> bool {
+    bytes.iter().all(|&byte| matches!(byte, b' ' | b'\t'))
 }
 
 /// Check a char for "vowel-hood"
