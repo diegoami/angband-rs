@@ -115,3 +115,23 @@ harness = false
 name = "upstream_parse_slay"
 path = "tests/upstream/parse_slay.rs"
 harness = false
+
+[[test]]
+name = "upstream_parse_terrain"
+path = "tests/upstream/parse_terrain.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_trap"
+path = "tests/upstream/parse_trap.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_object_property"
+path = "tests/upstream/parse_object_property.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_curse"
+path = "tests/upstream/parse_curse.rs"
+harness = false
