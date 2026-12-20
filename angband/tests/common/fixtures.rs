@@ -382,14 +382,14 @@ pub fn test_rb_info() -> MonsterBase {
 
 pub fn test_blow_message() -> BlowMessage {
     BlowMessage {
-        act_msg: text("hits {target}"),
+        act_msg: Some(c"hits {target}".to_owned()),
         ..BlowMessage::default()
     }
 }
 
 pub fn test_blow_method() -> BlowMethod {
     BlowMethod {
-        name: text("HIT"),
+        name: Some(c"HIT".to_owned()),
         cut: true,
         stun: true,
         miss: false,
@@ -397,17 +397,17 @@ pub fn test_blow_method() -> BlowMethod {
         msgt: 34,
         messages: Some(BlowMessageId(0)),
         num_messages: 1,
-        desc: text("hit"),
+        desc: Some(c"hit".to_owned()),
         ..BlowMethod::default()
     }
 }
 
 fn blow_effect(name: &str, power: i32, eval: i32, desc: &str) -> BlowEffect {
     BlowEffect {
-        name: text(name),
+        name: Some(CString::new(name).expect("fixture name contains no NUL")),
         power,
         eval,
-        desc: text(desc),
+        desc: Some(CString::new(desc).expect("fixture description contains no NUL")),
         ..BlowEffect::default()
     }
 }
@@ -462,7 +462,7 @@ pub fn test_r_human() -> MonsterRace {
     MonsterRace {
         ridx: 0,
         name: Some(c"Human".to_owned()),
-        text: text("A random test human."),
+        text: Some(c"A random test human.".to_owned()),
         base: Some(MonsterBaseId(0)),
         avg_hp: 10,
         ac: 12,

@@ -209,10 +209,10 @@ pub fn lore_record_sighting(
 /// \param p points to the player for which the lore applies.  May be NULL
 /// to skip marking what needs to be redrawn.
 /// \param race points to the monster race corresponding to that lore.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_update:598-700`.
 pub fn lore_update(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
+    constants: &crate::types::misc::AngbandConstants,
     lore: Option<&mut crate::mon::types::MonsterLore>,
     p: Option<&mut crate::player::types::Player>,
     race: Option<&crate::mon::types::MonsterRace>,

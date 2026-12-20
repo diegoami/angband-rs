@@ -425,9 +425,9 @@ pub struct PitForbiddenMonster {
 /// `struct pit_profile` (`generate.h:98-115`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PitProfile {
-    pub next: Option<Box<PitProfile>>,
+    pub next: Option<PitProfileId>,
     pub pit_idx: i32,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub room_type: i32,
     pub ave: i32,
     pub rarity: i32,
