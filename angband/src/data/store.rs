@@ -31,7 +31,6 @@ pub struct StoreParse<'a> {
     pub records: Vec<Store>,
     pub shop: Option<usize>,
     pub stock_size: u16,
-    pub ordinary_kind_max: u16,
     pub lookups: StoreLookups<'a>,
 }
 
