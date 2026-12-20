@@ -1,3 +1,10 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
 use super::curse::{grab_element_flag, write_curse_kinds, CurseTable, OBJECT_MODIFIERS};
 use super::datafile::{
     grab_flag, grab_int_range, grab_int_value, parse_file_quit_not_found,

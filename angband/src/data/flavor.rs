@@ -1,3 +1,10 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
 use super::datafile::{
     parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError, FileParserContext,
 };

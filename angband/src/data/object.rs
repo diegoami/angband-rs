@@ -1,3 +1,10 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
 use super::curse::OBJECT_MODIFIERS;
 use super::datafile::{
     grab_index_and_int, grab_int_range, grab_rand_value, parse_file_quit_not_found,
