@@ -18,6 +18,53 @@ pub fn lookup_monster_base(
         .map(|index| crate::types::misc::MonsterBaseId(index as u32))
 }
 
+/// Port of `src/mon-util.c:lookup_monster:122-144`.
+pub fn lookup_monster<'a>(
+    races: &'a [crate::mon::types::MonsterRace],
+    name: Option<&std::ffi::CStr>,
+) -> Option<&'a crate::mon::types::MonsterRace> {
+    use crate::base::util::{my_stricmp, my_stristr};
+    let name = name?;
+    let mut closest = None;
+    for race in races {
+        let Some(candidate) = race.name.as_deref() else {
+            continue;
+        };
+        if my_stricmp(name, candidate) == 0 {
+            return Some(race);
+        }
+        if closest.is_none() && my_stristr(candidate, name).is_some() {
+            closest = Some(race);
+        }
+    }
+    closest
+}
+
+#[test]
+fn monster_name_lookup_prefers_exact_then_first_substring() {
+    use crate::mon::types::MonsterRace;
+    let races = [
+        MonsterRace {
+            name: Some(c"great name\xff".to_owned()),
+            ridx: 0,
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            name: Some(c"name\xff".to_owned()),
+            ridx: 1,
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            name: Some(c"second name\xff".to_owned()),
+            ridx: 2,
+            ..MonsterRace::default()
+        },
+    ];
+    assert_eq!(lookup_monster(&races, Some(c"NAME\xff")).unwrap().ridx, 1);
+    assert_eq!(lookup_monster(&races, Some(c"naMe")).unwrap().ridx, 0);
+    assert!(lookup_monster(&races, Some(c"missing")).is_none());
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a description for the given monster race flag.
@@ -48,13 +95,6 @@ pub fn create_mon_flag_mask(
 /// Returns the monster with the given name. If no monster has the exact name
 /// given, returns the first monster with the given name as a (case-insensitive)
 /// substring.
-/// Port of `src/mon-util.c:lookup_monster:122-144`.
-pub fn lookup_monster<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::mon::types::MonsterRace> {
-    todo!()
-}
 /// Return whether the given base matches any of the names given.
 ///
 /// Accepts a variable-length list of name strings. The list must end with NULL.

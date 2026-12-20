@@ -109,7 +109,7 @@ pub fn test_artifact_sword() -> Artifact {
 
 pub fn test_longsword() -> ObjectKind {
     ObjectKind {
-        name: text("Test Longsword"),
+        name: Some(c"Test Longsword".to_owned()),
         text: text("A test longsword [0]."),
         base: Some(ObjectBaseId(SWORD_BASE)),
         kidx: 0,
@@ -134,7 +134,7 @@ pub fn test_torch() -> ObjectKind {
     let mut modifiers = <[_; _]>::default();
     modifiers[OBJ_MOD_LIGHT as usize] = random(1);
     ObjectKind {
-        name: text("Test Torch"),
+        name: Some(c"Test Torch".to_owned()),
         text: text("A test torch [1]."),
         base: Some(ObjectBaseId(LIGHT_BASE)),
         kidx: 2,
@@ -167,7 +167,7 @@ pub fn test_lantern() -> ObjectKind {
         flags: 4,
     };
     ObjectKind {
-        name: text("Test Lantern"),
+        name: Some(c"Test Lantern".to_owned()),
         text: text("A test lantern."),
         base: Some(ObjectBaseId(LIGHT_BASE)),
         kidx: 3,
@@ -192,7 +192,7 @@ pub fn test_lantern() -> ObjectKind {
 
 pub fn test_flask() -> ObjectKind {
     ObjectKind {
-        name: text("Text Flask"),
+        name: Some(c"Text Flask".to_owned()),
         text: text("A text flask."),
         base: Some(ObjectBaseId(FLASK_BASE)),
         kidx: 1,
@@ -215,7 +215,7 @@ pub fn test_flask() -> ObjectKind {
 
 pub fn test_rod_treasure_location() -> ObjectKind {
     ObjectKind {
-        name: text("Test Rod of Treasure Location"),
+        name: Some(c"Test Rod of Treasure Location".to_owned()),
         text: text("A test rod of treasure location."),
         base: Some(ObjectBaseId(ROD_BASE)),
         kidx: 1,
@@ -234,7 +234,7 @@ pub fn test_rod_treasure_location() -> ObjectKind {
 
 pub fn test_gold() -> ObjectKind {
     ObjectKind {
-        name: text("Test Gold"),
+        name: Some(c"Test Gold".to_owned()),
         text: text("Test gold [2]."),
         kidx: 2,
         tval: TV_GOLD,
@@ -459,7 +459,7 @@ pub fn test_blows_known() -> [bool; 4] {
 pub fn test_r_human() -> MonsterRace {
     MonsterRace {
         ridx: 0,
-        name: text("Human"),
+        name: Some(c"Human".to_owned()),
         text: text("A random test human."),
         base: Some(MonsterBaseId(0)),
         avg_hp: 10,
@@ -518,7 +518,7 @@ pub fn test_slot_light() -> EquipSlot {
 pub fn test_quest() -> Quest {
     Quest {
         index: 0,
-        name: text("Test"),
+        name: Some(c"Test".to_owned()),
         level: 1,
         race: Some(angband::types::misc::MonsterRaceId(0)),
         max_num: 4,

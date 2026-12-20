@@ -31,16 +31,13 @@ pub fn cleanup_stores(
 /// ------------------------------------------------------------------------
 /// Other init stuff
 /// ------------------------------------------------------------------------
+/// Rust ownership signature.
 /// Port of `src/store.c:store_init:334-338`.
 pub fn store_init(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    stores: &mut crate::types::state::Stores,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-) {
+    constants: &crate::types::misc::AngbandConstants,
+    lookups: crate::data::store::StoreLookups<'_>,
+    context: &mut crate::data::datafile::FileParserContext<'_>,
+) -> Result<Vec<crate::types::store::Store>, crate::base::util::Quit> {
     todo!()
 }
 /// Port of `src/store.c:store_reset:340-357`.

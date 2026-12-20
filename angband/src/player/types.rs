@@ -63,7 +63,7 @@ domain_id!(TimedEffectDataId, usize, "struct timed_effect_data *");
 pub struct Quest {
     pub next: Option<QuestId>,
     pub index: u8,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub level: u8,
     pub race: Option<MonsterRaceId>,
     pub cur_num: i32,

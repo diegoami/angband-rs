@@ -5,6 +5,94 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Port of `src/obj-util.c:lookup_kind:492-506`.
+pub fn lookup_kind<'a>(
+    kinds: &'a [crate::obj::types::ObjectKind],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    tval: i32,
+    sval: i32,
+) -> Option<&'a crate::obj::types::ObjectKind> {
+    use crate::game::message::msg;
+    use crate::obj::tval::tval_find_name;
+    use crate::types::state::VariadicArg;
+    if let Some(kind) = kinds
+        .iter()
+        .find(|kind| kind.tval == tval && kind.sval == sval)
+    {
+        return Some(kind);
+    }
+    let type_name = tval_find_name(tval).map_or(VariadicArg::Pointer(0), |name| {
+        VariadicArg::Text(name.to_owned())
+    });
+    msg(
+        messages,
+        event_bus,
+        Some(c"No object: %d:%d (%s)"),
+        &[
+            VariadicArg::Signed(i64::from(tval)),
+            VariadicArg::Signed(i64::from(sval)),
+            type_name,
+        ],
+    );
+    None
+}
+
+/// Port of `src/obj-util.c:lookup_sval:580-605`.
+pub fn lookup_sval(
+    kinds: &[crate::obj::types::ObjectKind],
+    tval: i32,
+    name: Option<&std::ffi::CStr>,
+) -> i32 {
+    use crate::base::util::{contains_only_spaces, my_stricmp};
+    use crate::data::parser::parse_ulong;
+    use crate::obj::desc::obj_desc_name_format;
+    use std::ffi::CStr;
+    let Some(name) = name else {
+        return -1;
+    };
+    if let Some((number, remaining)) = parse_ulong(name.to_bytes(), 10) {
+        let remaining = CStr::from_bytes_with_nul(
+            &name.to_bytes_with_nul()[name.to_bytes().len() - remaining.len()..],
+        )
+        .expect("numeric tail in a C string");
+        return if contains_only_spaces(remaining) && number < i32::MAX as u64 {
+            number as i32
+        } else {
+            -1
+        };
+    }
+    for kind in kinds.iter().filter(|kind| kind.tval == tval) {
+        let Some(candidate) = kind.name.as_deref() else {
+            continue;
+        };
+        let mut buffer = [0; 1024];
+        let end = obj_desc_name_format(&mut buffer, 1024, 0, Some(candidate), None, false);
+        let candidate = CStr::from_bytes_with_nul(&buffer[..=end]).expect("formatted kind name");
+        if my_stricmp(candidate, name) == 0 {
+            return kind.sval;
+        }
+    }
+    -1
+}
+
+#[test]
+fn subtype_lookup_uses_unsigned_c_numbers_and_formatted_names() {
+    use crate::obj::types::ObjectKind;
+    let kinds = [ObjectKind {
+        name: Some(c"& Kni|fe|ves|\xff".to_owned()),
+        tval: 4,
+        sval: 12,
+        ..ObjectKind::default()
+    }];
+    assert_eq!(lookup_sval(&kinds, 4, Some(c"knife\xff")), 12);
+    assert_eq!(lookup_sval(&kinds, 8, Some(c"knife\xff")), -1);
+    assert_eq!(lookup_sval(&kinds, 8, Some(c"+12 \t")), 12);
+    assert_eq!(lookup_sval(&kinds, 8, Some(c"-0")), 0);
+    assert_eq!(lookup_sval(&kinds, 8, Some(c"12x")), -1);
+    assert_eq!(lookup_sval(&kinds, 8, Some(c"2147483647")), -1);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Prepare the "variable" part of the "k_info" array.
@@ -139,16 +227,6 @@ pub fn check_for_inscrip_with_int(
     todo!()
 }
 /// Return the object kind with the given `tval` and `sval`, or NULL.
-/// Port of `src/obj-util.c:lookup_kind:492-506`.
-pub fn lookup_kind<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
-    tval: i32,
-    sval: i32,
-) -> Option<&'a mut crate::obj::types::ObjectKind> {
-    todo!()
-}
 /// Port of `src/obj-util.c:objkind_byid:508-512`.
 pub fn objkind_byid(
     game_data: &mut crate::types::state::GameData,
@@ -181,14 +259,6 @@ pub fn lookup_ego_item<'a>(
 }
 /// Return the numeric sval of the object kind with the given `tval` and
 /// name `name`.
-/// Port of `src/obj-util.c:lookup_sval:580-605`.
-pub fn lookup_sval(
-    game_data: &mut crate::types::state::GameData,
-    tval: i32,
-    name: Option<&std::ffi::CStr>,
-) -> i32 {
-    todo!()
-}
 /// Port of `src/obj-util.c:object_short_name:607-621`.
 pub fn object_short_name(buf: &mut [u8], max: usize, name: Option<&std::ffi::CStr>) {
     todo!()

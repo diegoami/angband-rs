@@ -458,11 +458,15 @@ FN_POINTER_RECORDS = {
 # src/init.c:2346-2383,2505-2513,2909-2967,4365-4374;
 # src/mon-init.c:501-514,1000-1007,1059-1066; src/obj-init.c:680-792;
 # src/init.c:1230-1427,2608-2618,3019-3028,3295-3326;
-# src/player-timed.c:113-165,244-341,550-561).
+# src/player-timed.c:113-165,244-341,550-561; src/store.c:236-252;
+# src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46;
+# src/mon-init.c:1123; src/obj-init.c:1047-1058,1280-1321,1717,3189-3203,3353-3399;
+# src/init.c:1551-1562,1893-1943,2058-2071,2153-2235).
 C_STRING_FIELDS = {
     "Activation": {"name", "message", "desc"},
     "Brand": {"code", "name", "verb"},
     "CaveProfile": {"name"},
+    "ChestTrap": {"name", "code", "msg", "msg_death"},
     "Effect": {"msg"},
     "EquipSlot": {"name"},
     "Hint": {"hint"},
@@ -470,18 +474,27 @@ C_STRING_FIELDS = {
     "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
     "MonsterBase": {"name", "text"},
     "MonsterPain": {"messages"},
+    "MonsterRace": {"name"},
+    "ObjectKind": {"name"},
+    "Owner": {"name"},
     "PlayerAbility": {"type", "name", "desc"},
     "PlayerBlow": {"name"},
     "PlayerBody": {"name"},
     "PlayerRace": {"name"},
     "PlayerShape": {"name"},
     "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
+    "Quest": {"name"},
     "RoomProfile": {"name"},
     "RoomTemplate": {"name", "text"},
     "Slay": {"code", "name", "base", "melee_verb", "range_verb"},
     "TimedEffectData": {"desc", "on_end", "on_increase", "on_decrease"},
     "TimedGrade": {"name", "up_msg", "down_msg"},
     "Vault": {"name", "text", "typ"},
+    "Curse": {"name", "conflict", "desc"},
+    "Feature": {"name", "desc", "walk_msg", "run_msg", "hurt_msg", "die_msg", "confused_msg", "look_prefix", "look_in_preposition"},
+    "Object": {"effect_msg"},
+    "ObjProperty": {"name", "adjective", "neg_adj", "msg", "desc"},
+    "TrapKind": {"name", "text", "desc", "msg", "msg_good", "msg_bad", "msg_xtra"},
 }
 
 RUST_NAMES = {}

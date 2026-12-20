@@ -1,5 +1,7 @@
 //! Cave records (`cave.h` at the pin).
 
+use std::ffi::CString;
+
 use super::misc::{
     Bitflag, ConnectorId, FeatureId, Loc, MonsterGroupId, MonsterId, ObjectId, ObjectKindId,
     TrapId, Wchar,
@@ -40,10 +42,10 @@ pub enum GridLightLevel {
 pub use GridLightLevel::*;
 
 /// `struct feature` (`cave.h:109-133`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Feature {
-    pub name: Option<String>,
-    pub desc: Option<String>,
+    pub name: Option<CString>,
+    pub desc: Option<CString>,
     pub fidx: i32,
     pub mimic: Option<FeatureId>,
     pub priority: u8,
@@ -52,13 +54,13 @@ pub struct Feature {
     pub flags: [Bitflag; TF_SIZE],
     pub d_attr: u8,
     pub d_char: Wchar,
-    pub walk_msg: Option<String>,
-    pub run_msg: Option<String>,
-    pub hurt_msg: Option<String>,
-    pub die_msg: Option<String>,
-    pub confused_msg: Option<String>,
-    pub look_prefix: Option<String>,
-    pub look_in_preposition: Option<String>,
+    pub walk_msg: Option<CString>,
+    pub run_msg: Option<CString>,
+    pub hurt_msg: Option<CString>,
+    pub die_msg: Option<CString>,
+    pub confused_msg: Option<CString>,
+    pub look_prefix: Option<CString>,
+    pub look_in_preposition: Option<CString>,
     pub resist_flag: i32,
 }
 
