@@ -5,6 +5,124 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Refresh the properties inferred from recorded monster observations.
+/// Port of `src/mon-lore.c:lore_update:598-700`.
+pub fn lore_update(
+    constants: &crate::types::misc::AngbandConstants,
+    lore: Option<&mut crate::mon::types::MonsterLore>,
+    p: Option<&mut crate::player::types::Player>,
+    race: Option<&crate::mon::types::MonsterRace>,
+) {
+    use super::util::create_mon_flag_mask;
+    use crate::base::bitflag::{flag_copy, flag_is_equal, flag_is_subset, flag_setall, flag_union};
+    use crate::mon::types::MonsterFlagType::{
+        RFT_DISP, RFT_DROP, RFT_GEN, RFT_MAX, RFT_OBV, RFT_RACE_A, RFT_RACE_N,
+    };
+    use crate::types::misc::{Bitflag, MonsterRaceId, RF_SIZE, RSF_SIZE};
+    use crate::types::state::VariadicArg::Signed;
+    use std::sync::OnceLock;
+
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return;
+    };
+    static MASKS: OnceLock<([Bitflag; RF_SIZE], [Bitflag; RF_SIZE])> = OnceLock::new();
+    let (obvious, obvious_at_death) = MASKS.get_or_init(|| {
+        let mut obvious = [0; RF_SIZE];
+        let mut obvious_at_death = [0; RF_SIZE];
+        create_mon_flag_mask(
+            &mut obvious,
+            &[
+                Signed(RFT_OBV as i64),
+                Signed(RFT_DISP as i64),
+                Signed(RFT_MAX as i64),
+            ],
+        );
+        create_mon_flag_mask(
+            &mut obvious_at_death,
+            &[
+                Signed(RFT_RACE_A as i64),
+                Signed(RFT_RACE_N as i64),
+                Signed(RFT_DROP as i64),
+                Signed(RFT_GEN as i64),
+                Signed(RFT_MAX as i64),
+            ],
+        );
+        (obvious, obvious_at_death)
+    });
+
+    let mut fully_known = true;
+    flag_union(&mut lore.flags, obvious, RF_SIZE);
+
+    for (i, blow) in race
+        .blow
+        .iter()
+        .take(usize::from(constants.mon_blows_max))
+        .enumerate()
+    {
+        let observed = &mut lore.blows[i];
+        if lore.blow_known[i] || observed.times_seen != 0 || lore.all_known {
+            lore.blow_known[i] = true;
+            observed.method = blow.method;
+            observed.effect = blow.effect;
+            observed.dice = blow.dice;
+        } else {
+            fully_known = false;
+        }
+    }
+
+    if lore.tkills > 0 || lore.all_known {
+        lore.armour_known = true;
+        lore.drop_known = true;
+        flag_union(&mut lore.flags, obvious_at_death, RF_SIZE);
+    } else {
+        fully_known = false;
+    }
+
+    if lore.all_known
+        || lore.ignore == u8::MAX
+        || i32::from(lore.wake) * i32::from(lore.wake) > race.sleep
+        || (race.sleep == 0 && lore.tkills >= 10)
+    {
+        lore.sleep_known = true;
+    } else {
+        fully_known = false;
+    }
+
+    if u16::from(lore.cast_innate) > constants.lore_cast_threshold || lore.all_known {
+        lore.innate_freq_known = true;
+    } else if race.freq_innate != 0 {
+        fully_known = false;
+    }
+    if u16::from(lore.cast_spell) > constants.lore_cast_threshold || lore.all_known {
+        lore.spell_freq_known = true;
+    } else if race.freq_spell != 0 {
+        fully_known = false;
+    }
+
+    if lore.all_known {
+        flag_setall(&mut lore.flags, RF_SIZE);
+        flag_copy(&mut lore.spell_flags, &race.spell_flags, RSF_SIZE);
+    } else if fully_known
+        && flag_is_subset(&lore.flags, &race.flags, RF_SIZE)
+        && flag_is_equal(&lore.spell_flags, &race.spell_flags, RSF_SIZE)
+    {
+        lore.all_known = true;
+        lore.armour_known = true;
+        lore.drop_known = true;
+        lore.sleep_known = true;
+        lore.innate_freq_known = true;
+        lore.spell_freq_known = true;
+    }
+
+    if let Some(player) = p {
+        if player.upkeep.monster_race == Some(MonsterRaceId(race.ridx)) {
+            // src/player-calcs.h:PR_MONSTER:72.
+            const PR_MONSTER: u32 = 0x00200000;
+            player.upkeep.redraw |= PR_MONSTER;
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -196,23 +314,6 @@ pub fn lore_record_player_victory(
 pub fn lore_record_sighting(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    p: Option<&mut crate::player::types::Player>,
-    race: Option<&crate::mon::types::MonsterRace>,
-) {
-    todo!()
-}
-/// Update which bits of lore are known after the caller has fiddled with the
-/// lore structure.
-///
-/// \param lore points to the lore record to update.
-/// \param p points to the player for which the lore applies.  May be NULL
-/// to skip marking what needs to be redrawn.
-/// \param race points to the monster race corresponding to that lore.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_update:598-700`.
-pub fn lore_update(
-    constants: &crate::types::misc::AngbandConstants,
     lore: Option<&mut crate::mon::types::MonsterLore>,
     p: Option<&mut crate::player::types::Player>,
     race: Option<&crate::mon::types::MonsterRace>,
