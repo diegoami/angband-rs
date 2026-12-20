@@ -18,6 +18,7 @@
 
 #include <inttypes.h>
 #include <limits.h>
+#include <locale.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -752,6 +753,18 @@ static void capture_form_real(struct vector *v)
 		{ "g-precision-3", "%.3g", 64, 1234.5 },
 		{ "g-precision-10", "%.10g", 64, 0.1 },
 		{ "g-alternate", "%#g", 64, 1.5 },
+		{ "g-alternate-carry-tie", "%#.3g", 64, 999.5 },
+		{ "g-alternate-carry", "%#.3g", 64, 999.9 },
+		{ "g-alternate-carry-near", "%#.3g", 64, 999.95 },
+		{ "g-alternate-carry-precision-2", "%#.2g", 64, 99.95 },
+		{ "g-alternate-below-carry", "%#.3g", 64, 999.49 },
+		{ "g-alternate-exact-power", "%#.3g", 64, 1000.0 },
+		{ "g-alternate-small-carry", "%#.3g", 64, 0.000099999 },
+		{ "G-alternate-carry-width", "%#12.3G|", 64, -999.9 },
+		{ "g-carry", "%.3g", 64, 999.9 },
+		{ "g-alternate-carry-default", "%#g", 64, 999999.9 },
+		{ "g-alternate-carry-precision-zero", "%#.0g", 64, 9.5 },
+		{ "g-alternate-already-exponent", "%#.3g", 64, 9999.5 },
 		{ "g-zero", "%g", 64, 0.0 },
 		{ "g-precision-0", "%.0g", 64, 0.5 },
 		{ "g-width", "%10.4g|", 64, 3.14159265 },
@@ -857,6 +870,38 @@ static void capture_utf8_clip(struct vector *v, const char *text)
 		snprintf(key, sizeof(key), "clip-%zu", clips[i]);
 		field_string(v, key, buffer);
 	}
+	case_end(v);
+}
+
+static void capture_wide_printability(struct vector *v)
+{
+	const uint32_t limit = 0x110000;
+	const uint32_t outside[] = { 0x110000, 0x1fffff, 0x7fffffff, UINT32_MAX };
+	int32_t outside_results[N_ELEMENTS(outside)];
+	uint32_t start = 0;
+	int classification = 0;
+	bool comma = false;
+	case_start(v, "text-iswprint-c-utf8");
+	field_string(v, "locale", setlocale(LC_CTYPE, NULL));
+	field_uint(v, "unicode_limit", limit);
+	fputs(", \"printable_ranges\": [", v->file);
+	for (uint32_t wc = 0; wc <= limit; ++wc) {
+		int current = wc < limit ? text_iswprint(wc) : 0;
+		if (current == classification) continue;
+		if (classification != 0) {
+			fprintf(v->file, "%s[%" PRIu32 ", %" PRIu32 ", %d]",
+				comma ? ", " : "", start, wc - 1, classification);
+			comma = true;
+		}
+		start = wc;
+		classification = current;
+	}
+	fputc(']', v->file);
+	for (size_t i = 0; i < N_ELEMENTS(outside); ++i) {
+		outside_results[i] = text_iswprint(outside[i]);
+	}
+	field_uint_array(v, "outside_unicode", outside, N_ELEMENTS(outside));
+	field_i32_array(v, "outside_result", outside_results, N_ELEMENTS(outside));
 	case_end(v);
 }
 
@@ -1000,6 +1045,7 @@ static void capture_util(struct vector *v)
 		field_uint_array(v, "variance_fraction", (uint32_t[]){ fraction.n, fraction.d }, 2);
 	}
 	case_end(v);
+	capture_wide_printability(v);
 }
 
 static void capture_message_case(struct vector *v)

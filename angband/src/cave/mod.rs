@@ -13,6 +13,68 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Find a terrain feature by its code name.
+/// Port of `src/cave.c:lookup_feat_code:316-331`.
+pub fn lookup_feat_code(code: Option<&std::ffi::CStr>) -> i32 {
+    use crate::list::terrain::FEAT_COUNT;
+    const CODES: [&str; FEAT_COUNT] = {
+        let mut names = [""; FEAT_COUNT];
+        let mut n = 0;
+        macro_rules! feature {
+            ($name:ident) => {
+                names[n] = stringify!($name);
+                n += 1;
+            };
+        }
+        crate::list_terrain_entries!(feature);
+        assert!(n == FEAT_COUNT);
+        names
+    };
+    let Some(code) = code else {
+        return -1;
+    };
+    CODES
+        .iter()
+        .position(|name| name.as_bytes() == code.to_bytes())
+        .map_or(-1, |index| index as i32)
+}
+
+#[test]
+fn terrain_code_lookup_uses_the_c_codes_and_order() {
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_STORE_ARMOR};
+    assert_eq!(lookup_feat_code(Some(c"FLOOR")), FEAT_FLOOR);
+    assert_eq!(lookup_feat_code(Some(c"STORE_ARMOR")), FEAT_STORE_ARMOR);
+    assert_eq!(lookup_feat_code(Some(c"floor")), -1);
+    assert_eq!(lookup_feat_code(Some(c"XYZZY")), -1);
+}
+
+/// Find a terrain feature index by its printable name.
+/// Port of `src/cave.c:lookup_feat:286-304`.
+pub fn lookup_feat(
+    features: &[crate::types::cave::Feature],
+    log: &mut dyn crate::types::state::Log,
+    name: Option<&std::ffi::CStr>,
+) -> Result<i32, crate::base::util::Quit> {
+    if let Some(index) = name.and_then(|name| {
+        features
+            .iter()
+            .take(crate::list::terrain::FEAT_COUNT)
+            .position(|feature| feature.name.as_deref() == Some(name))
+    }) {
+        return Ok(index as i32);
+    }
+    let mut buffer = crate::base::form::FormatBuffer::default();
+    let name = name.map_or(crate::types::state::VariadicArg::Pointer(0), |name| {
+        crate::types::state::VariadicArg::Text(name.to_owned())
+    });
+    let message = crate::base::form::format(
+        &mut buffer,
+        Some(c"Failed to find terrain feature %s"),
+        &[name],
+    );
+    Err(crate::base::util::quit(log, Some(message)))
+}
+
 pub mod map;
 pub mod square;
 pub mod trap;
@@ -33,21 +95,6 @@ pub fn motion_dir(start: crate::types::misc::Loc, finish: crate::types::misc::Lo
 /// Given a grid and a direction, extract the adjacent grid in that direction
 /// Port of `src/cave.c:next_grid:278-281`.
 pub fn next_grid(grid: crate::types::misc::Loc, dir: i32) -> crate::types::misc::Loc {
-    todo!()
-}
-/// Find a terrain feature index by its printable name.
-/// Port of `src/cave.c:lookup_feat:286-304`.
-pub fn lookup_feat(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    name: Option<&std::ffi::CStr>,
-) -> i32 {
-    todo!()
-}
-/// Find a terrain feature by its code name.
-/// Port of `src/cave.c:lookup_feat_code:316-331`.
-pub fn lookup_feat_code(code: Option<&std::ffi::CStr>) -> i32 {
     todo!()
 }
 /// Return the code name of feature, specified as an index.  Will return NULL

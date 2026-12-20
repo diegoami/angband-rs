@@ -4,3 +4,134 @@
     clippy::type_complexity,
     clippy::doc_lazy_continuation
 )]
+
+use super::activation::ActivationTable;
+use super::artifact::ArtifactTable;
+use super::blow_methods::BlowMethodTable;
+use super::body::BodyTable;
+use super::chest_trap::ChestTrapTable;
+use super::class::ClassTable;
+use super::curse::CurseTable;
+use super::ego_item::EgoTable;
+use super::flavor::FlavorTable;
+use super::grafmode::GraphicsModes;
+use super::hints::HintList;
+use super::history::HistoryTable;
+use super::lore::LoreTable;
+use super::monster::MonsterTable;
+use super::monster_spell::MonsterSpellTable;
+use super::object::ObjectKindTable;
+use super::object_property::ObjectPropertyTable;
+use super::option::OptionPages;
+use super::player_property::PlayerPropertyTable;
+use super::player_timed::TimedTable;
+use super::randname::NameSections;
+use super::room_template::RoomTemplates;
+use super::shape::ShapeTable;
+use super::summon::SummonTable;
+use super::trap::TrapTable;
+use super::vault::Vaults;
+use super::world::WorldLevel;
+use crate::base::quark::Quarks;
+use crate::game::message::Messages;
+use crate::mon::types::{BlowEffect, MonsterBase, MonsterPain};
+use crate::obj::types::{ArtifactUpkeep, Brand, ObjectBase, Slay};
+use crate::player::types::{MagicRealm, PlayerRace, Quest};
+use crate::types::cave::Feature;
+use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
+use crate::types::projection::Projection;
+use crate::types::state::{OpaqueMonsterListT, OpaqueObjectListT};
+use crate::types::store::Store;
+
+/// The tables read by the M3 initialization sequence.
+#[derive(Default)]
+pub struct GameData {
+    pub constants: AngbandConstants,
+    pub world: Vec<WorldLevel>,
+    pub projections: Vec<Projection>,
+    pub player_properties: PlayerPropertyTable,
+    pub features: Vec<Feature>,
+    pub object_bases: Vec<ObjectBase>,
+    pub slays: Vec<Slay>,
+    pub brands: Vec<Brand>,
+    pub monster_pain: Vec<MonsterPain>,
+    pub monster_bases: Vec<MonsterBase>,
+    pub summons: SummonTable,
+    pub curses: CurseTable,
+    pub shapes: ShapeTable,
+    pub object_kinds: ObjectKindTable,
+    pub activations: ActivationTable,
+    pub egos: EgoTable,
+    pub histories: HistoryTable,
+    pub bodies: BodyTable,
+    pub player_races: Vec<PlayerRace>,
+    pub realms: Vec<MagicRealm>,
+    pub classes: ClassTable,
+    pub artifacts: ArtifactTable,
+    pub object_properties: ObjectPropertyTable,
+    pub timed_effects: TimedTable,
+    pub blow_methods: BlowMethodTable,
+    pub blow_effects: Vec<BlowEffect>,
+    pub monster_spells: MonsterSpellTable,
+    pub monsters: MonsterTable,
+    pub pit_profiles: Vec<PitProfile>,
+    pub traps: TrapTable,
+    pub chest_traps: ChestTrapTable,
+    pub quests: Vec<Quest>,
+    pub flavors: FlavorTable,
+    pub hints: HintList,
+    pub names: NameSections,
+    pub cave_profiles: Vec<CaveProfile>,
+    pub room_templates: RoomTemplates,
+    pub vaults: Vaults,
+    pub option_pages: OptionPages,
+    pub graphics_modes: GraphicsModes,
+}
+
+/// Per-game state initialized along with the M3 data tables.
+#[derive(Default)]
+pub struct GameState {
+    pub quarks: Quarks,
+    pub messages: Messages,
+    pub lore: LoreTable,
+    pub artifact_upkeep: Vec<ArtifactUpkeep>,
+    pub stores: Vec<Store>,
+    pub monster_list_subwindow: Option<OpaqueMonsterListT>,
+    pub object_list_subwindow: Option<OpaqueObjectListT>,
+    pub seed_flavor: u32,
+    pub seed_randart: u32,
+}
+
+/// Initial flavor and random-artifact seeds owned by this loaded game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GameSeeds {
+    pub flavor: u32,
+    pub randart: u32,
+}
+
+impl GameData {
+    /// Read the data files from the supplied paths and return their tables and per-game state.
+    pub fn load(
+        paths: &crate::types::state::Paths,
+        seeds: GameSeeds,
+    ) -> Result<(Self, GameState), super::datafile::FileParseError> {
+        struct LoadLog;
+        impl crate::base::util::Log for LoadLog {}
+
+        let mut data = Self::default();
+        let mut state = GameState {
+            seed_flavor: seeds.flavor,
+            seed_randart: seeds.randart,
+            ..GameState::default()
+        };
+        super::init::init_angband(
+            paths,
+            &mut data,
+            &mut crate::types::state::Rng::default(),
+            &mut crate::types::state::EventBus::default(),
+            &mut state,
+            &mut LoadLog,
+        )?;
+        Ok((data, state))
+    }
+}

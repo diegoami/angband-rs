@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn the_dbg_forms_behave_as_the_plain_ones_in_range() {
-        let (mut state, mut log) = (GameState, NoLog);
+        let (mut state, mut log) = (GameState::default(), NoLog);
         let mut set = [0u8; 2];
         assert!(flag_on_dbg(
             &mut state,
@@ -665,7 +665,7 @@ mod tests {
         // the quit goes through `quit_fmt`, which T2.7 ports; until then it is that
         // stub's `todo!()`, and after it the C never returns
         let result = std::panic::catch_unwind(|| {
-            let (mut state, mut log) = (GameState, NoLog);
+            let (mut state, mut log) = (GameState::default(), NoLog);
             flag_has_dbg(
                 &mut state,
                 &mut log,

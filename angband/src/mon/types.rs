@@ -13,6 +13,7 @@ use crate::types::misc::{
     RandomValue, Wchar,
 };
 use crate::types::target::Target;
+use std::ffi::CString;
 
 /// Byte length of `MFLAG` sets (`monster.h:35-43`; `z-bitflag.h:27,42-44`).
 pub const MFLAG_SIZE: usize = crate::types::misc::flag_size(MFLAG_MAX as usize);
@@ -175,7 +176,7 @@ pub struct MonsterBlow {
 /// Monster pain messages (`monster.h:monster_pain:155-163`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MonsterPain {
-    pub messages: [Option<String>; 7],
+    pub messages: [Option<CString>; 7],
     pub pain_idx: i32,
     pub next: Option<MonsterPainId>,
 }
@@ -187,7 +188,7 @@ pub struct MonsterSpellLevel {
     /// Spell power at which this level starts
     pub power: i32,
     /// Description of the attack used in lore text
-    pub lore_desc: Option<String>,
+    pub lore_desc: Option<CString>,
     /// Color of the attack used in lore text
     pub lore_attr: u8,
     /// Color used in lore text when resisted
@@ -195,13 +196,13 @@ pub struct MonsterSpellLevel {
     /// Color used in lore text when resisted strongly
     pub lore_attr_immune: u8,
     /// Description of the attack
-    pub message: Option<String>,
+    pub message: Option<CString>,
     /// Description of the attack if unseen
-    pub blind_message: Option<String>,
+    pub blind_message: Option<CString>,
     /// Description of a missed attack
-    pub miss_message: Option<String>,
+    pub miss_message: Option<CString>,
     /// Message on passing saving throw, if any
-    pub save_message: Option<String>,
+    pub save_message: Option<CString>,
 }
 
 /// Monster spell types (`monster.h:monster_spell:183-194`).
@@ -241,7 +242,7 @@ pub enum MonsterAltmsgType {
 pub struct MonsterAltmsg {
     pub next: Option<MonsterAltmsgId>,
     /// The alternate text; "" for no message
-    pub message: Option<String>,
+    pub message: Option<CString>,
     /// Which message of the spell to override
     pub msg_type: MonsterAltmsgType,
     /// Numerical index of the spell (RSF_FOO)
@@ -253,9 +254,9 @@ pub struct MonsterAltmsg {
 pub struct MonsterBase {
     pub next: Option<MonsterBaseId>,
     /// Name for recognition in code
-    pub name: Option<String>,
+    pub name: Option<CString>,
     /// In-game name
-    pub text: Option<String>,
+    pub text: Option<CString>,
     /// Flags
     pub flags: [Bitflag; RF_SIZE],
     /// Default monster character
@@ -292,7 +293,7 @@ pub enum MonsterGroupRole {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MonsterFriends {
     pub next: Option<MonsterFriendsId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub race: Option<MonsterRaceId>,
     pub role: MonsterGroupRole,
     pub percent_chance: u32,
@@ -346,7 +347,7 @@ pub struct MonsterMimic {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MonsterShape {
     pub next: Option<MonsterShapeId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub race: Option<MonsterRaceId>,
     pub base: Option<MonsterBaseId>,
 }
@@ -377,10 +378,10 @@ pub struct MonsterShape {
 pub struct MonsterRace {
     pub next: Option<MonsterRaceId>,
     pub ridx: u32,
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     /// Optional pluralized name
-    pub plural: Option<String>,
+    pub plural: Option<CString>,
     pub base: Option<MonsterBaseId>,
     /// Average HP for this creature
     pub avg_hp: i32,
@@ -505,14 +506,14 @@ pub struct Monster {
 /// One monster melee action message (`mon-blows.h:blow_message:26-29`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlowMessage {
-    pub act_msg: Option<String>,
+    pub act_msg: Option<CString>,
     pub next: Option<BlowMessageId>,
 }
 
 /// Monster melee method (`mon-blows.h:blow_method:31-42`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlowMethod {
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub cut: bool,
     pub stun: bool,
     pub miss: bool,
@@ -520,7 +521,7 @@ pub struct BlowMethod {
     pub msgt: i32,
     pub messages: Option<BlowMessageId>,
     pub num_messages: i32,
-    pub desc: Option<String>,
+    pub desc: Option<CString>,
     /// Link in the parser list, repaired for the direct-access array
     /// (`mon-init.c:finish_parse_meth:216-240`).
     pub next: Option<BlowMethodId>,
@@ -559,17 +560,17 @@ pub struct MeleeEffectHandlerContext {
 /// Melee blow effect (`mon-blows.h:blow_effect:75-87`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BlowEffect {
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub power: i32,
     pub eval: i32,
-    pub desc: Option<String>,
+    pub desc: Option<CString>,
     /// Color of the attack used in lore text
     pub lore_attr: u8,
     /// Color used in lore text when resisted
     pub lore_attr_resist: u8,
     /// Color used in lore text when resisted strongly
     pub lore_attr_immune: u8,
-    pub effect_type: Option<String>,
+    pub effect_type: Option<CString>,
     pub resist: i32,
     pub lash_type: i32,
     /// Link in the parser list, repaired for the direct-access array
@@ -590,14 +591,14 @@ pub struct Summon {
     /// Parser-list link. Final direct-access entries set it to NULL
     /// (`mon-summon.c:finish_parse_summon:164-186`).
     pub next: Option<SummonId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub message_type: i32,
     pub unique_allowed: bool,
     pub bases: Option<MonsterBaseListId>,
     pub race_flag: i32,
-    pub fallback_name: Option<String>,
+    pub fallback_name: Option<CString>,
     pub fallback: i32,
-    pub desc: Option<String>,
+    pub desc: Option<CString>,
 }
 
 /**

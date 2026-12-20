@@ -5,6 +5,718 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::file::Host;
+use crate::base::file::{
+    file_close, file_exists, file_getl, file_open, path_build, FileMode, FileType,
+};
+use crate::cave::trap::lookup_trap;
+use crate::cave::{lookup_feat, lookup_feat_code};
+use crate::data::grafmode::get_graphics_mode;
+use crate::data::parser::{
+    parser_destroy, parser_error_message, parser_getint, parser_getstate, parser_getstr,
+    parser_getsym, parser_getuint, parser_new, parser_parse, parser_priv, parser_reg,
+    parser_setpriv, Parser, ParserState,
+};
+use crate::game::event::event_signal;
+use crate::game::message::msg;
+use crate::list::terrain::FEAT_COUNT;
+use crate::mon::util::{lookup_monster, lookup_monster_base};
+use crate::obj::tval::tval_find_idx;
+use crate::obj::util::{lookup_kind, lookup_sval};
+use crate::rules::project::proj_name_to_idx;
+use crate::types::cave::{LIGHTING_DARK, LIGHTING_LIT, LIGHTING_LOS, LIGHTING_TORCH};
+use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
+use crate::types::state::VariadicArg;
+use std::ffi::CString;
+
+use crate::base::util::{Log, Quit, TextHooks};
+use crate::data::parser::ParserError;
+use crate::list::projections::PROJ_MAX;
+use crate::types::cave::LIGHTING_MAX;
+use crate::types::misc::Wchar;
+use crate::types::state::{EventBus, GameData, Messages, Paths};
+use std::ffi::CStr;
+
+const LIGHTING_COUNT: usize = LIGHTING_MAX as usize;
+// The five directions in src/project.h:53-60.
+const BOLT_DIRECTIONS: usize = 5;
+
+/// The paired attribute and wide character of a configured glyph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VisualGlyph {
+    pub attr: u8,
+    pub ch: Wchar,
+}
+
+/// The visual tables configured by the graphics preference reader.
+pub struct VisualPreferences {
+    pub monsters: Vec<VisualGlyph>,
+    pub objects: Vec<VisualGlyph>,
+    pub features: [Vec<VisualGlyph>; LIGHTING_COUNT],
+    pub traps: [Vec<VisualGlyph>; LIGHTING_COUNT],
+    pub flavors: Vec<VisualGlyph>,
+    pub projections: [[VisualGlyph; BOLT_DIRECTIONS]; PROJ_MAX as usize],
+}
+
+impl Default for VisualPreferences {
+    fn default() -> Self {
+        Self {
+            monsters: Vec::new(),
+            objects: Vec::new(),
+            features: Default::default(),
+            traps: Default::default(),
+            flavors: Vec::new(),
+            projections: [[VisualGlyph::default(); BOLT_DIRECTIONS]; PROJ_MAX as usize],
+        }
+    }
+}
+
+/// Values available to preference conditionals.
+#[derive(Clone, Copy)]
+pub struct PreferenceVariables<'a> {
+    pub system: &'a CStr,
+    pub race: Option<&'a CStr>,
+    pub class: Option<&'a CStr>,
+}
+
+/// Inputs and mutable state used to read visual preferences.
+pub struct VisualPreferenceContext<'a> {
+    pub paths: &'a Paths,
+    pub data: &'a mut GameData,
+    pub visuals: &'a mut VisualPreferences,
+    pub messages: &'a mut Messages,
+    pub events: &'a mut EventBus,
+    pub host: &'a mut dyn Host,
+    pub text: &'a TextHooks,
+    pub variables: PreferenceVariables<'a>,
+    pub error_limit: i32,
+}
+
+struct PrefParse<'p, 'ctx> {
+    context: &'p mut VisualPreferenceContext<'ctx>,
+    bypass: bool,
+    user: bool,
+}
+
+fn state<'a, 'p, 'ctx>(parser: &'a mut Parser<PrefParse<'p, 'ctx>>) -> &'a mut PrefParse<'p, 'ctx> {
+    parser_priv(parser).expect("preference parser state")
+}
+
+// src/ui-prefs.c:parse_prefs_load:429-441.
+fn parse_prefs_load(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if !state(parser).bypass {
+        let file = parser_getstr(parser, log, c"file")?.to_owned();
+        let state = state(parser);
+        process_pref_file(state.context, &file, true, state.user, log)?;
+    }
+    Ok(ParserError::None)
+}
+
+// src/ui-prefs.c:process_pref_file_expr:453-572.
+fn process_pref_file_expr<'a>(
+    input: &mut &'a [u8],
+    variables: PreferenceVariables<'a>,
+) -> (&'a [u8], u8) {
+    fn take_delimiter(input: &mut &[u8]) -> u8 {
+        if let Some((delimiter, rest)) = input.split_first() {
+            *input = rest;
+            *delimiter
+        } else {
+            0
+        }
+    }
+
+    let first = input
+        .iter()
+        .position(|ch| !matches!(ch, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
+        .unwrap_or(input.len());
+    *input = &input[first..];
+    if let Some(rest) = input.strip_prefix(b"[") {
+        *input = rest;
+        let (operator, mut delimiter) = process_pref_file_expr(input, variables);
+        let mut value: &[u8] = b"?o?o?";
+        match operator {
+            b"" => {}
+            b"IOR" | b"AND" | b"NOT" => {
+                let mut truth = operator != b"IOR";
+                while !input.is_empty() && delimiter != b']' {
+                    let term;
+                    (term, delimiter) = process_pref_file_expr(input, variables);
+                    if !term.is_empty() {
+                        match operator {
+                            b"IOR" => truth |= term != b"0",
+                            b"AND" => truth &= term != b"0",
+                            _ => truth &= term == b"0",
+                        }
+                    }
+                }
+                value = if truth { b"1" } else { b"0" };
+            }
+            b"EQU" | b"LEQ" | b"GEQ" => {
+                let mut truth = true;
+                let mut term = operator;
+                if !input.is_empty() && delimiter != b']' {
+                    (term, delimiter) = process_pref_file_expr(input, variables);
+                }
+                while !input.is_empty() && delimiter != b']' {
+                    let previous = term;
+                    (term, delimiter) = process_pref_file_expr(input, variables);
+                    if !term.is_empty() {
+                        truth &= match operator {
+                            b"EQU" => previous == term,
+                            b"LEQ" => previous < term,
+                            _ => previous > term,
+                        };
+                    }
+                }
+                value = if truth { b"1" } else { b"0" };
+            }
+            _ => {
+                while !input.is_empty() && delimiter != b']' {
+                    (_, delimiter) = process_pref_file_expr(input, variables);
+                }
+            }
+        }
+        if delimiter != b']' {
+            value = b"?x?x?";
+        }
+        (value, take_delimiter(input))
+    } else {
+        let length = input
+            .iter()
+            .take_while(|&&ch| ch.is_ascii_graphic() && ch != b'[' && ch != b']')
+            .count();
+        let (token, rest) = input.split_at(length);
+        *input = rest;
+        let value = match token {
+            b"$SYS" => variables.system.to_bytes(),
+            b"$RACE" => variables.race.map_or(b"?o?o?".as_slice(), CStr::to_bytes),
+            b"$CLASS" => variables.class.map_or(b"?o?o?".as_slice(), CStr::to_bytes),
+            [b'$', ..] => b"?o?o?",
+            _ => token,
+        };
+        (value, take_delimiter(input))
+    }
+}
+
+// src/ui-prefs.c:parse_prefs_expr:577-600.
+fn parse_prefs_expr(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    let expression = parser_getstr(parser, log, c"expr")?.to_owned();
+    let state = state(parser);
+    state.bypass =
+        process_pref_file_expr(&mut expression.to_bytes(), state.context.variables).0 == b"0";
+    Ok(ParserError::None)
+}
+
+fn glyph(parser: &mut Parser<PrefParse<'_, '_>>, log: &mut dyn Log) -> Result<VisualGlyph, Quit> {
+    Ok(VisualGlyph {
+        attr: parser_getint(parser, log, c"attr")? as u8,
+        ch: parser_getint(parser, log, c"char")?,
+    })
+}
+
+// src/ui-prefs.c:parse_prefs_object:602-680.
+fn parse_prefs_object(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let tval = parser_getsym(parser, log, c"tval")?.to_owned();
+    let sval = parser_getsym(parser, log, c"sval")?.to_owned();
+    let value = glyph(parser, log)?;
+    let context = &mut state(parser).context;
+    let kinds = &context.data.object_kinds.records;
+    let object_count = usize::from(context.data.constants.k_max);
+    let tval = if tval.as_c_str() == c"*" {
+        if sval.as_c_str() != c"*" {
+            return Ok(ParserError::UnrecognisedSval);
+        }
+        None
+    } else {
+        let index = tval_find_idx(Some(&tval));
+        if index < 0 {
+            return Ok(ParserError::UnrecognisedTval);
+        }
+        Some(index)
+    };
+    if sval.as_c_str() == c"*" {
+        for kind in &kinds[..object_count] {
+            if tval.is_none_or(|tval| tval == kind.tval) {
+                context.visuals.objects[kind.kidx as usize] = value;
+            }
+        }
+        for flavor in &context.data.flavors.records {
+            if tval.is_none_or(|tval| tval == i32::from(flavor.tval)) {
+                context.visuals.flavors[flavor.fidx as usize] = value;
+            }
+        }
+    } else {
+        let tval = tval.expect("wildcard object type requires a wildcard subtype");
+        let index = lookup_sval(kinds, tval, Some(&sval));
+        if index >= 0 {
+            if let Some(kind) = lookup_kind(kinds, context.messages, context.events, tval, index) {
+                context.visuals.objects[kind.kidx as usize] = value;
+            }
+        }
+    }
+    Ok(ParserError::None)
+}
+
+// src/ui-prefs.c:parse_prefs_monster:682-700.
+fn parse_prefs_monster(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let name = parser_getsym(parser, log, c"name")?.to_owned();
+    let value = glyph(parser, log)?;
+    let context = &mut state(parser).context;
+    let Some(monster) = lookup_monster(&context.data.monsters.records, Some(&name)) else {
+        return Ok(ParserError::NoKindFound);
+    };
+    context.visuals.monsters[monster.ridx as usize] = value;
+    Ok(ParserError::None)
+}
+
+// src/ui-prefs.c:parse_prefs_monster_base:702-732.
+fn parse_prefs_monster_base(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let name = parser_getsym(parser, log, c"name")?.to_owned();
+    let value = glyph(parser, log)?;
+    let context = &mut state(parser).context;
+    let Some(base) = lookup_monster_base(&context.data.monster_bases, Some(&name)) else {
+        return Ok(ParserError::NoKindFound);
+    };
+    let count = usize::from(context.data.constants.r_max);
+    for monster in &context.data.monsters.records[..count] {
+        if monster.base == Some(base) {
+            context.visuals.monsters[monster.ridx as usize] = value;
+        }
+    }
+    Ok(ParserError::None)
+}
+
+fn lighting_levels(lighting: &CStr) -> Option<std::ops::Range<usize>> {
+    let level = match lighting.to_bytes() {
+        b"torch" => LIGHTING_TORCH,
+        b"los" => LIGHTING_LOS,
+        b"lit" => LIGHTING_LIT,
+        b"dark" => LIGHTING_DARK,
+        b"*" => return Some(0..LIGHTING_COUNT),
+        _ => return None,
+    } as usize;
+    Some(level..level + 1)
+}
+
+// src/ui-prefs.c:parse_prefs_trap:745-796 and set_trap_graphic:734-743.
+fn parse_prefs_trap(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let name = parser_getsym(parser, log, c"idx")?.to_owned();
+    let traps = if name.as_c_str() == c"*" {
+        0..usize::from(state(parser).context.data.constants.trap_max)
+    } else {
+        let Some(trap) = lookup_trap(state(parser).context.data, Some(&name)) else {
+            return Ok(ParserError::UnrecognisedTrap);
+        };
+        let index = trap.tidx as usize;
+        index..index + 1
+    };
+    let Some(lighting) = lighting_levels(parser_getsym(parser, log, c"lighting")?) else {
+        return Ok(ParserError::InvalidLighting);
+    };
+    let value = glyph(parser, log)?;
+    for index in traps {
+        for level in lighting.clone() {
+            state(parser).context.visuals.traps[level][index] = value;
+        }
+    }
+    Ok(ParserError::None)
+}
+
+// src/ui-prefs.c:parse_prefs_feat:798-849.
+fn parse_prefs_feat(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    let name = parser_getsym(parser, log, c"idx")?.to_owned();
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let mut index = lookup_feat_code(Some(&name));
+    if index < 0 {
+        index = lookup_feat(&state(parser).context.data.features, log, Some(&name))?;
+    }
+    if index < 0 || index as usize >= FEAT_COUNT {
+        return Ok(ParserError::OutOfBounds);
+    }
+    let Some(lighting) = lighting_levels(parser_getsym(parser, log, c"lighting")?) else {
+        return Ok(ParserError::InvalidLighting);
+    };
+    let value = glyph(parser, log)?;
+    for level in lighting {
+        state(parser).context.visuals.features[level][index as usize] = value;
+    }
+    Ok(ParserError::None)
+}
+
+// src/ui-prefs.c:parse_prefs_gf:851-906.
+fn parse_prefs_gf(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let names = parser_getsym(parser, log, c"type")?;
+    let mut types = [false; PROJ_MAX as usize];
+    for name in names
+        .to_bytes()
+        .split(|byte| matches!(byte, b'|' | b' '))
+        .filter(|name| !name.is_empty())
+    {
+        if name == b"*" {
+            types.fill(true);
+        } else {
+            let name = CString::new(name).expect("projection name");
+            let index = proj_name_to_idx(Some(&name));
+            if !(0..PROJ_MAX).contains(&index) {
+                return Ok(ParserError::InvalidValue);
+            }
+            types[index as usize] = true;
+        }
+    }
+    let motion = match parser_getsym(parser, log, c"direction")?.to_bytes() {
+        b"static" => 0,
+        b"0" => 1,
+        b"45" => 2,
+        b"90" => 3,
+        b"135" => 4,
+        _ => return Ok(ParserError::InvalidValue),
+    };
+    let glyph = VisualGlyph {
+        attr: parser_getuint(parser, log, c"attr")? as u8,
+        ch: parser_getuint(parser, log, c"char")? as Wchar,
+    };
+    let visuals = &mut state(parser).context.visuals.projections;
+    for (enabled, directions) in types.into_iter().zip(visuals) {
+        if enabled {
+            directions[motion] = glyph;
+        }
+    }
+    Ok(ParserError::None)
+}
+
+// src/ui-prefs.c:parse_prefs_flavor:908-929.
+fn parse_prefs_flavor(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let index = parser_getuint(parser, log, c"idx")?;
+    let value = glyph(parser, log)?;
+    let context = &mut state(parser).context;
+    if context
+        .data
+        .flavors
+        .records
+        .iter()
+        .any(|flavor| flavor.fidx == index)
+    {
+        context.visuals.flavors[index as usize] = value;
+    }
+    Ok(ParserError::None)
+}
+
+// The visual directives of src/ui-prefs.c:init_parse_prefs:1129-1160.
+fn init_parse_prefs<'p, 'ctx>(
+    context: &'p mut VisualPreferenceContext<'ctx>,
+    user: bool,
+) -> Parser<PrefParse<'p, 'ctx>> {
+    let mut parser = parser_new();
+    parser_setpriv(
+        &mut parser,
+        Some(PrefParse {
+            context,
+            bypass: false,
+            user,
+        }),
+    );
+    parser_reg(&mut parser, c"% str file", parse_prefs_load);
+    parser_reg(&mut parser, c"? str expr", parse_prefs_expr);
+    parser_reg(
+        &mut parser,
+        c"object sym tval sym sval int attr int char",
+        parse_prefs_object,
+    );
+    parser_reg(
+        &mut parser,
+        c"monster sym name int attr int char",
+        parse_prefs_monster,
+    );
+    parser_reg(
+        &mut parser,
+        c"monster-base sym name int attr int char",
+        parse_prefs_monster_base,
+    );
+    parser_reg(
+        &mut parser,
+        c"feat sym idx sym lighting int attr int char",
+        parse_prefs_feat,
+    );
+    parser_reg(
+        &mut parser,
+        c"trap sym idx sym lighting int attr int char",
+        parse_prefs_trap,
+    );
+    parser_reg(
+        &mut parser,
+        c"GF sym type sym direction uint attr uint char",
+        parse_prefs_gf,
+    );
+    parser_reg(
+        &mut parser,
+        c"flavor uint idx int attr int char",
+        parse_prefs_flavor,
+    );
+    parser
+}
+
+/// Port of `src/ui-prefs.c:process_pref_file_command:1185-1192`.
+pub fn process_pref_file_command(
+    context: &mut VisualPreferenceContext<'_>,
+    s: &CStr,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    let text = context.text;
+    let mut parser = init_parse_prefs(context, true);
+    let result = parser_parse(&mut parser, s, text, log);
+    parser_destroy(parser);
+    result
+}
+
+// src/ui-prefs.c:print_error:1195-1201.
+fn print_pref_error(path: &CStr, parser: &mut Parser<PrefParse<'_, '_>>, error: ParserError) {
+    let mut details = ParserState::default();
+    parser_getstate(parser, &mut details);
+    let context = &mut state(parser).context;
+    let error = parser_error_message(error as i32).expect("registered parser error");
+    msg(
+        context.messages,
+        context.events,
+        Some(c"Parse error in %s line %d column %d: %s: %s"),
+        &[
+            VariadicArg::Text(path.to_owned()),
+            VariadicArg::Signed(i64::from(details.line)),
+            VariadicArg::Signed(i64::from(details.column)),
+            VariadicArg::Text(details.message),
+            VariadicArg::Text(error.to_owned()),
+        ],
+    );
+    event_signal(context.events, EVENT_MESSAGE_FLUSH);
+}
+
+// src/ui-prefs.c:process_pref_file_named:1212-1248.
+fn process_pref_file_named(
+    context: &mut VisualPreferenceContext<'_>,
+    path: &CStr,
+    quiet: bool,
+    user: bool,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let Some(mut file) = file_open(context.host, path, FileMode::Read, FileType::Text) else {
+        if !quiet {
+            msg(
+                context.messages,
+                context.events,
+                Some(c"Cannot open '%s'."),
+                &[VariadicArg::Text(path.to_owned())],
+            );
+        }
+        return Ok(false);
+    };
+    let text = context.text;
+    let limit = context.error_limit;
+    let mut parser = init_parse_prefs(context, user);
+    let mut line = [0; 1024];
+    let mut success = true;
+    let mut errors = 0;
+    while file_getl(&mut file, &mut line, 1024) {
+        let content = CStr::from_bytes_until_nul(&line).expect("preference file line");
+        let error = parser_parse(&mut parser, content, text, log)?;
+        if error != ParserError::None {
+            success = false;
+            print_pref_error(path, &mut parser, error);
+            if limit != 0 {
+                errors += 1;
+                if errors >= limit {
+                    break;
+                }
+            }
+        }
+    }
+    file_close(file);
+    parser_destroy(parser);
+    Ok(success)
+}
+
+fn pref_path<const LENGTH: usize>(host: &dyn Host, directory: &CStr, name: &CStr) -> CString {
+    let mut path = [0; LENGTH];
+    path_build(host, &mut path, LENGTH, Some(directory), Some(name));
+    CStr::from_bytes_until_nul(&path)
+        .expect("preference file path")
+        .to_owned()
+}
+
+// Search order from src/ui-prefs.c:process_pref_file_layered:1264-1287.
+/// Port of `src/ui-prefs.c:process_pref_file:1308-1341`.
+pub fn process_pref_file(
+    context: &mut VisualPreferenceContext<'_>,
+    name: &CStr,
+    quiet: bool,
+    user: bool,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let base = pref_path::<1024>(context.host, &context.paths.customize, name);
+    let user_path = pref_path::<1024>(context.host, &context.paths.user, name);
+    let used_fallback = !file_exists(&base);
+    let path = if used_fallback { &user_path } else { &base };
+    let mut root_success = process_pref_file_named(context, path, quiet, user, log)?;
+    let modes = &context.data.graphics_modes;
+    if !root_success {
+        if let Some(mode) = modes.current.and_then(|index| modes.modes.get(index)) {
+            let directory = CStr::from_bytes_until_nul(&mode.path.0).expect("graphics directory");
+            let path = pref_path::<1024>(context.host, directory, name);
+            root_success = process_pref_file_named(context, &path, quiet, user, log)?;
+        }
+    }
+    let user_success =
+        !used_fallback && process_pref_file_named(context, &user_path, true, true, log)?;
+    Ok(root_success || user_success)
+}
+
+/// Port of `src/ui-prefs.c:reset_visuals:1352-1422`.
+pub fn reset_visuals(
+    context: &mut VisualPreferenceContext<'_>,
+    use_graphics: u8,
+    load_prefs: bool,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    let visuals = &mut context.visuals;
+    let data = &mut context.data;
+    for (index, feature) in data.features[..FEAT_COUNT].iter().enumerate() {
+        for plane in &mut visuals.features {
+            plane[index] = VisualGlyph {
+                attr: feature.d_attr,
+                ch: feature.d_char,
+            };
+        }
+    }
+    for (index, kind) in data.object_kinds.records[..usize::from(data.constants.k_max)]
+        .iter()
+        .enumerate()
+    {
+        visuals.objects[index] = VisualGlyph {
+            attr: kind.d_attr,
+            ch: kind.d_char,
+        };
+    }
+    for (index, race) in data.monsters.records[..usize::from(data.constants.r_max)]
+        .iter()
+        .enumerate()
+    {
+        visuals.monsters[index] = VisualGlyph {
+            attr: race.d_attr,
+            ch: race.d_char,
+        };
+    }
+    for (index, trap) in data.traps.records[..usize::from(data.constants.trap_max)]
+        .iter()
+        .enumerate()
+    {
+        for plane in &mut visuals.traps {
+            plane[index] = VisualGlyph {
+                attr: trap.d_attr,
+                ch: trap.d_char,
+            };
+        }
+    }
+    for flavor in &data.flavors.records {
+        visuals.flavors[flavor.fidx as usize] = VisualGlyph {
+            attr: flavor.d_attr,
+            ch: flavor.d_char,
+        };
+    }
+    if load_prefs {
+        if use_graphics != 0 {
+            let mode = get_graphics_mode(&mut data.graphics_modes, use_graphics)
+                .expect("selected graphics mode");
+            let directory = CStr::from_bytes_until_nul(&mode.path.0).expect("graphics directory");
+            let filename =
+                CStr::from_bytes_until_nul(&mode.pref.0).expect("graphics preference filename");
+            let path = pref_path::<2014>(context.host, directory, filename);
+            process_pref_file_named(context, &path, false, false, log)?;
+        } else {
+            process_pref_file(context, c"font.prf", false, false, log)?;
+        }
+    }
+    Ok(())
+}
+
+/// Port of `src/ui-prefs.c:textui_prefs_init:1427-1451`.
+pub fn textui_prefs_init(
+    context: &mut VisualPreferenceContext<'_>,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    let constants = &context.data.constants;
+    let visuals = &mut context.visuals;
+    let blank = VisualGlyph::default();
+    visuals.monsters = vec![blank; usize::from(constants.r_max)];
+    visuals.objects = vec![blank; usize::from(constants.k_max)];
+    visuals.features = std::array::from_fn(|_| vec![blank; FEAT_COUNT]);
+    visuals.traps = std::array::from_fn(|_| vec![blank; usize::from(constants.trap_max)]);
+    let max_flavor = context
+        .data
+        .flavors
+        .records
+        .iter()
+        .map(|flavor| flavor.fidx)
+        .max()
+        .unwrap_or(0);
+    visuals.flavors = vec![blank; max_flavor as usize + 1];
+    reset_visuals(context, 0, false, log)
+}
+
+/// Port of `src/ui-prefs.c:textui_prefs_free:1456-1474`.
+pub fn textui_prefs_free(visuals: &mut VisualPreferences) {
+    visuals.monsters = Vec::new();
+    visuals.objects = Vec::new();
+    visuals.features = Default::default();
+    visuals.traps = Default::default();
+    visuals.flavors = Vec::new();
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Dump monsters
@@ -97,77 +809,8 @@ pub fn prefs_save(
 }
 /// Port of `src/ui-prefs.c:parse_prefs_dummy:1124-1127`.
 pub fn parse_prefs_dummy(
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
-    todo!()
-}
-/// Port of `src/ui-prefs.c:process_pref_file_command:1185-1192`.
-pub fn process_pref_file_command(s: Option<&std::ffi::CStr>) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Look for a pref file at its base location (falling back to another path if
-/// needed) and then in the user location. This effectively will layer a user
-/// pref file on top of a default pref file.
-///
-/// Because of the way this function works, there might be some unexpected
-/// effects when a pref file triggers another pref file to be loaded.
-/// For example, lib/customize/pref.prf causes message.prf to load. This means
-/// that the game will load lib/customize/pref.prf, then
-/// lib/customize/message.prf, then message.prf from the user location, and
-/// finally pref.prf from the user location.
-///
-/// \param name is the name of the pref file.
-/// \param quiet means "don't complain about not finding the file".
-/// \param user should be true if the pref file is user-specific and not a game
-/// default.
-/// \returns true if everything worked OK, false otherwise.
-/// Port of `src/ui-prefs.c:process_pref_file:1308-1341`.
-pub fn process_pref_file(
-    paths: &crate::types::state::Paths,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-    name: Option<&std::ffi::CStr>,
-    quiet: bool,
-    user: bool,
-) -> bool {
-    todo!()
-}
-/// Reset the "visual" lists
-///
-/// This involves resetting various things to their "default" state.
-///
-/// If the "prefs" flag is true, then we will also load the appropriate
-/// "user pref file" based on the current setting of the "use_graphics"
-/// flag.  This is useful for switching "graphics" on/off.
-/// Port of `src/ui-prefs.c:reset_visuals:1352-1422`.
-pub fn reset_visuals(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-    load_prefs: bool,
-) {
-    todo!()
-}
-/// Initialise the glyphs for monsters, objects, traps, flavors and terrain
-/// Port of `src/ui-prefs.c:textui_prefs_init:1427-1451`.
-pub fn textui_prefs_init(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-) {
-    todo!()
-}
-/// Free the glyph arrays for monsters, objects, traps, flavors and terrain
-/// Port of `src/ui-prefs.c:textui_prefs_free:1456-1474`.
-pub fn textui_prefs_free(game_state: &mut crate::types::state::GameState) {
+    p: Option<&mut crate::data::parser::Parser>,
+) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Ask for a "user pref line" and process it

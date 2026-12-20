@@ -5,16 +5,27 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Lookup function to translate names of summons to indices
 /// Port of `src/mon-summon.c:summon_name_to_idx:227-237`.
 pub fn summon_name_to_idx(
-    game_data: &crate::types::state::GameData,
+    summons: &[crate::mon::types::Summon],
     name: Option<&std::ffi::CStr>,
 ) -> i32 {
-    todo!()
+    let Some(name) = name else {
+        return -1;
+    };
+    summons
+        .iter()
+        .position(|summon| {
+            summon
+                .name
+                .as_ref()
+                .is_some_and(|candidate| candidate.as_bytes() == name.to_bytes())
+        })
+        .map_or(-1, |index| index as i32)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// The message type for a particular summon
 /// Port of `src/mon-summon.c:summon_message_type:242-245`.
 pub fn summon_message_type(game_data: &crate::types::state::GameData, summon_type: i32) -> i32 {

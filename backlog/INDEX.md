@@ -48,9 +48,9 @@ and own disjoint paths, so one session can take each. Lane-days are rough
 | T1.21 | task | 13 | ui | 1d | T1.13, T1.20, T1.27 | merged | [#27](https://github.com/diegoami/angband-rs/issues/27) Signature stubs: the interface |
 | T1.35 | task | 13 | base | 1d | T1.13, T1.19, T1.27 | merged | [#180](https://github.com/diegoami/angband-rs/issues/180) Signature stubs: the base layer |
 | T1.37 | task | 14 | types | 1d | T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.35, T1.36 | merged | [#185](https://github.com/diegoami/angband-rs/issues/185) Apply reviewed generator corrections |
-| T1.26 | task | 15 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36, T1.37 | in progress | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
+| T1.26 | task | 15 | process | 1d | T1.6, T1.7, T1.8, T1.14, T1.15, T1.16, T1.17, T1.18, T1.19, T1.20, T1.21, T1.22, T1.23, T1.24, T1.25, T1.27, T1.28, T1.29, T1.30, T1.31, T1.32, T1.33, T1.34, T1.35, T1.36, T1.37 | merged | [#28](https://github.com/diegoami/angband-rs/issues/28) M1 exit: the milestone report and the review |
 
-Open: 1 items, about 1 lane-days.
+Open: 0 items, about 0 lane-days.
 
 ## M2. The base and the buses
 
@@ -96,29 +96,66 @@ Open: 1 items, about 1 lane-days.
 | T2.11 | task | 14 | base | 2d | T2.2, T2.8, T2.23, T2.28, T2.34, T2.37, T2.39 | merged | [#39](https://github.com/diegoami/angband-rs/issues/39) Port message.c: the message buffer |
 | T2.9 | task | 15 | base | 1d | T2.7, T2.8, T2.23, T2.28, T2.34, T2.39, T2.10 | merged | [#41](https://github.com/diegoami/angband-rs/issues/41) Port z-textblock.c |
 | T2.36 | task | 16 | types | 2d | T2.1, T2.2, T2.3, T2.4, T2.5, T2.8, T2.9, T2.10, T2.11, T2.25, T2.27, T2.29, T2.34, T2.35, T2.37, T2.38 | merged | [#219](https://github.com/diegoami/angband-rs/issues/219) Resolve the smaller type, driver and upstream-test items |
-| T2.13 | task | 17 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.20, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31, T2.32, T2.33, T2.34, T2.35, T2.36, T2.37, T2.38, T2.40 | in progress | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
+| T2.13 | task | 17 | process | 1d | T2.0, T2.1, T2.2, T2.3, T2.4, T2.5, T2.6, T2.7, T2.8, T2.9, T2.10, T2.11, T2.12, T2.14, T2.15, T2.16, T2.17, T2.18, T2.19, T2.20, T2.21, T2.22, T2.23, T2.24, T2.25, T2.26, T2.27, T2.28, T2.29, T2.30, T2.31, T2.32, T2.33, T2.34, T2.35, T2.36, T2.37, T2.38, T2.40 | merged | [#42](https://github.com/diegoami/angband-rs/issues/42) M2 exit: the milestone report and the review |
 
-Open: 1 items, about 1 lane-days.
+Open: 0 items, about 0 lane-days.
 
 ## M3. Reading the game
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T3.0 | task | 0 | process | 1d | T2.13 | open | [#43](https://github.com/diegoami/angband-rs/issues/43) Source refresh |
-| T3.1 | task | 0 | parity | 1d | T1.4 | open | [#44](https://github.com/diegoami/angband-rs/issues/44) The data vectors from the oracle |
-| T3.2 | task | 1 | data | 3d | T2.2, T1.14, T3.1 | open | [#45](https://github.com/diegoami/angband-rs/issues/45) Port parser.c and datafile.c |
-| T3.3 | task | 2 | data | 1d | T3.1, T3.2, T2.1 | open | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
-| T3.4 | task | 2 | data | 3d | T3.2 | open | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
-| T3.5 | task | 2 | data | 3d | T3.2 | open | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
-| T3.8 | task | 2 | data | 2d | T3.2 | open | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
-| T3.9 | task | 2 | data | 2d | T3.2 | open | [#50](https://github.com/diegoami/angband-rs/issues/50) Port option.c: the options table |
-| T3.6 | task | 3 | data | 4d | T3.5 | open | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
-| T3.7 | task | 3 | data | 4d | T3.5 | open | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
-| T3.10 | task | 4 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8 | open | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
-| T3.11 | task | 5 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10 | open | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
-| T3.12 | task | 6 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11 | open | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
+| T3.0 | task | 0 | process | 1d | T2.13 | merged | [#43](https://github.com/diegoami/angband-rs/issues/43) Source refresh |
+| T3.1 | task | 0 | parity | 1d | T1.4 | merged | [#44](https://github.com/diegoami/angband-rs/issues/44) The data vectors from the oracle |
+| T3.13 | task | 0 | process | 1d | T2.13 | merged | [#273](https://github.com/diegoami/angband-rs/issues/273) Fail Cargo when a ported upstream test case fails |
+| T3.18 | task | 0 | data | 1d | T2.2 | merged | [#292](https://github.com/diegoami/angband-rs/issues/292) Port shared parser name lookups |
+| T3.14 | task | 1 | types | 1d | T1.14, T3.1 | merged | [#284](https://github.com/diegoami/angband-rs/issues/284) Give the data parser owned Rust signatures |
+| T3.15 | task | 1 | base | 1d | T2.40, T3.1, T3.13 | merged | [#274](https://github.com/diegoami/angband-rs/issues/274) Match glibc when alternate %g rounds into exponent notation |
+| T3.19 | task | 1 | types | 1d | T3.18 | merged | [#294](https://github.com/diegoami/angband-rs/issues/294) Retain named expression bases |
+| T3.16 | task | 2 | base | 1d | T2.2, T3.15 | merged | [#275](https://github.com/diegoami/angband-rs/issues/275) Match glibc iswprint in the pinned C.UTF-8 locale |
+| T3.2 | task | 2 | data | 3d | T2.2, T1.14, T3.1, T3.14 | merged | [#45](https://github.com/diegoami/angband-rs/issues/45) Port parser.c and datafile.c |
+| T3.17 | task | 3 | types | 1d | T3.2, T2.1 | merged | [#289](https://github.com/diegoami/angband-rs/issues/289) Give the names parser and generator owned signatures |
+| T3.20 | task | 3 | types | 1d | T3.2, T3.19 | merged | [#296](https://github.com/diegoami/angband-rs/issues/296) Give shared effect parsers typed inputs |
+| T3.23 | task | 3 | types | 1d | T3.2 | merged | [#302](https://github.com/diegoami/angband-rs/issues/302) Give dungeon and graphics readers owned signatures |
+| T3.24 | task | 3 | types | 1d | T3.2 | merged | [#304](https://github.com/diegoami/angband-rs/issues/304) Give option pages and file hooks owned signatures |
+| T3.21 | task | 4 | data | 2d | T3.20 | merged | [#298](https://github.com/diegoami/angband-rs/issues/298) Port the shared effect parser routines |
+| T3.3 | task | 4 | data | 1d | T3.1, T3.2, T2.1, T3.17 | merged | [#46](https://github.com/diegoami/angband-rs/issues/46) Port randname.c and the names file |
+| T3.9 | task | 4 | data | 2d | T3.2, T3.24 | merged | [#50](https://github.com/diegoami/angband-rs/issues/50) Port option.c: the options table |
+| T3.22 | task | 5 | types | 1d | T3.21 | merged | [#300](https://github.com/diegoami/angband-rs/issues/300) Give the basic table readers owned signatures |
+| T3.25 | task | 5 | types | 1d | T3.18, T3.21 | merged | [#307](https://github.com/diegoami/angband-rs/issues/307) Give brand and projection readers owned signatures |
+| T3.26 | task | 6 | data | 1d | T3.25 | merged | [#309](https://github.com/diegoami/angband-rs/issues/309) Port the brand and projection readers |
+| T3.28 | task | 6 | types | 1d | T3.22 | merged | [#313](https://github.com/diegoami/angband-rs/issues/313) Give the constants reader owned signatures |
+| T3.27 | task | 7 | types | 1d | T3.26 | merged | [#311](https://github.com/diegoami/angband-rs/issues/311) Give the activation reader owned signatures and text |
+| T3.29 | task | 7 | types | 1d | T3.28 | merged | [#315](https://github.com/diegoami/angband-rs/issues/315) Pass file parser context to finish callbacks |
+| T3.30 | task | 8 | types | 1d | T3.19, T3.27 | merged | [#316](https://github.com/diegoami/angband-rs/issues/316) Accept C strings in the expression parser |
+| T3.31 | task | 9 | data | 1d | T3.23, T3.30 | merged | [#317](https://github.com/diegoami/angband-rs/issues/317) Port the shared object type name lookups |
+| T3.44 | task | 9 | process | 1h | T3.13, T3.15, T3.16, T3.30 | merged | [#276](https://github.com/diegoami/angband-rs/issues/276) Record the M2 findings about unspecified C results |
+| T3.32 | task | 10 | types | 1d | T3.31 | merged | [#318](https://github.com/diegoami/angband-rs/issues/318) Give template readers owned byte-preserving records |
+| T3.33 | task | 11 | types | 1d | T3.29, T3.32 | merged | [#320](https://github.com/diegoami/angband-rs/issues/320) Give the remaining basic readers owned text and history state |
+| T3.34 | task | 12 | types | 1d | T3.33 | merged | [#321](https://github.com/diegoami/angband-rs/issues/321) Give the monster base, pain, and slay readers owned types |
+| T3.35 | task | 13 | data | 1d | T3.34 | merged | [#322](https://github.com/diegoami/angband-rs/issues/322) Port the early monster base and pain readers |
+| T3.36 | task | 13 | types | 1d | T3.34 | merged | [#324](https://github.com/diegoami/angband-rs/issues/324) Give the remaining player data readers owned parser records |
+| T3.37 | task | 14 | data | 1d | T3.35, T3.36 | merged | [#327](https://github.com/diegoami/angband-rs/issues/327) Port the slay table before timed effects |
+| T3.38 | task | 14 | types | 1d | T3.36 | merged | [#329](https://github.com/diegoami/angband-rs/issues/329) Give shop, quest, and chest-trap readers owned parser records |
+| T3.39 | task | 15 | types | 1d | T3.35, T3.38 | merged | [#330](https://github.com/diegoami/angband-rs/issues/330) Give data-record lookups typed tables |
+| T3.4 | task | 15 | data | 3d | T3.2, T3.18, T3.19, T3.20, T3.21, T3.22, T3.28, T3.29, T3.33, T3.36, T3.37 | merged | [#47](https://github.com/diegoami/angband-rs/issues/47) Port the simple tables of init.c |
+| T3.40 | task | 16 | data | 2d | T3.37, T3.39 | merged | [#331](https://github.com/diegoami/angband-rs/issues/331) Port early lookups for the class, object, quest, and shop readers |
+| T3.41 | task | 17 | types | 1d | T3.39, T3.40 | merged | [#333](https://github.com/diegoami/angband-rs/issues/333) Give terrain, trap, curse, and object-property readers typed state |
+| T3.8 | task | 17 | data | 2d | T3.2, T3.23, T3.31, T3.32, T3.38, T3.40, T3.44 | merged | [#49](https://github.com/diegoami/angband-rs/issues/49) Port the dungeon and shop tables and the graphics modes |
+| T3.43 | task | 18 | types | 1d | T3.36, T3.41 | merged | [#337](https://github.com/diegoami/angband-rs/issues/337) Give the class reader owned parser records |
+| T3.5 | task | 18 | data | 3d | T3.2, T3.4, T3.18, T3.21, T3.26, T3.27, T3.30, T3.31, T3.34, T3.35, T3.37, T3.40, T3.41 | merged | [#48](https://github.com/diegoami/angband-rs/issues/48) Port the tables of the fight |
+| T3.46 | task | 19 | types | 1d | T3.5, T3.43 | merged | [#347](https://github.com/diegoami/angband-rs/issues/347) Give the object readers owned parser records |
+| T3.47 | task | 20 | types | 1d | T3.8, T3.46 | merged | [#349](https://github.com/diegoami/angband-rs/issues/349) Give the monster readers owned parser records |
+| T3.6 | task | 20 | data | 4d | T3.5, T3.31, T3.40, T3.46 | merged | [#51](https://github.com/diegoami/angband-rs/issues/51) Port the object tables |
+| T3.42 | task | 21 | data | 2d | T3.4, T3.6, T3.9, T3.40, T3.43 | merged | [#336](https://github.com/diegoami/angband-rs/issues/336) Read class, book, and spell data after object kinds |
+| T3.7 | task | 21 | data | 4d | T3.5, T3.34, T3.35, T3.40, T3.47 | merged | [#52](https://github.com/diegoami/angband-rs/issues/52) Port the monster tables |
+| T3.48 | task | 22 | types | 1d | T3.7, T3.17, T3.43, T3.47 | merged | [#353](https://github.com/diegoami/angband-rs/issues/353) Give data initialization owned state |
+| T3.10 | task | 23 | data | 2d | T3.4, T3.5, T3.6, T3.7, T3.8, T3.31, T3.34, T3.35, T3.39, T3.40, T3.48 | merged | [#53](https://github.com/diegoami/angband-rs/issues/53) Port the lookups the data files call |
+| T3.11 | task | 24 | data | 3d | T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.42 | merged | [#54](https://github.com/diegoami/angband-rs/issues/54) Port init_angband and build GameData |
+| T3.49 | task | 25 | types | 1d | T3.8, T3.11 | merged | [#360](https://github.com/diegoami/angband-rs/issues/360) Give the graphics preference reader owned state |
+| T3.45 | task | 26 | data | 1d | T3.8, T3.11, T3.49 | merged | [#340](https://github.com/diegoami/angband-rs/issues/340) Run both graphics parser cases with loaded data |
+| T3.12 | task | 27 | process | 1d | T3.0, T3.3, T3.4, T3.5, T3.6, T3.7, T3.8, T3.9, T3.10, T3.11, T3.13, T3.15, T3.16, T3.44, T3.45 | in progress | [#55](https://github.com/diegoami/angband-rs/issues/55) M3 exit: the milestone report and the review |
 
-Open: 13 items, about 30 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M4. The cave
 
@@ -128,7 +165,7 @@ Open: 13 items, about 30 lane-days.
 | T4.1 | task | 0 | parity | 2d | T1.4 | open | [#57](https://github.com/diegoami/angband-rs/issues/57) The cave vectors from the oracle |
 | T4.2 | task | 1 | world | 3d | T1.15, T2.13, T4.1 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.3 | task | 2 | world | 4d | T4.2 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
-| T4.4 | task | 3 | world | 4d | T4.3 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
+| T4.4 | task | 3 | world | 4d | T4.3, T3.45 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
 | T4.6 | task | 4 | process | 1d | T4.0, T4.2, T4.3, T4.4 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
 Open: 6 items, about 15 lane-days.
@@ -279,4 +316,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 340 lane-days.
+All open work: about 309 lane-days.

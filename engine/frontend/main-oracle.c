@@ -43,6 +43,7 @@
 #include "ui-menu.h"
 #include "ui-prefs.h"
 #include "ui-term.h"
+#include "vec_data.h"
 #include "vec_z.h"
 
 #include <errno.h>
@@ -1743,6 +1744,10 @@ static void execute_line(const char *text, int source_line)
 	} else if (oracle_vec_z_supported(cmd)) {
 		require_args(argc, 1, cmd);
 		if (!oracle_vec_z(cmd, opt_output))
+			oracle_fail("vector capture failed for '%s'", cmd);
+	} else if (oracle_vec_data_supported(cmd)) {
+		require_args(argc, 1, cmd);
+		if (!oracle_vec_data(cmd, opt_output))
 			oracle_fail("vector capture failed for '%s'", cmd);
 	} else {
 		oracle_fail("script line %d: unknown command '%s'", source_line, cmd);

@@ -14,6 +14,101 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Port of `src/player.c:stat_name_to_idx:111-120`.
+pub fn stat_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
+    use crate::list::stats::STAT_COUNT;
+
+    const NAMES: [&str; STAT_COUNT + 1] = {
+        let mut names = ["MAX"; STAT_COUNT + 1];
+        let mut index = 0;
+        macro_rules! add_name {
+            ($name:ident) => {
+                names[index] = stringify!($name);
+                index += 1;
+            };
+        }
+        crate::list_stats_entries!(add_name);
+        assert!(index == STAT_COUNT);
+        names
+    };
+    let Some(name) = name else {
+        return -1;
+    };
+    NAMES
+        .iter()
+        .position(|candidate| name.to_bytes().eq_ignore_ascii_case(candidate.as_bytes()))
+        .map_or(-1, |index| index as i32)
+}
+
+#[test]
+fn stat_name_lookup_matches_the_pinned_list() {
+    use crate::list::stats::{STAT_MAX, STAT_STR};
+
+    assert_eq!(stat_name_to_idx(Some(c"str")), STAT_STR);
+    assert_eq!(stat_name_to_idx(Some(c"MAX")), STAT_MAX);
+    assert_eq!(stat_name_to_idx(Some(c"STRx")), -1);
+}
+
+/// Port of `src/player.c:lookup_realm:130-143`.
+pub fn lookup_realm(
+    realms: &[crate::player::types::MagicRealm],
+    log: &mut dyn crate::types::state::Log,
+    name: Option<&std::ffi::CStr>,
+) -> Result<crate::player::types::MagicRealmId, crate::base::util::Quit> {
+    use crate::base::form::{format, FormatBuffer};
+    use crate::base::util::{my_stricmp, quit};
+    use crate::player::types::MagicRealmId;
+    use crate::types::state::VariadicArg;
+    if let Some(index) = name.and_then(|name| {
+        realms.iter().position(|realm| {
+            realm
+                .name
+                .as_deref()
+                .is_some_and(|candidate| my_stricmp(name, candidate) == 0)
+        })
+    }) {
+        return Ok(MagicRealmId(index));
+    }
+    let name = name.map_or(VariadicArg::Pointer(0), |name| {
+        VariadicArg::Text(name.to_owned())
+    });
+    let mut buffer = FormatBuffer::default();
+    let message = format(&mut buffer, Some(c"Failed to find %s magic realm"), &[name]);
+    Err(quit(log, Some(message)))
+}
+
+#[test]
+fn realm_lookup_preserves_first_match_and_failure_message() {
+    use crate::base::util::{Log, Quit};
+    use crate::player::types::{MagicRealm, MagicRealmId};
+    struct TestLog;
+    impl Log for TestLog {
+        fn plog_aux(&mut self, _: &std::ffi::CStr) -> bool {
+            true
+        }
+    }
+    let realms = [
+        MagicRealm {
+            name: Some(c"first".to_owned()),
+            ..MagicRealm::default()
+        },
+        MagicRealm {
+            name: Some(c"FIRST".to_owned()),
+            ..MagicRealm::default()
+        },
+    ];
+    assert_eq!(
+        lookup_realm(&realms, &mut TestLog, Some(c"FiRsT")),
+        Ok(MagicRealmId(0))
+    );
+    assert_eq!(
+        lookup_realm(&realms, &mut TestLog, Some(c"missing")),
+        Err(Quit::Fatal(
+            c"Failed to find missing magic realm".to_owned()
+        ))
+    );
+}
+
 pub mod attack;
 pub mod birth;
 pub mod calcs;
@@ -30,21 +125,8 @@ pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// player.c
-/// Port of `src/player.c:stat_name_to_idx:111-120`.
-pub fn stat_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
-    todo!()
-}
 /// Port of `src/player.c:stat_idx_to_name:122-128`.
 pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Port of `src/player.c:lookup_realm:130-143`.
-pub fn lookup_realm<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a crate::player::types::MagicRealm> {
     todo!()
 }
 /// Port of `src/player.c:player_stat_inc:145-169`.

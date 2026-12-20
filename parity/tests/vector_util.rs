@@ -234,6 +234,37 @@ fn arithmetic_case() -> String {
     )
 }
 
+fn wide_printability_case() -> String {
+    const LIMIT: u32 = 0x11_0000;
+    let hooks = TextHooks::default();
+    let mut ranges = Vec::new();
+    let mut start = 0;
+    let mut classification = 0;
+    for value in 0..=LIMIT {
+        let current = if value < LIMIT {
+            text_iswprint(&hooks, value)
+        } else {
+            0
+        };
+        if current == classification {
+            continue;
+        }
+        if classification != 0 {
+            ranges.push(format!("[{start}, {}, {classification}]", value - 1));
+        }
+        start = value;
+        classification = current;
+    }
+    let outside = [LIMIT, 0x1f_ffff, 0x7fff_ffff, u32::MAX];
+    let results = outside.map(|value| text_iswprint(&hooks, value));
+    format!(
+        r#"{{"name": "text-iswprint-c-utf8", "locale": "C.UTF-8", "unicode_limit": {LIMIT}, "printable_ranges": {}, "outside_unicode": {}, "outside_result": {}}}"#,
+        array(&ranges),
+        array(&outside),
+        array(&results),
+    )
+}
+
 /// The candidate vector: the oracle's cases, produced by the Rust utilities.
 fn candidate() -> String {
     let build_keys = [
@@ -266,6 +297,7 @@ fn candidate() -> String {
     cases.push(hashes_case());
     cases.push(copy_case());
     cases.push(arithmetic_case());
+    cases.push(wide_printability_case());
     format!(
         r#"{{"format": "angband-rs/vector@1", "name": "vec-util", "build": {{{build}}}, "cases": [{}]}}"#,
         cases.join(",\n")
@@ -284,7 +316,7 @@ fn check(text: &str) -> CheckOutcome {
 #[test]
 fn the_rust_utilities_reproduce_every_case_of_the_recorded_util_vector() {
     match check(&candidate()) {
-        CheckOutcome::Match(message) => assert!(message.contains("9 cases"), "{message}"),
+        CheckOutcome::Match(message) => assert!(message.contains("10 cases"), "{message}"),
         CheckOutcome::Different(difference) => panic!("{difference:?}"),
     }
 }

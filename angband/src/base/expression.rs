@@ -7,13 +7,16 @@
 
 //! The expression evaluator of `z-expression.c`: a prefix-notation list of integer
 //! operations applied to an optional base value (`+ 1 2 3`, `n / 3`), parsed by a
-//! small state table. Integer arithmetic only: `i32` values with the C's wrapping,
-//! `i16` operands.
+//! small state table. It uses `i32` values and `i16` operands. Rust wraps
+//! signed arithmetic overflow explicitly. The C evaluator has no defined
+//! result when the exact result exceeds the signed 32-bit range.
 //!
 //! The C hides the type (`expression_t *`, allocated by `expression_new`); here
 //! [`Expression`] is an owned value, `expression_free` consumes it and the "may be
-//! NULL" cases of the C are `Option`. The base value function is the C's plain
-//! `int32_t (*)(void)`.
+//! NULL" cases of the C are `Option`. Callers can supply a plain
+//! `int32_t (*)(void)` callback or retain a named base to resolve with game state.
+
+use std::ffi::CStr;
 
 /// `EXPRESSION_ALLOC_SIZE` (`z-expression.c:EXPRESSION_ALLOC_SIZE:71`): the block by which
 /// the C's operations array grows; `operations_size` mirrors it because
@@ -32,6 +35,12 @@ pub const EXPRESSION_ERR_OPERAND_OUT_OF_BOUNDS: i16 = -6;
 
 /// `expression_base_value_f` (`z-expression.h:expression_base_value_f:35`).
 pub type ExpressionBaseValue = fn() -> i32;
+
+#[derive(Clone, Copy, Debug)]
+enum BaseValue {
+    Callback(ExpressionBaseValue),
+    Named(&'static CStr),
+}
 
 /// `enum expression_operator_e` (`z-expression.c:expression_operator_e:38-45`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,13 +63,27 @@ struct Operation {
 }
 
 /// `struct expression_s` (`z-expression.c:expression_s:28-33`). `operation_count` is
-/// `operations.len()`. Not `PartialEq`: the C compares function pointers by address and
-/// `expression_test_copy` is its comparison.
+/// `operations.len()`. `expression_test_copy` compares callback addresses as in the
+/// C and compares named bases by their canonical names.
 #[derive(Clone, Debug)]
 pub struct Expression {
-    base_value: Option<ExpressionBaseValue>,
+    base_value: Option<BaseValue>,
     operations_size: usize,
     operations: Vec<Operation>,
+}
+
+impl Expression {
+    /// The allocated operation slots recorded by the data oracle.
+    pub fn operations_size(&self) -> usize {
+        self.operations_size
+    }
+
+    /// The original operator codes and operands in evaluation order.
+    pub fn operations(&self) -> impl ExactSizeIterator<Item = (u8, i16)> + '_ {
+        self.operations
+            .iter()
+            .map(|operation| (operation.operator as u8, operation.operand))
+    }
 }
 
 // States and inputs of the parser's table (`z-expression.c:expression_state_e:50-55`
@@ -178,17 +201,41 @@ pub fn expression_set_base_value(
     expression: &mut Expression,
     function: Option<ExpressionBaseValue>,
 ) {
-    expression.base_value = function;
+    expression.base_value = function.map(BaseValue::Callback);
+}
+
+/// Store the canonical name of a base that a caller resolves using game state.
+pub fn expression_set_named_base_value(expression: &mut Expression, name: Option<&'static CStr>) {
+    expression.base_value = name.map(BaseValue::Named);
+}
+
+/// The canonical base name recorded by the data loader.
+pub fn expression_named_base_value(expression: &Expression) -> Option<&'static CStr> {
+    match expression.base_value {
+        Some(BaseValue::Named(name)) => Some(name),
+        _ => None,
+    }
 }
 
 /// Evaluate the given expression. If the base value function is NULL, expression is
 /// evaluated from zero.
 /// Port of `src/z-expression.c:expression_evaluate:226-257`.
 pub fn expression_evaluate(expression: &Expression) -> i32 {
-    let mut value: i32 = 0;
-    if let Some(base_value) = expression.base_value {
-        value = base_value();
-    }
+    expression_evaluate_with(expression, |name| {
+        panic!("a resolver is required for named expression base {name:?}")
+    })
+}
+
+/// Evaluate an expression, resolving a named base from the caller's context.
+pub fn expression_evaluate_with(
+    expression: &Expression,
+    resolve: impl FnOnce(&CStr) -> i32,
+) -> i32 {
+    let mut value = match expression.base_value {
+        Some(BaseValue::Callback(function)) => function(),
+        Some(BaseValue::Named(name)) => resolve(name),
+        None => 0,
+    };
     for operation in &expression.operations {
         let operand = i32::from(operation.operand);
         match operation.operator {
@@ -226,6 +273,21 @@ fn expression_add_operation(expression: &mut Expression, operation: Operation) {
 pub fn expression_add_operations_string(
     expression: Option<&mut Expression>,
     string: Option<&str>,
+) -> i16 {
+    expression_add_operations_bytes(expression, string.map(str::as_bytes))
+}
+
+/// Add operations from the original C string bytes supplied by a data reader.
+pub fn expression_add_operations_cstr(
+    expression: Option<&mut Expression>,
+    string: Option<&CStr>,
+) -> i16 {
+    expression_add_operations_bytes(expression, string.map(CStr::to_bytes))
+}
+
+fn expression_add_operations_bytes(
+    expression: Option<&mut Expression>,
+    string: Option<&[u8]>,
 ) -> i16 {
     let (Some(expression), Some(string)) = (expression, string) else {
         return EXPRESSION_ERR_GENERIC;
@@ -265,9 +327,11 @@ pub fn expression_add_operations_string(
 
     // strtok(parse_string, " "): runs of the delimiter are skipped, and the C string ends
     // at an embedded NUL
-    let parse_string = string.split('\0').next().unwrap_or("");
-    for token in parse_string.split(' ').filter(|token| !token.is_empty()) {
-        let token = token.as_bytes();
+    let parse_string = string.split(|&byte| byte == 0).next().unwrap_or_default();
+    for token in parse_string
+        .split(|&byte| byte == b' ')
+        .filter(|token| !token.is_empty())
+    {
         let (value, parsed) = strtol_base0(token);
         if !parsed {
             parsed_operator = expression_operator_from_token(token);
@@ -328,8 +392,14 @@ pub fn expression_test_copy(a: Option<&Expression>, b: Option<&Expression>) -> b
     let mut success = true;
     // distinct objects with distinct operation arrays
     success &= !std::ptr::eq(a, b);
-    success &= a.base_value.map(|function| function as usize)
-        == b.base_value.map(|function| function as usize);
+    success &= match (a.base_value, b.base_value) {
+        (None, None) => true,
+        (Some(BaseValue::Callback(left)), Some(BaseValue::Callback(right))) => {
+            std::ptr::fn_addr_eq(left, right)
+        }
+        (Some(BaseValue::Named(left)), Some(BaseValue::Named(right))) => left == right,
+        _ => false,
+    };
     success &= a.operations.len() == b.operations.len();
     success &= a.operations_size == b.operations_size;
     if a.operations.len() != b.operations.len() {
@@ -345,6 +415,47 @@ pub fn expression_test_copy(a: Option<&Expression>, b: Option<&Expression>) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cstr_operands_match_strtol_with_raw_suffix_bytes() {
+        let mut expression = expression_new();
+        assert_eq!(
+            expression_add_operations_cstr(Some(&mut expression), Some(c"+ 5\xFF")),
+            1
+        );
+        assert_eq!(expression_evaluate(&expression), 5);
+        assert_eq!(
+            expression_add_operations_cstr(Some(&mut expression), Some(c"+\xFF 5")),
+            EXPRESSION_ERR_INVALID_OPERATOR
+        );
+        assert_eq!(expression_evaluate(&expression), 5);
+    }
+
+    #[test]
+    fn named_expression_base_survives_copy_and_resolves_in_context() {
+        let mut expression = expression_new();
+        expression_set_named_base_value(&mut expression, Some(c"PLAYER_HP"));
+        assert_eq!(
+            expression_add_operations_string(Some(&mut expression), Some("/ 4 + 2")),
+            2
+        );
+
+        let copy = expression_copy(&expression);
+        assert!(expression_test_copy(Some(&expression), Some(&copy)));
+        assert_eq!(expression_named_base_value(&copy), Some(c"PLAYER_HP"));
+        assert_eq!(
+            expression_evaluate_with(&copy, |name| {
+                assert_eq!(name, c"PLAYER_HP");
+                24
+            }),
+            8
+        );
+
+        expression_set_base_value(&mut expression, Some(|| 20));
+        assert_eq!(expression_named_base_value(&expression), None);
+        assert_eq!(expression_evaluate(&expression), 7);
+        assert!(!expression_test_copy(Some(&expression), Some(&copy)));
+    }
 
     /// The values of glibc's `strtol(s, &end, 0)`, recorded for the same tokens.
     #[test]

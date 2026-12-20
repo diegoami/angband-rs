@@ -5,41 +5,55 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
+use super::datafile::{parse_file_quit_not_found, FileParserContext};
+use super::parser::{
+    parser_destroy, parser_getstr, parser_new, parser_priv, parser_reg, parser_setpriv, Parser,
+    ParserError,
+};
+use crate::base::util::{Log, Quit};
+use crate::types::misc::Errr;
+use crate::types::misc::Hint;
+
+/// The owned hint chain from `src/init.c:4365-4390`.
+pub type HintList = Option<Box<Hint>>;
 
 /// ------------------------------------------------------------------------
 /// Initialize hints
 /// ------------------------------------------------------------------------
 /// Port of `src/init.c:parse_hint:4365-4374`.
-pub fn parse_hint(
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::state::OpaqueParserError {
-    todo!()
+pub fn parse_hint(p: &mut Parser<HintList>, log: &mut dyn Log) -> Result<ParserError, Quit> {
+    let hint = parser_getstr(p, log, c"text")?.to_owned();
+    let records = parser_priv(p).expect("hint parser state");
+    *records = Some(Box::new(Hint {
+        hint: Some(hint),
+        next: records.take(),
+    }));
+    Ok(ParserError::None)
 }
 /// Port of `src/init.c:init_parse_hints:4376-4380`.
-pub fn init_parse_hints<'a>() -> Option<&'a mut crate::types::state::OpaqueParser> {
-    todo!()
+pub fn init_parse_hints() -> Option<Parser<HintList>> {
+    let mut p = parser_new();
+    parser_setpriv(&mut p, Some(None));
+    parser_reg(&mut p, c"H str text", parse_hint);
+    Some(p)
 }
 /// Port of `src/init.c:run_parse_hints:4382-4384`.
 pub fn run_parse_hints(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::misc::Errr {
-    todo!()
+    p: &mut Parser<HintList>,
+    context: &mut FileParserContext<'_>,
+) -> Result<ParserError, Quit> {
+    parse_file_quit_not_found(p, context, c"hints")
 }
 /// Port of `src/init.c:finish_parse_hints:4386-4390`.
-pub fn finish_parse_hints(
-    game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::types::state::OpaqueParser>,
-) -> crate::types::misc::Errr {
-    todo!()
+pub fn finish_parse_hints(p: Parser<HintList>) -> Result<HintList, Errr> {
+    let mut p = p;
+    let hints = parser_priv(&mut p).expect("hint parser state").take();
+    parser_destroy(p);
+    Ok(hints)
 }
 /// Port of `src/init.c:cleanup_hints:4392-4403`.
-pub fn cleanup_hints(game_data: &crate::types::state::GameData) {
-    todo!()
+pub fn cleanup_hints(data: &mut HintList) {
+    while let Some(mut hint) = data.take() {
+        *data = hint.next.take();
+    }
 }
-// END GENERATED SIGNATURE STUBS

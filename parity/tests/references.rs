@@ -59,8 +59,8 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // T2.14 removed the two time/uid-dependent death scores, The same loop
     // visits every remaining file, so neither an omission nor an extra passes.
     // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
-    // root files; T2.35 adds the post-textui data dump.
-    assert_eq!(total, 890, "unexpected reference artifact inventory");
+    // root files; T2.35 adds the post-textui data dump. T3.1 adds three data vectors.
+    assert_eq!(total, 893, "unexpected reference artifact inventory");
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn every_z_vector_and_initialized_data_dump_has_its_typed_schema() {
         .unwrap();
         assert_eq!(reparsed, vector);
     }
-    assert_eq!(total_cases, 197);
+    assert_eq!(total_cases, 210);
     for kind in DataKind::ALL.into_iter().chain([DataKind::AfterTextuiInit]) {
         let dump = DataFile::load(kind, &root.join("data").join(kind.filename())).unwrap();
         assert!(!dump.records.is_empty());

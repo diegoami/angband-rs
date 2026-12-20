@@ -58,9 +58,9 @@ const INDEX_CONVENTIONS: &[(&str, &str)] = &[
 
 #[test]
 fn record_sizes_are_deliberate_regressions_not_a_c_abi_claim() {
-    assert_eq!(size_of::<Object>(), 352);
+    assert_eq!(size_of::<Object>(), 344);
     assert_eq!(size_of::<angband::mon::types::Monster>(), 184);
-    assert_eq!(size_of::<angband::mon::types::MonsterRace>(), 304);
+    assert_eq!(size_of::<angband::mon::types::MonsterRace>(), 280);
     assert_eq!(size_of::<angband::mon::types::MonsterLore>(), 168);
 }
 

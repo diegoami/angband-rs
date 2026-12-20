@@ -9,7 +9,7 @@
 
 /// Port of `src/sound-core.c:register_sound_pref_parser:297-304`.
 pub fn register_sound_pref_parser(
-    p: Option<&mut crate::types::state::OpaqueParser>,
+    p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

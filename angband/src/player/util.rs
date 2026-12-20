@@ -5,6 +5,41 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Port of `src/player-util.c:lookup_player_shape:971-982`.
+pub fn lookup_player_shape<'a>(
+    shapes: &'a [crate::player::types::PlayerShape],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    name: Option<&std::ffi::CStr>,
+) -> Option<&'a crate::player::types::PlayerShape> {
+    let name = name?;
+    if let Some(shape) = shapes.iter().find(|shape| {
+        shape
+            .name
+            .as_ref()
+            .is_some_and(|candidate| candidate.as_c_str() == name)
+    }) {
+        return Some(shape);
+    }
+    crate::game::message::msg(
+        messages,
+        event_bus,
+        Some(c"Could not find %s shape!"),
+        &[crate::types::state::VariadicArg::Text(name.to_owned())],
+    );
+    None
+}
+
+/// Port of `src/player-util.c:shape_name_to_idx:987-995`.
+pub fn shape_name_to_idx(
+    shapes: &[crate::player::types::PlayerShape],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    name: Option<&std::ffi::CStr>,
+) -> i32 {
+    lookup_player_shape(shapes, messages, event_bus, name).map_or(-1, |shape| shape.sidx)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Increment to the next or decrement to the preceeding level
@@ -306,26 +341,6 @@ pub fn player_take_terrain_damage(
     p: Option<&mut crate::player::types::Player>,
     grid: crate::types::misc::Loc,
 ) {
-    todo!()
-}
-/// Find a player shape from the name
-/// Port of `src/player-util.c:lookup_player_shape:971-982`.
-pub fn lookup_player_shape<'a>(
-    game_data: &'a crate::types::state::GameData,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::player::types::PlayerShape> {
-    todo!()
-}
-/// Find a player shape index from the shape name
-/// Port of `src/player-util.c:shape_name_to_idx:987-995`.
-pub fn shape_name_to_idx(
-    game_data: &crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    name: Option<&std::ffi::CStr>,
-) -> i32 {
     todo!()
 }
 /// Find a player shape from the index

@@ -5,25 +5,60 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Port of `src/player-timed.c:timed_name_to_idx:69-78`.
-pub fn timed_name_to_idx(
-    game_data: &crate::types::state::GameData,
-    name: Option<&std::ffi::CStr>,
-) -> i32 {
-    todo!()
+pub fn timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
+    use crate::list::player_timed::TMD_COUNT;
+
+    const NAMES: [&str; TMD_COUNT] = {
+        let mut names = [""; TMD_COUNT];
+        let mut index = 0;
+        macro_rules! add_name {
+            ($name:ident, $($metadata:tt)*) => {
+                names[index] = stringify!($name);
+                index += 1;
+            };
+        }
+        crate::list_player_timed_entries!(add_name);
+        assert!(index == TMD_COUNT);
+        names
+    };
+    let Some(name) = name else {
+        return -1;
+    };
+    NAMES
+        .iter()
+        .position(|candidate| name.to_bytes().eq_ignore_ascii_case(candidate.as_bytes()))
+        .map_or(-1, |index| index as i32)
 }
+
 /// Return true if the player timed effect matches the given string
 /// Port of `src/player-timed.c:player_timed_grade_eq:736-747`.
 pub fn player_timed_grade_eq(
-    game_data: &crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
+    table: &crate::data::player_timed::TimedTable,
+    p: &crate::player::types::Player,
     idx: i32,
     r#match: Option<&std::ffi::CStr>,
 ) -> bool {
-    todo!()
+    let duration = i32::from(p.timed[idx as usize]);
+    if duration == 0 {
+        return false;
+    }
+    let mut grade = table.records[idx as usize]
+        .grade
+        .expect("active timed effect grade");
+    while duration > table.grades[grade.0].max {
+        grade = table.grades[grade.0]
+            .next
+            .expect("timed duration exceeds grade maximum");
+    }
+    table.grades[grade.0]
+        .name
+        .as_deref()
+        .is_some_and(|name| Some(name) == r#match)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Set a timed effect.
 ///
 /// \param p is the player to affect.

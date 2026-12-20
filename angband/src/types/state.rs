@@ -7,8 +7,8 @@
 pub trait Ui {}
 pub use crate::base::util::Log;
 
-pub struct Paths;
-pub struct GameData;
+pub use crate::data::gamedata::GameData;
+pub use crate::game::paths::Paths;
 pub struct ChunkList;
 pub struct Dun;
 pub struct Stores;
@@ -17,8 +17,8 @@ pub struct ArtifactUpkeep;
 pub use crate::base::rand::Rng;
 pub use crate::game::message::Messages;
 pub struct CommandQueue;
+pub use crate::data::gamedata::GameState;
 pub use crate::game::event::EventBus;
-pub struct GameState;
 pub struct Terminals;
 pub struct VaList;
 
@@ -50,13 +50,9 @@ pub struct OpaqueEffectObjectProperty;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueEgoDesc;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueFileParser;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueGridCounterPred;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueGridCounts;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueGuid;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueIgnoreTypeT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,15 +76,7 @@ pub struct OpaqueObjectStackT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueOinfoDetailT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueParser;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueParserError;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueParserState;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaquePfdistances;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueRandnameType;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueRuneVariety;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

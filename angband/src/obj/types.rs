@@ -8,6 +8,7 @@
 use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterRaceId, ObjectId, ObjectKindId, RandomValue, Wchar,
 };
+use std::ffi::CString;
 
 /// `quark_t` is `size_t` (`z-quark.h:quark_t:27-30`).
 pub type Quark = usize;
@@ -142,30 +143,30 @@ pub struct Effect {
     /// Extra parameter to be passed to the handler.
     pub other: i32,
     /// Message for death or whatever.
-    pub msg: Option<String>,
+    pub msg: Option<CString>,
 }
 
 /// Chest trap (`object.h:chest_trap:64-78`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChestTrap {
     pub next: Option<ChestTrapId>,
-    pub name: Option<String>,
-    pub code: Option<String>,
+    pub name: Option<CString>,
+    pub code: Option<CString>,
     pub level: i32,
     pub effect: Option<EffectId>,
     pub pval: i32,
     pub destroy: bool,
     pub magic: bool,
-    pub msg: Option<String>,
-    pub msg_death: Option<String>,
+    pub msg: Option<CString>,
+    pub msg_death: Option<CString>,
 }
 
 /// Brand type (`object.h:brand:80-93`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Brand {
-    pub code: Option<String>,
-    pub name: Option<String>,
-    pub verb: Option<String>,
+    pub code: Option<CString>,
+    pub name: Option<CString>,
+    pub verb: Option<CString>,
     pub resist_flag: i32,
     pub vuln_flag: i32,
     pub multiplier: i32,
@@ -177,11 +178,11 @@ pub struct Brand {
 /// Slay type (`object.h:slay:95-109`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slay {
-    pub code: Option<String>,
-    pub name: Option<String>,
-    pub base: Option<String>,
-    pub melee_verb: Option<String>,
-    pub range_verb: Option<String>,
+    pub code: Option<CString>,
+    pub name: Option<CString>,
+    pub base: Option<CString>,
+    pub melee_verb: Option<CString>,
+    pub range_verb: Option<CString>,
     pub race_flag: i32,
     pub multiplier: i32,
     pub o_multiplier: i32,
@@ -193,13 +194,13 @@ pub struct Slay {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Curse {
     pub next: Option<CurseId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub poss: Vec<bool>,
     /// The curse template object, owned separately from this link.
     pub obj: Option<ObjectId>,
-    pub conflict: Option<String>,
+    pub conflict: Option<CString>,
     pub conflict_flags: [Bitflag; OF_SIZE],
-    pub desc: Option<String>,
+    pub desc: Option<CString>,
 }
 
 /// Element info type (`object.h:element_info:130-136`).
@@ -213,21 +214,21 @@ pub struct ElementInfo {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Activation {
     pub next: Option<ActivationId>,
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub index: i32,
     pub aim: bool,
     pub level: i32,
     pub power: i32,
     pub effect: Option<EffectId>,
-    pub message: Option<String>,
-    pub desc: Option<String>,
+    pub message: Option<CString>,
+    pub desc: Option<CString>,
 }
 
 /// Information about object types, like rods, wands, etc.
 /// (`object.h:object_base:155-173`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectBase {
-    pub name: Option<String>,
+    pub name: Option<CString>,
     pub tval: i32,
     pub next: Option<ObjectBaseId>,
     pub attr: i32,
@@ -247,8 +248,8 @@ pub struct ObjectBase {
 /// about splitting those bits into a separate record does not change this frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectKind {
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     pub base: Option<ObjectBaseId>,
     pub next: Option<ObjectKindId>,
     pub kidx: u32,
@@ -302,8 +303,8 @@ pub struct ObjectKind {
     pub effect: Option<EffectId>,
     /// Power of the item effect.
     pub power: i32,
-    pub effect_msg: Option<String>,
-    pub vis_msg: Option<String>,
+    pub effect_msg: Option<CString>,
+    pub vis_msg: Option<CString>,
     /// Recharge time (rods/activation).
     pub time: RandomValue,
     /// Number of charges (staves/wands).
@@ -332,8 +333,8 @@ pub struct ObjectKind {
 /// Unchanging information about artifacts (`object.h:artifact:257-302`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Artifact {
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     pub aidx: u32,
     pub next: Option<ArtifactId>,
     /// General artifact type (see `TV_` macros).
@@ -374,7 +375,7 @@ pub struct Artifact {
     pub alloc_max: i32,
     /// Artifact activation.
     pub activation: Option<ActivationId>,
-    pub alt_msg: Option<String>,
+    pub alt_msg: Option<CString>,
     /// Recharge time (if appropriate).
     pub time: RandomValue,
 }
@@ -405,8 +406,8 @@ pub struct PossItem {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EgoItem {
     pub next: Option<EgoItemId>,
-    pub name: Option<String>,
-    pub text: Option<String>,
+    pub name: Option<CString>,
+    pub text: Option<CString>,
     pub eidx: u32,
     /// Ego-item "cost".
     pub cost: i32,
@@ -530,7 +531,7 @@ pub struct Object {
     /// Effect this item produces (`effects.c`).
     pub effect: Option<EffectId>,
     /// Message on use.
-    pub effect_msg: Option<String>,
+    pub effect_msg: Option<CString>,
     /// Artifact activation, if applicable.
     pub activation: Option<ActivationId>,
     /// Recharge time (rods/activation).
@@ -558,7 +559,7 @@ pub struct Object {
 /// Object flavor (`object.h:flavor:518-529`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Flavor {
-    pub text: Option<String>,
+    pub text: Option<CString>,
     pub next: Option<FlavorId>,
     pub fidx: u32,
     /// Associated object type.
@@ -590,13 +591,13 @@ pub struct ObjProperty {
     /// Relative weight rating specific to object type.
     pub type_mult: [i32; TV_MAX],
     /// Property name.
-    pub name: Option<String>,
+    pub name: Option<CString>,
     /// Adjective for property.
-    pub adjective: Option<String>,
+    pub adjective: Option<CString>,
     /// Adjective for negative of property.
-    pub neg_adj: Option<String>,
+    pub neg_adj: Option<CString>,
     /// Message on noticing property.
-    pub msg: Option<String>,
+    pub msg: Option<CString>,
     /// Extra text for object info.
-    pub desc: Option<String>,
+    pub desc: Option<CString>,
 }

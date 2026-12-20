@@ -452,6 +452,69 @@ FN_POINTER_RECORDS = {
     "CmdInfo", "PrefsData", "UiEntryDetails",
 }
 
+# These fields are copied from parser text without UTF-8 conversion
+# (src/obj-init.c:229-299,873-906,1447-1457,1607-1626;
+# src/generate.c:94-110,151-187,319-327,423-430,480-497,582-594;
+# src/init.c:2346-2383,2505-2513,2909-2967,4365-4374;
+# src/mon-init.c:501-514,1000-1007,1059-1066; src/obj-init.c:680-792;
+# src/init.c:1230-1427,2608-2618,3019-3028,3295-3326;
+# src/player-timed.c:113-165,244-341,550-561; src/store.c:236-252;
+# src/obj-chest.c:59-87,224-240; src/player-quest.c:36-46;
+# src/mon-init.c:1123; src/obj-init.c:1047-1058,1280-1321,1717,3189-3203,3353-3399;
+# src/init.c:1551-1562,1893-1943,2058-2071,2153-2235,4268-4302;
+# src/obj-init.c:514-533,2002-2040,2256-2270,2527-2535,2701-2717,2920-2928,2962-2970;
+# src/mon-init.c:102-196,289-386,769-928,1374-1381,1470-1485,1591-1621,1685-1718,1995-2004;
+# src/mon-summon.c:63-71,130-142).
+C_STRING_FIELDS = {
+    "ClassSpell": {"name", "text"},
+    "PlayerClass": {"name", "title"},
+    "Activation": {"name", "message", "desc"},
+    "Artifact": {"name", "text", "alt_msg"},
+    "Brand": {"code", "name", "verb"},
+    "CaveProfile": {"name"},
+    "ChestTrap": {"name", "code", "msg", "msg_death"},
+    "Effect": {"msg"},
+    "EgoItem": {"name", "text"},
+    "EquipSlot": {"name"},
+    "Flavor": {"text"},
+    "Hint": {"hint"},
+    "HistoryEntry": {"text"},
+    "MagicRealm": {"name", "verb", "spell_noun", "book_noun"},
+    "MonsterBase": {"name", "text"},
+    "MonsterPain": {"messages"},
+    "MonsterRace": {"name", "text", "plural"},
+    "ObjectBase": {"name"},
+    "ObjectKind": {"name", "text", "effect_msg", "vis_msg"},
+    "Owner": {"name"},
+    "PlayerAbility": {"type", "name", "desc"},
+    "PlayerBlow": {"name"},
+    "PlayerBody": {"name"},
+    "PlayerRace": {"name"},
+    "PlayerShape": {"name"},
+    "Projection": {"name", "type", "desc", "player_desc", "blind_desc", "lash_desc"},
+    "Quest": {"name"},
+    "RoomProfile": {"name"},
+    "RoomTemplate": {"name", "text"},
+    "Slay": {"code", "name", "base", "melee_verb", "range_verb"},
+    "TimedEffectData": {"desc", "on_end", "on_increase", "on_decrease"},
+    "TimedGrade": {"name", "up_msg", "down_msg"},
+    "Vault": {"name", "text", "typ"},
+    "Curse": {"name", "conflict", "desc"},
+    "Feature": {"name", "desc", "walk_msg", "run_msg", "hurt_msg", "die_msg", "confused_msg", "look_prefix", "look_in_preposition"},
+    "Object": {"effect_msg"},
+    "ObjProperty": {"name", "adjective", "neg_adj", "msg", "desc"},
+    "TrapKind": {"name", "text", "desc", "msg", "msg_good", "msg_bad", "msg_xtra"},
+    "BlowMessage": {"act_msg"},
+    "BlowMethod": {"name", "desc"},
+    "BlowEffect": {"name", "desc", "effect_type"},
+    "MonsterAltmsg": {"message"},
+    "MonsterFriends": {"name"},
+    "MonsterShape": {"name"},
+    "MonsterSpellLevel": {"lore_desc", "message", "blind_message", "miss_message", "save_message"},
+    "Summon": {"name", "fallback_name", "desc"},
+    "PitProfile": {"name"},
+}
+
 RUST_NAMES = {}
 for records in RECORDS.values():
     for c_name, (_, rust_name) in records.items():
@@ -480,7 +543,8 @@ def expected_type(record, field, base, pointers, array):
         if base == "char" and pointers == 0:
             return f"StrBuf<{array}>"
         if base == "char" and pointers == 1:
-            return f"[Option<String>; {array}]"
+            inner = "CString" if field in C_STRING_FIELDS.get(record, ()) else "String"
+            return f"[Option<{inner}>; {array}]"
         inner = PRIMITIVES.get(base) or RUST_NAMES.get(base)
         if inner is None:
             raise ValueError(f"no array mapping for {record}.{field}: {base}")
@@ -491,6 +555,8 @@ def expected_type(record, field, base, pointers, array):
         if pointers == 0:
             return "i8"  # a plain C `char` is signed on the oracle's x86-64
         if pointers == 1:
+            if field in C_STRING_FIELDS.get(record, ()):
+                return "Option<CString>"
             return "Option<String>"
         if pointers == 2:
             return "Vec<Option<String>>"
@@ -505,7 +571,10 @@ def expected_type(record, field, base, pointers, array):
         ("Owner", "next"): "Option<Box<Owner>>",
         ("DunData", "profile"): "Option<CaveProfileId>",
         ("DunData", "pit_type"): "Option<PitProfileId>",
+        ("PitProfile", "next"): "Option<PitProfileId>",
         ("DunData", "curr_join"): "Option<ConnectorId>",
+        ("CaveProfile", "room_profiles"): "Vec<RoomProfile>",
+        ("RoomProfile", "next"): "Option<RoomProfileId>",
         ("Trap", "next"): "Option<TrapId>",
         ("Square", "info"): "[Bitflag; SQUARE_SIZE]",
         ("Connector", "info"): "[Bitflag; SQUARE_SIZE]",
@@ -536,8 +605,6 @@ def expected_type(record, field, base, pointers, array):
         return overrides[(record, field)]
     if base == "struct owner" and field == "next":
         return "Option<Box<Owner>>"
-    if base == "struct cave_profile" and field == "next":
-        return "Option<Box<CaveProfile>>"
     if base in BOXED:
         return f"Option<Box<{BOXED[base]}>>"
     if base in IDS:
@@ -883,7 +950,7 @@ ID_WIDTHS = {
 # Frame ID newtypes that replace a C pointer, or an index the C keeps no scalar for:
 # the width is the frame's choice (a table position), not a C width.
 POINTER_IDS = {
-    "MonsterBaseId", "TrapId", "EffectId", "CaveProfileId", "HostDataId", "ConnectorId",
+    "MonsterBaseId", "TrapId", "EffectId", "CaveProfileId", "RoomProfileId", "HostDataId", "ConnectorId",
     "DiceId", "ChestTrapId", "BrandId", "SlayId", "CurseId", "ActivationId", "ObjectBaseId",
     "ArtifactId", "EgoItemId", "PossItemId", "FlavorId", "ObjPropertyId", "QuestId",
     "EquipSlotId", "PlayerBodyId", "PlayerRaceId", "PlayerBlowId", "PlayerShapeId",

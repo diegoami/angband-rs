@@ -70,3 +70,93 @@ harness = false
 [[test]]
 name = "upstream_oracle_expected_outputs"
 path = "tests/upstream/oracle_expected_outputs.rs"
+
+[[test]]
+name = "upstream_parse_parse"
+path = "tests/upstream/parse_parse.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_names"
+path = "tests/upstream/parse_names.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_fight"
+path = "tests/upstream/parse_fight.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_simple"
+path = "tests/upstream/parse_simple.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_player_basics"
+path = "tests/upstream/parse_player_basics.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_timed"
+path = "tests/upstream/parse_timed.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_dungeon"
+path = "tests/upstream/parse_dungeon.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_monster_base"
+path = "tests/upstream/parse_monster_base.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_slay"
+path = "tests/upstream/parse_slay.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_terrain"
+path = "tests/upstream/parse_terrain.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_trap"
+path = "tests/upstream/parse_trap.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_object_property"
+path = "tests/upstream/parse_object_property.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_curse"
+path = "tests/upstream/parse_curse.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_monsters"
+path = "tests/upstream/parse_monsters.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_objects"
+path = "tests/upstream/parse_objects.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_class"
+path = "tests/upstream/parse_class.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_lore"
+path = "tests/upstream/parse_lore.rs"
+harness = false
+
+[[test]]
+name = "upstream_parse_graphics"
+path = "tests/upstream/parse_graphics.rs"
+harness = false
