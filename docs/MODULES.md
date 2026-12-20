@@ -22,7 +22,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/cave/map.rs` | `src/cave-map.c` (T4.4) |
 | `angband/src/cave/mod.rs` | `src/cave.c` (T3.10, T4.2); `src/cave.h` (T4.2); `src/tests/cave/scatter.c` (T4.2) |
 | `angband/src/cave/square.rs` | `src/cave-square.c` (T4.3) |
-| `angband/src/cave/trap.rs` | `src/trap.c` (T7.7, P8.11); `src/trap.h` (T7.7) |
+| `angband/src/cave/trap.rs` | `src/trap.c` (T3.45, T7.7, P8.11); `src/trap.h` (T7.7) |
 | `angband/src/cave/view.rs` | `src/cave-view.c` (T4.4) |
 | `angband/src/data/activation.rs` | `src/obj-init.c` (T3.5) |
 | `angband/src/data/artifact.rs` | `src/obj-init.c` (T3.6) |
@@ -138,6 +138,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/ui/display.rs` | `src/ui-display.c` (P10.2); `src/ui-display.h` (P10.2) |
 | `angband/src/ui/entry/mod.rs` | `src/ui-entry.c` (T3.10) |
 | `angband/src/ui/game.rs` | `src/tests/command/lookup.c` (P10.11); `src/ui-game.c` (P10.11); `src/ui-game.h` (P10.11) |
+| `angband/src/ui/prefs.rs` | `src/ui-prefs.c` (T3.45) |
 | `angband/src/ui/visuals.rs` | `src/ui-visuals.c` (T3.10) |
 
 Items with several modules and several C files but no `modules:` pairs (add them):
