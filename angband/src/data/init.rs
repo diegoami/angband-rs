@@ -235,12 +235,12 @@ pub fn init_file_paths(
 /// (edit/, pref/, file/, xtra/).
 ///
 /// ToDo: Only create the directories when actually writing files.
+/// Rust ownership signature.
 /// Port of `src/init.c:create_needed_dirs:411-429`.
 pub fn create_needed_dirs(
     paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Initialize just the internal arrays.
@@ -292,17 +292,12 @@ pub fn init_angband(
     todo!()
 }
 /// Free all the stuff initialised in init_angband()
+/// Rust ownership signature.
 /// Port of `src/init.c:cleanup_angband:4580-4631`.
 pub fn cleanup_angband(
     paths: &mut crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    chunk_list: &mut crate::types::state::ChunkList,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    command_queue: &mut crate::types::state::CommandQueue,
     event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
     game_state: &mut crate::types::state::GameState,
 ) {
     todo!()
