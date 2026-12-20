@@ -5,16 +5,35 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Find a trap kind based on its short description
 /// Port of `src/trap.c:lookup_trap:41-63`.
 pub fn lookup_trap<'a>(
     game_data: &'a mut crate::types::state::GameData,
     desc: Option<&'a std::ffi::CStr>,
 ) -> Option<&'a mut crate::types::trap::TrapKind> {
-    todo!()
+    let description = desc?;
+    let count = usize::from(game_data.constants.trap_max);
+    let mut closest = None;
+    for (index, trap) in game_data.traps.records[..count].iter().enumerate().skip(1) {
+        if trap.name.is_none() {
+            continue;
+        }
+        let Some(candidate) = trap.desc.as_deref() else {
+            continue;
+        };
+        if description == candidate {
+            closest = Some(index);
+            break;
+        }
+        if closest.is_none() && crate::base::util::my_stristr(candidate, description).is_some() {
+            closest = Some(index);
+        }
+    }
+    closest.map(|index| &mut game_data.traps.records[index])
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Is there a specific kind of trap in this square?
 /// Port of `src/trap.c:square_trap_specific:68-86`.
 pub fn square_trap_specific(
