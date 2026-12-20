@@ -201,6 +201,28 @@ undefined vector inputs (#240), C citations in the RNG source (#257), and
 backlog refresh concurrency (#159). The annotated M2 tag still needs the
 owner's push.
 
+### Form and utility vector provenance
+
+The committed `form.json` and `util.json` captures carry `inputs_dirty: yes`.
+Their `git_rev` identifies the checkout's commit at capture time. The
+`source_sha256` incorporates the oracle input files as they were built,
+including the pending changes. Those inputs match the following committed
+trees. [M3 review finding F5](https://github.com/diegoami/angband-rs/issues/369)
+
+| Capture | Recorded `git_rev` | Commit with the recorded oracle inputs | Recorded `source_sha256` |
+| --- | --- | --- | --- |
+| `vec-form` | `434dabe` | `f7c37b579b4b1f1c7dc5d9138d6f2ca75a57ffd9` | `da274ae55768e4e9a8e8138178d65d348b767a7b24ba7f05c4c5872030c194c0` |
+| `vec-util` | `f7c37b5` | `934d05708c30b939d4b092d023044e1380fc6d32` | `0b2c8f2d267c2b06bafc96f005c52b6d5ac36a04793e33f1bb2e2a07798445e0` |
+
+The check hashed the sorted oracle input paths and Git blob IDs using the
+build-input format in `harness/identity.sh`. To verify either row, run
+`harness/identity.sh source-hash oracle` in a clean checkout of its matching
+commit. Both captures record GCC 13.3.0, glibc 2.39, and the same pinned C
+revision. The utility capture includes `C.UTF-8` printability for that libc.
+The original build records preserve the actual checkout and runtime used to
+capture those cases. A clean rebuild has a different strict build identity
+because the Git revision and dirty-input flag differ.
+
 ## M4 breakdown
 
 The six filed M4 tasks total 15 lane-days. Source refresh and oracle
