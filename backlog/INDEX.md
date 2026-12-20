@@ -170,9 +170,10 @@ Open: 1 items, about 1 lane-days.
 | T4.9 | task | 2 | data | 2h | T4.8 | in progress | [#367](https://github.com/diegoami/angband-rs/issues/367) Match the C parser trailing space and tab checks |
 | T4.10 | task | 3 | data | 1h | T4.9 | in progress | [#368](https://github.com/diegoami/angband-rs/issues/368) Record the lifetime of object-property parser links |
 | T4.4 | task | 3 | world | 4d | T4.3, T3.45 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
-| T4.6 | task | 4 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.11 | task | 4 | parity | 2h | T4.10 | in progress | [#369](https://github.com/diegoami/angband-rs/issues/369) Record the form and utility vector build provenance |
+| T4.6 | task | 5 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 10 items, about 15 lane-days.
+Open: 11 items, about 15 lane-days.
 
 ## M5. Objects
 
