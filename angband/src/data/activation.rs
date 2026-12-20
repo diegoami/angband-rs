@@ -5,7 +5,9 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::datafile::{parse_file_quit_not_found, FileParserContext};
+use super::datafile::{
+    parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError, FileParserContext,
+};
 use super::init::grab_effect_data;
 use super::parser::{
     parser_destroy, parser_getint, parser_getstr, parser_getsym, parser_getuint, parser_new,
@@ -324,4 +326,19 @@ pub fn finish_parse_act(
 /// Port of `src/obj-init.c:cleanup_act:1679-1689`.
 pub fn cleanup_act(table: &mut ActivationTable) {
     *table = ActivationTable::default();
+}
+
+/// Read activations and their owned effect chains.
+pub fn load_activation(
+    lookup: EffectLookupContext<'_>,
+    constants: &mut AngbandConstants,
+    context: &mut FileParserContext<'_>,
+) -> Result<ActivationTable, FileParseError> {
+    run_parser_with_contextual_finish(
+        c"activation",
+        || init_parse_act(lookup),
+        run_parse_act,
+        context,
+        |p, _| finish_parse_act(p, constants),
+    )
 }
