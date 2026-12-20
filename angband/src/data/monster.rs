@@ -5,7 +5,7 @@ use super::datafile::{
     grab_flag, grab_name, parse_file_quit_not_found, remove_flag,
     run_parser_with_contextual_finish, FileParseError, FileParserContext,
 };
-use super::monster_spell::SPELL_FLAGS;
+use super::monster_spell::{SPELL_FLAGS, SPELL_NAMES};
 use super::p_race::split_flag_values;
 use super::parser::{
     parser_destroy, parser_getchar, parser_getint, parser_getrand, parser_getstr, parser_getsym,
@@ -519,7 +519,7 @@ fn add_alternate_message(
         parse.lookups.event_bus,
         c"monster spell",
         &spell,
-        &SPELL_FLAGS,
+        &SPELL_NAMES,
         RSF_COUNT as i32,
         &mut index,
     ) != ParserError::None

@@ -591,7 +591,7 @@ fn monster_tables_match_the_pinned_after_store_dump() {
             // Isolate the monster readers from the order in which object and class PRs land.
             "objects" => {
                 let kidx = number(fields.get("kidx").unwrap());
-                assert_eq!(kidx as usize, kinds.len());
+                assert_eq!(row.get("index"), Some(&integer(kinds.len())));
                 kinds.push(ObjectKind {
                     name: fields
                         .get("name")

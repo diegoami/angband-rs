@@ -19,14 +19,14 @@ use crate::types::misc::{EffectId, Errr};
 use std::ffi::{CStr, CString};
 
 // src/mon-init.c:r_info_spell_flags:55-61.
-pub(super) const SPELL_FLAGS: [Option<&CStr>; RSF_COUNT + 1] = {
-    let mut flags = [None; RSF_COUNT + 1];
+pub(super) const SPELL_NAMES: [&CStr; RSF_COUNT] = {
+    let mut names = [c""; RSF_COUNT];
     let mut index = 0;
     macro_rules! add_spell {
         ($name:ident, $kind:expr) => {
-            flags[index] =
+            names[index] =
                 match CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes()) {
-                    Ok(name) => Some(name),
+                    Ok(name) => name,
                     Err(_) => panic!("spell name contains a NUL"),
                 };
             index += 1;
@@ -34,6 +34,16 @@ pub(super) const SPELL_FLAGS: [Option<&CStr>; RSF_COUNT + 1] = {
     }
     crate::list_mon_spells_entries!(add_spell);
     assert!(index == RSF_COUNT);
+    names
+};
+
+pub(super) const SPELL_FLAGS: [Option<&CStr>; RSF_COUNT + 1] = {
+    let mut flags = [None; RSF_COUNT + 1];
+    let mut index = 0;
+    while index < RSF_COUNT {
+        flags[index] = Some(SPELL_NAMES[index]);
+        index += 1;
+    }
     flags
 };
 
@@ -98,7 +108,7 @@ pub fn parse_mon_spell_name(
         lookup.event_bus,
         c"monster spell",
         &name,
-        &SPELL_FLAGS,
+        &SPELL_NAMES,
         RSF_COUNT as i32,
         &mut index,
     ) != ParserError::None

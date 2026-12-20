@@ -972,8 +972,8 @@ fn teardown_pit(p: &mut PitParser) -> Result<(), String> {
     Ok(())
 }
 
-fn pit(p: &mut PitParser) -> &PitProfile {
-    parser_priv(p).unwrap().records.last().unwrap()
+fn pit(p: &mut PitParser) -> &mut PitProfile {
+    parser_priv(p).unwrap().records.last_mut().unwrap()
 }
 
 // src/tests/parse/pit.c:test_missing_record_header0:65-94.

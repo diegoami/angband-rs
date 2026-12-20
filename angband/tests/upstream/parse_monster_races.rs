@@ -1,4 +1,5 @@
 use super::{parse, RunOptions, TestCase, TestResult, TEST_COLORS};
+use crate::{ok, require};
 use angband::base::bitflag::flag_on;
 use angband::base::color::{COLOUR_L_GREEN, COLOUR_L_RED, COLOUR_VIOLET};
 use angband::data::monster::{init_parse_monster, MonsterLookups, MonsterParse};
