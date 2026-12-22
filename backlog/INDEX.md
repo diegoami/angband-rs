@@ -171,7 +171,7 @@ Open: 0 items, about 0 lane-days.
 | T4.10 | task | 3 | data | 1h | T4.9 | in progress | [#368](https://github.com/diegoami/angband-rs/issues/368) Record the lifetime of object-property parser links |
 | T4.25 | task | 3 | types | 1d | T4.23, T4.24 | in progress | [#403](https://github.com/diegoami/angband-rs/issues/403) Give the cave modules owned Rust signatures |
 | T4.11 | task | 4 | parity | 2h | T4.10 | in progress | [#369](https://github.com/diegoami/angband-rs/issues/369) Record the form and utility vector build provenance |
-| T4.2 | task | 4 | world | 3d | T1.15, T2.13, T4.1, T4.23, T4.25 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
+| T4.2 | task | 4 | world | 3d | T1.15, T2.13, T4.1, T4.23, T4.25 | in progress | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.12 | task | 5 | process | 1h | T4.11 | in progress | [#370](https://github.com/diegoami/angband-rs/issues/370) Synchronize the recorded T3.12 status |
 | T4.3 | task | 5 | world | 4d | T4.2, T4.24, T4.25 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
 | T4.13 | task | 6 | process | 2h | T4.12 | in progress | [#371](https://github.com/diegoami/angband-rs/issues/371) Archive the M2 review and reconcile its ledger |
