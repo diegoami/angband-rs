@@ -125,9 +125,9 @@ fn allocate_rows<T>(
 }
 
 /// Allocate empty chunk storage in the owning game state.
-/// Storage portion of `src/cave.c:cave_new:345-377`.
 /// The turn field starts at zero until the caller associates the chunk with
 /// a live game turn. Invalid dimensions or an allocation failure return None.
+/// Port of `src/cave.c:cave_new:345-377`.
 pub fn cave_new<'a>(
     game_data: &'a GameData,
     game_state: &'a mut GameState,
