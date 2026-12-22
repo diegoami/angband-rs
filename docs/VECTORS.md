@@ -213,3 +213,62 @@ The test runs both boundaries plus options/graphics twice and compares every
 output byte. It checks the schema, required domains, nonempty tables, entry counts
 and indices, `z_info` count agreement, and option/graphics fields. As with the Z
 vectors, T1.22's later Rust checks are not claimed here.
+
+## Cave vectors (T4.1)
+
+The cave commands use the original synthetic fixture in
+`engine/frontend/vec_cave.c`. The fixture has a lit room, a dark room,
+passages, doors and rubble, plus an isolated row with one square per terrain
+feature index. The test player carries no equipment. The chunk contains no
+items, monsters or feeling markers. The fixture attaches named traps with
+fixed powers and timeouts through the pinned `square_set_trap` function.
+Run the commands before entering a dungeon.
+
+Each command takes no arguments and writes `vec-<name>.json` with the
+`angband-rs/vector@1` header and the capturing binary's `BUILD_ID`. Grid
+coordinates are `[x,y]` with zero at the upper left. The `fixture` presents
+its map rows, a legend of `[glyph,feature,room,glow]`, square flags as
+`[grid,flag]`, and traps as `[grid,kind,power,timeout,visible]`. Cells to the
+right of the map and below it are permanent wall, except at `gallery_row`.
+The gallery square at `x = feature + 1` has that feature.
+
+- `vec-cave` records terrain and grid predicates in the order of the named
+  predicate arrays. A predicate result is `0` or `1` at the corresponding
+  string position. Grid cases include the occupant, known-light result,
+  neighboring floor count and `next_grid` results for directions 1 through
+  9. Wall adjacency and staircase predicates require an interior grid. The
+  chunk case combines feature counts, the decoy coordinate and the result of
+  counting known floors around the test player.
+- `vec-view` and `vec-mapinfo` reposition the test player at the recorded
+  coordinates, call `update_view`, then capture each grid in row-major order.
+  The `columns` array names the values in each tuple. View output includes
+  raw square light, `SQUARE_VIEW` and `SQUARE_SEEN`. Map info captures what
+  the player can see or remembers, including mimicked terrain indices and
+  the visible trap index. Absent traps are `null`.
+- `vec-distance` calls `distance`, `los` and `motion_dir` on named grid pairs.
+- `vec-scatter` calls `scatter` and `scatter_ext` at each fixed seed, starting
+  the quick RNG from that seed for both calls. It records the seeds after
+  each call, the position from `scatter`, and the ordered results from
+  `scatter_ext`, including partial or empty results.
+- `vec-path` records the direction buffer returned by `find_path` in the
+  oracle's order (consume from the end) and the turn cost from
+  `prepare_pfdistances` and `pfdistances_to_turncount` with the specified
+  options. A turn cost or step count of `-1` indicates an unavailable path
+  for that query. The run case calls `run_step` to start and continue the
+  run, capturing the position, run counter and energy use for each call.
+  The public entry point exercises the private `run_init` and `run_test`.
+
+To capture twice with one build and compare byte for byte, run these
+commands through `ci/run.sh` from the repository root:
+
+```sh
+export BUILD_NAME=cave-vectors
+ANGBAND_BIN=$(flock /tmp/angband-validation.lock harness/build.sh)
+export ANGBAND_BIN
+proof=$(mktemp -d)
+flock /tmp/angband-validation.lock harness/run.sh "$proof/a" parity/reference/cave/capture.case
+flock /tmp/angband-validation.lock harness/run.sh "$proof/b" parity/reference/cave/capture.case
+for name in cave view mapinfo path scatter distance; do
+    cmp "$proof/a/vec-$name.json" "$proof/b/vec-$name.json"
+done
+```

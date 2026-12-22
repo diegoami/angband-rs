@@ -162,7 +162,7 @@ Open: 0 items, about 0 lane-days.
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T4.0 | task | 0 | process | 1d | T3.12 | in progress | [#56](https://github.com/diegoami/angband-rs/issues/56) Source refresh |
-| T4.1 | task | 0 | parity | 2d | T1.4 | open | [#57](https://github.com/diegoami/angband-rs/issues/57) The cave vectors from the oracle |
+| T4.1 | task | 0 | parity | 2d | T1.4 | in progress | [#57](https://github.com/diegoami/angband-rs/issues/57) The cave vectors from the oracle |
 | T4.7 | task | 0 | parity | 2h | T3.12 | in progress | [#365](https://github.com/diegoami/angband-rs/issues/365) Make the M3 startup capture check reproducible |
 | T4.2 | task | 1 | world | 3d | T1.15, T2.13, T4.1 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.8 | task | 1 | data | 2h | T4.7 | in progress | [#366](https://github.com/diegoami/angband-rs/issues/366) Match the file-parser names in finish diagnostics |
