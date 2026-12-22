@@ -272,3 +272,9 @@ for name in cave view mapinfo path scatter distance; do
     cmp "$proof/a/vec-$name.json" "$proof/b/vec-$name.json"
 done
 ```
+
+Compare a separately produced candidate with `parity check --cave --actual DIR`.
+The candidate directory contains the six `vec-*.json` files. The reference
+recipe `capture.case` is an input to the oracle and is excluded from the
+comparison. Missing vectors, extra candidate files and differences in results
+are reported by the checker.

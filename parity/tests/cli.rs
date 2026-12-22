@@ -193,6 +193,49 @@ fn the_reference_root_is_found_at_run_time() {
 
 /// F5: a data candidate holds exactly BUILD_ID and the selected dumps.
 #[test]
+fn cave_check_compares_the_vectors_and_reports_incorrect_candidate_output() {
+    let reference = repository_root().join("parity/reference/cave");
+    let scratch = TempDir::new("cave-vectors");
+    let actual = scratch.path().join("candidate");
+    copy_directory(&reference, &actual);
+    let recipe = actual.join("capture.case");
+    fs::remove_file(&recipe).unwrap();
+    let check = ["check", "--cave", "--actual", actual.to_str().unwrap()];
+
+    let output = parity(&check);
+    assert!(
+        output.status.success(),
+        "{}{}",
+        stdout(&output),
+        stderr(&output)
+    );
+    assert_eq!(stdout(&output).trim(), "OK cave: 6 reference files");
+
+    let distance = actual.join("vec-distance.json");
+    let recorded = fs::read_to_string(&distance).unwrap();
+    let changed = recorded.replacen("\"distance\":0", "\"distance\":1", 1);
+    assert_ne!(recorded, changed);
+    fs::write(&distance, changed).unwrap();
+    let output = parity(&check);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("vec-distance.json"));
+    assert!(stdout(&output).contains("$.cases[0].distance"));
+
+    fs::remove_file(&distance).unwrap();
+    let output = parity(&check);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("file vec-distance.json"));
+    assert!(stdout(&output).contains("missing"));
+
+    fs::write(&distance, recorded).unwrap();
+    fs::copy(reference.join("capture.case"), &recipe).unwrap();
+    let output = parity(&check);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout(&output).contains("file capture.case"));
+    assert!(stdout(&output).contains("unexpected output"));
+}
+
+#[test]
 fn data_candidates_with_missing_or_extra_files_differ() {
     let root = repository_root();
     let reference = root.join("parity/reference/data");
