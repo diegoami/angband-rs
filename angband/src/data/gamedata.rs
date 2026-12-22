@@ -34,10 +34,10 @@ use super::vault::Vaults;
 use super::world::WorldLevel;
 use crate::base::quark::Quarks;
 use crate::game::message::Messages;
-use crate::mon::types::{BlowEffect, MonsterBase, MonsterPain};
-use crate::obj::types::{ArtifactUpkeep, Brand, ObjectBase, Slay};
+use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
+use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
 use crate::player::types::{MagicRealm, PlayerRace, Quest};
-use crate::types::cave::Feature;
+use crate::types::cave::{Chunk, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
 use crate::types::state::{OpaqueMonsterListT, OpaqueObjectListT};
@@ -88,7 +88,7 @@ pub struct GameData {
     pub graphics_modes: GraphicsModes,
 }
 
-/// Per-game state initialized along with the M3 data tables.
+/// Mutable state owned by one game.
 #[derive(Default)]
 pub struct GameState {
     pub quarks: Quarks,
@@ -96,6 +96,8 @@ pub struct GameState {
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,
     pub stores: Vec<Store>,
+    /// Empty and populated chunks share this per-game owner.
+    pub chunks: Vec<Chunk<Object, Monster>>,
     pub monster_list_subwindow: Option<OpaqueMonsterListT>,
     pub object_list_subwindow: Option<OpaqueObjectListT>,
     pub seed_flavor: u32,
