@@ -234,7 +234,7 @@ The gallery square at `x = feature + 1` has that feature.
 
 - `vec-cave` records terrain and grid predicates in the order of the named
   predicate arrays. A predicate result is `0` or `1` at the corresponding
-  string position. Grid cases include the occupant, known-light result,
+  string position. Grid cases include the occupant, raw light,
   neighboring floor count and `next_grid` results for directions 1 through
   9. Wall adjacency and staircase predicates require an interior grid. The
   chunk case combines feature counts, the decoy coordinate and the result of
