@@ -3,12 +3,12 @@
 use std::ffi::CString;
 
 use super::misc::{
-    Bitflag, ConnectorId, FeatureId, Loc, MonsterGroupId, MonsterId, ObjectId, ObjectKindId,
-    TrapId, Wchar,
+    Bitflag, ConnectorId, FeatureId, Loc, MonsterGroupId, MonsterId, ObjectId, ObjectKindId, Wchar,
 };
 use crate::list::square_flags::SQUARE_COUNT;
 use crate::list::terrain::FEAT_COUNT;
 use crate::list::terrain_flags::TF_COUNT;
+use crate::types::trap::Trap;
 
 pub const DIR_UNKNOWN: i32 = 0;
 pub const DIR_NW: i32 = 7;
@@ -70,7 +70,9 @@ pub struct GridData {
     pub m_idx: u32,
     pub f_idx: u32,
     pub first_kind: Option<ObjectKindId>,
-    pub trap: Option<TrapId>,
+    /// The trap the map shows on the grid (`cave-map.c:map_info`): a copy of the
+    /// known one, with no list behind it.
+    pub trap: Option<Trap>,
     pub multiple_objects: bool,
     pub unseen_object: bool,
     pub unseen_money: bool,
@@ -89,7 +91,8 @@ pub struct Square {
     pub mon: i16,
     /// Head of the pile on this grid, a slot of the object list of the chunk (`oidx`).
     pub obj: Option<ObjectId>,
-    pub trap: Option<TrapId>,
+    /// The first trap of the grid and, through `next`, the rest of its list.
+    pub trap: Option<Box<Trap>>,
 }
 
 /// `struct heatmap` (`cave.h:170-172`): row-major `height × width` `u16` grids.

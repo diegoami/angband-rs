@@ -2,7 +2,7 @@
 
 use std::ffi::CString;
 
-use super::misc::{Bitflag, EffectId, Loc, RandomValue, TrapId, TrapKindId, Wchar};
+use super::misc::{Bitflag, EffectId, Loc, RandomValue, TrapKindId, Wchar};
 
 /// Array-length form of the C enum sentinel (`trap.h`; `list-trap-flags.h`).
 pub const TRF_MAX: usize = crate::list::trap_flags::TRF_MAX as usize;
@@ -41,7 +41,9 @@ pub struct TrapKind {
 pub struct Trap {
     pub t_idx: u8,
     pub kind: Option<TrapKindId>,
-    pub next: Option<TrapId>,
+    /// `struct trap *next`: the rest of this grid's list, owned by its head
+    /// (`trap.c:square_free_trap` frees the list node by node).
+    pub next: Option<Box<Trap>>,
     pub grid: Loc,
     pub power: u8,
     pub timeout: u8,

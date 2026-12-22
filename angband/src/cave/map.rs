@@ -5,6 +5,13 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::player::types::{ChunkId, Player};
+use crate::types::cave::{Chunk, GridData};
+use crate::types::misc::Loc;
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// This function takes a grid location and extracts information the
@@ -54,15 +61,15 @@
 /// hack.  The idea is that objects may turn into different objects, monsters
 /// into different monsters, and terrain may be objects, monsters, or stay the
 /// same.
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:map_info:82-190`.
 pub fn map_info(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    grid: crate::types::misc::Loc,
-    g: Option<&mut crate::types::cave::GridData>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &Player,
+    rng: &mut Rng,
+    grid: Loc,
+    g: &mut GridData,
 ) {
     todo!()
 }
@@ -93,57 +100,42 @@ pub fn map_info(
 ///
 /// This function is called primarily from the "update_view()" function, for
 /// each grid which becomes newly "see-able".
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:square_note_spot:222-242`.
 pub fn square_note_spot(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
+    game_state: &mut GameState,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
 ) {
     todo!()
 }
 /// Tell the UI that a given map location has been updated
 ///
 /// This function should only be called on "legal" grids.
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:square_light_spot:251-257`.
 pub fn square_light_spot(
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    event_bus: &mut crate::types::state::EventBus,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
+    game_state: &mut GameState,
+    player: &mut Player,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
 ) {
     todo!()
 }
 /// Illuminate or darken any room containing the given location.
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:light_room:368-402`.
 pub fn light_room(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    grid: crate::types::misc::Loc,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    event_bus: &mut EventBus,
+    grid: Loc,
     light: bool,
 ) {
     todo!()
@@ -195,13 +187,13 @@ pub fn wiz_dark(
     todo!()
 }
 /// Light or Darken the town
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:cave_illuminate:551-609`.
 pub fn cave_illuminate(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: ChunkId,
     daytime: bool,
 ) {
     todo!()
@@ -210,24 +202,20 @@ pub fn cave_illuminate(
 ///
 /// Update the SQUARE_GLOW flag for one grid as cave_illuminate() would do based
 /// on the new terrain in the grid.
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:expose_to_sun:617-624`.
 pub fn expose_to_sun(
-    game_data: &crate::types::state::GameData,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
+    game_data: &GameData,
+    c: &mut Chunk<Object, Monster>,
+    grid: Loc,
     daytime: bool,
 ) {
     todo!()
 }
 /// Make map features known, except wall/lava surrounded by wall/lava
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:cave_known:629-655`.
-pub fn cave_known(
-    game_data: &crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    p: Option<&mut crate::player::types::Player>,
-) {
+pub fn cave_known(game_data: &GameData, game_state: &mut GameState, p: &Player) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

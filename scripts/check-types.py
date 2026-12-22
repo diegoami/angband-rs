@@ -575,7 +575,10 @@ def expected_type(record, field, base, pointers, array):
         ("DunData", "curr_join"): "Option<ConnectorId>",
         ("CaveProfile", "room_profiles"): "Vec<RoomProfile>",
         ("RoomProfile", "next"): "Option<RoomProfileId>",
-        ("Trap", "next"): "Option<TrapId>",
+        # T4.25: a grid's trap list is owned by its head (trap.c:square_free_trap)
+        ("Trap", "next"): "Option<Box<Trap>>",
+        ("Square", "trap"): "Option<Box<Trap>>",
+        ("GridData", "trap"): "Option<Trap>",
         ("Square", "info"): "[Bitflag; SQUARE_SIZE]",
         ("Connector", "info"): "[Bitflag; SQUARE_SIZE]",
         ("MonsterLore", "blows"): "Vec<MonsterBlow>",

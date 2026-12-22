@@ -166,15 +166,16 @@ Open: 0 items, about 0 lane-days.
 | T4.7 | task | 0 | parity | 2h | T3.12 | in progress | [#365](https://github.com/diegoami/angband-rs/issues/365) Make the M3 startup capture check reproducible |
 | T4.23 | task | 1 | world | 2h | T1.15, T4.1 | in progress | [#399](https://github.com/diegoami/angband-rs/issues/399) Allocate empty chunk storage and read chunk metadata |
 | T4.8 | task | 1 | data | 2h | T4.7 | in progress | [#366](https://github.com/diegoami/angband-rs/issues/366) Match the file-parser names in finish diagnostics |
-| T4.2 | task | 2 | world | 3d | T1.15, T2.13, T4.1, T4.23 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.24 | task | 2 | world | 2h | T4.23 | in progress | [#401](https://github.com/diegoami/angband-rs/issues/401) Read rectangular cave grid bounds and cells |
 | T4.9 | task | 2 | data | 2h | T4.8 | in progress | [#367](https://github.com/diegoami/angband-rs/issues/367) Match the C parser trailing space and tab checks |
 | T4.10 | task | 3 | data | 1h | T4.9 | in progress | [#368](https://github.com/diegoami/angband-rs/issues/368) Record the lifetime of object-property parser links |
-| T4.3 | task | 3 | world | 4d | T4.2, T4.24 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
+| T4.25 | task | 3 | types | 1d | T4.23, T4.24 | in progress | [#403](https://github.com/diegoami/angband-rs/issues/403) Give the cave modules owned Rust signatures |
 | T4.11 | task | 4 | parity | 2h | T4.10 | in progress | [#369](https://github.com/diegoami/angband-rs/issues/369) Record the form and utility vector build provenance |
-| T4.4 | task | 4 | world | 4d | T4.3, T3.45 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
+| T4.2 | task | 4 | world | 3d | T1.15, T2.13, T4.1, T4.23, T4.25 | open | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.12 | task | 5 | process | 1h | T4.11 | in progress | [#370](https://github.com/diegoami/angband-rs/issues/370) Synchronize the recorded T3.12 status |
+| T4.3 | task | 5 | world | 4d | T4.2, T4.24, T4.25 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
 | T4.13 | task | 6 | process | 2h | T4.12 | in progress | [#371](https://github.com/diegoami/angband-rs/issues/371) Archive the M2 review and reconcile its ledger |
+| T4.4 | task | 6 | world | 4d | T4.3, T3.45, T4.25 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
 | T4.14 | task | 7 | parity | 2h | T4.13 | in progress | [#372](https://github.com/diegoami/angband-rs/issues/372) Audit the required M3 parser suite reports |
 | T4.15 | task | 8 | process | 1h | T4.14 | in progress | [#373](https://github.com/diegoami/angband-rs/issues/373) Refresh the milestone path counts and estimates |
 | T4.16 | task | 9 | process | 1h | T4.15 | in progress | [#374](https://github.com/diegoami/angband-rs/issues/374) Correct the M2 tag note in the M3 report |
@@ -186,7 +187,7 @@ Open: 0 items, about 0 lane-days.
 | T4.22 | task | 15 | parity | 2h | T4.1, T4.21 | in progress | [#396](https://github.com/diegoami/angband-rs/issues/396) Compare cave vectors without the capture recipe |
 | T4.6 | task | 16 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17, T4.18, T4.19, T4.20, T4.21, T4.22 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 24 items, about 15 lane-days.
+Open: 25 items, about 16 lane-days.
 
 ## M5. Objects
 
@@ -334,4 +335,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 308 lane-days.
+All open work: about 309 lane-days.
