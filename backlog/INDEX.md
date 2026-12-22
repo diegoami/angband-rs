@@ -173,7 +173,7 @@ Open: 0 items, about 0 lane-days.
 | T4.11 | task | 4 | parity | 2h | T4.10 | in progress | [#369](https://github.com/diegoami/angband-rs/issues/369) Record the form and utility vector build provenance |
 | T4.2 | task | 4 | world | 3d | T1.15, T2.13, T4.1, T4.23, T4.25 | in progress | [#58](https://github.com/diegoami/angband-rs/issues/58) Port cave.c: the chunk and its grid functions |
 | T4.12 | task | 5 | process | 1h | T4.11 | in progress | [#370](https://github.com/diegoami/angband-rs/issues/370) Synchronize the recorded T3.12 status |
-| T4.3 | task | 5 | world | 4d | T4.2, T4.24, T4.25 | open | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
+| T4.3 | task | 5 | world | 4d | T4.2, T4.24, T4.25 | in progress | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
 | T4.13 | task | 6 | process | 2h | T4.12 | in progress | [#371](https://github.com/diegoami/angband-rs/issues/371) Archive the M2 review and reconcile its ledger |
 | T4.4 | task | 6 | world | 4d | T4.3, T3.45, T4.25 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
 | T4.14 | task | 7 | parity | 2h | T4.13 | in progress | [#372](https://github.com/diegoami/angband-rs/issues/372) Audit the required M3 parser suite reports |
