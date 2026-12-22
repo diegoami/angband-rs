@@ -1,6 +1,13 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 #![allow(dead_code)]
 
 pub mod cave;
+pub mod cave_capture;
 
 use std::fs;
 use std::path::{Path, PathBuf};
