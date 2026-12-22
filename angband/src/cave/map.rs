@@ -130,6 +130,7 @@ pub fn square_light_spot(
 /// Rust ownership signature.
 /// Port of `src/cave-map.c:light_room:368-402`.
 pub fn light_room(
+    game_data: &GameData,
     game_state: &mut GameState,
     player: &mut Player,
     rng: &mut Rng,
@@ -188,7 +189,13 @@ pub fn wiz_dark(
 /// Light or Darken the town
 /// Rust ownership signature.
 /// Port of `src/cave-map.c:cave_illuminate:551-609`.
-pub fn cave_illuminate(game_state: &mut GameState, player: &mut Player, c: ChunkId, daytime: bool) {
+pub fn cave_illuminate(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: ChunkId,
+    daytime: bool,
+) {
     todo!()
 }
 /// Expose one grid on the surface to the sun.
@@ -208,7 +215,7 @@ pub fn expose_to_sun(
 /// Make map features known, except wall/lava surrounded by wall/lava
 /// Rust ownership signature.
 /// Port of `src/cave-map.c:cave_known:629-655`.
-pub fn cave_known(game_state: &mut GameState, p: &Player) {
+pub fn cave_known(game_data: &GameData, game_state: &mut GameState, p: &Player) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

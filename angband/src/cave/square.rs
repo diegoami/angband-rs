@@ -674,6 +674,7 @@ pub fn square_changeable(game_data: &GameData, c: &Chunk<Object, Monster>, grid:
 /// Rust ownership signature.
 /// Port of `src/cave-square.c:square_isbelievedwall:903-911`.
 pub fn square_isbelievedwall(
+    game_data: &GameData,
     game_state: &GameState,
     player: &Player,
     c: ChunkId,
@@ -685,6 +686,7 @@ pub fn square_isbelievedwall(
 /// Rust ownership signature.
 /// Port of `src/cave-square.c:square_isknownpassable:917-923`.
 pub fn square_isknownpassable(
+    game_data: &GameData,
     game_state: &GameState,
     player: &Player,
     c: ChunkId,
