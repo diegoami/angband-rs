@@ -13,30 +13,49 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
+use crate::list::terrain::FEAT_COUNT;
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::types::cave::{Chunk, Heatmap, Square, SQUARE_SIZE};
+use crate::types::misc::Loc;
+use crate::types::state::{GameData, GameState};
+
+const FEATURE_CODES: [&CStr; FEAT_COUNT] = {
+    let mut names = [c""; FEAT_COUNT];
+    let mut count = 0;
+    macro_rules! feature {
+        ($name:ident) => {
+            names[count] =
+                match CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes()) {
+                    Ok(name) => name,
+                    Err(_) => panic!("terrain identifiers must be valid C strings"),
+                };
+            count += 1;
+        };
+    }
+    crate::list_terrain_entries!(feature);
+    assert!(count == FEAT_COUNT);
+    names
+};
+
 /// Find a terrain feature by its code name.
 /// Port of `src/cave.c:lookup_feat_code:316-331`.
-pub fn lookup_feat_code(code: Option<&std::ffi::CStr>) -> i32 {
-    use crate::list::terrain::FEAT_COUNT;
-    const CODES: [&str; FEAT_COUNT] = {
-        let mut names = [""; FEAT_COUNT];
-        let mut n = 0;
-        macro_rules! feature {
-            ($name:ident) => {
-                names[n] = stringify!($name);
-                n += 1;
-            };
-        }
-        crate::list_terrain_entries!(feature);
-        assert!(n == FEAT_COUNT);
-        names
-    };
+pub fn lookup_feat_code(code: Option<&CStr>) -> i32 {
     let Some(code) = code else {
         return -1;
     };
-    CODES
+    FEATURE_CODES
         .iter()
-        .position(|name| name.as_bytes() == code.to_bytes())
+        .position(|name| *name == code)
         .map_or(-1, |index| index as i32)
+}
+
+/// Return the code name of a terrain feature by its index.
+/// Port of `src/cave.c:get_feat_code_name:337-340`.
+pub fn get_feat_code_name<'a>(idx: i32) -> Option<&'a CStr> {
+    FEATURE_CODES.get(usize::try_from(idx).ok()?).copied()
 }
 
 #[test]
@@ -46,6 +65,13 @@ fn terrain_code_lookup_uses_the_c_codes_and_order() {
     assert_eq!(lookup_feat_code(Some(c"STORE_ARMOR")), FEAT_STORE_ARMOR);
     assert_eq!(lookup_feat_code(Some(c"floor")), -1);
     assert_eq!(lookup_feat_code(Some(c"XYZZY")), -1);
+    assert_eq!(lookup_feat_code(None), -1);
+    assert_eq!(get_feat_code_name(FEAT_FLOOR), Some(c"FLOOR"));
+    for index in 0..FEAT_COUNT as i32 {
+        assert_eq!(lookup_feat_code(get_feat_code_name(index)), index);
+    }
+    assert_eq!(get_feat_code_name(-1), None);
+    assert_eq!(get_feat_code_name(FEAT_COUNT as i32), None);
 }
 
 /// Find a terrain feature index by its printable name.
@@ -80,6 +106,176 @@ pub mod square;
 pub mod trap;
 pub mod view;
 
+// Initial object slot table size, including slot zero (src/obj-pile.h:22).
+const OBJECT_LIST_SIZE: u16 = 128;
+
+fn allocate_slots<T>(length: usize, initial: impl FnMut() -> T) -> Option<Vec<T>> {
+    let mut slots = Vec::new();
+    slots.try_reserve_exact(length).ok()?;
+    slots.resize_with(length, initial);
+    Some(slots)
+}
+
+fn allocate_rows<T>(
+    height: usize,
+    width: usize,
+    mut initial: impl FnMut() -> T,
+) -> Option<Vec<Vec<T>>> {
+    let mut rows = Vec::new();
+    rows.try_reserve_exact(height).ok()?;
+    for _ in 0..height {
+        rows.push(allocate_slots(width, &mut initial)?);
+    }
+    Some(rows)
+}
+
+/// Allocate empty chunk storage in the owning game state.
+/// Storage portion of `src/cave.c:cave_new:345-377`.
+/// The turn field starts at zero until the caller associates the chunk with
+/// a live game turn. Invalid dimensions or an allocation failure return None.
+pub fn cave_new<'a>(
+    game_data: &'a GameData,
+    game_state: &'a mut GameState,
+    height: i32,
+    width: i32,
+) -> Option<&'a mut Chunk<Object, Monster>> {
+    let rows = usize::try_from(height).ok()?;
+    let columns = usize::try_from(width).ok()?;
+    let cell_bytes = rows
+        .checked_mul(columns)?
+        .checked_mul(std::mem::size_of::<Square>())?;
+    if cell_bytes > isize::MAX as usize {
+        return None;
+    }
+
+    let monster_slots = usize::from(game_data.constants.level_monster_max);
+    let chunk = Chunk {
+        name: None,
+        turn: 0,
+        depth: 0,
+        feeling: 0,
+        obj_rating: 0,
+        mon_rating: 0,
+        good_item: false,
+        height,
+        width,
+        feeling_squares: 0,
+        feat_count: allocate_slots(FEAT_COUNT + 1, || 0)?,
+        squares: allocate_rows(rows, columns, || Square {
+            feat: 0,
+            info: [0; SQUARE_SIZE],
+            light: 0,
+            mon: 0,
+            obj: None,
+            trap: None,
+        })?,
+        noise: Heatmap {
+            grids: allocate_rows(rows, columns, || 0)?,
+        },
+        scent: Heatmap {
+            grids: allocate_rows(rows, columns, || 0)?,
+        },
+        decoy: Loc::default(),
+        objects: allocate_slots(usize::from(OBJECT_LIST_SIZE), || None)?,
+        obj_max: OBJECT_LIST_SIZE - 1,
+        monsters: allocate_slots(monster_slots, || None)?,
+        mon_max: 1,
+        mon_cnt: 0,
+        mon_current: -1,
+        num_repro: 0,
+        monster_groups: allocate_slots(monster_slots, || None)?,
+        join: None,
+    };
+    game_state.chunks.try_reserve(1).ok()?;
+    game_state.chunks.push(chunk);
+    game_state.chunks.last_mut()
+}
+
+/// Return the upper bound of the chunk's used monster slots.
+/// Port of `src/cave.c:cave_monster_max:627-629`.
+pub fn cave_monster_max(c: Option<&mut Chunk<Object, Monster>>) -> i32 {
+    i32::from(c.expect("cave_monster_max requires a chunk").mon_max)
+}
+
+/// Return the number of monsters present in the chunk.
+/// Port of `src/cave.c:cave_monster_count:634-636`.
+pub fn cave_monster_count(c: Option<&mut Chunk<Object, Monster>>) -> i32 {
+    i32::from(c.expect("cave_monster_count requires a chunk").mon_cnt)
+}
+
+/// Return the stored decoy coordinate.
+/// Port of `src/cave.c:cave_find_decoy:720-723`.
+pub fn cave_find_decoy(c: Option<&mut Chunk<Object, Monster>>) -> Loc {
+    c.expect("cave_find_decoy requires a chunk").decoy
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cave_allocation_creates_independent_rectangular_storage() {
+        let mut data = GameData::default();
+        data.constants.level_monster_max = 4;
+        let mut state = GameState::default();
+
+        let first = cave_new(&data, &mut state, 2, 3).unwrap();
+        assert_eq!((first.height, first.width), (2, 3));
+        assert_eq!(first.squares.len(), 2);
+        for row in &first.squares {
+            assert_eq!(row.len(), 3);
+            assert!(row.iter().all(|square| {
+                square.feat == 0
+                    && square.info == [0; SQUARE_SIZE]
+                    && square.light == 0
+                    && square.mon == 0
+                    && square.obj.is_none()
+                    && square.trap.is_none()
+            }));
+        }
+        assert_eq!(first.feat_count, vec![0; FEAT_COUNT + 1]);
+        assert_eq!(first.noise.grids, vec![vec![0; 3]; 2]);
+        assert_eq!(first.scent.grids, first.noise.grids);
+        assert_eq!(first.objects.len(), usize::from(first.obj_max) + 1);
+        assert!(first.objects.iter().all(Option::is_none));
+        assert_eq!(first.monsters.len(), 4);
+        assert!(first.monsters.iter().all(Option::is_none));
+        assert_eq!(first.monster_groups, vec![None; 4]);
+        assert_eq!(first.mon_current, -1);
+        assert_eq!(cave_monster_max(Some(first)), 1);
+        assert_eq!(cave_monster_count(Some(first)), 0);
+        first.squares[0][1].light = 7;
+        first.noise.grids[0][1] = 3;
+        first.decoy = Loc { x: 1, y: 1 };
+
+        let second = cave_new(&data, &mut state, 3, 2).unwrap();
+        assert_eq!(second.squares.len(), 3);
+        assert!(second.squares.iter().all(|row| row.len() == 2));
+        assert_eq!(second.squares[0][1].light, 0);
+        assert_eq!(second.noise.grids[0][1], 0);
+        assert_eq!(second.scent.grids[0][1], 0);
+        assert_eq!(cave_find_decoy(Some(second)), Loc::default());
+        let first = &mut state.chunks[0];
+        assert_eq!(first.squares[0][1].light, 7);
+        assert_eq!(first.noise.grids[0][1], 3);
+        assert_eq!(first.scent.grids[0][1], 0);
+        assert_eq!(cave_find_decoy(Some(first)), Loc { x: 1, y: 1 });
+    }
+
+    #[test]
+    fn cave_allocation_rejects_invalid_dimensions_without_publishing_a_chunk() {
+        let data = GameData::default();
+        let mut state = GameState::default();
+        cave_new(&data, &mut state, 1, 1).unwrap();
+
+        assert!(cave_new(&data, &mut state, -1, 1).is_none());
+        assert!(cave_new(&data, &mut state, 1, -1).is_none());
+        assert!(cave_new(&data, &mut state, i32::MAX, i32::MAX).is_none());
+        assert_eq!(state.chunks.len(), 1);
+        assert_eq!(state.chunks[0].squares[0].len(), 1);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Given a "start" and "finish" location, extract a "direction",
@@ -95,23 +291,6 @@ pub fn motion_dir(start: crate::types::misc::Loc, finish: crate::types::misc::Lo
 /// Given a grid and a direction, extract the adjacent grid in that direction
 /// Port of `src/cave.c:next_grid:278-281`.
 pub fn next_grid(grid: crate::types::misc::Loc, dir: i32) -> crate::types::misc::Loc {
-    todo!()
-}
-/// Return the code name of feature, specified as an index.  Will return NULL
-/// if the index is invalid.
-/// Port of `src/cave.c:get_feat_code_name:337-340`.
-pub fn get_feat_code_name<'a>(idx: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Allocate a new chunk of the world
-/// Port of `src/cave.c:cave_new:345-377`.
-pub fn cave_new<'a>(
-    game_data: &'a crate::types::state::GameData,
-    game_state: &'a mut crate::types::state::GameState,
-    height: i32,
-    width: i32,
-) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
-{
     todo!()
 }
 /// Free a linked list of cave connections.
@@ -248,24 +427,6 @@ pub fn cave_monster(
 ) -> Option<&mut crate::mon::types::Monster> {
     todo!()
 }
-/// The maximum number of monsters allowed in the level.
-/// Port of `src/cave.c:cave_monster_max:627-629`.
-pub fn cave_monster_max(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-) -> i32 {
-    todo!()
-}
-/// The current number of monsters present on the level.
-/// Port of `src/cave.c:cave_monster_count:634-636`.
-pub fn cave_monster_count(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-) -> i32 {
-    todo!()
-}
 /// Return the number of matching grids around (or under) the character.
 /// \param grid If not NULL, *grid is set to the location of the last match.
 /// \param test Is the predicate to use when testing for a match.
@@ -317,14 +478,6 @@ pub fn count_neighbors(
     >,
     under: bool,
 ) -> i32 {
-    todo!()
-}
-/// Port of `src/cave.c:cave_find_decoy:720-723`.
-pub fn cave_find_decoy(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-) -> crate::types::misc::Loc {
     todo!()
 }
 /// Randomly select a staircase terrain appropriate for the given conditions.
