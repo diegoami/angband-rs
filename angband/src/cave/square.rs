@@ -5,6 +5,101 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::types::cave::{Chunk, Square};
+use crate::types::misc::Loc;
+
+fn grid_in_bounds(chunk: &Chunk<Object, Monster>, grid: Loc) -> bool {
+    (0..chunk.width).contains(&grid.x) && (0..chunk.height).contains(&grid.y)
+}
+
+/// Check whether the grid is inside the declared rectangle.
+/// Port of `src/cave-square.c:square_in_bounds:886-891`.
+pub fn square_in_bounds(c: Option<&mut Chunk<Object, Monster>>, grid: Loc) -> bool {
+    c.is_some_and(|chunk| grid_in_bounds(chunk, grid))
+}
+
+/// Check whether the grid is inside the rectangle and off its border.
+/// Port of `src/cave-square.c:square_in_bounds_fully:893-898`.
+pub fn square_in_bounds_fully(c: Option<&mut Chunk<Object, Monster>>, grid: Loc) -> bool {
+    c.is_some_and(|chunk| {
+        grid_in_bounds(chunk, grid)
+            && grid.x > 0
+            && grid.x < chunk.width - 1
+            && grid.y > 0
+            && grid.y < chunk.height - 1
+    })
+}
+
+/// Borrow a stored square at an in-bounds grid.
+/// Port of `src/cave-square.c:square:962-966`.
+pub fn square(c: Option<&mut Chunk<Object, Monster>>, grid: Loc) -> Option<&Square> {
+    let chunk = c?;
+    if !grid_in_bounds(chunk, grid) {
+        return None;
+    }
+    chunk.squares.get(grid.y as usize)?.get(grid.x as usize)
+}
+
+/// Read the stored light value of a valid grid.
+/// Port of `src/cave-square.c:square_light:974-978`.
+pub fn square_light(c: Option<&mut Chunk<Object, Monster>>, grid: Loc) -> i32 {
+    square(c, grid)
+        .expect("square_light requires a stored grid")
+        .light
+}
+
+#[test]
+fn cave_grid_distinguishes_rectangle_edges_from_interior() {
+    use crate::cave::cave_new;
+    use crate::types::state::{GameData, GameState};
+
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let chunk = cave_new(&data, &mut state, 3, 5).unwrap();
+    let fixtures = [
+        (Loc { x: 0, y: 0 }, true, false),
+        (Loc { x: 4, y: 2 }, true, false),
+        (Loc { x: 3, y: 1 }, true, true),
+        (Loc { x: 5, y: 1 }, false, false),
+        (Loc { x: 2, y: 3 }, false, false),
+        (Loc { x: -1, y: 1 }, false, false),
+        (Loc { x: 3, y: i32::MIN }, false, false),
+    ];
+    for (grid, bounds, interior) in fixtures {
+        assert_eq!(square_in_bounds(Some(chunk), grid), bounds, "{grid:?}");
+        assert_eq!(
+            square_in_bounds_fully(Some(chunk), grid),
+            interior,
+            "{grid:?}"
+        );
+        assert_eq!(square(Some(chunk), grid).is_some(), bounds, "{grid:?}");
+    }
+    chunk.squares[1][3].light = 17;
+    assert_eq!(square_light(Some(chunk), Loc { x: 3, y: 1 }), 17);
+    assert_eq!(square_light(Some(chunk), Loc { x: 1, y: 2 }), 0);
+}
+
+#[test]
+fn cave_grid_bounds_handle_singleton_and_empty_storage() {
+    use crate::cave::cave_new;
+    use crate::types::state::{GameData, GameState};
+
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let origin = Loc::default();
+    let single = cave_new(&data, &mut state, 1, 1).unwrap();
+    assert!(square_in_bounds(Some(single), origin));
+    assert!(!square_in_bounds_fully(Some(single), origin));
+    assert!(square(Some(single), origin).is_some());
+    let empty = cave_new(&data, &mut state, 0, 0).unwrap();
+    assert!(!square_in_bounds(Some(empty), origin));
+    assert!(!square_in_bounds_fully(Some(empty), origin));
+    assert!(square(Some(empty), origin).is_none());
+    assert!(square(None, origin).is_none());
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// True if the square is a magma wall.
@@ -920,24 +1015,6 @@ pub fn square_changeable(
 ) -> bool {
     todo!()
 }
-/// Port of `src/cave-square.c:square_in_bounds:886-891`.
-pub fn square_in_bounds(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-) -> bool {
-    todo!()
-}
-/// Port of `src/cave-square.c:square_in_bounds_fully:893-898`.
-pub fn square_in_bounds_fully(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-) -> bool {
-    todo!()
-}
 /// Checks if a square is thought by the player to block projections
 /// Port of `src/cave-square.c:square_isbelievedwall:903-911`.
 pub fn square_isbelievedwall(
@@ -995,18 +1072,6 @@ pub fn square_allows_summon(
 ) -> bool {
     todo!()
 }
-/// OTHER SQUARE FUNCTIONS
-///
-/// Below are various square-specific functions which are not predicates
-/// Port of `src/cave-square.c:square:962-966`.
-pub fn square(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-) -> Option<&crate::types::cave::Square> {
-    todo!()
-}
 /// Port of `src/cave-square.c:square_feat:968-972`.
 pub fn square_feat<'a>(
     game_data: &'a mut crate::types::state::GameData,
@@ -1015,15 +1080,6 @@ pub fn square_feat<'a>(
     >,
     grid: crate::types::misc::Loc,
 ) -> Option<&'a mut crate::types::cave::Feature> {
-    todo!()
-}
-/// Port of `src/cave-square.c:square_light:974-978`.
-pub fn square_light(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-) -> i32 {
     todo!()
 }
 /// Get a monster on the current level by its position.
