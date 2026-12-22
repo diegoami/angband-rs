@@ -40,31 +40,31 @@ PR numbers point to the original evidence in this repository.
 
 | Task | Issue | PR | Evidence |
 | --- | ---: | ---: | --- |
-| T4.0 | #56 | #380 | Source refresh and strict setup passed. `borg-zoo` moved two commits. The refresh recorded 51 upstream commits beyond the engine pin and estimated the work of re-recording references. |
-| T4.1 | #57 | #397 | Two combined C captures and two isolated C captures of each of the six cave commands matched byte for byte. |
-| T4.2 | #58 | #405 | `cave_chunk` passed five tests on feature names and codes, 298 grid positions, monster slots, direction pairs and zero-radius scatter. Seven cave module unit tests passed. |
-| T4.3 | #59 | #406 | `cave_square` passed five tests spanning the feature predicates, 59 square predicates at 298 positions, occupant links, wall counts, feature counts and the boundary case. T4.4 checks the complete predicate set. |
-| T4.4 | #60 | #407 | All five M4 Rust vectors and five changed-value controls passed. The upstream scatter port passed 6/6. The stub inventory found zero missing or invented functions, and the type audit checked constants, discriminants and ID widths. |
-| T4.6 | #62 | #433 | Rechecked the M4 path, synchronized 24 merged task records, recorded the cave gate and prepared the M5 task files. |
-| T4.7 | #365 | #381 | The reproducible startup recipe returned identical C captures and matched 4,202 records at each of three seeds. |
-| T4.8 | #366 | #382 | A monster parser finish regression reproduced the diagnostic mismatch and passed after the parser name correction. |
-| T4.9 | #367 | #383 | Three suffix tests passed for trailing space and tab. Leading and interior whitespace controls passed. |
-| T4.10 | #368 | #384 | `data_dump` matched 4,202 records per after-store load. DEFECTS #4 records the parser-link lifetime. |
-| T4.11 | #369 | #385 | The oracle input hashes matched the two committed source trees. The form and utility targets matched 77 recorded cases and caught changed values. |
-| T4.12 | #370 | #386 | Verified closed issue #55 and merged PR #363, then synchronized T3.12 and regenerated the index. |
-| T4.13 | #371 | #387 | Verified the archived M2 review against the posted comment byte for byte and linked its addendum. |
-| T4.14 | #372 | #388 | The parser inventory counted 37 required suites and one Rust-only suite with 739 cases. Removing the graphics result failed the audit. Three focused Python tests passed. |
-| T4.15 | #373 | #389 | M3, M4 and M7 path audits reached 772, 192 and 659 functions with zero unclaimed. Reconciled the M3 review and estimates. |
-| T4.16 | #374 | #390 | Verified the M2 review merge and that the remote had no `m2` tag at the time of the check. |
-| T4.17 | #375 | #391 | Accounted for all 26 raw after-store tables outside the M3 projection. The M3 test matched 4,202 records per seed. |
-| T4.18 | #376 | #392 | The pinned graphics preferences and defaults suite passed both cases. The full text UI dump remains M10 evidence. |
-| T4.19 | #377 | #393 | Both graphics parser cases passed with the pinned default system suffix. |
-| T4.20 | #378 | #394 | The oversized slay error regression passed and startup matched 4,202 records at each of three seeds. Brand and curse oversized-table paths were checked in source. |
-| T4.21 | #379 | #395 | The chest-trap test matched all seven records. Out-of-range integer behavior was checked in source and recorded in DEFECTS #5. |
-| T4.22 | #396 | #398 | The CLI passed 13 tests, including a match, a changed value, a missing vector and an extra file. A separate C capture matched all six vectors. |
-| T4.23 | #399 | #400 | The focused tests passed for rectangular allocation, independent chunks, invalid dimensions and terrain lookup. Rectangle and monster slot metadata matched the capture. |
-| T4.24 | #401 | #402 | Both focused tests passed and rectangular and interior bounds matched on all 298 positions. |
-| T4.25 | #403 | #404 | The generator and signature audit passed across 216 modules and 2,654 functions. The type audit matched 100 constants, 270 discriminants and nine ID widths. |
+| T4.0 | [#56](https://github.com/diegoami/angband-rs/issues/56) | [#380](https://github.com/diegoami/angband-rs/pull/380) | Source refresh and strict setup passed. `borg-zoo` moved two commits. The refresh recorded 51 upstream commits beyond the engine pin and estimated the work of re-recording references. |
+| T4.1 | [#57](https://github.com/diegoami/angband-rs/issues/57) | [#397](https://github.com/diegoami/angband-rs/pull/397) | Two combined C captures and two isolated C captures of each of the six cave commands matched byte for byte. |
+| T4.2 | [#58](https://github.com/diegoami/angband-rs/issues/58) | [#405](https://github.com/diegoami/angband-rs/pull/405) | `cave_chunk` passed five tests on feature names and codes, 298 grid positions, monster slots, direction pairs and zero-radius scatter. Seven cave module unit tests passed. |
+| T4.3 | [#59](https://github.com/diegoami/angband-rs/issues/59) | [#406](https://github.com/diegoami/angband-rs/pull/406) | `cave_square` passed five tests spanning the feature predicates, 59 square predicates at 298 positions, occupant links, wall counts, feature counts and the boundary case. T4.4 checks the complete predicate set. |
+| T4.4 | [#60](https://github.com/diegoami/angband-rs/issues/60) | [#407](https://github.com/diegoami/angband-rs/pull/407) | All five M4 Rust vectors and five changed-value controls passed. The upstream scatter port passed 6/6. The stub inventory found zero missing or invented functions, and the type audit checked constants, discriminants and ID widths. |
+| T4.6 | [#62](https://github.com/diegoami/angband-rs/issues/62) | [#433](https://github.com/diegoami/angband-rs/pull/433) | Rechecked the M4 path, synchronized 24 merged task records, recorded the cave gate and prepared the M5 task files. |
+| T4.7 | [#365](https://github.com/diegoami/angband-rs/issues/365) | [#381](https://github.com/diegoami/angband-rs/pull/381) | The reproducible startup recipe returned identical C captures and matched 4,202 records at each of three seeds. |
+| T4.8 | [#366](https://github.com/diegoami/angband-rs/issues/366) | [#382](https://github.com/diegoami/angband-rs/pull/382) | A monster parser finish regression reproduced the diagnostic mismatch and passed after the parser name correction. |
+| T4.9 | [#367](https://github.com/diegoami/angband-rs/issues/367) | [#383](https://github.com/diegoami/angband-rs/pull/383) | Three suffix tests passed for trailing space and tab. Leading and interior whitespace controls passed. |
+| T4.10 | [#368](https://github.com/diegoami/angband-rs/issues/368) | [#384](https://github.com/diegoami/angband-rs/pull/384) | `data_dump` matched 4,202 records per after-store load. DEFECTS #4 records the parser-link lifetime. |
+| T4.11 | [#369](https://github.com/diegoami/angband-rs/issues/369) | [#385](https://github.com/diegoami/angband-rs/pull/385) | The oracle input hashes matched the two committed source trees. The form and utility targets matched 77 recorded cases and caught changed values. |
+| T4.12 | [#370](https://github.com/diegoami/angband-rs/issues/370) | [#386](https://github.com/diegoami/angband-rs/pull/386) | Verified closed issue #55 and merged PR #363, then synchronized T3.12 and regenerated the index. |
+| T4.13 | [#371](https://github.com/diegoami/angband-rs/issues/371) | [#387](https://github.com/diegoami/angband-rs/pull/387) | Verified the archived M2 review against the posted comment byte for byte and linked its addendum. |
+| T4.14 | [#372](https://github.com/diegoami/angband-rs/issues/372) | [#388](https://github.com/diegoami/angband-rs/pull/388) | The parser inventory counted 37 required suites and one Rust-only suite with 739 cases. Removing the graphics result failed the audit. Three focused Python tests passed. |
+| T4.15 | [#373](https://github.com/diegoami/angband-rs/issues/373) | [#389](https://github.com/diegoami/angband-rs/pull/389) | M3, M4 and M7 path audits reached 772, 192 and 659 functions with zero unclaimed. Reconciled the M3 review and estimates. |
+| T4.16 | [#374](https://github.com/diegoami/angband-rs/issues/374) | [#390](https://github.com/diegoami/angband-rs/pull/390) | Verified the M2 review merge and that the remote had no `m2` tag at the time of the check. |
+| T4.17 | [#375](https://github.com/diegoami/angband-rs/issues/375) | [#391](https://github.com/diegoami/angband-rs/pull/391) | Accounted for all 26 raw after-store tables outside the M3 projection. The M3 test matched 4,202 records per seed. |
+| T4.18 | [#376](https://github.com/diegoami/angband-rs/issues/376) | [#392](https://github.com/diegoami/angband-rs/pull/392) | The pinned graphics preferences and defaults suite passed both cases. The full text UI dump remains M10 evidence. |
+| T4.19 | [#377](https://github.com/diegoami/angband-rs/issues/377) | [#393](https://github.com/diegoami/angband-rs/pull/393) | Both graphics parser cases passed with the pinned default system suffix. |
+| T4.20 | [#378](https://github.com/diegoami/angband-rs/issues/378) | [#394](https://github.com/diegoami/angband-rs/pull/394) | The oversized slay error regression passed and startup matched 4,202 records at each of three seeds. Brand and curse oversized-table paths were checked in source. |
+| T4.21 | [#379](https://github.com/diegoami/angband-rs/issues/379) | [#395](https://github.com/diegoami/angband-rs/pull/395) | The chest-trap test matched all seven records. Out-of-range integer behavior was checked in source and recorded in DEFECTS #5. |
+| T4.22 | [#396](https://github.com/diegoami/angband-rs/issues/396) | [#398](https://github.com/diegoami/angband-rs/pull/398) | The CLI passed 13 tests, including a match, a changed value, a missing vector and an extra file. A separate C capture matched all six vectors. |
+| T4.23 | [#399](https://github.com/diegoami/angband-rs/issues/399) | [#400](https://github.com/diegoami/angband-rs/pull/400) | The focused tests passed for rectangular allocation, independent chunks, invalid dimensions and terrain lookup. Rectangle and monster slot metadata matched the capture. |
+| T4.24 | [#401](https://github.com/diegoami/angband-rs/issues/401) | [#402](https://github.com/diegoami/angband-rs/pull/402) | Both focused tests passed and rectangular and interior bounds matched on all 298 positions. |
+| T4.25 | [#403](https://github.com/diegoami/angband-rs/issues/403) | [#404](https://github.com/diegoami/angband-rs/pull/404) | The generator and signature audit passed across 216 modules and 2,654 functions. The type audit matched 100 constants, 270 discriminants and nine ID widths. |
 
 ### Author record
 
