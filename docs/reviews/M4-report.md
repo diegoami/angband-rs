@@ -45,7 +45,7 @@ PR numbers point to the original evidence in this repository.
 | T4.2 | #58 | #405 | `cave_chunk` passed five tests on feature names and codes, 298 grid positions, monster slots, direction pairs and zero-radius scatter. Seven cave module unit tests passed. |
 | T4.3 | #59 | #406 | `cave_square` passed five tests spanning the feature predicates, 59 square predicates at 298 positions, occupant links, wall counts, feature counts and the boundary case. T4.4 checks the complete predicate set. |
 | T4.4 | #60 | #407 | All five M4 Rust vectors and five changed-value controls passed. The upstream scatter port passed 6/6. The stub inventory found zero missing or invented functions, and the type audit checked constants, discriminants and ID widths. |
-| T4.6 | #62 | Exit PR | Rechecked the M4 path, synchronized 24 merged task records, recorded the cave gate and prepared the M5 task files. |
+| T4.6 | #62 | #433 | Rechecked the M4 path, synchronized 24 merged task records, recorded the cave gate and prepared the M5 task files. |
 | T4.7 | #365 | #381 | The reproducible startup recipe returned identical C captures and matched 4,202 records at each of three seeds. |
 | T4.8 | #366 | #382 | A monster parser finish regression reproduced the diagnostic mismatch and passed after the parser name correction. |
 | T4.9 | #367 | #383 | Three suffix tests passed for trailing space and tab. Leading and interior whitespace controls passed. |
