@@ -2,6 +2,12 @@
 //! in Rust: the map, its legend, flags and traps, the test player and the walk.
 //! T4.3 checks the square's predicates on it; T4.4's producers (`vector_cave*.rs`)
 //! capture the view and the map along its walk.
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 
 use super::repository_root;
 use angband::base::bitflag::{flag_has, flag_on};

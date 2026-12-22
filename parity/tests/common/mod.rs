@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod cave;
+pub mod cave_capture;
 
 use std::fs;
 use std::path::{Path, PathBuf};

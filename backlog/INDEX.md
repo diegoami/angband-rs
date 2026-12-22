@@ -175,7 +175,7 @@ Open: 0 items, about 0 lane-days.
 | T4.12 | task | 5 | process | 1h | T4.11 | in progress | [#370](https://github.com/diegoami/angband-rs/issues/370) Synchronize the recorded T3.12 status |
 | T4.3 | task | 5 | world | 4d | T4.2, T4.24, T4.25 | in progress | [#59](https://github.com/diegoami/angband-rs/issues/59) Port cave-square.c: the square |
 | T4.13 | task | 6 | process | 2h | T4.12 | in progress | [#371](https://github.com/diegoami/angband-rs/issues/371) Archive the M2 review and reconcile its ledger |
-| T4.4 | task | 6 | world | 4d | T4.3, T3.45, T4.25 | open | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
+| T4.4 | task | 6 | world | 4d | T4.3, T3.45, T4.25 | in progress | [#60](https://github.com/diegoami/angband-rs/issues/60) Port cave-view.c and cave-map.c: sight and the map |
 | T4.14 | task | 7 | parity | 2h | T4.13 | in progress | [#372](https://github.com/diegoami/angband-rs/issues/372) Audit the required M3 parser suite reports |
 | T4.15 | task | 8 | process | 1h | T4.14 | in progress | [#373](https://github.com/diegoami/angband-rs/issues/373) Refresh the milestone path counts and estimates |
 | T4.16 | task | 9 | process | 1h | T4.15 | in progress | [#374](https://github.com/diegoami/angband-rs/issues/374) Correct the M2 tag note in the M3 report |

@@ -160,3 +160,8 @@ harness = false
 name = "upstream_parse_graphics"
 path = "tests/upstream/parse_graphics.rs"
 harness = false
+
+[[test]]
+name = "upstream_cave_scatter"
+path = "tests/upstream/cave_scatter.rs"
+harness = false
