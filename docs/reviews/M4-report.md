@@ -1,0 +1,135 @@
+# M4 report — The cave
+
+M4 delivers rectangular chunk storage, terrain and square queries, line of
+sight, lighting, seen flags, map information, and the trap operations reached
+by the cave fixtures. The cave implementation landed at
+`5f32e7d9b4ccc3e734dd5397d694d33123f0b6c6`. The C engine remains pinned at
+`c14fa18b0c94c29904ce834f243a5d2af1152935`.
+
+## Gate
+
+| Check | Result at `5f32e7d` |
+| --- | --- |
+| [Pinned GitHub Actions run](https://github.com/diegoami/angband-rs/actions/runs/51152055604) | All six jobs passed. The Rust and parity jobs include the cave producer comparisons and the Rust scatter suite. The oracle job builds and runs upstream C tests in the CI container. |
+| `python3 scripts/backlog.py path --milestone M4 --engine-root engine/angband` | 142 entries, 192 reachable functions, 187 claimed, five declared not ported, zero unclaimed. |
+| `cargo test -p angband-parity --test vector_cave --test vector_cave_view --test vector_cave_mapinfo --test vector_cave_scatter --test vector_cave_distance` | Ten tests pass in CI. Each Rust producer matches the oracle with `check_vector`, and each target includes a changed-value control. |
+| `cargo test -p angband --test upstream_cave_scatter` | All six cases from upstream `cave/scatter.c` pass in the workspace gate. |
+| `parity check --cave --actual DIR` | T4.22 compared all six vectors from a separate C capture. The complete Rust candidate is pending [P6.12](https://github.com/diegoami/angband-rs/issues/145). |
+
+The five Rust producer comparisons satisfy the cave evidence named by PLAN
+for M4. `vec-cave` covers 25 feature cases and every square predicate across
+the fixture, including its out-of-bounds case. `vec-view` and `vec-mapinfo`
+cover ten steps and 297 grids per step. `vec-scatter` checks five seeded cases
+and the resulting RNG state. `vec-distance` checks ten coordinate pairs.
+
+`parity/reference/cave/capture.case` names six vectors. The individual Rust
+tests compare their produced values in memory. The directory checker requires
+a separate candidate with every vector, including `vec-path`, and reports
+missing or extra files as differences. The full Rust directory comparison
+belongs with P6.12 in M6, as specified by [SPEC §3](../SPEC.md#3-parity-and-its-evidence).
+This exit uses the existing comparator and preserves the strict file-set check.
+
+The #407 host run on GCC 15.2/glibc 2.43 reported two C harness failures in
+`vec-form` and `vec-util` on real conversions. That run passed its cave harness
+checks. The pinned container's oracle CI passed. [Recorded host run](https://github.com/diegoami/angband-rs/pull/407)
+
+## Tasks and their evidence
+
+The handovers record the commands and results for each merged task. Issue and
+PR numbers point to the original evidence in this repository.
+
+| Task | Issue | PR | Evidence |
+| --- | ---: | ---: | --- |
+| T4.0 | #56 | #380 | Source refresh and strict setup passed. `borg-zoo` moved two commits. The refresh recorded 51 upstream commits beyond the engine pin and estimated the work of re-recording references. |
+| T4.1 | #57 | #397 | Two combined C captures and two isolated C captures of each of the six cave commands matched byte for byte. |
+| T4.2 | #58 | #405 | `cave_chunk` passed five tests on feature names and codes, 298 grid positions, monster slots, direction pairs and zero-radius scatter. Seven cave module unit tests passed. |
+| T4.3 | #59 | #406 | `cave_square` passed five tests spanning the feature predicates, 59 square predicates at 298 positions, occupant links, wall counts, feature counts and the boundary case. T4.4 checks the complete predicate set. |
+| T4.4 | #60 | #407 | All five M4 Rust vectors and five changed-value controls passed. The upstream scatter port passed 6/6. The stub inventory found zero missing or invented functions, and the type audit checked constants, discriminants and ID widths. |
+| T4.6 | #62 | Exit PR | Rechecked the M4 path, synchronized 24 merged task records, recorded the cave gate and prepared the M5 task files. |
+| T4.7 | #365 | #381 | The reproducible startup recipe returned identical C captures and matched 4,202 records at each of three seeds. |
+| T4.8 | #366 | #382 | A monster parser finish regression reproduced the diagnostic mismatch and passed after the parser name correction. |
+| T4.9 | #367 | #383 | Three suffix tests passed for trailing space and tab. Leading and interior whitespace controls passed. |
+| T4.10 | #368 | #384 | `data_dump` matched 4,202 records per after-store load. DEFECTS #4 records the parser-link lifetime. |
+| T4.11 | #369 | #385 | The oracle input hashes matched the two committed source trees. The form and utility targets matched 77 recorded cases and caught changed values. |
+| T4.12 | #370 | #386 | Verified closed issue #55 and merged PR #363, then synchronized T3.12 and regenerated the index. |
+| T4.13 | #371 | #387 | Verified the archived M2 review against the posted comment byte for byte and linked its addendum. |
+| T4.14 | #372 | #388 | The parser inventory counted 37 required suites and one Rust-only suite with 739 cases. Removing the graphics result failed the audit. Three focused Python tests passed. |
+| T4.15 | #373 | #389 | M3, M4 and M7 path audits reached 772, 192 and 659 functions with zero unclaimed. Reconciled the M3 review and estimates. |
+| T4.16 | #374 | #390 | Verified the M2 review merge and that the remote had no `m2` tag at the time of the check. |
+| T4.17 | #375 | #391 | Accounted for all 26 raw after-store tables outside the M3 projection. The M3 test matched 4,202 records per seed. |
+| T4.18 | #376 | #392 | The pinned graphics preferences and defaults suite passed both cases. The full text UI dump remains M10 evidence. |
+| T4.19 | #377 | #393 | Both graphics parser cases passed with the pinned default system suffix. |
+| T4.20 | #378 | #394 | The oversized slay error regression passed and startup matched 4,202 records at each of three seeds. Brand and curse oversized-table paths were checked in source. |
+| T4.21 | #379 | #395 | The chest-trap test matched all seven records. Out-of-range integer behavior was checked in source and recorded in DEFECTS #5. |
+| T4.22 | #396 | #398 | The CLI passed 13 tests, including a match, a changed value, a missing vector and an extra file. A separate C capture matched all six vectors. |
+| T4.23 | #399 | #400 | The focused tests passed for rectangular allocation, independent chunks, invalid dimensions and terrain lookup. Rectangle and monster slot metadata matched the capture. |
+| T4.24 | #401 | #402 | Both focused tests passed and rectangular and interior bounds matched on all 298 positions. |
+| T4.25 | #403 | #404 | The generator and signature audit passed across 216 modules and 2,654 functions. The type audit matched 100 constants, 270 discriminants and nine ID widths. |
+
+### Author record
+
+T4.6 used OpenAI Codex. The merged implementation commits use the owner's
+Git identities. The authoring model families of T4.0–T4.4 and T4.7–T4.25 are
+unrecorded in the handovers and commit attribution checked for this report.
+The largest share is therefore unrecorded. The owner chooses the reviewer
+under RULES 6.
+
+## Limits and open work
+
+- M4's fixtures use predetermined traps and have empty object and live monster
+  lists. They carry no feeling mark. The scripted view walk leaves terrain
+  fixed. Door and wall mutation, trap removal, and the occupied-grid branches
+  do not have end-to-end vector coverage here.
+- Four cave call sites end in `todo!()` before `display_feeling` (M10),
+  `monster_wake` ([P6.2](https://github.com/diegoami/angband-rs/issues/78)),
+  `update_stuff` ([P6.9](https://github.com/diegoami/angband-rs/issues/82)),
+  and `ignore_known_item_ok` (T5.11). T4.25 records the frame's conflicting
+  arena borrows. T5.2 is the M5 signature review for the object-facing calls.
+- T5.9 and T5.10 take the deferred cave object cleanup and remaining pile
+  operations, including the occupied-grid knowledge loops. T7.8 owns chunk
+  connectors and staircase terrain. P9.5 owns `wiz_light` and `wiz_dark`.
+  T7.7 and P8.11 own remaining trap work. `cave_update_flow` and
+  `cave_forget_flow` have declarations without definitions at the pin.
+- `cave_square.rs` has a 59-entry predicate table alongside the complete
+  table in `common/cave_capture.rs`. Both checks run in the workspace suite.
+- The 24 merged M4 task records are synchronized. The underlying stale-wave
+  and generated-header issues are M5 tasks T5.23 and T5.22, respectively.
+  [#409](https://github.com/diegoami/angband-rs/issues/409) · [#408](https://github.com/diegoami/angband-rs/issues/408)
+
+## M5 breakdown and re-estimate
+
+The updated M4 estimate is 16 lane-days and 28 hours across 25 tasks and 17
+waves. These figures sum the task estimates. The 25
+M5 tasks total 63 lane-days across 13 waves, with four independent tasks in
+wave 3. PLAN's former package allowance was 43 lane-days. The new estimate
+makes the separate evidence capture, signature work, shared-module claims,
+dump comparison and review exit explicit. The critical dependency path is
+34 lane-days at the current estimates, before review and any follow-ups.
+
+| Work | Tasks |
+| --- | --- |
+| Refresh and capture | T5.0–T5.1 |
+| Review object ownership signatures | T5.2 |
+| Utility, source, properties, slays, chests and curses | T5.3–T5.8 |
+| Piles, knowledge, ignore and the cave object branches | T5.9–T5.11 |
+| Shared effect and player queries from the object-info audit | T5.12–T5.13 |
+| Power, allocation, descriptions, gear, info and randarts | T5.14–T5.19 |
+| Spoiler and after-init comparisons | T5.20–T5.21 |
+| Backlog and stub generator follow-ups, then exit | T5.22–T5.24 |
+
+A preliminary M5 audit traced 14 named entries through 1,152 functions. The
+breakdown accounts for 1,134 claims, 18 declared exclusions and zero
+unclaimed from those entries. Run the same audit with:
+
+```sh
+python3 scripts/backlog.py path --milestone M5 --engine-root engine/angband \
+  --entry init_angband,make_object,make_gold,object_desc,object_flags,object_flags_known,object_power,do_randart,append_object_curse,object_info_spoil,object_info_ego,flavor_init,spoil_obj_desc,spoil_artifact
+```
+
+The [capture task](https://github.com/diegoami/angband-rs/issues/411) fixes the final entry points from actual fixtures. A broader
+trace that enters gear and the unspecialized object-info routines also reaches
+command, monster and player branches. T5.1 must account for the branches
+exercised by the upstream suite fixtures before the affected tasks merge.
+The pinned spoiler CLI exposes object and artifact modes. T5.1 also records
+the oracle source and capture format for the separately specified ego, flavor
+and terrain outputs. M5 starts after the owner accepts the M4 review.
