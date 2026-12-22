@@ -5,6 +5,8 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
@@ -59,7 +61,7 @@ pub fn distance(grid1: crate::types::misc::Loc, grid2: crate::types::misc::Loc) 
 /// grids and monsters can be "seen" by the player, etc).
 /// Rust ownership signature.
 /// Port of `src/cave-view.c:los:85-248`.
-pub fn los(game_data: &GameData, c: &Chunk, grid1: Loc, grid2: Loc) -> bool {
+pub fn los(game_data: &GameData, c: &Chunk<Object, Monster>, grid1: Loc, grid2: Loc) -> bool {
     todo!()
 }
 /// Update the player's current view

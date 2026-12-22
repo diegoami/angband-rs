@@ -5,6 +5,8 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
@@ -42,19 +44,19 @@ pub fn lookup_trap<'a>(
 /// Is there a specific kind of trap in this square?
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_trap_specific:68-86`.
-pub fn square_trap_specific(c: &Chunk, grid: Loc, t_idx: i32) -> bool {
+pub fn square_trap_specific(c: &Chunk<Object, Monster>, grid: Loc, t_idx: i32) -> bool {
     todo!()
 }
 /// Is there a trap with a given flag in this square?
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_trap_flag:91-109`.
-pub fn square_trap_flag(c: &Chunk, grid: Loc, flag: i32) -> bool {
+pub fn square_trap_flag(c: &Chunk<Object, Monster>, grid: Loc, flag: i32) -> bool {
     todo!()
 }
 /// Free memory for all traps on a grid
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_free_trap:114-123`.
-pub fn square_free_trap(c: &mut Chunk, grid: Loc) {
+pub fn square_free_trap(c: &mut Chunk<Object, Monster>, grid: Loc) {
     todo!()
 }
 /// Remove one trap from a grid.
@@ -127,7 +129,11 @@ pub fn square_remove_all_traps_with_flag(
 /// Determine if a cave grid is allowed to have player traps in it.
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_player_trap_allowed:301-316`.
-pub fn square_player_trap_allowed(game_data: &GameData, c: &Chunk, grid: Loc) -> bool {
+pub fn square_player_trap_allowed(
+    game_data: &GameData,
+    c: &Chunk<Object, Monster>,
+    grid: Loc,
+) -> bool {
     todo!()
 }
 /// Make a new trap of the given type.  Return true if successful.
@@ -230,7 +236,7 @@ pub fn square_set_trap_timeout(
 /// appropriate trap on the grid
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_trap_timeout:717-740`.
-pub fn square_trap_timeout(c: &Chunk, grid: Loc, t_idx: i32) -> i32 {
+pub fn square_trap_timeout(c: &Chunk<Object, Monster>, grid: Loc, t_idx: i32) -> i32 {
     todo!()
 }
 /// Lock a closed door to a given power
@@ -252,7 +258,7 @@ pub fn square_set_door_lock(
 /// Return the power of the lock on a door
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_door_power:774-796`.
-pub fn square_door_power(game_data: &GameData, c: &Chunk, grid: Loc) -> i32 {
+pub fn square_door_power(game_data: &GameData, c: &Chunk<Object, Monster>, grid: Loc) -> i32 {
     todo!()
 }
 /// Port of `src/trap.h:wipe_trap_list:106-106`.

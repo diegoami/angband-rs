@@ -390,7 +390,7 @@ pub fn object_lists_check_integrity(
 pub fn scatter(
     game_data: &GameData,
     rng: &mut Rng,
-    c: &Chunk,
+    c: &Chunk<Object, Monster>,
     place: &mut Loc,
     grid: Loc,
     d: i32,
@@ -420,20 +420,20 @@ pub fn scatter(
 pub fn scatter_ext(
     game_data: &GameData,
     rng: &mut Rng,
-    c: &Chunk,
+    c: &Chunk<Object, Monster>,
     places: &mut [Loc],
     n: i32,
     grid: Loc,
     d: i32,
     need_los: bool,
-    pred: Option<&dyn Fn(&Chunk, Loc) -> bool>,
+    pred: Option<&dyn Fn(&Chunk<Object, Monster>, Loc) -> bool>,
 ) -> i32 {
     todo!()
 }
 /// Get a monster on the current level by its index.
 /// Rust ownership signature.
 /// Port of `src/cave.c:cave_monster:619-622`.
-pub fn cave_monster(c: &Chunk, idx: i32) -> Option<&Monster> {
+pub fn cave_monster(c: &Chunk<Object, Monster>, idx: i32) -> Option<&Monster> {
     todo!()
 }
 /// Return the number of matching grids around (or under) the character.
@@ -447,7 +447,7 @@ pub fn count_feats(
     game_state: &GameState,
     player: &Player,
     grid: Option<&mut Loc>,
-    test: &dyn Fn(&Chunk, Loc) -> bool,
+    test: &dyn Fn(&Chunk<Object, Monster>, Loc) -> bool,
     under: bool,
 ) -> i32 {
     todo!()
@@ -462,9 +462,9 @@ pub fn count_feats(
 /// Port of `src/cave.c:count_neighbors:690-718`.
 pub fn count_neighbors(
     r#match: Option<&mut Loc>,
-    c: &Chunk,
+    c: &Chunk<Object, Monster>,
     grid: Loc,
-    test: &dyn Fn(&Chunk, Loc) -> bool,
+    test: &dyn Fn(&Chunk<Object, Monster>, Loc) -> bool,
     under: bool,
 ) -> i32 {
     todo!()

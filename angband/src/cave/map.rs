@@ -5,6 +5,8 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, GridData};
 use crate::types::misc::Loc;
@@ -195,7 +197,12 @@ pub fn cave_illuminate(game_state: &mut GameState, player: &mut Player, c: Chunk
 /// on the new terrain in the grid.
 /// Rust ownership signature.
 /// Port of `src/cave-map.c:expose_to_sun:617-624`.
-pub fn expose_to_sun(game_data: &GameData, c: &mut Chunk, grid: Loc, daytime: bool) {
+pub fn expose_to_sun(
+    game_data: &GameData,
+    c: &mut Chunk<Object, Monster>,
+    grid: Loc,
+    daytime: bool,
+) {
     todo!()
 }
 /// Make map features known, except wall/lava surrounded by wall/lava
