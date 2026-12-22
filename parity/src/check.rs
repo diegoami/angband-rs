@@ -172,11 +172,11 @@ impl Repository {
             Check::Data(selection) => self.check_data(*selection, actual),
             Check::Cave => {
                 let reference = self.root.join("parity/reference/cave");
-                compare_vector_tree("cave", &reference, actual)
+                compare_vector_tree("cave", &reference, actual, cave_vector_files(&reference)?)
             }
             Check::Levels => {
                 let reference = self.root.join("parity/reference/levels");
-                compare_vector_tree("levels", &reference, actual)
+                compare_vector_tree("levels", &reference, actual, relative_files(&reference)?)
             }
             Check::Transcript { suite, case } => {
                 validate_component(suite, "suite")?;
@@ -240,7 +240,12 @@ impl Repository {
                         check.producer_milestone()
                     ))));
                 }
-                if relative_files(&reference)?.is_empty() {
+                let files = if matches!(check, Check::Cave) {
+                    cave_vector_files(&reference)?
+                } else {
+                    relative_files(&reference)?
+                };
+                if files.is_empty() {
                     return Err(ParityError::at(&reference, "no reference files selected").into());
                 }
             }
@@ -422,8 +427,18 @@ fn compare_data_file(
     Ok(Ok(expected_count))
 }
 
-fn compare_vector_tree(context: &str, reference: &Path, actual: &Path) -> Result<CheckOutcome> {
-    let reference_files = relative_files(reference)?;
+fn cave_vector_files(reference: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = relative_files(reference)?;
+    files.retain(|file| file.as_path() != Path::new("capture.case"));
+    Ok(files)
+}
+
+fn compare_vector_tree(
+    context: &str,
+    reference: &Path,
+    actual: &Path,
+    reference_files: Vec<PathBuf>,
+) -> Result<CheckOutcome> {
     if reference_files.is_empty() {
         return Err(ParityError::at(reference, "no reference files selected"));
     }

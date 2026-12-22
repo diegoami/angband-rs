@@ -181,9 +181,10 @@ Open: 0 items, about 0 lane-days.
 | T4.19 | task | 12 | data | 1h | T4.18 | in progress | [#377](https://github.com/diegoami/angband-rs/issues/377) Match the pinned graphics test system suffix |
 | T4.20 | task | 13 | data | 1h | T4.19 | in progress | [#378](https://github.com/diegoami/angband-rs/issues/378) Record the oversized table finish behavior |
 | T4.21 | task | 14 | data | 1h | T4.20 | in progress | [#379](https://github.com/diegoami/angband-rs/issues/379) Record the chest-trap integer behavior |
-| T4.6 | task | 15 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17, T4.18, T4.19, T4.20, T4.21 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.22 | task | 15 | parity | 2h | T4.1, T4.21 | in progress | [#396](https://github.com/diegoami/angband-rs/issues/396) Compare cave vectors without the capture recipe |
+| T4.6 | task | 16 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17, T4.18, T4.19, T4.20, T4.21, T4.22 | open | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
-Open: 21 items, about 15 lane-days.
+Open: 22 items, about 15 lane-days.
 
 ## M5. Objects
 
