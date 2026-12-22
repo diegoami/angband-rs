@@ -101,11 +101,6 @@ pub fn lookup_feat(
     Err(crate::base::util::quit(log, Some(message)))
 }
 
-pub mod map;
-pub mod square;
-pub mod trap;
-pub mod view;
-
 // Initial object slot table size, including slot zero (src/obj-pile.h:22).
 const OBJECT_LIST_SIZE: u16 = 128;
 
@@ -208,6 +203,73 @@ pub fn cave_monster_count(c: Option<&mut Chunk<Object, Monster>>) -> i32 {
 pub fn cave_find_decoy(c: Option<&mut Chunk<Object, Monster>>) -> Loc {
     c.expect("cave_find_decoy requires a chunk").decoy
 }
+
+#[test]
+fn cave_allocation_creates_independent_rectangular_storage() {
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 4;
+    let mut state = GameState::default();
+
+    let first = cave_new(&data, &mut state, 2, 3).unwrap();
+    assert_eq!((first.height, first.width), (2, 3));
+    assert_eq!(first.squares.len(), 2);
+    for row in &first.squares {
+        assert_eq!(row.len(), 3);
+        assert!(row.iter().all(|square| {
+            square.feat == 0
+                && square.info == [0; SQUARE_SIZE]
+                && square.light == 0
+                && square.mon == 0
+                && square.obj.is_none()
+                && square.trap.is_none()
+        }));
+    }
+    assert_eq!(first.feat_count, vec![0; FEAT_COUNT + 1]);
+    assert_eq!(first.noise.grids, vec![vec![0; 3]; 2]);
+    assert_eq!(first.scent.grids, first.noise.grids);
+    assert_eq!(first.objects.len(), usize::from(first.obj_max) + 1);
+    assert!(first.objects.iter().all(Option::is_none));
+    assert_eq!(first.monsters.len(), 4);
+    assert!(first.monsters.iter().all(Option::is_none));
+    assert_eq!(first.monster_groups, vec![None; 4]);
+    assert_eq!(first.mon_current, -1);
+    assert_eq!(cave_monster_max(Some(first)), 1);
+    assert_eq!(cave_monster_count(Some(first)), 0);
+    first.squares[0][1].light = 7;
+    first.noise.grids[0][1] = 3;
+    first.decoy = Loc { x: 1, y: 1 };
+
+    let second = cave_new(&data, &mut state, 3, 2).unwrap();
+    assert_eq!(second.squares.len(), 3);
+    assert!(second.squares.iter().all(|row| row.len() == 2));
+    assert_eq!(second.squares[0][1].light, 0);
+    assert_eq!(second.noise.grids[0][1], 0);
+    assert_eq!(second.scent.grids[0][1], 0);
+    assert_eq!(cave_find_decoy(Some(second)), Loc::default());
+    let first = &mut state.chunks[0];
+    assert_eq!(first.squares[0][1].light, 7);
+    assert_eq!(first.noise.grids[0][1], 3);
+    assert_eq!(first.scent.grids[0][1], 0);
+    assert_eq!(cave_find_decoy(Some(first)), Loc { x: 1, y: 1 });
+}
+
+#[test]
+fn cave_allocation_rejects_invalid_dimensions_without_publishing_a_chunk() {
+    let data = GameData::default();
+    let mut state = GameState::default();
+    cave_new(&data, &mut state, 1, 1).unwrap();
+
+    assert!(cave_new(&data, &mut state, -1, 1).is_none());
+    assert!(cave_new(&data, &mut state, 1, -1).is_none());
+    assert!(cave_new(&data, &mut state, i32::MAX, i32::MAX).is_none());
+    assert_eq!(state.chunks.len(), 1);
+    assert_eq!(state.chunks[0].squares[0].len(), 1);
+}
+
+pub mod map;
+pub mod square;
+pub mod trap;
+pub mod view;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
@@ -458,70 +520,3 @@ pub fn cave_forget_flow(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cave_allocation_creates_independent_rectangular_storage() {
-        let mut data = GameData::default();
-        data.constants.level_monster_max = 4;
-        let mut state = GameState::default();
-
-        let first = cave_new(&data, &mut state, 2, 3).unwrap();
-        assert_eq!((first.height, first.width), (2, 3));
-        assert_eq!(first.squares.len(), 2);
-        for row in &first.squares {
-            assert_eq!(row.len(), 3);
-            assert!(row.iter().all(|square| {
-                square.feat == 0
-                    && square.info == [0; SQUARE_SIZE]
-                    && square.light == 0
-                    && square.mon == 0
-                    && square.obj.is_none()
-                    && square.trap.is_none()
-            }));
-        }
-        assert_eq!(first.feat_count, vec![0; FEAT_COUNT + 1]);
-        assert_eq!(first.noise.grids, vec![vec![0; 3]; 2]);
-        assert_eq!(first.scent.grids, first.noise.grids);
-        assert_eq!(first.objects.len(), usize::from(first.obj_max) + 1);
-        assert!(first.objects.iter().all(Option::is_none));
-        assert_eq!(first.monsters.len(), 4);
-        assert!(first.monsters.iter().all(Option::is_none));
-        assert_eq!(first.monster_groups, vec![None; 4]);
-        assert_eq!(first.mon_current, -1);
-        assert_eq!(cave_monster_max(Some(first)), 1);
-        assert_eq!(cave_monster_count(Some(first)), 0);
-        first.squares[0][1].light = 7;
-        first.noise.grids[0][1] = 3;
-        first.decoy = Loc { x: 1, y: 1 };
-
-        let second = cave_new(&data, &mut state, 3, 2).unwrap();
-        assert_eq!(second.squares.len(), 3);
-        assert!(second.squares.iter().all(|row| row.len() == 2));
-        assert_eq!(second.squares[0][1].light, 0);
-        assert_eq!(second.noise.grids[0][1], 0);
-        assert_eq!(second.scent.grids[0][1], 0);
-        assert_eq!(cave_find_decoy(Some(second)), Loc::default());
-        let first = &mut state.chunks[0];
-        assert_eq!(first.squares[0][1].light, 7);
-        assert_eq!(first.noise.grids[0][1], 3);
-        assert_eq!(first.scent.grids[0][1], 0);
-        assert_eq!(cave_find_decoy(Some(first)), Loc { x: 1, y: 1 });
-    }
-
-    #[test]
-    fn cave_allocation_rejects_invalid_dimensions_without_publishing_a_chunk() {
-        let data = GameData::default();
-        let mut state = GameState::default();
-        cave_new(&data, &mut state, 1, 1).unwrap();
-
-        assert!(cave_new(&data, &mut state, -1, 1).is_none());
-        assert!(cave_new(&data, &mut state, 1, -1).is_none());
-        assert!(cave_new(&data, &mut state, i32::MAX, i32::MAX).is_none());
-        assert_eq!(state.chunks.len(), 1);
-        assert_eq!(state.chunks[0].squares[0].len(), 1);
-    }
-}
