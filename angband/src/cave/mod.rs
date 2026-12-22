@@ -513,7 +513,11 @@ pub fn cave_free(game_state: &mut GameState, c: ChunkId) {
 /// `pile_contains` (`src/obj-pile.c:268-279`) over the chunk's object list:
 /// whether `obj` is in the pile that starts at `top`. By id, since the list's
 /// objects live in `chunk.objects`; P5.2 ports `pile_contains` itself.
-pub(crate) fn pile_holds(chunk: &Chunk<Object, Monster>, top: Option<ObjectId>, obj: ObjectId) -> bool {
+pub(crate) fn pile_holds(
+    chunk: &Chunk<Object, Monster>,
+    top: Option<ObjectId>,
+    obj: ObjectId,
+) -> bool {
     let mut top = top;
     while let Some(candidate) = top {
         if candidate == obj {
