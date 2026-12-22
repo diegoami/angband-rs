@@ -5,6 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::player::types::{ChunkId, Player};
+use crate::types::cave::Chunk;
+use crate::types::misc::Loc;
+use crate::types::state::{EventBus, GameData, GameState, Messages};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Approximate distance between two points.
@@ -52,42 +57,28 @@ pub fn distance(grid1: crate::types::misc::Loc, grid2: crate::types::misc::Loc) 
 /// are "viewable" by the player, which is used for many things, such as
 /// determining which grids are illuminated by the player's torch, and which
 /// grids and monsters can be "seen" by the player, etc).
+/// Rust ownership signature.
 /// Port of `src/cave-view.c:los:85-248`.
-pub fn los(
-    game_data: &crate::types::state::GameData,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid1: crate::types::misc::Loc,
-    grid2: crate::types::misc::Loc,
-) -> bool {
+pub fn los(game_data: &GameData, c: &Chunk, grid1: Loc, grid2: Loc) -> bool {
     todo!()
 }
 /// Update the player's current view
+/// Rust ownership signature.
 /// Port of `src/cave-view.c:update_view:883-926`.
 pub fn update_view(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    p: &mut Player,
 ) {
     todo!()
 }
 /// Returns true if the player's grid is dark
+/// Rust ownership signature.
 /// Port of `src/cave-view.c:no_light:932-935`.
-pub fn no_light(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    p: Option<&crate::player::types::Player>,
-) -> bool {
+pub fn no_light(game_state: &GameState, p: &Player) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

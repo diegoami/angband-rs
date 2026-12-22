@@ -18,9 +18,10 @@ use std::ffi::CStr;
 use crate::list::terrain::FEAT_COUNT;
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
+use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, Heatmap, Square, SQUARE_SIZE};
 use crate::types::misc::Loc;
-use crate::types::state::{GameData, GameState};
+use crate::types::state::{GameData, GameState, Rng};
 
 const FEATURE_CODES: [&CStr; FEAT_COUNT] = {
     let mut names = [c""; FEAT_COUNT];
@@ -124,16 +125,19 @@ fn allocate_rows<T>(
     Some(rows)
 }
 
-/// Allocate empty chunk storage in the owning game state.
-/// The turn field starts at zero until the caller associates the chunk with
-/// a live game turn. Invalid dimensions or an allocation failure return None.
+/// Allocate a new chunk of the world in an empty slot of the game's chunks
+/// and return the id of that slot.
+///
+/// Every monster slot exists and is dead (`race == NULL`), as the C's zeroed
+/// array (`cave.c:368`). Invalid dimensions or an allocation failure return
+/// None, and nothing is published.
 /// Port of `src/cave.c:cave_new:345-377`.
-pub fn cave_new<'a>(
-    game_data: &'a GameData,
-    game_state: &'a mut GameState,
+pub fn cave_new(
+    game_data: &GameData,
+    game_state: &mut GameState,
     height: i32,
     width: i32,
-) -> Option<&'a mut Chunk<Object, Monster>> {
+) -> Option<ChunkId> {
     let rows = usize::try_from(height).ok()?;
     let columns = usize::try_from(width).ok()?;
     let cell_bytes = rows
@@ -146,7 +150,7 @@ pub fn cave_new<'a>(
     let monster_slots = usize::from(game_data.constants.level_monster_max);
     let chunk = Chunk {
         name: None,
-        turn: 0,
+        turn: game_state.turn,
         depth: 0,
         feeling: 0,
         obj_rating: 0,
@@ -173,7 +177,7 @@ pub fn cave_new<'a>(
         decoy: Loc::default(),
         objects: allocate_slots(usize::from(OBJECT_LIST_SIZE), || None)?,
         obj_max: OBJECT_LIST_SIZE - 1,
-        monsters: allocate_slots(monster_slots, || None)?,
+        monsters: allocate_slots(monster_slots, || Some(Monster::default()))?,
         mon_max: 1,
         mon_cnt: 0,
         mon_current: -1,
@@ -181,37 +185,50 @@ pub fn cave_new<'a>(
         monster_groups: allocate_slots(monster_slots, || None)?,
         join: None,
     };
-    game_state.chunks.try_reserve(1).ok()?;
-    game_state.chunks.push(chunk);
-    game_state.chunks.last_mut()
+    // The first empty slot, or a new one: a slot's id never moves (T4.25).
+    let slot = match game_state.chunks.iter().position(Option::is_none) {
+        Some(slot) => slot,
+        None => {
+            game_state.chunks.try_reserve(1).ok()?;
+            game_state.chunks.push(None);
+            game_state.chunks.len() - 1
+        }
+    };
+    game_state.chunks[slot] = Some(chunk);
+    Some(ChunkId(slot))
 }
 
 /// Return the upper bound of the chunk's used monster slots.
 /// Port of `src/cave.c:cave_monster_max:627-629`.
-pub fn cave_monster_max(c: Option<&mut Chunk<Object, Monster>>) -> i32 {
-    i32::from(c.expect("cave_monster_max requires a chunk").mon_max)
+pub fn cave_monster_max(c: &Chunk<Object, Monster>) -> i32 {
+    i32::from(c.mon_max)
 }
 
 /// Return the number of monsters present in the chunk.
 /// Port of `src/cave.c:cave_monster_count:634-636`.
-pub fn cave_monster_count(c: Option<&mut Chunk<Object, Monster>>) -> i32 {
-    i32::from(c.expect("cave_monster_count requires a chunk").mon_cnt)
+pub fn cave_monster_count(c: &Chunk<Object, Monster>) -> i32 {
+    i32::from(c.mon_cnt)
 }
 
 /// Return the stored decoy coordinate.
 /// Port of `src/cave.c:cave_find_decoy:720-723`.
-pub fn cave_find_decoy(c: Option<&mut Chunk<Object, Monster>>) -> Loc {
-    c.expect("cave_find_decoy requires a chunk").decoy
+pub fn cave_find_decoy(c: &Chunk<Object, Monster>) -> Loc {
+    c.decoy
 }
 
 #[test]
 fn cave_allocation_creates_independent_rectangular_storage() {
     let mut data = GameData::default();
     data.constants.level_monster_max = 4;
-    let mut state = GameState::default();
+    let mut state = GameState {
+        turn: 77,
+        ..GameState::default()
+    };
 
     let first = cave_new(&data, &mut state, 2, 3).unwrap();
+    let first = state.chunk_mut(first).unwrap();
     assert_eq!((first.height, first.width), (2, 3));
+    assert_eq!(first.turn, 77);
     assert_eq!(first.squares.len(), 2);
     for row in &first.squares {
         assert_eq!(row.len(), 3);
@@ -229,28 +246,33 @@ fn cave_allocation_creates_independent_rectangular_storage() {
     assert_eq!(first.scent.grids, first.noise.grids);
     assert_eq!(first.objects.len(), usize::from(first.obj_max) + 1);
     assert!(first.objects.iter().all(Option::is_none));
+    // Every monster slot exists and is dead, as the C's zeroed array.
     assert_eq!(first.monsters.len(), 4);
-    assert!(first.monsters.iter().all(Option::is_none));
+    assert!(first
+        .monsters
+        .iter()
+        .all(|slot| slot.as_ref().is_some_and(|monster| monster.race.is_none())));
     assert_eq!(first.monster_groups, vec![None; 4]);
     assert_eq!(first.mon_current, -1);
-    assert_eq!(cave_monster_max(Some(first)), 1);
-    assert_eq!(cave_monster_count(Some(first)), 0);
+    assert_eq!(cave_monster_max(first), 1);
+    assert_eq!(cave_monster_count(first), 0);
     first.squares[0][1].light = 7;
     first.noise.grids[0][1] = 3;
     first.decoy = Loc { x: 1, y: 1 };
 
     let second = cave_new(&data, &mut state, 3, 2).unwrap();
+    let second = state.chunk_mut(second).unwrap();
     assert_eq!(second.squares.len(), 3);
     assert!(second.squares.iter().all(|row| row.len() == 2));
     assert_eq!(second.squares[0][1].light, 0);
     assert_eq!(second.noise.grids[0][1], 0);
     assert_eq!(second.scent.grids[0][1], 0);
-    assert_eq!(cave_find_decoy(Some(second)), Loc::default());
-    let first = &mut state.chunks[0];
+    assert_eq!(cave_find_decoy(second), Loc::default());
+    let first = state.chunk_mut(ChunkId(0)).unwrap();
     assert_eq!(first.squares[0][1].light, 7);
     assert_eq!(first.noise.grids[0][1], 3);
     assert_eq!(first.scent.grids[0][1], 0);
-    assert_eq!(cave_find_decoy(Some(first)), Loc { x: 1, y: 1 });
+    assert_eq!(cave_find_decoy(first), Loc { x: 1, y: 1 });
 }
 
 #[test]
@@ -263,7 +285,22 @@ fn cave_allocation_rejects_invalid_dimensions_without_publishing_a_chunk() {
     assert!(cave_new(&data, &mut state, 1, -1).is_none());
     assert!(cave_new(&data, &mut state, i32::MAX, i32::MAX).is_none());
     assert_eq!(state.chunks.len(), 1);
-    assert_eq!(state.chunks[0].squares[0].len(), 1);
+    assert_eq!(state.chunks[0].as_ref().unwrap().squares[0].len(), 1);
+}
+
+#[test]
+fn a_freed_slot_is_reused_and_no_other_chunk_id_moves() {
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let first = cave_new(&data, &mut state, 1, 1).unwrap();
+    let second = cave_new(&data, &mut state, 1, 1).unwrap();
+    assert_eq!((first, second), (ChunkId(0), ChunkId(1)));
+
+    state.chunks[first.0] = None;
+    assert!(state.chunk(first).is_none());
+    assert!(state.chunk(second).is_some());
+    assert_eq!(cave_new(&data, &mut state, 1, 1), Some(ChunkId(0)));
+    assert_eq!(state.chunks.len(), 2);
 }
 
 pub mod map;
@@ -294,14 +331,9 @@ pub fn cave_connectors_free(join: Option<&mut crate::types::cave::Connector>) {
     todo!()
 }
 /// Free a chunk
+/// Rust ownership signature.
 /// Port of `src/cave.c:cave_free:396-432`.
-pub fn cave_free(
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-) {
+pub fn cave_free(game_state: &mut GameState, c: ChunkId) {
     todo!()
 }
 /// Enter an object in the list of objects for the current level/chunk.  This
@@ -334,15 +366,13 @@ pub fn delist_object(
 ///
 /// If one list, check the listed objects relate to locations of
 /// objects correctly
+/// Rust ownership signature.
 /// Port of `src/cave.c:object_lists_check_integrity:504-538`.
 pub fn object_lists_check_integrity(
-    player: &crate::player::types::Player,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    c_k: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    game_state: &GameState,
+    player: &Player,
+    c: ChunkId,
+    c_k: Option<ChunkId>,
 ) {
     todo!()
 }
@@ -355,15 +385,14 @@ pub fn object_lists_check_integrity(
 /// locations while increasing the "d" distance.
 ///
 /// need_los determines whether line of sight is needed
+/// Rust ownership signature.
 /// Port of `src/cave.c:scatter:551-555`.
 pub fn scatter(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    place: Option<&mut crate::types::misc::Loc>,
-    grid: crate::types::misc::Loc,
+    game_data: &GameData,
+    rng: &mut Rng,
+    c: &Chunk,
+    place: &mut Loc,
+    grid: Loc,
     d: i32,
     need_los: bool,
 ) {
@@ -386,40 +415,25 @@ pub fn scatter(
 /// will return true, i.e. (*pred)(c, lct) will be true.
 /// \return Return the number of locations found.  That number will be less
 /// than or equal to n if n is not negative and will be zero if n is negative.
+/// Rust ownership signature.
 /// Port of `src/cave.c:scatter_ext:577-614`.
 pub fn scatter_ext(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    places: &mut [crate::types::misc::Loc],
+    game_data: &GameData,
+    rng: &mut Rng,
+    c: &Chunk,
+    places: &mut [Loc],
     n: i32,
-    grid: crate::types::misc::Loc,
+    grid: Loc,
     d: i32,
     need_los: bool,
-    pred: Option<
-        &dyn Fn(
-            Option<
-                &mut crate::types::cave::Chunk<
-                    crate::obj::types::Object,
-                    crate::mon::types::Monster,
-                >,
-            >,
-            crate::types::misc::Loc,
-        ) -> bool,
-    >,
+    pred: Option<&dyn Fn(&Chunk, Loc) -> bool>,
 ) -> i32 {
     todo!()
 }
 /// Get a monster on the current level by its index.
+/// Rust ownership signature.
 /// Port of `src/cave.c:cave_monster:619-622`.
-pub fn cave_monster(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    idx: i32,
-) -> Option<&mut crate::mon::types::Monster> {
+pub fn cave_monster(c: &Chunk, idx: i32) -> Option<&Monster> {
     todo!()
 }
 /// Return the number of matching grids around (or under) the character.
@@ -427,22 +441,13 @@ pub fn cave_monster(
 /// \param test Is the predicate to use when testing for a match.
 /// \param under If true, the character's grid is tested as well.
 /// Only tests grids that are known and fully in bounds.
+/// Rust ownership signature.
 /// Port of `src/cave.c:count_feats:645-680`.
 pub fn count_feats(
-    player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    grid: Option<&mut crate::types::misc::Loc>,
-    test: Option<
-        &dyn Fn(
-            Option<
-                &mut crate::types::cave::Chunk<
-                    crate::obj::types::Object,
-                    crate::mon::types::Monster,
-                >,
-            >,
-            crate::types::misc::Loc,
-        ) -> bool,
-    >,
+    game_state: &GameState,
+    player: &Player,
+    grid: Option<&mut Loc>,
+    test: &dyn Fn(&Chunk, Loc) -> bool,
     under: bool,
 ) -> i32 {
     todo!()
@@ -453,24 +458,13 @@ pub fn count_feats(
 /// \param grid Is the location whose neighbors will be tested.
 /// \param test Is the predicate to use when testing for a match.
 /// \param under If true, grid is tested as well.
+/// Rust ownership signature.
 /// Port of `src/cave.c:count_neighbors:690-718`.
 pub fn count_neighbors(
-    r#match: Option<&mut crate::types::misc::Loc>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    test: Option<
-        &dyn Fn(
-            Option<
-                &mut crate::types::cave::Chunk<
-                    crate::obj::types::Object,
-                    crate::mon::types::Monster,
-                >,
-            >,
-            crate::types::misc::Loc,
-        ) -> bool,
-    >,
+    r#match: Option<&mut Loc>,
+    c: &Chunk,
+    grid: Loc,
+    test: &dyn Fn(&Chunk, Loc) -> bool,
     under: bool,
 ) -> i32 {
     todo!()

@@ -17,6 +17,17 @@ use std::ffi::CString;
 pub const STAT_MAX: usize = crate::list::stats::STAT_MAX as usize;
 /// C array bound `SKILL_MAX` (`player.h:skill-indexes:115-131`).
 pub const SKILL_MAX: usize = 10;
+/// The skill indexes (`player.h:skill-indexes:115-131`), in the C's order.
+pub const SKILL_DISARM_PHYS: usize = 0;
+pub const SKILL_DISARM_MAGIC: usize = 1;
+pub const SKILL_DEVICE: usize = 2;
+pub const SKILL_SAVE: usize = 3;
+pub const SKILL_SEARCH: usize = 4;
+pub const SKILL_STEALTH: usize = 5;
+pub const SKILL_TO_HIT_MELEE: usize = 6;
+pub const SKILL_TO_HIT_BOW: usize = 7;
+pub const SKILL_TO_HIT_THROW: usize = 8;
+pub const SKILL_DIGGING: usize = 9;
 /// C array bound `PY_MAX_LEVEL` (`player.h:77-81`).
 pub const PY_MAX_LEVEL: usize = 50;
 // Byte length of object flag sets (`player.h:player_state:401-438`) and of

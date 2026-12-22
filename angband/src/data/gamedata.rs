@@ -36,7 +36,7 @@ use crate::base::quark::Quarks;
 use crate::game::message::Messages;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
 use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
-use crate::player::types::{MagicRealm, PlayerRace, Quest};
+use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
 use crate::types::cave::{Chunk, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
@@ -96,12 +96,37 @@ pub struct GameState {
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,
     pub stores: Vec<Store>,
-    /// Empty and populated chunks share this per-game owner.
-    pub chunks: Vec<Chunk<Object, Monster>>,
+    /// Every chunk of the game, each in the slot its `ChunkId` names: the level
+    /// in play, what the player knows of it (`Player::cave`) and the persisted
+    /// levels (the C's `cave`, `player->cave` and `chunk_list`; ARCHITECTURE
+    /// §3). A freed chunk leaves an empty slot, so no other id moves
+    /// (`cave.c:cave_free`).
+    pub chunks: Vec<Option<Chunk<Object, Monster>>>,
+    /// `cave` (`cave.c:38`): the chunk of the level in play.
+    pub cave: Option<ChunkId>,
+    /// `turn` (`game-world.h:35`): the game's turn counter; `cave_new` stamps
+    /// a new chunk with it (`cave.c:375`).
+    pub turn: i32,
+    /// `character_dungeon` (`game-world.c:47`): the character has a dungeon;
+    /// `square_set_feat` maintains the character's map only then
+    /// (`cave-square.c:1255`).
+    pub character_dungeon: bool,
     pub monster_list_subwindow: Option<OpaqueMonsterListT>,
     pub object_list_subwindow: Option<OpaqueObjectListT>,
     pub seed_flavor: u32,
     pub seed_randart: u32,
+}
+
+impl GameState {
+    /// The chunk a `ChunkId` names, or `None` once it was freed.
+    pub fn chunk(&self, c: ChunkId) -> Option<&Chunk<Object, Monster>> {
+        self.chunks.get(c.0).and_then(Option::as_ref)
+    }
+
+    /// The chunk a `ChunkId` names, for change, or `None` once it was freed.
+    pub fn chunk_mut(&mut self, c: ChunkId) -> Option<&mut Chunk<Object, Monster>> {
+        self.chunks.get_mut(c.0).and_then(Option::as_mut)
+    }
 }
 
 /// Initial flavor and random-artifact seeds owned by this loaded game.
