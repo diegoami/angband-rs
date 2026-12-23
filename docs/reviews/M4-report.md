@@ -75,7 +75,7 @@ PR numbers point to the original evidence in this repository.
 | T4.23 | [#399](https://github.com/diegoami/angband-rs/issues/399) | [#400](https://github.com/diegoami/angband-rs/pull/400) | The focused tests passed for rectangular allocation, independent chunks, invalid dimensions and terrain lookup. Rectangle and monster slot metadata matched the capture. |
 | T4.24 | [#401](https://github.com/diegoami/angband-rs/issues/401) | [#402](https://github.com/diegoami/angband-rs/pull/402) | Both focused tests passed and rectangular and interior bounds matched on all 298 positions. |
 | T4.25 | [#403](https://github.com/diegoami/angband-rs/issues/403) | [#404](https://github.com/diegoami/angband-rs/pull/404) | The generator and signature audit passed across 216 modules and 2,654 functions. The type audit matched 100 constants, 270 discriminants and nine ID widths. |
-| T4.26 | [#435](https://github.com/diegoami/angband-rs/issues/435) | Review fixes | Re-recorded all six C vectors under the pinned compiler, added the provenance check, and corrected the cave evidence and dependency record. |
+| T4.26 | [#435](https://github.com/diegoami/angband-rs/issues/435) | [#436](https://github.com/diegoami/angband-rs/pull/436) | Re-recorded all six C vectors under the pinned compiler, added the provenance check, and corrected the cave evidence and dependency record. |
 
 ### Author record
 
@@ -101,7 +101,7 @@ under RULES 6.
 - T7.8 owns chunk connectors and staircase terrain. P9.5 owns `wiz_light`
   and `wiz_dark`. T7.7 and P8.11 own remaining trap work. `cave_update_flow`
   and `cave_forget_flow` have declarations without definitions at the pin.
-- The 24 merged M4 task records are synchronized. The underlying stale-wave
+- The 25 M4 task records through the exit merge are synchronized. The underlying stale-wave
   and generated-header issues are M5 tasks T5.23 and T5.22, respectively.
   [#409](https://github.com/diegoami/angband-rs/issues/409) · [#408](https://github.com/diegoami/angband-rs/issues/408)
 
@@ -131,7 +131,7 @@ game loop and P9.11's headless driver already depend on P9.3.
 
 ## M5 breakdown and re-estimate
 
-The updated M4 estimate is 17 lane-days and 28 hours across 26 tasks and 17
+The updated M4 estimate is 17 lane-days and 28 hours across 26 tasks and 18
 waves. These figures sum the task estimates. The 25
 M5 tasks total 63 lane-days across 13 waves, with four independent tasks in
 wave 3. PLAN's former package allowance was 43 lane-days. The new estimate

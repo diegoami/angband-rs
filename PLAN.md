@@ -144,7 +144,7 @@ milestone actually cost.
 | M1 | 51 | 16 | 15 across the work; six in the largest review wave | implemented 2026-12-15→16; review pending |
 | M2 | 62 | 17 | 5 | 41 tasks: the 12 ports, the 23 M1 review findings and 6 found on the way; implemented 2026-12-16→18; review merged 2026-12-18 |
 | M3 | 69d + 1h | 28 | 4 tasks in the largest wave | 50 tasks. Review merged 2026-12-20. |
-| M4 | 17d + 28h | 17 | 3 tasks in the largest wave | 26 tasks, including the M3 follow-ups, the exit, and the M4 review fixes. |
+| M4 | 17d + 28h | 18 | 3 tasks in the largest wave | 26 tasks, including the M3 follow-ups, the exit, and the M4 review fixes. |
 | M5 | 63 | 13 | 4 tasks in the largest wave | 34 lane-days along the critical dependency path before review. |
 | M6 | 44 | 3 | 6 | about 8–9 days |
 | M7 | 32 | 7 | 4 | about 2 weeks or more (the rooms chain is serial) |
