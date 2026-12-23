@@ -10,7 +10,7 @@ by the cave fixtures. The cave implementation landed at
 
 | Check | Result |
 | --- | --- |
-| [Pinned GitHub Actions run](https://github.com/diegoami/angband-rs/actions/runs/51152055604) | All six jobs passed. The Rust and parity jobs include the cave producer comparisons and the Rust scatter suite. The oracle job builds and runs upstream C tests in the CI container. |
+| [GitHub Actions at the re-reviewed commit `081177f`](https://github.com/diegoami/angband-rs/actions/runs/51339290379) | All six jobs passed with the re-recorded cave references. The Rust and parity jobs include the cave producer comparisons and the Rust scatter suite. The oracle job builds and runs upstream C tests in the CI container. |
 | `python3 scripts/backlog.py path --milestone M4 --engine-root engine/angband` | 142 entries, 192 reachable functions, 187 claimed, five declared not ported, zero unclaimed. |
 | `cargo test -p angband-parity --test vector_cave --test vector_cave_view --test vector_cave_mapinfo --test vector_cave_scatter --test vector_cave_distance` | Ten tests pass in CI. Each Rust producer matches the oracle with `check_vector`, and each target includes a changed-value control. |
 | `cargo test -p angband --test upstream_cave_scatter` | All six cases from upstream `cave/scatter.c` pass in the workspace gate. |
@@ -101,7 +101,7 @@ under RULES 6.
 - T7.8 owns chunk connectors and staircase terrain. P9.5 owns `wiz_light`
   and `wiz_dark`. T7.7 and P8.11 own remaining trap work. `cave_update_flow`
   and `cave_forget_flow` have declarations without definitions at the pin.
-- The 25 M4 task records through the exit merge are synchronized. The underlying stale-wave
+- All 26 M4 task records reflect their merged status. The underlying stale-wave
   and generated-header issues are M5 tasks T5.23 and T5.22, respectively.
   [#409](https://github.com/diegoami/angband-rs/issues/409) · [#408](https://github.com/diegoami/angband-rs/issues/408)
 
@@ -118,11 +118,12 @@ ported cave paths still contain an explicit `todo!()` or call a stub.
 | `cave_light` | `monster_is_stupid`, `monster_is_smart`, and `monster_wake` on the room-lighting path | [P6.2](https://github.com/diegoami/angband-rs/issues/78) |
 | `calc_lighting` via `update_view` | `monster_is_camouflaged` for a live monster | [P6.2](https://github.com/diegoami/angband-rs/issues/78) |
 | `light_room` | `update_stuff` after changing the room's light | [P6.9](https://github.com/diegoami/angband-rs/issues/82) |
-| `update_view` | `display_feeling` when the feeling threshold is reached | M10 |
-| `square_know_pile` | `object_see` and `object_touch` on an occupied grid | [T5.10](https://github.com/diegoami/angband-rs/issues/421) |
+| `update_view` | `display_feeling` when the feeling threshold is reached | [P9.3 (M9)](https://github.com/diegoami/angband-rs/issues/111) |
+| `square_note_spot` via `square_know_pile` | `object_see` and `object_touch` on an occupied grid | [T5.10](https://github.com/diegoami/angband-rs/issues/421) |
 | `forget_remembered_objects` via `square_know_pile` | `pile_excise` and `object_delete` when a remembered object is gone | [T5.10](https://github.com/diegoami/angband-rs/issues/421), after [T5.9](https://github.com/diegoami/angband-rs/issues/420) |
 | `square_add_trap`, `square_add_glyph`, `square_add_web` | `place_trap` | T7.7 |
 | `square_unlock_door` | `square_set_door_lock` | T7.7 |
+| `square_disable_trap` | `square_set_trap_timeout` | T7.7 |
 
 P9.3 records its dependencies on the completed object, monster, and player
 paths before it exercises occupied cave grids in the scenario suite. P9.4's
