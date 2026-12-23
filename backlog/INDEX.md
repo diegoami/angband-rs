@@ -185,7 +185,8 @@ Open: 0 items, about 0 lane-days.
 | T4.20 | task | 13 | data | 1h | T4.19 | merged | [#378](https://github.com/diegoami/angband-rs/issues/378) Record the oversized table finish behavior |
 | T4.21 | task | 14 | data | 1h | T4.20 | merged | [#379](https://github.com/diegoami/angband-rs/issues/379) Record the chest-trap integer behavior |
 | T4.22 | task | 15 | parity | 2h | T4.1, T4.21 | merged | [#396](https://github.com/diegoami/angband-rs/issues/396) Compare cave vectors without the capture recipe |
-| T4.6 | task | 16 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17, T4.18, T4.19, T4.20, T4.21, T4.22 | in progress | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
+| T4.26 | task | 16 | parity | 1d | T4.1, T4.4, T4.22 | in progress | [#435](https://github.com/diegoami/angband-rs/issues/435) Address the M4 cave review findings |
+| T4.6 | task | 17 | process | 1d | T4.0, T4.2, T4.3, T4.4, T4.7, T4.8, T4.9, T4.10, T4.11, T4.12, T4.13, T4.14, T4.15, T4.16, T4.17, T4.18, T4.19, T4.20, T4.21, T4.22, T4.26 | merged | [#62](https://github.com/diegoami/angband-rs/issues/62) M4 exit: the milestone report and the review |
 
 Open: 1 items, about 1 lane-days.
 
@@ -296,7 +297,7 @@ Open: 13 items, about 47 lane-days.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | P9.1 | package | 0 | game | 2d | P6.10 | open | [#109](https://github.com/diegoami/angband-rs/issues/109) Port game-input.c: the Ui trait |
 | P9.2 | package | 1 | game | 3d | P9.1 | open | [#110](https://github.com/diegoami/angband-rs/issues/110) Port cmd-core.c: the command queue |
-| P9.3 | package | 2 | game | 6d | P9.2, P8.12 | open | [#111](https://github.com/diegoami/angband-rs/issues/111) Port cmd-cave.c, cmd-misc.c, cmd-pickup.c and cmd-obj.c: the commands |
+| P9.3 | package | 2 | game | 6d | P9.2, P8.12, T5.11, P6.2, P6.9 | open | [#111](https://github.com/diegoami/angband-rs/issues/111) Port cmd-cave.c, cmd-misc.c, cmd-pickup.c and cmd-obj.c: the commands |
 | P9.11 | package | 3 | frontend | 4d | P9.3 | open | [#112](https://github.com/diegoami/angband-rs/issues/112) The headless driver in Rust |
 | P9.4 | package | 3 | game | 4d | P9.3, P8.8 | open | [#113](https://github.com/diegoami/angband-rs/issues/113) Port game-world.c: the game loop |
 | P9.5 | package | 3 | game | 4d | P9.3 | open | [#114](https://github.com/diegoami/angband-rs/issues/114) Port the wizard and spoiler commands |
