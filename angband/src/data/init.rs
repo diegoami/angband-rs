@@ -389,7 +389,7 @@ pub fn init_arrays(
     data.projections = read_table!(
         "projections",
         run_parser_with_contextual_finish(
-            c"projections",
+            c"projection",
             || init_parse_projection(&colors),
             run_parse_projection,
             context,
@@ -409,7 +409,7 @@ pub fn init_arrays(
     data.brands = read_table!(
         "brands",
         run_parser_with_contextual_finish(
-            c"brands",
+            c"brand",
             init_parse_brand,
             run_parse_brand,
             context,
@@ -419,7 +419,7 @@ pub fn init_arrays(
     data.monster_pain = read_table!(
         "monster pain messages",
         run_parser_with_contextual_finish(
-            c"pain",
+            c"pain messages",
             init_parse_pain,
             run_parse_pain,
             context,
@@ -429,7 +429,7 @@ pub fn init_arrays(
     data.monster_bases = read_table!(
         "monster bases",
         run_parser_with_contextual_finish(
-            c"monster bases",
+            c"monster_base",
             || init_parse_mon_base(constants),
             run_parse_mon_base,
             context,
@@ -480,7 +480,7 @@ pub fn init_arrays(
     data.bodies = read_table!(
         "bodies",
         run_parser_with_contextual_finish(
-            c"bodies",
+            c"body",
             init_parse_body,
             run_parse_body,
             context,
@@ -491,7 +491,7 @@ pub fn init_arrays(
     data.realms = read_table!(
         "magic realms",
         run_parser_with_contextual_finish(
-            c"magic realms",
+            c"realm",
             init_parse_realm,
             run_parse_realm,
             context,
@@ -622,7 +622,7 @@ pub fn init_arrays(
     data.names = read_table!(
         "random names",
         run_parser_with_contextual_finish(
-            c"random names",
+            c"names",
             init_parse_names,
             run_parse_names,
             context,

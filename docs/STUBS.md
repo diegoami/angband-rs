@@ -296,6 +296,14 @@ changes: the function is still the C's, at the same lines.
   23, not something this check forbids.
 - Only a port task moves a function. Moving it back, or writing a function with a
   citation that no C function has, fails the checks above.
+- **A reviewed signature** (`/// Rust ownership signature.` above the citation,
+  inside the block) is a types task's change (RULES 23): the generator writes it
+  back as it is, and `count-stubs.py` checks its C parameter names like a
+  stub's. The cave modules (T4.25) are the example: a `struct chunk *c` the C
+  compares with `cave` or `player->cave` is a `ChunkId` into
+  `GameState::chunks`, with `game_state` beside it; one the C only reads is
+  `&Chunk<Object, Monster>`, not the `Option<&mut ...>` the frame gives every
+  pointer; a square's traps are an owning `Option<Box<Trap>>` list.
 
 ## Running and reviewing
 

@@ -24,15 +24,18 @@ The host gate ran on merged main at
 `86e73d8935dbd2e80a11ee3ab417f8a37d871ad8`.
 The per-task CI jobs use the pinned container.
 
-- The parity CLI matched all 43 after-store tables and 4,158 entries for
-  fresh pinned C captures at seeds 1, 17, and 314159. Each comparison checked
-  4,202 records including the header and table summaries. The comparison
-  normalizes JSON object keys and preserves table, entry, and array order.
-  The workspace run also matched the committed after-store fixture.
+- The default workspace test compared each of three Rust loads with the
+  same committed after-store fixture. A separate host run used fresh pinned
+  C captures made with driver seeds 1, 17, and 314159. Both runs matched 43
+  tables and 4,158 entries, or 4,202 records including the header and table
+  summaries, for each Rust load. The comparison normalizes JSON object keys
+  and preserves table, entry, and array order. The three fresh C files were
+  byte-identical.
 - The options and graphics-mode dump checks matched the pinned references.
 - All 37 required upstream parser suites passed, covering 716 upstream cases
-  and 21 additional Rust regression cases. The scope assigns `ui_knowledge.c`
-  to M10.
+  and 21 additional Rust regression cases. The Rust-only dungeon-template
+  suite adds two cases, for 739 passing cases across 38 parser suites. The
+  scope assigns `ui_knowledge.c` to M10.
 - The original pinned C and Rust `parse/graphics` runners each passed
   `prefs` and `defaults`. The `prefs` case loaded six tile modes. The Rust
   fixture uses the default race and class names already present in the
@@ -45,6 +48,37 @@ The per-task CI jobs use the pinned container.
   exclusions, and zero unclaimed functions.
 - The exit task synchronized backlog status with GitHub REST using
   `backlog.py sync --write`.
+
+### Reproduce the after-store comparison
+
+The oracle captures this boundary during module initialization, before
+`init_angband` calls `Rand_init`. Rust's `GameData::load` copies the requested
+seeds into `GameState` and passes a default RNG to initialization. The three
+loads verify the same startup data boundary. Seed-dependent comparisons
+belong at a later boundary. [M3 review finding F1](https://github.com/diegoami/angband-rs/issues/365)
+
+Run from the repository root with the usual oracle build tools and Rust
+workspace toolchain. The capture directories contain the C build identity
+alongside each dump. The test reports `4202 records` for each seed.
+
+```sh
+flock /tmp/angband-validation.lock bash <<'SH'
+set -euo pipefail
+oracle=$(BUILD_NAME=m3-after-store-proof harness/build.sh)
+captures=$(mktemp -d "$PWD/build/m3-captures.XXXXXXXX")
+for seed in 1 17 314159; do
+    case_file="$captures/seed-$seed.case"
+    printf 'seed %s\n--\ndump-data after-store-init\nquit\n' "$seed" > "$case_file"
+    ANGBAND_BIN="$oracle" RUN_TIMEOUT_SECONDS=120 \
+        harness/run.sh "$captures/seed-$seed" "$case_file"
+done
+dump=data-after-store-init.jsonl
+cmp "$captures/seed-1/$dump" "$captures/seed-17/$dump"
+cmp "$captures/seed-1/$dump" "$captures/seed-314159/$dump"
+ANGBAND_M3_ORACLE_CAPTURES="$captures" \
+    cargo test -p angband-parity --test data_dump -- --nocapture
+SH
+```
 
 ### Parser suite results
 
@@ -87,6 +121,10 @@ The per-task CI jobs use the pinned container.
 | `parse/world` | 2 | 1 |
 | `parse/z-info` | 97 | 95 |
 | `parser/shape` | 27 | 27 |
+| `parse/dungeon-templates` (Rust-only) | 2 | 0 |
+
+The Rust CI job audits the workspace test log using
+`python3 scripts/check-parser-suites.py <workspace-test-log>`.
 
 ## Merged implementation tasks
 
@@ -165,8 +203,70 @@ M2 findings #273 through #276 closed during M3. The outstanding findings
 include M2 report wording (#277), message event bytes (#278), RNG trace
 locations (#279), and mutation coverage (#280). Other open issues include
 undefined vector inputs (#240), C citations in the RNG source (#257), and
-backlog refresh concurrency (#159). The annotated M2 tag still needs the
-owner's push.
+backlog refresh concurrency (#159).
+
+### Oversized slay, brand and curse tables
+
+At the C pin, each finish handler reports `PARSE_ERROR_TOO_MANY_ENTRIES`
+above 254 records. It still installs a truncated table with slot zero
+reserved, sets its maximum to 255 and returns the error
+(`obj-init.c:finish_parse_slay:813-845`,
+`obj-init.c:finish_parse_brand:986-1019`,
+`obj-init.c:finish_parse_curse:1371-1412`). The Rust finish handlers also
+set the maximum to 255 and return `TooManyEntries` without publishing a
+table. The curse handlers in both languages still check the weight
+adjustments and retain the oversized-table error if an adjustment fails.
+
+The C startup quits on that parser error (`init.c:init_arrays:4480-4481`).
+The Rust startup returns `FileParseError::Quit` before returning loaded
+state (`angband/src/data/init.rs`). The error paths were checked in source.
+The shipped files contain 11 slays, 10 brands and 27 curses, so the
+startup capture exercises the successful paths.
+[M3 review finding F14](https://github.com/diegoami/angband-rs/issues/378)
+
+### After-store table coverage
+
+The raw `after-store-init` reference has 69 tables and 100,185 entries.
+The M3 projection selects 43 tables and 4,158 entries for the 39 data
+files and the state they load. The other 26 tables contain 96,027 entries.
+[M3 review finding F11](https://github.com/diegoami/angband-rs/issues/375)
+
+| Scope | Tables outside the M3 projection | Entries |
+| --- | --- | ---: |
+| M5 object allocation, ignore levels and runes | `alloc_ego_table`, `ego_ignore`, `ignore_level`, `money_type`, `obj_alloc`, `obj_alloc_great`, `obj_total_tval`, `obj_total_tval_great`, `runes` | 93,453 |
+| M6 monster allocation | `alloc_race_table` | 617 |
+| Runtime monster-base selection | `monster_base_singletons` | 2 |
+| M10 UI entries, knowledge and keymaps | `keymap_state`, `ui_entries`, `ui_entry_renderer_state`, `ui_entry_renderers`, `ui_entry_state`, `ui_knowledge_state` | 74 |
+| M10 visual dump state | `visual_features`, `visual_flavors`, `visual_monsters`, `visual_objects`, `visual_projections`, `visual_traps`, `visuals_cyclers`, `visuals_flickers`, `visuals_race_cycles` | 1,881 |
+
+`monster_base_singletons` holds `kin_base` and `shape_base`. Both values
+are `null` at the captured startup boundary. The C sets them during
+monster shape selection (`mon-util.c:monster_change_shape:1594-1664`), so
+the table represents runtime monster selection state. The projection
+includes `object_kind_singletons`, which holds four object-kind references
+initialized with the loaded artifact data.
+
+### Form and utility vector provenance
+
+The committed `form.json` and `util.json` captures carry `inputs_dirty: yes`.
+Their `git_rev` identifies the checkout's commit at capture time. The
+`source_sha256` incorporates the oracle input files as they were built,
+including the pending changes. Those inputs match the following committed
+trees. [M3 review finding F5](https://github.com/diegoami/angband-rs/issues/369)
+
+| Capture | Recorded `git_rev` | Commit with the recorded oracle inputs | Recorded `source_sha256` |
+| --- | --- | --- | --- |
+| `vec-form` | `434dabe` | `f7c37b579b4b1f1c7dc5d9138d6f2ca75a57ffd9` | `da274ae55768e4e9a8e8138178d65d348b767a7b24ba7f05c4c5872030c194c0` |
+| `vec-util` | `f7c37b5` | `934d05708c30b939d4b092d023044e1380fc6d32` | `0b2c8f2d267c2b06bafc96f005c52b6d5ac36a04793e33f1bb2e2a07798445e0` |
+
+The check hashed the sorted oracle input paths and Git blob IDs using the
+build-input format in `harness/identity.sh`. To verify either row, run
+`harness/identity.sh source-hash oracle` in a clean checkout of its matching
+commit. Both captures record GCC 13.3.0, glibc 2.39, and the same pinned C
+revision. The utility capture includes `C.UTF-8` printability for that libc.
+The original build records preserve the actual checkout and runtime used to
+capture those cases. A clean rebuild has a different strict build identity
+because the Git revision and dirty-input flag differ.
 
 ## M4 breakdown
 

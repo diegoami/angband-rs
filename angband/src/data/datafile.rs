@@ -13,7 +13,7 @@ use crate::base::bitflag::{flag_off, flag_on, FLAG_END, FLAG_START};
 use crate::base::dice::{dice_new, dice_parse_string, dice_random_value};
 use crate::base::file::{file_close, file_getl, file_open, path_build, FileMode, FileType, Host};
 use crate::base::form::{format, FormatBuffer};
-use crate::base::util::{plog, quit, Log, Quit, TextHooks};
+use crate::base::util::{contains_only_space_bytes, plog, quit, Log, Quit, TextHooks};
 use crate::game::message::msg;
 use crate::types::misc::{Bitflag, Errr, RandomValue};
 use crate::types::state::{EventBus, Messages, VariadicArg};
@@ -301,7 +301,7 @@ pub fn grab_int_range(lo: &mut i32, hi: &mut i32, range: &CStr, sep: Option<&CSt
     let Some(upper) = bounded_i32(upper) else {
         return ParserError::InvalidValue;
     };
-    if !tail.iter().copied().all(c_space) {
+    if !contains_only_space_bytes(tail) {
         return ParserError::InvalidValue;
     }
     *lo = lower;
@@ -406,6 +406,27 @@ pub fn remove_flag(
     }
     flag_off(flags, size, flag);
     ParserError::None
+}
+
+#[test]
+fn integer_range_accepts_only_trailing_space_and_tab() {
+    let (mut lo, mut hi) = (0, 0);
+    for (range, separator) in [(c"4 \tto \t7 \t", Some(c"to")), (c"4\r7 \t", None)] {
+        assert_eq!(
+            grab_int_range(&mut lo, &mut hi, range, separator),
+            ParserError::None
+        );
+        assert_eq!((lo, hi), (4, 7));
+    }
+    for range in [c"4 7\n", c"4 7\r", c"4 7\x0b", c"4 7\x0c"] {
+        let (mut lo, mut hi) = (17, 23);
+        assert_eq!(
+            grab_int_range(&mut lo, &mut hi, range, None),
+            ParserError::InvalidValue,
+            "accepted {range:?}"
+        );
+        assert_eq!((lo, hi), (17, 23));
+    }
 }
 
 #[test]

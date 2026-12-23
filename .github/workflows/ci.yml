@@ -43,7 +43,12 @@ jobs:
       - run: ci/check-toolchain.sh --tools
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - name: Run workspace tests and verify M3 parser suites
+        run: |
+          set -o pipefail
+          test_log=$(mktemp)
+          cargo test --workspace 2>&1 | tee "$test_log"
+          python3 scripts/check-parser-suites.py "$test_log"
 
   backlog:
     needs: image

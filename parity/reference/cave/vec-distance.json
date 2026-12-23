@@ -1,0 +1,41 @@
+{
+  "format":"angband-rs/vector@1",
+  "name":"vec-distance",
+  "build":{
+    "impl": "oracle",
+    "build_name": "m4-review-vectors",
+    "git_rev": "60984b7e58acfd3d5bdf2f4d38f874f3e6750037",
+    "inputs_dirty": "no",
+    "source_sha256": "79730f215134dace0c039949e814532624132e097a734869275e2a669b1d6464",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/m4-review-vectors/game/angband",
+    "binary_sha256": "ab5382d5722e4c1e01359c2c39d12ae03bbf5b7a73ed561d5bfb95a90c67221f",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "c_flags": "",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Release",
+    "angband_trace": "0",
+    "cmake": "cmake version 3.28.3"
+  },
+  "fixture": {"width":27,"height":11,"gallery_row":9,
+    "map":["XXXXXXXXXXXXXXXXX","Xlll#ddd#dddddddX","Xlll+ddd/dddddddX","Xlll#dd,#dd>ddddX","X<dd#ddd#ddrddddX","X#####.##ddbddddX","X......##dddddddX","X########dddddddX","XXXXXXXXXXXXXXXXX"],
+    "legend":[["X",22,false,false],["#",21,false,false],[".",1,false,false],["d",1,true,false],["l",1,true,true],["+",2,false,false],["/",3,false,false],["b",4,false,false],[",",24,false,false],["r",16,false,false],["<",5,false,false],[">",6,false,false]],
+    "flags":[[[2,2],"MARK"],[[2,3],"DTRAP"],[[3,3],"DTRAP"],[[9,3],"VAULT"],[[9,4],"MON_RESTRICT"],[[11,4],"NO_MAP"],[[13,4],"NO_ESP"],[[14,4],"NO_TELEPORT"],[[15,4],"NO_STAIRS"],[[2,4],"PROJECT"],[[4,1],"WALL_INNER"],[[4,3],"WALL_OUTER"],[[4,4],"WALL_SOLID"]],
+    "traps":[[[4,2],"door lock",3,0,false],[[6,3],"pit",5,0,false],[[10,3],"pit",5,0,true],[[10,4],"pit",5,6,true],[[13,5],"glyph of warding",0,0,true],[[14,5],"decoy",0,0,true],[[15,5],"web",0,0,true]],
+    "player":{"depth":1,"cur_light":2,"digging":50,"disarm_physical":50,"search":0,"gear":[]}},
+  "cases":[
+    {"name":"same-grid","from":[2,2],"to":[2,2],"distance":0,"los":true,"motion_dir":5},
+    {"name":"closed-entrance","from":[2,2],"to":[7,2],"distance":5,"los":false,"motion_dir":6},
+    {"name":"reverse-entrance","from":[7,2],"to":[2,2],"distance":5,"los":false,"motion_dir":4},
+    {"name":"open-entrance","from":[7,2],"to":[10,2],"distance":3,"los":true,"motion_dir":6},
+    {"name":"diagonal-corner","from":[3,3],"to":[5,1],"distance":3,"los":false,"motion_dir":9},
+    {"name":"out-of-line","from":[2,6],"to":[13,3],"distance":12,"los":false,"motion_dir":9},
+    {"name":"westward","from":[13,3],"to":[10,4],"distance":3,"los":false,"motion_dir":1},
+    {"name":"permanent-boundary","from":[2,2],"to":[16,0],"distance":15,"los":false,"motion_dir":9},
+    {"name":"rubble-detour","from":[10,4],"to":[12,4],"distance":2,"los":false,"motion_dir":6},
+    {"name":"isolated-gallery","from":[10,3],"to":[10,9],"distance":6,"los":false,"motion_dir":2}
+  ]
+}

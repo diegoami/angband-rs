@@ -351,7 +351,8 @@ pub fn finish_parse_object_property(
     constants.property_max =
         u16::try_from(table.records.len()).map_err(|_| ParserError::TooManyEntries as Errr)?;
     for property in &mut table.records {
-        // The C dump records whether the original parser link was non-null.
+        // `finish_parse_object_property` frees the C parser nodes after copying
+        // their links. The dump uses this index to record only link presence.
         property.next = property.next.map(|id| ObjPropertyId(id.0 + 1));
     }
     parser_destroy(p);

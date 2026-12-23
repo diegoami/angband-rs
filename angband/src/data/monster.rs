@@ -1067,7 +1067,7 @@ pub fn load_monsters(
         ..AngbandConstants::default()
     };
     run_parser_with_contextual_finish(
-        c"monsters",
+        c"monster",
         || init_parse_monster(lookups, &inputs),
         run_parse_monster,
         context,
