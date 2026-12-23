@@ -194,7 +194,7 @@ Open: 1 items, about 1 lane-days.
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T5.0 | task | 0 | process | 1d | T4.6 | open | [#410](https://github.com/diegoami/angband-rs/issues/410) Source refresh |
+| T5.0 | task | 0 | process | 1d | T4.6 | in progress | [#410](https://github.com/diegoami/angband-rs/issues/410) Source refresh |
 | T5.1 | task | 1 | parity | 3d | T5.0 | open | [#411](https://github.com/diegoami/angband-rs/issues/411) Capture the object vectors and spoilers |
 | T5.22 | task | 1 | process | 1d | T5.0 | open | [#408](https://github.com/diegoami/angband-rs/issues/408) Preserve non-engine module attributes in stub generation |
 | T5.2 | task | 2 | types | 3d | T5.1 | open | [#412](https://github.com/diegoami/angband-rs/issues/412) Review object ownership and signatures |
