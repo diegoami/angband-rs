@@ -1811,7 +1811,11 @@ def task_paths(task, items):
 def task_module_paths(paths):
     result = set()
     for path in paths:
-        if path.endswith(".rs") and path not in NON_GENERATED_TYPE_FILES and not path.startswith("angband/tests/"):
+        if (
+            path.startswith(("angband/src/", "frontends/"))
+            and path.endswith(".rs")
+            and path not in NON_GENERATED_TYPE_FILES
+        ):
             result.add(path)
         elif path == "angband/src/sound/":
             result.add(path + "mod.rs")
