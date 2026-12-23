@@ -13,6 +13,14 @@ use common::repository_root;
 #[test]
 fn every_committed_artifact_loads_and_structured_values_round_trip() {
     let root = repository_root();
+    let gcc_package = include_str!("../../ci/Dockerfile")
+        .lines()
+        .find_map(|line| line.strip_prefix("ARG GCC_PACKAGE_VERSION="))
+        .expect("CI Dockerfile declares the pinned GCC package");
+    let (gcc_version, _) = gcc_package
+        .split_once('-')
+        .expect("GCC package pin includes the upstream version and revision");
+    let pinned_compiler = format!("(Ubuntu {gcc_package}) {gcc_version}");
     let mut total = 0;
     for base in ["parity/reference", "harness/reference"] {
         let directory = root.join(base);
@@ -25,6 +33,17 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
                 load_artifact(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
             match artifact {
                 ReferenceArtifact::Json(value) => {
+                    if base == "parity/reference" {
+                        let compiler = value
+                            .get("build")
+                            .and_then(|build| build.get("cc"))
+                            .and_then(JsonValue::as_str);
+                        assert!(
+                            compiler.is_some_and(|cc| cc.ends_with(&pinned_compiler)),
+                            "{}: expected pinned compiler {pinned_compiler}, found {compiler:?}",
+                            path.display()
+                        );
+                    }
                     let encoded = value.to_compact_string();
                     assert_eq!(
                         JsonValue::parse(&encoded).unwrap(),

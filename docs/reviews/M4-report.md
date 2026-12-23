@@ -8,15 +8,15 @@ by the cave fixtures. The cave implementation landed at
 
 ## Gate
 
-| Check | Result at `5f32e7d` |
+| Check | Result |
 | --- | --- |
 | [Pinned GitHub Actions run](https://github.com/diegoami/angband-rs/actions/runs/51152055604) | All six jobs passed. The Rust and parity jobs include the cave producer comparisons and the Rust scatter suite. The oracle job builds and runs upstream C tests in the CI container. |
 | `python3 scripts/backlog.py path --milestone M4 --engine-root engine/angband` | 142 entries, 192 reachable functions, 187 claimed, five declared not ported, zero unclaimed. |
 | `cargo test -p angband-parity --test vector_cave --test vector_cave_view --test vector_cave_mapinfo --test vector_cave_scatter --test vector_cave_distance` | Ten tests pass in CI. Each Rust producer matches the oracle with `check_vector`, and each target includes a changed-value control. |
 | `cargo test -p angband --test upstream_cave_scatter` | All six cases from upstream `cave/scatter.c` pass in the workspace gate. |
-| `parity check --cave --actual DIR` | T4.22 compared all six vectors from a separate C capture. The complete Rust candidate is pending [P6.12](https://github.com/diegoami/angband-rs/issues/145). |
+| `parity check --cave --actual DIR` | The separate pinned C capture matched all six vectors. The complete Rust candidate is pending [P6.12](https://github.com/diegoami/angband-rs/issues/145). |
 
-The five Rust producer comparisons satisfy the cave evidence named by PLAN
+Rust matches **five of the six** recorded cave vectors, as required by PLAN
 for M4. `vec-cave` covers 25 feature cases and every square predicate across
 the fixture, including its out-of-bounds case. `vec-view` and `vec-mapinfo`
 cover ten steps and 297 grids per step. `vec-scatter` checks five seeded cases
@@ -27,7 +27,17 @@ tests compare their produced values in memory. The directory checker requires
 a separate candidate with every vector, including `vec-path`, and reports
 missing or extra files as differences. The full Rust directory comparison
 belongs with P6.12 in M6, as specified by [SPEC §3](../SPEC.md#3-parity-and-its-evidence).
-This exit uses the existing comparator and preserves the strict file-set check.
+
+### Cave reference provenance
+
+T4.1 recorded the original six vectors under Debian GCC 14.2.0 and glibc
+2.41. T4.26 rebuilt the C oracle from `60984b7` in the CI container with
+Ubuntu GCC 13.3.0, glibc 2.39, and the December 1, 2026 archive snapshot.
+Two independent runs of `parity/reference/cave/capture.case` matched byte
+for byte. The six new files agree with the original captures after removing
+the `build` field. The `parity` CI job checks each committed parity JSON
+artifact's compiler metadata against the GCC package pin in `ci/Dockerfile`.
+[Review finding F1](https://github.com/diegoami/angband-rs/pull/434#issuecomment-7975049337)
 
 The #407 host run on GCC 15.2/glibc 2.43 reported two C harness failures in
 `vec-form` and `vec-util` on real conversions. That run passed its cave harness
@@ -43,7 +53,7 @@ PR numbers point to the original evidence in this repository.
 | T4.0 | [#56](https://github.com/diegoami/angband-rs/issues/56) | [#380](https://github.com/diegoami/angband-rs/pull/380) | Source refresh and strict setup passed. `borg-zoo` moved two commits. The refresh recorded 51 upstream commits beyond the engine pin and estimated the work of re-recording references. |
 | T4.1 | [#57](https://github.com/diegoami/angband-rs/issues/57) | [#397](https://github.com/diegoami/angband-rs/pull/397) | Two combined C captures and two isolated C captures of each of the six cave commands matched byte for byte. |
 | T4.2 | [#58](https://github.com/diegoami/angband-rs/issues/58) | [#405](https://github.com/diegoami/angband-rs/pull/405) | `cave_chunk` passed five tests on feature names and codes, 298 grid positions, monster slots, direction pairs and zero-radius scatter. Seven cave module unit tests passed. |
-| T4.3 | [#59](https://github.com/diegoami/angband-rs/issues/59) | [#406](https://github.com/diegoami/angband-rs/pull/406) | `cave_square` passed five tests spanning the feature predicates, 59 square predicates at 298 positions, occupant links, wall counts, feature counts and the boundary case. T4.4 checks the complete predicate set. |
+| T4.3 | [#59](https://github.com/diegoami/angband-rs/issues/59) | [#406](https://github.com/diegoami/angband-rs/pull/406) | `cave_square` passed five tests spanning feature and square predicates, occupant links, wall counts, feature counts, and the boundary case. T4.4 checks the complete predicate set. |
 | T4.4 | [#60](https://github.com/diegoami/angband-rs/issues/60) | [#407](https://github.com/diegoami/angband-rs/pull/407) | All five M4 Rust vectors and five changed-value controls passed. The upstream scatter port passed 6/6. The stub inventory found zero missing or invented functions, and the type audit checked constants, discriminants and ID widths. |
 | T4.6 | [#62](https://github.com/diegoami/angband-rs/issues/62) | [#433](https://github.com/diegoami/angband-rs/pull/433) | Rechecked the M4 path, synchronized 24 merged task records, recorded the cave gate and prepared the M5 task files. |
 | T4.7 | [#365](https://github.com/diegoami/angband-rs/issues/365) | [#381](https://github.com/diegoami/angband-rs/pull/381) | The reproducible startup recipe returned identical C captures and matched 4,202 records at each of three seeds. |
@@ -65,10 +75,11 @@ PR numbers point to the original evidence in this repository.
 | T4.23 | [#399](https://github.com/diegoami/angband-rs/issues/399) | [#400](https://github.com/diegoami/angband-rs/pull/400) | The focused tests passed for rectangular allocation, independent chunks, invalid dimensions and terrain lookup. Rectangle and monster slot metadata matched the capture. |
 | T4.24 | [#401](https://github.com/diegoami/angband-rs/issues/401) | [#402](https://github.com/diegoami/angband-rs/pull/402) | Both focused tests passed and rectangular and interior bounds matched on all 298 positions. |
 | T4.25 | [#403](https://github.com/diegoami/angband-rs/issues/403) | [#404](https://github.com/diegoami/angband-rs/pull/404) | The generator and signature audit passed across 216 modules and 2,654 functions. The type audit matched 100 constants, 270 discriminants and nine ID widths. |
+| T4.26 | [#435](https://github.com/diegoami/angband-rs/issues/435) | Review fixes | Re-recorded all six C vectors under the pinned compiler, added the provenance check, and corrected the cave evidence and dependency record. |
 
 ### Author record
 
-T4.6 used OpenAI Codex. The merged implementation commits use the owner's
+T4.6 and T4.26 used OpenAI Codex. The merged implementation commits use the owner's
 Git identities. The authoring model families of T4.0–T4.4 and T4.7–T4.25 are
 unrecorded in the handovers and commit attribution checked for this report.
 The largest share is therefore unrecorded. The owner chooses the reviewer
@@ -80,25 +91,47 @@ under RULES 6.
   lists. They carry no feeling mark. The scripted view walk leaves terrain
   fixed. Door and wall mutation, trap removal, and the occupied-grid branches
   do not have end-to-end vector coverage here.
-- Four cave call sites end in `todo!()` before `display_feeling` (M10),
-  `monster_wake` ([P6.2](https://github.com/diegoami/angband-rs/issues/78)),
-  `update_stuff` ([P6.9](https://github.com/diegoami/angband-rs/issues/82)),
-  and `ignore_known_item_ok` (T5.11). T4.25 records the frame's conflicting
-  arena borrows. T5.2 is the M5 signature review for the object-facing calls.
-- T5.9 and T5.10 take the deferred cave object cleanup and remaining pile
-  operations, including the occupied-grid knowledge loops. T7.8 owns chunk
-  connectors and staircase terrain. P9.5 owns `wiz_light` and `wiz_dark`.
-  T7.7 and P8.11 own remaining trap work. `cave_update_flow` and
-  `cave_forget_flow` have declarations without definitions at the pin.
-- `cave_square.rs` has a 59-entry predicate table alongside the complete
-  table in `common/cave_capture.rs`. Both checks run in the workspace suite.
+- `cave_square.rs` and `common/cave_capture.rs` have the same tables of 19
+  feature predicates and 81 square predicates. The focused `cave_square`
+  field check covers 60 square predicates per grid. The vector producer
+  checks all 81, including the 21 entries deferred by that field check.
+- T4.25 records the frame's conflicting arena borrows. T5.2 is the M5
+  signature review for the object-facing calls. T5.9 also owns the object
+  cleanup passes deferred in `cave_free`.
+- T7.8 owns chunk connectors and staircase terrain. P9.5 owns `wiz_light`
+  and `wiz_dark`. T7.7 and P8.11 own remaining trap work. `cave_update_flow`
+  and `cave_forget_flow` have declarations without definitions at the pin.
 - The 24 merged M4 task records are synchronized. The underlying stale-wave
   and generated-header issues are M5 tasks T5.23 and T5.22, respectively.
   [#409](https://github.com/diegoami/angband-rs/issues/409) · [#408](https://github.com/diegoami/angband-rs/issues/408)
 
+
+### Calls into unfinished code
+
+The cave fixtures skip the occupied and feeling branches. The following
+ported cave paths still contain an explicit `todo!()` or call a stub.
+
+| Cave path | Unfinished operation | Owner |
+| --- | --- | --- |
+| `map_info` | `monster_is_visible` on an occupied grid | [P6.2](https://github.com/diegoami/angband-rs/issues/78) |
+| `map_info` | `ignore_known_item_ok` for a remembered item | [T5.11](https://github.com/diegoami/angband-rs/issues/422) |
+| `cave_light` | `monster_is_stupid`, `monster_is_smart`, and `monster_wake` on the room-lighting path | [P6.2](https://github.com/diegoami/angband-rs/issues/78) |
+| `calc_lighting` via `update_view` | `monster_is_camouflaged` for a live monster | [P6.2](https://github.com/diegoami/angband-rs/issues/78) |
+| `light_room` | `update_stuff` after changing the room's light | [P6.9](https://github.com/diegoami/angband-rs/issues/82) |
+| `update_view` | `display_feeling` when the feeling threshold is reached | M10 |
+| `square_know_pile` | `object_see` and `object_touch` on an occupied grid | [T5.10](https://github.com/diegoami/angband-rs/issues/421) |
+| `forget_remembered_objects` via `square_know_pile` | `pile_excise` and `object_delete` when a remembered object is gone | [T5.10](https://github.com/diegoami/angband-rs/issues/421), after [T5.9](https://github.com/diegoami/angband-rs/issues/420) |
+| `square_add_trap`, `square_add_glyph`, `square_add_web` | `place_trap` | T7.7 |
+| `square_unlock_door` | `square_set_door_lock` | T7.7 |
+
+P9.3 records its dependencies on the completed object, monster, and player
+paths before it exercises occupied cave grids in the scenario suite. P9.4's
+game loop and P9.11's headless driver already depend on P9.3.
+[Command package](https://github.com/diegoami/angband-rs/issues/111)
+
 ## M5 breakdown and re-estimate
 
-The updated M4 estimate is 16 lane-days and 28 hours across 25 tasks and 17
+The updated M4 estimate is 17 lane-days and 28 hours across 26 tasks and 17
 waves. These figures sum the task estimates. The 25
 M5 tasks total 63 lane-days across 13 waves, with four independent tasks in
 wave 3. PLAN's former package allowance was 43 lane-days. The new estimate
