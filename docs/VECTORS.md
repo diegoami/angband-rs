@@ -53,6 +53,12 @@ ci/run.sh python3 -m unittest discover -s engine/tests -p 'test_vectors.py' -v
 120-second limit and the test runner has an outer limit too; a timeout is a failed
 capture, never an omitted case.
 
+The reference integrity test checks the recorded compiler for vectors, data
+dump headers and committed `BUILD_ID` files. It uses the Ubuntu GCC package
+and version pinned in `ci/Dockerfile`. The harness suite check uses that
+same pin. The build records retain libc, CMake and the other fields used
+for reproducing a capture.
+
 ## RNG vectors
 
 `rng.json` covers quick and WELL1024a modes at seeds 0, 1, 305419896 and

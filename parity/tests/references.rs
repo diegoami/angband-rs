@@ -1,5 +1,7 @@
 mod common;
 
+use std::path::Path;
+
 use angband_parity::json::JsonValue;
 use angband_parity::reference::{
     json_lines_bytes, load_artifact, read_bytes, relative_files, DataFile, DataKind, KeyValues,
@@ -9,6 +11,14 @@ use angband_parity::save::SaveFile;
 use angband_parity::transcript::{sha256_hex, TranscriptCase};
 use angband_parity::{Check, CheckOutcome, Repository};
 use common::repository_root;
+
+fn assert_pinned_compiler(path: &Path, compiler: Option<&str>, pinned_compiler: &str) {
+    assert!(
+        compiler.is_some_and(|cc| cc.ends_with(pinned_compiler)),
+        "{}: expected pinned compiler {pinned_compiler}, found {compiler:?}",
+        path.display()
+    );
+}
 
 #[test]
 fn every_committed_artifact_loads_and_structured_values_round_trip() {
@@ -38,11 +48,7 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
                             .get("build")
                             .and_then(|build| build.get("cc"))
                             .and_then(JsonValue::as_str);
-                        assert!(
-                            compiler.is_some_and(|cc| cc.ends_with(&pinned_compiler)),
-                            "{}: expected pinned compiler {pinned_compiler}, found {compiler:?}",
-                            path.display()
-                        );
+                        assert_pinned_compiler(&path, compiler, &pinned_compiler);
                     }
                     let encoded = value.to_compact_string();
                     assert_eq!(
@@ -53,6 +59,17 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
                     );
                 }
                 ReferenceArtifact::JsonLines(records) => {
+                    if let Some(header) = records.first().filter(|_| base == "parity/reference") {
+                        let build = header.get("build");
+                        let is_data_dump = header.get("format").and_then(JsonValue::as_str)
+                            == Some("angband-rs/data-dump@1");
+                        if build.is_some() || is_data_dump {
+                            let compiler = build
+                                .and_then(|build| build.get("cc"))
+                                .and_then(JsonValue::as_str);
+                            assert_pinned_compiler(&path, compiler, &pinned_compiler);
+                        }
+                    }
                     let encoded = json_lines_bytes(&records);
                     let reparsed = angband_parity::reference::parse_json_lines(
                         std::str::from_utf8(&encoded).unwrap(),
@@ -61,6 +78,9 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
                     assert_eq!(reparsed, records, "{}", path.display());
                 }
                 ReferenceArtifact::KeyValues(values) => {
+                    if path.file_name().is_some_and(|name| name == "BUILD_ID") {
+                        assert_pinned_compiler(&path, values.get("cc"), &pinned_compiler);
+                    }
                     let encoded = values.to_bytes();
                     let reparsed =
                         KeyValues::parse(std::str::from_utf8(&encoded).unwrap()).unwrap();
