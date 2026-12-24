@@ -16,7 +16,7 @@
 
 | Milestone | Report | Review | Accepted |
 | --- | --- | --- | --- |
-| M4. The cave | [M4 report](M4-report.md) with the exit gate and M5 breakdown | Pending the exit merge and reviewer selection | Pending |
+| M4. The cave | [M4 report](M4-report.md) with the exit gate and M5 breakdown | MiniMax-M4 in MiniMax Code reviewed `60984b7` and passed the re-review at `081177f`. [First review](https://github.com/diegoami/angband-rs/pull/434#issuecomment-7975049337) · [Re-review](https://github.com/diegoami/angband-rs/pull/434#issuecomment-8002363815) | The owner approved [#434](https://github.com/diegoami/angband-rs/pull/434). Merged and tagged `m4` at `9e5e071` on 2026-12-23. |
 | M3. Reading the game | [M3 report](M3-report.md) with the exit gate and M4 breakdown | [MiniMax-M4 in MiniMax Code](https://github.com/diegoami/angband-rs/pull/364#issuecomment-7888840143) reviewed `6618493`. The 15 findings are [filed in M4](https://github.com/diegoami/angband-rs/milestone/5). | The owner approved [PR #364](https://github.com/diegoami/angband-rs/pull/364). Merged 2026-12-20 at `6907cc7`. |
 | M2. The base and the buses | [M2 report](M2-report.md): complete gate, all 40 tasks, limitations and re-estimate | [MiniMax M3.1](M2-REVIEW-MiniMax-M3.1.md) requested changes on `2853a3e4`. [Review](https://github.com/diegoami/angband-rs/pull/272#issuecomment-7848719451) · [Addendum](https://github.com/diegoami/angband-rs/pull/272#issuecomment-7848810857) | The owner merged [PR #272](https://github.com/diegoami/angband-rs/pull/272) on 2026-12-18 at `775349bf`. |
 | M1. The frame and the yardstick | [M1 report](M1-report.md): complete gate, all 37 tasks, limitations and re-estimate | [MiniMax-M4 in OpenCode, 2026-12-16](M1-REVIEW-MiniMax-M4.md), on `fdb3883`: 23 findings; [posted on PR #196](https://github.com/diegoami/angband-rs/pull/196#issuecomment-7784338199) and [filed as M2 issues](https://github.com/diegoami/angband-rs/pull/196#issuecomment-7785716743) | merged 2026-12-16 on the owner's word; `reviewed` at `cd0ad7b`, tag `m1` |
@@ -30,6 +30,7 @@ recorded is **unrecorded**, not guessed.
 
 | Milestone | Authors, as recorded | Reviewer |
 | --- | --- | --- |
+| M4. The cave | OpenAI Codex for T4.6 and T4.26. The remaining authoring families are unrecorded. | MiniMax-M4 in MiniMax Code (Mavis), named by the owner for both reviews |
 | M3. Reading the game | OpenAI Codex for the tasks recorded in the [M3 report](M3-report.md#author-record). Remaining model families are unrecorded. | MiniMax-M4 in MiniMax Code (Mavis), named by the owner in the review session |
 | M0. Foundation | Not recorded in `docs/` (this task did not search PR #1's comments or the M0 handover for a family). | MiniMax-M4 in OpenCode, twice (the review and the re-review), and in chat on a third pass |
 | M1. The frame and the yardstick | The review prompt posted on PR #196 names Kimi K3.1 Pro in OpenCode for the continued generator, signature and exit execution and says "multiple sessions": the family of the earlier sessions is **unrecorded**, and which family wrote most of M1 cannot be read from the PR. | MiniMax-M4 in OpenCode (`minimax-coding-plan/MiniMax-M4#Code Mode`), named by the owner |
