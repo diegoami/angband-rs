@@ -27,6 +27,7 @@ use crate::types::cave::{
     SQUARE_SIZE, TF_SIZE,
 };
 use crate::types::misc::{Loc, ObjectId};
+use crate::types::slots::LinkCursor;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use crate::types::trap::{Trap, GLYPH_DECOY, GLYPH_WARDING};
 use std::ffi::CStr;
@@ -917,9 +918,20 @@ fn forget_remembered_objects(
     pred: Option<&dyn Fn(&Object) -> bool>,
 ) {
     let known = game_state.chunk(knownc).expect("the known chunk");
-    let real = game_state.chunk(c).expect("the chunk");
-    for remembered in object_chain(known, square_object(known, grid)) {
-        let remembered = remembered.expect("a listed known object");
+    game_state.chunk(c).expect("the chunk");
+    let mut pile = LinkCursor::new(square_object(known, grid));
+    // The C saves the successor before excising the current remembered object.
+    while let Some(remembered) = pile.advance(
+        |id| {
+            game_state
+                .chunk(knownc)
+                .expect("the known chunk")
+                .object(id)
+        },
+        |object| object.next,
+    ) {
+        let (_, remembered) = remembered.expect("a listed known object");
+        let real = game_state.chunk(c).expect("the chunk");
         let original = real
             .object(ObjectId(remembered.oidx))
             .expect("a known object has its object");
