@@ -200,9 +200,10 @@ Open: 0 items, about 0 lane-days.
 | T5.25 | task | 1 | parity | 1d | T5.0 | in progress | [#437](https://github.com/diegoami/angband-rs/issues/437) Validate the compiler in data dumps and harness references |
 | T5.26 | task | 1 | process | 3h | T5.0 | in progress | [#440](https://github.com/diegoami/angband-rs/issues/440) Record the accepted M4 review and fix its report references |
 | T5.27 | task | 1 | types | 1d | T5.0 | in progress | [#446](https://github.com/diegoami/angband-rs/issues/446) Share fallible sparse slot storage |
-| T5.1 | task | 2 | parity | 3d | T5.0, T5.25 | open | [#411](https://github.com/diegoami/angband-rs/issues/411) Capture the object vectors and spoilers |
+| T5.1 | task | 2 | parity | 3d | T5.0, T5.25 | in progress | [#411](https://github.com/diegoami/angband-rs/issues/411) Capture the object vectors and spoilers |
 | T5.28 | task | 2 | types | 1d | T5.27 | in progress | [#448](https://github.com/diegoami/angband-rs/issues/448) Share lazy traversal of indexed links |
 | T5.29 | task | 3 | types | 1d | T5.28 | in progress | [#450](https://github.com/diegoami/angband-rs/issues/450) Borrow two occupied arena slots together |
+| T5.31 | task | 3 | parity | 1d | T5.1 | open | [#454](https://github.com/diegoami/angband-rs/issues/454) Resolve the object-info statistical suite's later-milestone dependencies |
 | T5.30 | task | 4 | types | 3h | T5.29 | in progress | [#452](https://github.com/diegoami/angband-rs/issues/452) Preserve the next pile slot across arena edits |
 | T5.2 | task | 5 | types | 3d | T5.1, T5.29, T5.30 | open | [#412](https://github.com/diegoami/angband-rs/issues/412) Review object ownership and signatures |
 | T5.4 | task | 6 | object | 1d | T5.2 | open | [#413](https://github.com/diegoami/angband-rs/issues/413) Port the object source accessors |
@@ -221,7 +222,7 @@ Open: 0 items, about 0 lane-days.
 | T5.16 | task | 11 | object | 3d | T5.7, T5.11 | open | [#426](https://github.com/diegoami/angband-rs/issues/426) Port object descriptions |
 | T5.17 | task | 12 | object | 4d | T5.11, T5.13, T5.16 | open | [#427](https://github.com/diegoami/angband-rs/issues/427) Port inventory, equipment and quiver |
 | T5.19 | task | 12 | object | 5d | T5.15, T5.14, T5.8 | open | [#428](https://github.com/diegoami/angband-rs/issues/428) Port random artifacts |
-| T5.18 | task | 13 | object | 3d | T5.12, T5.13, T5.15, T5.16, T5.17 | open | [#429](https://github.com/diegoami/angband-rs/issues/429) Port object information text |
+| T5.18 | task | 13 | object | 3d | T5.12, T5.13, T5.15, T5.16, T5.17, T5.31 | open | [#429](https://github.com/diegoami/angband-rs/issues/429) Port object information text |
 | T5.21 | task | 13 | parity | 2d | T5.11, T5.15, T5.19 | open | [#430](https://github.com/diegoami/angband-rs/issues/430) Compare the after-init object tables |
 | T5.20 | task | 14 | frontend | 3d | T5.18, T5.19 | open | [#431](https://github.com/diegoami/angband-rs/issues/431) Verify the object spoiler tool against the captures |
 | T5.24 | task | 15 | process | 1d | T5.0, T5.1, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9, T5.10, T5.11, T5.12, T5.13, T5.14, T5.15, T5.16, T5.17, T5.18, T5.19, T5.20, T5.21, T5.22, T5.23, T5.26 | open | [#432](https://github.com/diegoami/angband-rs/issues/432) M5 exit: the milestone report and the review |
@@ -238,7 +239,7 @@ Open: 0 items, about 0 lane-days.
 | P5.8 | package | 3 | object | 3d | T4.6, P5.5, P5.1 | broken | [#72](https://github.com/diegoami/angband-rs/issues/72) Port obj-power.c: value and power |
 | P5.9 | package | 4 | object | 5d | T4.6, P5.3, P5.8, P5.11 | broken | [#73](https://github.com/diegoami/angband-rs/issues/73) Port obj-randart.c: the random artifacts |
 
-Open: 31 items, about 67 lane-days.
+Open: 32 items, about 68 lane-days.
 
 ## M6. Monsters and the character
 
@@ -367,4 +368,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 322 lane-days.
+All open work: about 323 lane-days.

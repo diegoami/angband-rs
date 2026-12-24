@@ -99,8 +99,105 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // visits every remaining file, so neither an omission nor an extra passes.
     // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
     // root files; T2.35 adds the post-textui data dump. T3.1 adds three data vectors.
-    // T4.1 adds six cave vectors and their capture script.
-    assert_eq!(total, 900, "unexpected reference artifact inventory");
+    // T4.1 adds six cave vectors and their capture script. T5.1 adds six
+    // object vectors, a spoiler digest vector, and their capture script.
+    assert_eq!(total, 908, "unexpected reference artifact inventory");
+}
+
+#[test]
+fn object_captures_keep_the_complete_case_inventory() {
+    let root = repository_root().join("parity/reference");
+    for (name, count) in [
+        ("vec-make", 1_024),
+        ("vec-objdesc", 101_701),
+        ("vec-flags", 2_605),
+        ("vec-power", 1_676),
+        ("vec-randart", 278),
+        ("vec-curse", 756),
+    ] {
+        let vector = VectorFile::load(&root.join("objects").join(format!("{name}.json.xz")))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(vector.name, name);
+        assert_eq!(vector.case_count, count, "{name}");
+        let cases = vector.value.get("cases").unwrap().as_array().unwrap();
+        let mut digests = 0;
+        for (index, case) in cases.iter().enumerate() {
+            assert_eq!(
+                case.get("name").unwrap().as_str().unwrap(),
+                format!("case-{index}"),
+                "{name}"
+            );
+            if case.get("bytes").is_some() {
+                assert_object_digest(case);
+                digests += 1;
+            } else if name == "vec-objdesc" {
+                assert_eq!(case.get("available"), Some(&JsonValue::Bool(false)));
+            }
+        }
+        match name {
+            "vec-objdesc" => assert_eq!(digests, 101_700),
+            "vec-randart" => assert_eq!(digests, 2),
+            _ => assert_eq!(digests, 0),
+        }
+    }
+
+    let spoilers = VectorFile::load(&root.join("spoilers/vec-spoilers.json")).unwrap();
+    assert_eq!(spoilers.name, "vec-spoilers");
+    let cases = spoilers.value.get("cases").unwrap().as_array().unwrap();
+    let actual = cases.iter().map(|case| {
+        assert_object_digest(case);
+        case.get("output").unwrap().as_str().unwrap()
+    });
+    assert!(actual.eq([
+        "objects.txt",
+        "artifacts.txt",
+        "egos.txt",
+        "flavors.prf",
+        "terrain.prf"
+    ]));
+}
+
+fn assert_object_digest(case: &JsonValue) {
+    assert!(number(case.get("bytes").unwrap()) > 0);
+    let digest = case.get("sha256").unwrap().as_str().unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(digest
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+}
+
+#[test]
+fn made_object_power_replays_the_same_attempts_as_make() {
+    let root = repository_root().join("parity/reference/objects");
+    let make = VectorFile::load(&root.join("vec-make.json.xz")).unwrap();
+    let power = VectorFile::load(&root.join("vec-power.json.xz")).unwrap();
+    let attempts = make.value.get("cases").unwrap().as_array().unwrap();
+    let made_power = power
+        .value
+        .get("cases")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case.get("source").and_then(JsonValue::as_str) == Some("made"));
+    let mut matched = 0;
+    for (attempt, sample) in attempts.iter().zip(made_power.clone()) {
+        let attempt_fields = attempt.as_object().unwrap();
+        let sample_fields = sample.as_object().unwrap();
+        assert!(attempt_fields
+            .iter()
+            .filter(|(key, _)| key != "name")
+            .eq(sample_fields
+                .iter()
+                .filter(|(key, _)| key != "name" && key != "power")));
+        assert_eq!(
+            sample.get("power").is_some(),
+            sample.get("object") != Some(&JsonValue::Null)
+        );
+        matched += 1;
+    }
+    assert_eq!(matched, attempts.len());
+    assert_eq!(matched, made_power.count());
 }
 
 #[test]

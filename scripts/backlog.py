@@ -997,7 +997,13 @@ PATH_ENTRIES = {
            "feat_is.*", "cave_light", "cave_unlight", "cave_illuminate", "cave_known",
            "square_note_spot", "square_light_spot", "update_view", "map_info", "los",
            "distance", "calc_lighting"],
-    "M5": [r".*"],  # the objects: fixed when M5 is broken down (its capture task names the entries)
+    "M5": ["object_prep", "ego_apply_magic", "make_fake_artifact", "make_object",
+           "flavor_init", "flavor_set_all_aware", "object_desc", "object_flags(?:_known)?",
+           "object_power", "object_value_real", "do_randart", "lookup_curse", "copy_curses",
+           "curses_are_equal", "append_(?:object|artifact)_curse", "remove_object_curse",
+           "modify_weight_for_curse", "spoil_obj_desc", "spoil_artifact", "object_info_ego",
+           "dump_features", "dump_flavors", "textui_prefs_(?:init|free)",
+           "test_.*", "setup_tests", "teardown_tests"],
     "M6": [r".*"],
     "M7": ["prepare_next_level", "cave_generate", "cave_clear", "cave_store", "forget_cave", "choose_profile",
            "find_cave_profile", "get_join_info", "calc_mon_feeling", "calc_obj_feeling", "place_feeling",
@@ -1036,6 +1042,8 @@ PATH_ENTRIES = {
 PATH_ENTRY_FILES = {
     "M3": [r"src/(?:init|game-world|store|option|z-quark|message|generate)\.c$"],
     "M4": [r"src/(?:cave|cave-square|cave-view|cave-map|trap)\.c$"],
+    "M5": [r"src/(?:obj-[^/]+|wiz-spoil|ui-prefs)\.c$",
+           r"src/tests/(?:object/(?:pile|util|alloc|slays|info)|artifact/name)\.c$"],
     "M7": [r"src/(?:gen-[^/]+|generate|trap)\.c$"],
 }
 # Source files a milestone's check does not reach, with the last milestone up
@@ -1044,6 +1052,17 @@ PATH_ENTRY_FILES = {
 PATH_SKIP_FILES = {
     "M4": [(r"src/obj-.*\.c$", 4, "no object in a constructed chunk (T4.1)"),
            (r"src/mon-.*\.c$", 4, "no monster in a constructed chunk (T4.1)")],
+}
+
+# A static call from a fixture's function can belong to a branch that the
+# fixture never selects. Keep the exclusion on that edge and milestone.
+PATH_SKIP_EDGES = {
+    "M5": {
+        (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file")):
+            "textui_prefs_init uses load_prefs=false; font preferences belong to M10",
+        (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file_named")):
+            "textui_prefs_init uses load_prefs=false; graphics preferences belong to M10",
+    },
 }
 
 
@@ -1319,6 +1338,7 @@ def cmd_path(args):
             entries = {n for n in bodies if n[0] in entry_whole
                        or any(n[0].startswith(w) for w in entry_whole if w.endswith("/"))
                        or n[1] in funcs.get(n[0], ())}
+    skipped_edges = PATH_SKIP_EDGES.get(args.milestone, {})
     seen, stack = set(), list(entries)
     while stack:
         node = stack.pop()
@@ -1328,7 +1348,7 @@ def cmd_path(args):
                if through <= last):
             continue
         seen.add(node)
-        stack.extend(edges.get(node, ()))
+        stack.extend(target for target in edges.get(node, ()) if (node, target) not in skipped_edges)
     ported = sorted(n for n in seen if claimed(n))
     declared = sorted(n for n in seen if not claimed(n) and declared_not_ported(n))
     unclaimed = sorted(n for n in seen if not claimed(n) and not declared_not_ported(n))
@@ -1343,6 +1363,10 @@ def cmd_path(args):
     if declared and getattr(args, "verbose", False):
         for f, n in declared:
             print("  declared not ported: %s:%s" % (f, n))
+    if getattr(args, "verbose", False):
+        for (source, target), reason in sorted(skipped_edges.items()):
+            if source in seen and target in edges.get(source, ()):
+                print("  skipped edge: %s:%s -> %s:%s (%s)" % (*source, *target, reason))
     for error in errors:
         print("backlog: " + error)
     return 1 if (unclaimed or errors) else 0
