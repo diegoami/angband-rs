@@ -1,6 +1,6 @@
 //! Cross-domain C records and integer/container types.
 //!
-//! Each child cites its pinned C header. Fields retain C declaration order;
+//! Header-backed records cite their pinned C headers. Fields retain C declaration order;
 //! integer widths, fixed byte capacities and flag-set sizes are normative.
 #![allow(dead_code, unused_variables)]
 #![allow(
@@ -17,6 +17,7 @@ pub mod option;
 pub mod projection;
 pub mod savefile;
 pub mod score;
+pub(crate) mod slots;
 pub mod state;
 pub mod store;
 pub mod target;

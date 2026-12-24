@@ -40,6 +40,7 @@ use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
 use crate::types::cave::{Chunk, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
+use crate::types::slots;
 use crate::types::state::{OpaqueMonsterListT, OpaqueObjectListT};
 use crate::types::store::Store;
 
@@ -118,14 +119,14 @@ pub struct GameState {
 }
 
 impl GameState {
-    /// The chunk a `ChunkId` names, or `None` once it was freed.
+    /// The chunk a `ChunkId` names, or `None` if the slot is missing.
     pub fn chunk(&self, c: ChunkId) -> Option<&Chunk<Object, Monster>> {
-        self.chunks.get(c.0).and_then(Option::as_ref)
+        slots::get(&self.chunks, c.0)
     }
 
-    /// The chunk a `ChunkId` names, for change, or `None` once it was freed.
+    /// A mutable borrow of the chunk a `ChunkId` names, or `None` if the slot is missing.
     pub fn chunk_mut(&mut self, c: ChunkId) -> Option<&mut Chunk<Object, Monster>> {
-        self.chunks.get_mut(c.0).and_then(Option::as_mut)
+        slots::get_mut(&mut self.chunks, c.0)
     }
 }
 

@@ -199,8 +199,9 @@ Open: 0 items, about 0 lane-days.
 | T5.23 | task | 1 | process | 1d | T5.0 | in progress | [#409](https://github.com/diegoami/angband-rs/issues/409) Make backlog waves report current task status |
 | T5.25 | task | 1 | parity | 1d | T5.0 | in progress | [#437](https://github.com/diegoami/angband-rs/issues/437) Validate the compiler in data dumps and harness references |
 | T5.26 | task | 1 | process | 3h | T5.0 | in progress | [#440](https://github.com/diegoami/angband-rs/issues/440) Record the accepted M4 review and fix its report references |
+| T5.27 | task | 1 | types | 1d | T5.0 | in progress | [#446](https://github.com/diegoami/angband-rs/issues/446) Share fallible sparse slot storage |
 | T5.1 | task | 2 | parity | 3d | T5.0, T5.25 | open | [#411](https://github.com/diegoami/angband-rs/issues/411) Capture the object vectors and spoilers |
-| T5.2 | task | 3 | types | 3d | T5.1 | open | [#412](https://github.com/diegoami/angband-rs/issues/412) Review object ownership and signatures |
+| T5.2 | task | 3 | types | 3d | T5.1, T5.27 | open | [#412](https://github.com/diegoami/angband-rs/issues/412) Review object ownership and signatures |
 | T5.4 | task | 4 | object | 1d | T5.2 | open | [#413](https://github.com/diegoami/angband-rs/issues/413) Port the object source accessors |
 | T5.5 | task | 4 | object | 2d | T5.2 | open | [#414](https://github.com/diegoami/angband-rs/issues/414) Port object properties and tval queries |
 | T5.6 | task | 4 | object | 2d | T5.2 | open | [#415](https://github.com/diegoami/angband-rs/issues/415) Port object slays and brands |
@@ -234,7 +235,7 @@ Open: 0 items, about 0 lane-days.
 | P5.8 | package | 3 | object | 3d | T4.6, P5.5, P5.1 | broken | [#72](https://github.com/diegoami/angband-rs/issues/72) Port obj-power.c: value and power |
 | P5.9 | package | 4 | object | 5d | T4.6, P5.3, P5.8, P5.11 | broken | [#73](https://github.com/diegoami/angband-rs/issues/73) Port obj-randart.c: the random artifacts |
 
-Open: 27 items, about 64 lane-days.
+Open: 28 items, about 65 lane-days.
 
 ## M6. Monsters and the character
 
@@ -363,4 +364,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 319 lane-days.
+All open work: about 320 lane-days.

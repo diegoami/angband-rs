@@ -766,9 +766,7 @@ pub fn square_changeable(game_data: &GameData, c: &Chunk<Object, Monster>, grid:
     /* Check objects */
     let mut obj = square_object(c, grid);
     while let Some(id) = obj {
-        let object = c.objects[id.0 as usize]
-            .as_ref()
-            .expect("a listed pile object");
+        let object = c.object(id).expect("a listed pile object");
         /* Forbid artifact grids */
         if object.artifact.is_some() {
             return false;
@@ -924,12 +922,10 @@ fn forget_remembered_objects(
     let real = game_state.chunk(c).expect("the chunk");
     let mut obj = square_object(known, grid);
     while let Some(id) = obj {
-        let remembered = known.objects[id.0 as usize]
-            .as_ref()
-            .expect("a listed known object");
+        let remembered = known.object(id).expect("a listed known object");
         let next = remembered.next;
-        let original = real.objects[remembered.oidx as usize]
-            .as_ref()
+        let original = real
+            .object(ObjectId(remembered.oidx))
             .expect("a known object has its object");
         if !square_holds_object(real, grid, Some(ObjectId(original.oidx)))
             && pred.is_none_or(|pred| pred(original))
@@ -968,9 +964,7 @@ pub fn square_know_pile(
     let chunk = game_state.chunk(c).expect("the chunk");
     let mut obj = square_object(chunk, grid);
     while let Some(id) = obj {
-        let object = chunk.objects[id.0 as usize]
-            .as_ref()
-            .expect("a listed pile object");
+        let object = chunk.object(id).expect("a listed pile object");
         let (wanted, next) = (pred.is_none_or(|pred| pred(object)), object.next);
         if wanted {
             // object_see(player, obj); if (loc_eq(grid, player->grid))

@@ -22,6 +22,7 @@ use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, Heatmap, Square, SQUARE_SIZE};
 use crate::types::misc::{Loc, ObjectId};
+use crate::types::slots;
 use crate::types::state::{GameData, GameState, Rng};
 
 const FEATURE_CODES: [&CStr; FEAT_COUNT] = {
@@ -186,17 +187,9 @@ pub fn cave_new(
         monster_groups: allocate_slots(monster_slots, || None)?,
         join: None,
     };
-    // The first empty slot, or a new one: a slot's id never moves (T4.25).
-    let slot = match game_state.chunks.iter().position(Option::is_none) {
-        Some(slot) => slot,
-        None => {
-            game_state.chunks.try_reserve(1).ok()?;
-            game_state.chunks.push(None);
-            game_state.chunks.len() - 1
-        }
-    };
-    game_state.chunks[slot] = Some(chunk);
-    Some(ChunkId(slot))
+    slots::try_insert(&mut game_state.chunks, chunk)
+        .ok()
+        .map(ChunkId)
 }
 
 /// Return the upper bound of the chunk's used monster slots.
@@ -302,6 +295,19 @@ fn a_freed_slot_is_reused_and_no_other_chunk_id_moves() {
     assert!(state.chunk(second).is_some());
     assert_eq!(cave_new(&data, &mut state, 1, 1), Some(ChunkId(0)));
     assert_eq!(state.chunks.len(), 2);
+}
+
+#[test]
+fn chunk_objects_are_borrowed_by_slot() {
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let id = cave_new(&data, &mut state, 1, 1).unwrap();
+    let chunk = state.chunk_mut(id).unwrap();
+
+    chunk.objects[2] = Some(Object::default());
+    assert_eq!(chunk.object(ObjectId(2)).map(|object| object.oidx), Some(0));
+    assert!(chunk.object(ObjectId(1)).is_none());
+    assert!(chunk.object(ObjectId(u16::MAX)).is_none());
 }
 
 /// Global array for looping through the "keypad directions" (`cave.c:43-44`).
