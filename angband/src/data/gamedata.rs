@@ -128,6 +128,15 @@ impl GameState {
     pub fn chunk_mut(&mut self, c: ChunkId) -> Option<&mut Chunk<Object, Monster>> {
         slots::get_mut(&mut self.chunks, c.0)
     }
+
+    /// Borrow two distinct live chunks together, in the order of the IDs.
+    pub(crate) fn chunk_pair_mut(
+        &mut self,
+        first: ChunkId,
+        second: ChunkId,
+    ) -> Option<[&mut Chunk<Object, Monster>; 2]> {
+        slots::get_pair_mut(&mut self.chunks, first.0, second.0)
+    }
 }
 
 /// Initial flavor and random-artifact seeds owned by this loaded game.
