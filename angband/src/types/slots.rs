@@ -33,9 +33,28 @@ pub(crate) fn get_mut<T>(slots: &mut [Option<T>], index: usize) -> Option<&mut T
     slots.get_mut(index).and_then(Option::as_mut)
 }
 
+/// Walk an acyclic chain, resolving each ID only when its record is requested.
+/// A missing record yields its ID as an error and ends the walk.
+pub(crate) fn follow_links<'a, T: 'a, I: Copy>(
+    mut next: Option<I>,
+    mut lookup: impl FnMut(I) -> Option<&'a T>,
+    mut link: impl FnMut(&T) -> Option<I>,
+) -> impl Iterator<Item = Result<&'a T, I>> {
+    std::iter::from_fn(move || {
+        let id = next.take()?;
+        let Some(record) = lookup(id) else {
+            return Some(Err(id));
+        };
+        next = link(record);
+        Some(Ok(record))
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{get, get_mut, try_insert};
+    use std::cell::Cell;
+
+    use super::{follow_links, get, get_mut, try_insert};
 
     #[test]
     fn insertion_fills_vacancies_in_order_then_appends() {
@@ -66,5 +85,39 @@ mod tests {
         assert!(get_mut(&mut slots, 2).is_none());
         get_mut(&mut slots, 1).unwrap().push_str(" value");
         assert_eq!(get(&slots, 1).map(String::as_str), Some("old value"));
+    }
+
+    #[test]
+    fn records_are_visited_in_link_order() {
+        let slots = [Some(("tail", None)), None, Some(("head", Some(0)))];
+        let walk = |head| follow_links(head, |id| get(&slots, id), |record| record.1);
+
+        assert!(walk(None).next().is_none());
+        assert!(walk(Some(2))
+            .map(|record| record.unwrap().0)
+            .eq(["head", "tail"]));
+    }
+
+    #[test]
+    fn missing_link_is_reported_only_when_requested() {
+        for missing in [1, 2] {
+            let slots = [Some(("head", Some(missing))), None];
+            let lookups = Cell::new(0);
+            let mut walk = follow_links(
+                Some(0),
+                |id| {
+                    lookups.set(lookups.get() + 1);
+                    get(&slots, id)
+                },
+                |record| record.1,
+            );
+
+            assert_eq!(lookups.get(), 0);
+            assert_eq!(walk.next(), Some(Ok(&("head", Some(missing)))));
+            assert_eq!(lookups.get(), 1);
+            assert_eq!(walk.next(), Some(Err(missing)));
+            assert_eq!(walk.next(), None);
+            assert_eq!(lookups.get(), 2);
+        }
     }
 }

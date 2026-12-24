@@ -16,7 +16,7 @@ use crate::cave::square::{
     square_isseen, square_know_pile, square_memorize, square_monster, square_object, square_trap,
 };
 use crate::cave::trap::{square_memorize_traps, square_reveal_trap};
-use crate::cave::DDGRID_DDD;
+use crate::cave::{object_chain, DDGRID_DDD};
 use crate::game::event::event_signal_point;
 use crate::list::mon_timed::MON_TMD_SLEEP;
 use crate::list::options::OPT_VIEW_YELLOW_LIGHT;
@@ -240,10 +240,8 @@ pub fn map_info(
     }
 
     /* Objects */
-    let mut obj = square_object(known, grid);
-    while let Some(id) = obj {
-        let object = known.object(id).expect("a listed known object");
-        let next = object.next;
+    for object in object_chain(known, square_object(known, grid)) {
+        let object = object.expect("a listed known object");
         if object.kind == game_data.artifacts.unknown_gold_kind {
             g.unseen_money = true;
         } else if object.kind == game_data.artifacts.unknown_item_kind {
@@ -254,7 +252,6 @@ pub fn map_info(
              * else { g->multiple_objects = true; break; } */
             todo!("map_info asks ignore_known_item_ok (cave-map.c:166), P5.10's")
         }
-        obj = next;
     }
 
     /* Rare random hallucination on non-outer walls */
