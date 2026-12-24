@@ -31,6 +31,11 @@ class GeneratorTest(unittest.TestCase):
         )
         self.assertIsNone(GEN.module_parent("frontends/headless/src/lib.rs"))
 
+    def test_scoped_generation_leaves_owned_test_support_modules_out(self):
+        source_modules = {"angband/src/cave/mod.rs", "frontends/headless/src/lib.rs"}
+        test_modules = {"angband/tests/common/mod.rs", "parity/tests/common/mod.rs"}
+        self.assertEqual(GEN.task_module_paths(source_modules | test_modules), source_modules)
+
     def test_parser_uses_the_actual_parse_file_name(self):
         path = "src/mon-init.c"
         source = (ROOT / "engine/angband" / path).read_text()
