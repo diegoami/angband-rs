@@ -1062,6 +1062,12 @@ PATH_SKIP_EDGES = {
             "textui_prefs_init uses load_prefs=false; font preferences belong to M10",
         (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file_named")):
             "textui_prefs_init uses load_prefs=false; graphics preferences belong to M10",
+        (("src/tests/object/info.c", "collect_damage_results"), ("src/player-attack.c", "py_attack_real")):
+            "T5.31 replays the empirical sample; live melee sampling belongs to M8",
+        (("src/tests/object/info.c", "collect_damage_results"), ("src/player-attack.c", "make_ranged_shot")):
+            "T5.31 replays the empirical sample; live shot sampling belongs to M8",
+        (("src/tests/object/info.c", "collect_damage_results"), ("src/player-attack.c", "make_ranged_throw")):
+            "T5.31 replays the empirical sample; live throw sampling belongs to M8",
     },
 }
 

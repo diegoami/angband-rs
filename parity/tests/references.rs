@@ -100,8 +100,93 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
     // root files; T2.35 adds the post-textui data dump. T3.1 adds three data vectors.
     // T4.1 adds six cave vectors and their capture script. T5.1 adds six
-    // object vectors, a spoiler digest vector, and their capture script.
-    assert_eq!(total, 908, "unexpected reference artifact inventory");
+    // object vectors, a spoiler digest vector, and their capture script. T5.31
+    // adds the object-info statistical comparison tape.
+    assert_eq!(total, 909, "unexpected reference artifact inventory");
+}
+
+#[test]
+fn object_info_samples_cover_every_pinned_statistical_comparison() {
+    let suite = include_str!("../../engine/angband/src/tests/object/info.c");
+    let pin = include_str!("../../engine/UPSTREAM")
+        .lines()
+        .find_map(|line| line.strip_prefix("commit="))
+        .unwrap();
+    let path = repository_root().join("parity/reference/objects/info/object-info.jsonl");
+    let ReferenceArtifact::JsonLines(records) = load_artifact(&path).unwrap() else {
+        panic!("expected an object-info JSONL tape");
+    };
+    let (header, cases) = records.split_first().unwrap();
+    assert_eq!(
+        header.get("format").and_then(JsonValue::as_str),
+        Some("angband-rs/object-info-samples@1")
+    );
+    assert_eq!(
+        header.get("suite").and_then(JsonValue::as_str),
+        Some("object/info")
+    );
+    let build = header.get("build").unwrap();
+    assert_eq!(
+        build.get("engine_upstream").and_then(JsonValue::as_str),
+        Some(pin)
+    );
+    assert_eq!(
+        build
+            .get("suite_sha256")
+            .and_then(JsonValue::as_str)
+            .unwrap(),
+        sha256_hex(suite.as_bytes())
+    );
+    assert_eq!(number(header.get("seed").unwrap()), 1);
+    assert_eq!(number(header.get("hits_per_sample").unwrap()), 10_000);
+    assert_eq!(number(header.get("cases").unwrap()), 142);
+    assert_eq!(cases.len(), 142);
+
+    let comparisons = suite.lines().enumerate().filter_map(|(line, text)| {
+        text.trim_start()
+            .starts_with("check_averages(\"")
+            .then_some(line + 1)
+    });
+    assert!(cases
+        .iter()
+        .map(|case| number(case.get("line").unwrap()) as usize)
+        .eq(comparisons));
+    let groups = [
+        ("test_melee_weapon_damage_info", 46),
+        ("test_launched_weapon_damage_info", 58),
+        ("test_thrown_weapon_damage_info", 38),
+    ];
+    let expected_groups = groups
+        .into_iter()
+        .flat_map(|(group, count)| std::iter::repeat_n(group, count));
+    assert!(cases
+        .iter()
+        .map(|case| case.get("group").unwrap().as_str().unwrap())
+        .eq(expected_groups));
+    for case in cases {
+        let statistic = |key| {
+            let hex = case.get(key).unwrap().as_str().unwrap();
+            assert_eq!(hex.len(), 16);
+            f64::from_bits(u64::from_str_radix(hex, 16).unwrap())
+        };
+        let mean = statistic("mean_bits");
+        let variance = statistic("variance_bits");
+        assert!(mean.is_finite() && mean >= 0.0);
+        assert!(variance.is_finite() && variance >= 0.0);
+        // The pinned suite's absolute tolerance and five-sigma bound, both
+        // applied to the recorded C prediction to validate the tape.
+        let prediction = number(case.get("prediction_tenths").unwrap()) as f64;
+        let dev = 0.1 * prediction - mean;
+        assert!(dev.abs() <= 0.05 || dev * dev <= 5.0 * 5.0 * variance);
+
+        let rng = case.get("rng_after_sample").unwrap();
+        assert_eq!(rng.get("quick"), Some(&JsonValue::Bool(false)));
+        assert!(u32::try_from(number(rng.get("value").unwrap())).is_ok());
+        let words = rng.get("words").and_then(JsonValue::as_array).unwrap();
+        assert_eq!(words.len(), 32);
+        assert!(number(rng.get("index").unwrap()) < 32);
+        assert!(words.iter().all(|word| u32::try_from(number(word)).is_ok()));
+    }
 }
 
 #[test]
