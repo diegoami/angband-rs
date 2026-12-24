@@ -516,6 +516,14 @@ pub fn cave_free(game_state: &mut GameState, c: ChunkId) {
     game_state.chunks[c.0] = None;
 }
 
+/// Borrow the objects in a pile in link order, reporting a missing slot by ID.
+fn object_chain(
+    chunk: &Chunk<Object, Monster>,
+    head: Option<ObjectId>,
+) -> impl Iterator<Item = Result<&Object, ObjectId>> + '_ {
+    slots::follow_links(head, move |id| chunk.object(id), |object| object.next)
+}
+
 /// `pile_contains` (`src/obj-pile.c:268-279`) over the chunk's object list:
 /// whether `obj` is in the pile that starts at `top`. By id, since the list's
 /// objects live in `chunk.objects`; P5.2 ports `pile_contains` itself.

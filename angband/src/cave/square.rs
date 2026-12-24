@@ -7,12 +7,12 @@
 
 use crate::base::bitflag::{flag_has, flag_off, flag_on};
 use crate::base::types::loc_sum;
-use crate::cave::next_grid;
 use crate::cave::trap::{
     lookup_trap, place_trap, square_door_power, square_remove_all_traps_of_type,
     square_set_door_lock, square_set_trap_timeout, square_trap_flag, square_trap_specific,
     square_trap_timeout,
 };
+use crate::cave::{next_grid, object_chain};
 use crate::game::message::msg;
 use crate::list::player_timed::TMD_BLIND;
 use crate::list::square_flags::*;
@@ -764,14 +764,12 @@ pub fn square_changeable(game_data: &GameData, c: &Chunk<Object, Monster>, grid:
     }
 
     /* Check objects */
-    let mut obj = square_object(c, grid);
-    while let Some(id) = obj {
-        let object = c.object(id).expect("a listed pile object");
+    for object in object_chain(c, square_object(c, grid)) {
+        let object = object.expect("a listed pile object");
         /* Forbid artifact grids */
         if object.artifact.is_some() {
             return false;
         }
-        obj = object.next;
     }
 
     /* Accept */
@@ -920,10 +918,8 @@ fn forget_remembered_objects(
 ) {
     let known = game_state.chunk(knownc).expect("the known chunk");
     let real = game_state.chunk(c).expect("the chunk");
-    let mut obj = square_object(known, grid);
-    while let Some(id) = obj {
-        let remembered = known.object(id).expect("a listed known object");
-        let next = remembered.next;
+    for remembered in object_chain(known, square_object(known, grid)) {
+        let remembered = remembered.expect("a listed known object");
         let original = real
             .object(ObjectId(remembered.oidx))
             .expect("a known object has its object");
@@ -936,8 +932,6 @@ fn forget_remembered_objects(
             // delist_object are P5.2's.
             todo!("forget_remembered_objects: pile_excise and object_delete are P5.2's (cave-square.c:1117-1129)")
         }
-
-        obj = next;
     }
 }
 /// Update the player's knowledge of the objects on a grid in the current level
@@ -962,16 +956,13 @@ pub fn square_know_pile(
      * knowledge for the player grid.
      */
     let chunk = game_state.chunk(c).expect("the chunk");
-    let mut obj = square_object(chunk, grid);
-    while let Some(id) = obj {
-        let object = chunk.object(id).expect("a listed pile object");
-        let (wanted, next) = (pred.is_none_or(|pred| pred(object)), object.next);
-        if wanted {
+    for object in object_chain(chunk, square_object(chunk, grid)) {
+        let object = object.expect("a listed pile object");
+        if pred.is_none_or(|pred| pred(object)) {
             // object_see(player, obj); if (loc_eq(grid, player->grid))
             // object_touch(player, obj): P5.5's (cave-square.c:1178-1181).
             todo!("object_see and object_touch are P5.5's (cave-square.c:1178-1181)")
         }
-        obj = next;
     }
 
     forget_remembered_objects(
@@ -1727,6 +1718,35 @@ pub fn square_mark(c: &mut Chunk<Object, Monster>, grid: Loc) {
 /// Port of `src/cave-square.c:square_unmark:1578-1580`.
 pub fn square_unmark(c: &mut Chunk<Object, Monster>, grid: Loc) {
     flag_off(&mut at_mut(c, grid).info, SQUARE_SIZE, SQUARE_MARK);
+}
+
+#[test]
+fn square_changeable_stops_at_the_first_artifact() {
+    use crate::cave::cave_new;
+    use crate::obj::types::ArtifactId;
+
+    let data = GameData {
+        features: vec![Feature::default()],
+        ..GameData::default()
+    };
+    let mut state = GameState::default();
+    let id = cave_new(&data, &mut state, 1, 1).unwrap();
+    let chunk = state.chunk_mut(id).unwrap();
+    let grid = Loc::default();
+
+    chunk.squares[0][0].obj = Some(ObjectId(3));
+    chunk.objects[3] = Some(Object {
+        next: Some(ObjectId(1)),
+        ..Object::default()
+    });
+    chunk.objects[1] = Some(Object {
+        artifact: Some(ArtifactId(1)),
+        // The rejected square's remaining links should never be resolved.
+        next: Some(ObjectId(2)),
+        ..Object::default()
+    });
+
+    assert!(!square_changeable(&data, chunk, grid));
 }
 
 #[test]
