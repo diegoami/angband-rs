@@ -1697,8 +1697,17 @@ pub fn square_memorize(game_state: &mut GameState, player: &Player, c: ChunkId, 
     if Some(c) != game_state.cave {
         return;
     }
-    let feat = feature_of(level(game_state, c), grid);
-    square_set_known_feat(game_state, player, c, grid, feat);
+    let known = player.cave.expect("the player's chunk");
+    if c == known {
+        // The source is already the destination. Still validate the square.
+        at(level(game_state, c), grid);
+        return;
+    }
+
+    let [source, destination] = game_state
+        .chunk_pair_mut(c, known)
+        .expect("the live and remembered chunks");
+    at_mut(destination, grid).feat = at(source, grid).feat;
 }
 
 /// Forget the terrain
@@ -1718,6 +1727,51 @@ pub fn square_mark(c: &mut Chunk<Object, Monster>, grid: Loc) {
 /// Port of `src/cave-square.c:square_unmark:1578-1580`.
 pub fn square_unmark(c: &mut Chunk<Object, Monster>, grid: Loc) {
     flag_off(&mut at_mut(c, grid).info, SQUARE_SIZE, SQUARE_MARK);
+}
+
+#[test]
+fn square_memorize_copies_to_the_remembered_chunk_in_either_slot_order() {
+    use crate::cave::cave_new;
+
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let first = cave_new(&data, &mut state, 1, 1).unwrap();
+    let second = cave_new(&data, &mut state, 1, 1).unwrap();
+    let grid = Loc::default();
+
+    for (live, known) in [(first, second), (second, first)] {
+        state.cave = Some(live);
+        at_mut(state.chunk_mut(live).unwrap(), grid).feat = 7;
+        at_mut(state.chunk_mut(known).unwrap(), grid).feat = 3;
+        let player = Player {
+            cave: Some(known),
+            ..Player::default()
+        };
+
+        square_memorize(&mut state, &player, live, grid);
+
+        assert_eq!(at(state.chunk(live).unwrap(), grid).feat, 7);
+        assert_eq!(at(state.chunk(known).unwrap(), grid).feat, 7);
+    }
+}
+
+#[test]
+fn square_memorize_accepts_the_same_chunk_as_source_and_destination() {
+    use crate::cave::cave_new;
+
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let id = cave_new(&data, &mut state, 1, 1).unwrap();
+    state.cave = Some(id);
+    at_mut(state.chunk_mut(id).unwrap(), Loc::default()).feat = 7;
+    let player = Player {
+        cave: Some(id),
+        ..Player::default()
+    };
+
+    square_memorize(&mut state, &player, id, Loc::default());
+
+    assert_eq!(at(state.chunk(id).unwrap(), Loc::default()).feat, 7);
 }
 
 #[test]

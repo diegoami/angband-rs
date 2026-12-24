@@ -33,6 +33,17 @@ pub(crate) fn get_mut<T>(slots: &mut [Option<T>], index: usize) -> Option<&mut T
     slots.get_mut(index).and_then(Option::as_mut)
 }
 
+/// Mutably borrow two occupied slots in request order. Duplicate, vacant, and
+/// out-of-range indices return `None`.
+pub(crate) fn get_pair_mut<T>(
+    slots: &mut [Option<T>],
+    first: usize,
+    second: usize,
+) -> Option<[&mut T; 2]> {
+    let [first, second] = slots.get_disjoint_mut([first, second]).ok()?;
+    Some([first.as_mut()?, second.as_mut()?])
+}
+
 /// Walk an acyclic chain, resolving each ID only when its record is requested.
 /// A missing record yields its ID as an error and ends the walk.
 pub(crate) fn follow_links<'a, T: 'a, I: Copy>(
@@ -54,7 +65,7 @@ pub(crate) fn follow_links<'a, T: 'a, I: Copy>(
 mod tests {
     use std::cell::Cell;
 
-    use super::{follow_links, get, get_mut, try_insert};
+    use super::{follow_links, get, get_mut, get_pair_mut, try_insert};
 
     #[test]
     fn insertion_fills_vacancies_in_order_then_appends() {
@@ -85,6 +96,29 @@ mod tests {
         assert!(get_mut(&mut slots, 2).is_none());
         get_mut(&mut slots, 1).unwrap().push_str(" value");
         assert_eq!(get(&slots, 1).map(String::as_str), Some("old value"));
+    }
+
+    #[test]
+    fn mutable_pair_keeps_request_order() {
+        let mut slots = [Some(1), None, Some(3)];
+
+        let [first, second] = get_pair_mut(&mut slots, 2, 0).unwrap();
+        *first += 10;
+        *second += 20;
+
+        assert_eq!(slots, [Some(21), None, Some(13)]);
+    }
+
+    #[test]
+    fn mutable_pair_requires_two_distinct_occupied_slots() {
+        let mut slots = [Some(1), None, Some(3)];
+
+        assert!(get_pair_mut(&mut slots, 0, 0).is_none());
+        for invalid in [1, slots.len(), usize::MAX] {
+            assert!(get_pair_mut(&mut slots, 0, invalid).is_none());
+            assert!(get_pair_mut(&mut slots, invalid, 0).is_none());
+        }
+        assert_eq!(slots, [Some(1), None, Some(3)]);
     }
 
     #[test]
