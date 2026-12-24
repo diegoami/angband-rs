@@ -36,11 +36,13 @@ pub fn player_spells_free(p: Option<&mut crate::player::types::Player>) {
     todo!()
 }
 /// Make a list of the spell realms the player's class has books from
+/// Rust ownership signature.
 /// Port of `src/player-spell.c:class_magic_realms:167-210`.
-pub fn class_magic_realms<'a>(
-    c: Option<&'a crate::player::types::PlayerClass>,
-    count: Option<&'a mut i32>,
-) -> Option<&'a mut crate::player::types::MagicRealm> {
+pub fn class_magic_realms(
+    game_data: &crate::types::state::GameData,
+    c: &crate::player::types::PlayerClass,
+    count: Option<&mut i32>,
+) -> Vec<crate::player::types::MagicRealmId> {
     todo!()
 }
 /// Get the spellbook structure from an object which is a book the player can

@@ -5,17 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::file::AngFile;
+use crate::obj::types::Object;
+use crate::types::state::GameData;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Evaluate the object's overall power level.
+/// Rust ownership signature.
 /// Port of `src/obj-power.c:object_power:1005-1049`.
 pub fn object_power(
-    game_data: &mut crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    obj: &Object,
     verbose: bool,
-    log_file: Option<&mut crate::base::file::AngFile>,
+    log_file: Option<&mut AngFile>,
 ) -> i32 {
     todo!()
 }
@@ -26,14 +29,9 @@ pub fn object_power(
 /// Wearable items (weapons, launchers, jewelry, lights, armour) and ammo
 /// are priced according to their power rating. All ammo, and normal (non-ego)
 /// torches are scaled down by AMMO_RESCALER to reflect their impermanence.
+/// Rust ownership signature.
 /// Port of `src/obj-power.c:object_value_real:1099-1247`.
-pub fn object_value_real(
-    game_data: &mut crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
-    qty: i32,
-) -> i32 {
+pub fn object_value_real(game_data: &GameData, obj: &Object, qty: i32) -> i32 {
     todo!()
 }
 /// Return the price of an item including plusses (and charges).
@@ -42,14 +40,9 @@ pub fn object_value_real(
 ///
 /// Never notice unknown bonuses or properties, including curses,
 /// since that would give the player information they did not have.
+/// Rust ownership signature.
 /// Port of `src/obj-power.c:object_value:1258-1275`.
-pub fn object_value(
-    game_data: &mut crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
-    qty: i32,
-) -> i32 {
+pub fn object_value(game_data: &GameData, obj: &Object, known: Option<&Object>, qty: i32) -> i32 {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

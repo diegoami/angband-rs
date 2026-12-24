@@ -5,6 +5,39 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::textblock::Textblock;
+use crate::player::types::Player;
+use crate::rules::effects::EffectStore;
+use crate::types::misc::EffectId;
+use crate::types::state::{GameData, Rng};
+use std::ffi::CStr;
+
+/// Kind of a property summarized from an effect chain,
+/// from `effects-info.h:effect_object_property_kind:40-51`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectObjectPropertyKind {
+    ObjectFlagExact,
+    ObjectFlag,
+    Resist,
+    CureFlag,
+    CureResist,
+    ConflictFlag,
+    ConflictResist,
+    ConflictVuln,
+    Brand,
+    Slay,
+}
+
+/// One entry of the ordered property summary, stored in the result vector.
+/// The C list node is `effects-info.h:effect_object_property:53-71`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EffectPropertySummary {
+    pub idx: i32,
+    pub reslevel_min: i32,
+    pub reslevel_max: i32,
+    pub kind: EffectObjectPropertyKind,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Creates a new textblock which has a description of the effect in *e (and
@@ -15,19 +48,18 @@
 /// is not NULL, the string pointed to by prefix will be added to the textblock
 /// before the descriptions.  dev_skill_boost is the percent increase from the
 /// device skill to show in the descriptions.
+/// Rust ownership signature.
 /// Port of `src/effects-info.c:effect_describe:319-572`.
-pub fn effect_describe<'a>(
-    game_data: &'a crate::types::state::GameData,
-    player: &'a crate::player::types::Player,
-    rng: &'a mut crate::types::state::Rng,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
-    game_state: &'a mut crate::types::state::GameState,
-    e: Option<&'a crate::obj::types::Effect>,
-    prefix: Option<&'a std::ffi::CStr>,
+pub fn effect_describe(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    store: &EffectStore,
+    e: Option<EffectId>,
+    prefix: Option<&CStr>,
     dev_skill_boost: i32,
     only_first: bool,
-) -> Option<&'a mut crate::base::textblock::Textblock> {
+) -> Option<Textblock> {
     todo!()
 }
 /// Fills a buffer with a short description, suitable for use a menu entry, of
@@ -103,13 +135,15 @@ pub fn effect_projection<'a>(
 /// \return Return a pointer to a linked list of the object properties implied
 /// by the effect chain.  When no longer needed, each element of that linked
 /// list should be released with mem_free().
+/// Rust ownership signature.
 /// Port of `src/effects-info.c:effect_summarize_properties:898-1087`.
-pub fn effect_summarize_properties<'a>(
-    game_data: &'a crate::types::state::GameData,
-    rng: &'a mut crate::types::state::Rng,
-    ef: Option<&'a crate::obj::types::Effect>,
-    unsummarized_count: Option<&'a mut i32>,
-) -> Option<&'a mut crate::types::state::OpaqueEffectObjectProperty> {
+pub fn effect_summarize_properties(
+    game_data: &GameData,
+    rng: &mut Rng,
+    store: &EffectStore,
+    ef: Option<EffectId>,
+    unsummarized_count: Option<&mut i32>,
+) -> Vec<EffectPropertySummary> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

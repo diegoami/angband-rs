@@ -96,6 +96,10 @@ fn subtype_lookup_uses_unsigned_c_numbers_and_formatted_names() {
     assert_eq!(lookup_sval(&kinds, 8, Some(c"2147483647")), -1);
 }
 
+use crate::obj::types::Object;
+use crate::types::misc::Bitflag;
+use crate::types::state::GameData;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Prepare the "variable" part of the "k_info" array.
@@ -179,10 +183,13 @@ pub fn object_flags(
     todo!()
 }
 /// Obtain the flags for an item which are known to the player
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:object_flags_known:364-381`.
 pub fn object_flags_known(
-    obj: Option<&crate::obj::types::Object>,
-    flags: &mut [crate::types::misc::Bitflag],
+    game_data: &GameData,
+    obj: &Object,
+    known: Option<&Object>,
+    flags: &mut [Bitflag],
 ) {
     todo!()
 }

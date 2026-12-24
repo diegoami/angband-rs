@@ -104,6 +104,10 @@ fn object_name_format_keeps_regular_irregular_and_modifier_order() {
     }
 }
 
+use crate::obj::types::Object;
+use crate::player::types::Player;
+use crate::types::state::{GameData, GameState};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Puts the object base kind's name into buf.
@@ -156,16 +160,17 @@ pub fn object_kind_name(
 /// If p is NULL, the description is for an omniscient observer.
 ///
 /// \returns The number of bytes used of the buffer.
+/// Rust ownership signature.
 /// Port of `src/obj-desc.c:object_desc:607-667`.
 pub fn object_desc(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
+    game_data: &mut GameData,
+    game_state: &GameState,
     buf: &mut [u8],
     max: usize,
-    obj: Option<&crate::obj::types::Object>,
+    obj: Option<&Object>,
+    known: Option<&Object>,
     mode: u32,
-    p: Option<&crate::player::types::Player>,
+    p: Option<&Player>,
 ) -> usize {
     todo!()
 }

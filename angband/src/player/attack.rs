@@ -19,8 +19,13 @@
 /// the time on hit will also break 100% of the time on a miss, whereas a 50%
 /// hit-breakage chance gives a 25% miss-breakage chance, and a 10% hit breakage
 /// chance gives a 1% miss-breakage chance.
+/// Rust ownership signature.
 /// Port of `src/player-attack.c:breakage_chance:67-78`.
-pub fn breakage_chance(obj: Option<&crate::obj::types::Object>, hit_target: bool) -> i32 {
+pub fn breakage_chance(
+    game_data: &crate::types::state::GameData,
+    obj: &crate::obj::types::Object,
+    hit_target: bool,
+) -> i32 {
     todo!()
 }
 /// Calculate the player's base melee to-hit value without regard to a specific
@@ -87,12 +92,9 @@ pub fn hit_chance(chance: Option<&mut crate::base::rand::RandomChance>, to_hit: 
 /// to deadliness to percentage values.
 ///
 /// This function multiplies damage by 100.
+/// Rust ownership signature.
 /// Port of `src/player-attack.c:apply_deadliness:261-287`.
-pub fn apply_deadliness(
-    game_state: &crate::types::state::GameState,
-    die_average: Option<&mut i32>,
-    deadliness: i32,
-) {
+pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
     todo!()
 }
 /// Attack the monster at the given location with a single blow.

@@ -5,6 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::obj::types::{Object, ObjectLocation};
+use crate::player::types::{ChunkId, Player};
+use crate::types::misc::ObjectId;
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The number of runes
@@ -114,15 +119,17 @@ pub fn player_knows_ego(
 /// Checks whether the player is aware of the object's effect when used
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_effect_is_known:540-545`.
-pub fn object_effect_is_known(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn object_effect_is_known(obj: &Object, known: Option<&Object>) -> bool {
     todo!()
 }
 /// Checks whether the object is known to be an artifact
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_is_known_artifact:552-556`.
-pub fn object_is_known_artifact(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn object_is_known_artifact(obj: &Object, known: Option<&Object>) -> bool {
     todo!()
 }
 /// Checks whether the object is in a store (not the home)
@@ -163,21 +170,17 @@ pub fn object_has_rune(
 /// Check if all the runes on an object are known to the player
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_runes_known:734-746`.
-pub fn object_runes_known(
-    game_data: &crate::types::state::GameData,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn object_runes_known(game_data: &GameData, obj: &Object, known: Option<&Object>) -> bool {
     todo!()
 }
 /// Check if an object is fully known to the player
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_fully_known:754-763`.
-pub fn object_fully_known(
-    game_data: &crate::types::state::GameData,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn object_fully_known(game_data: &GameData, obj: &Object, known: Option<&Object>) -> bool {
     todo!()
 }
 /// Checks whether a player knows whether an object has a given flag
@@ -185,11 +188,13 @@ pub fn object_fully_known(
 /// \param p is the player
 /// \param obj is the object
 /// \param flag is the flag
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_flag_is_known:773-786`.
 pub fn object_flag_is_known(
-    game_data: &crate::types::state::GameData,
-    p: Option<&crate::player::types::Player>,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
     flag: i32,
 ) -> bool {
     todo!()
@@ -199,77 +204,70 @@ pub fn object_flag_is_known(
 /// \param p is the player
 /// \param obj is the object
 /// \param element is the element
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_element_is_known:795-810`.
 pub fn object_element_is_known(
-    game_data: &crate::types::state::GameData,
-    p: Option<&crate::player::types::Player>,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
     element: i32,
 ) -> bool {
     todo!()
 }
 /// Sets the basic details on a known object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_set_base_known:820-857`.
-pub fn object_set_base_known(
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn object_set_base_known(game_data: &GameData, p: &Object, obj: &Object, known: &mut Object) {
     todo!()
 }
 /// Gain knowledge based on sensing an object on the floor
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_sense:862-898`.
 pub fn object_sense(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    c: ChunkId,
+    p: &Player,
+    obj: ObjectId,
 ) {
     todo!()
 }
 /// Gain knowledge based on seeing an object on the floor
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_see:903-955`.
 pub fn object_see(
-    paths: &crate::types::state::Paths,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    c: ChunkId,
+    p: &Player,
+    obj: ObjectId,
 ) {
     todo!()
 }
 /// Gain knowledge based on being an the same square as an object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_touch:960-972`.
 pub fn object_touch(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
 /// Gain knowledge based on grabbing an object from a monster
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_grab:978-1013`.
 pub fn object_grab(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectId,
 ) {
     todo!()
 }
@@ -277,33 +275,29 @@ pub fn object_grab(
 ///
 /// \param p is the player
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:player_know_object:1022-1211`.
 pub fn player_know_object(
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
 /// Propagate player knowledge of objects to all objects
 ///
 /// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:update_player_object_knowledge:1218-1250`.
 pub fn update_player_object_knowledge(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
     todo!()
 }
@@ -403,18 +397,16 @@ pub fn player_learn_all_runes(
 ///
 /// \param p is the player
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_learn_unknown_rune:1798-1812`.
 pub fn object_learn_unknown_rune(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
@@ -422,17 +414,15 @@ pub fn object_learn_unknown_rune(
 ///
 /// \param p is the player
 /// \param obj is the wielded object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_learn_on_wield:1820-1883`.
 pub fn object_learn_on_wield(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
@@ -459,22 +449,16 @@ pub fn shape_learn_on_assume(
 ///
 /// \param p is the player
 /// \param obj is the used object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_learn_on_use:1920-1931`.
 pub fn object_learn_on_use(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
@@ -602,48 +586,48 @@ pub fn equip_learn_after_time(
 /// Checks whether an object counts as "known" due to EASY_KNOW status
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:easy_know:2247-2254`.
-pub fn easy_know(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn easy_know(game_data: &GameData, obj: &Object) -> bool {
     todo!()
 }
 /// Checks whether the player is aware of the object's flavour
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_flavor_is_aware:2261-2265`.
-pub fn object_flavor_is_aware(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn object_flavor_is_aware(game_data: &GameData, obj: &Object) -> bool {
     todo!()
 }
 /// Checks whether the player has tried to use other objects of the same kind
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_flavor_was_tried:2272-2276`.
-pub fn object_flavor_was_tried(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn object_flavor_was_tried(game_data: &GameData, obj: &Object) -> bool {
     todo!()
 }
 /// Mark an object's flavour as as one the player is aware of.
 ///
 /// \param p is the player becoming aware of the flavor
 /// \param obj is the object whose flavour should be marked as aware
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_flavor_aware:2284-2331`.
 pub fn object_flavor_aware(
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
 /// Mark an object's flavour as tried.
 ///
 /// \param obj is the object whose flavour should be marked
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_flavor_tried:2338-2347`.
-pub fn object_flavor_tried(
-    game_data: &crate::types::state::GameData,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn object_flavor_tried(game_data: &mut GameData, obj: &Object) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

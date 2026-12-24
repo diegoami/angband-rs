@@ -19,60 +19,48 @@ pub fn object_free(obj: crate::obj::types::Object) {
     drop(obj);
 }
 
+use crate::obj::types::{DetachedObject, Object, ObjectLocation};
+use crate::player::types::{ChunkId, Player};
+use crate::types::misc::{Loc, ObjectContainer, ObjectId, ObjectRef};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Insert 'obj' into the pile 'pile'.
 ///
 /// 'obj' must not already be in any other lists.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:pile_insert:167-181`.
-pub fn pile_insert(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    pile: Option<&mut Option<&mut crate::obj::types::Object>>,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn pile_insert(arena: &mut [Option<Object>], pile: &mut Option<ObjectId>, obj: ObjectId) {
     todo!()
 }
 /// Insert 'obj' at the end of pile 'pile'.
 ///
 /// Unlike pile_insert(), obj can be the beginning of a new list of objects.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:pile_insert_end:188-204`.
-pub fn pile_insert_end(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    pile: Option<&mut Option<&mut crate::obj::types::Object>>,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn pile_insert_end(arena: &mut [Option<Object>], pile: &mut Option<ObjectId>, obj: ObjectId) {
     todo!()
 }
 /// Remove object 'obj' from pile 'pile'.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:pile_excise:209-243`.
-pub fn pile_excise(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    pile: Option<&mut Option<&mut crate::obj::types::Object>>,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn pile_excise(arena: &mut [Option<Object>], pile: &mut Option<ObjectId>, obj: ObjectId) {
     todo!()
 }
 /// Return the last item in pile 'pile'.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:pile_last_item:248-263`.
-pub fn pile_last_item<'a>(
-    paths: &'a crate::types::state::Paths,
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    pile: Option<&'a mut crate::obj::types::Object>,
-) -> Option<&'a mut crate::obj::types::Object> {
+pub fn pile_last_item(arena: &[Option<Object>], pile: Option<ObjectId>) -> Option<ObjectId> {
     todo!()
 }
 /// Check if pile 'pile' contains object 'obj'.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:pile_contains:268-279`.
 pub fn pile_contains(
-    top: Option<&crate::obj::types::Object>,
-    obj: Option<&crate::obj::types::Object>,
+    arena: &[Option<Object>],
+    top: Option<ObjectId>,
+    obj: Option<ObjectId>,
 ) -> bool {
     todo!()
 }
@@ -80,16 +68,14 @@ pub fn pile_contains(
 /// \param c is the chunk the object belongs to (usually)
 /// \param p_c is the corresponding known chunk (eg player->cave if c is cave)
 /// \param obj_address is the address of the struct object* to be deleted
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_delete:308-355`.
 pub fn object_delete(
-    player: &mut crate::player::types::Player,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    p_c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    obj_address: Option<&mut Option<&mut crate::obj::types::Object>>,
+    container: ObjectContainer,
+    tracked: &mut Option<ObjectRef>,
+    c: &mut [Option<Object>],
+    p_c: Option<&mut [Option<Object>]>,
+    obj_address: &mut Option<ObjectId>,
 ) {
     todo!()
 }
@@ -100,16 +86,14 @@ pub fn object_delete(
 /// when excising a pile in the player's view or for piles held by players or
 /// stores.
 /// \param obj is the pointer to the start of the pile to excise.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_pile_free:366-375`.
 pub fn object_pile_free(
-    player: &mut crate::player::types::Player,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    p_c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    obj: Option<&mut crate::obj::types::Object>,
+    container: ObjectContainer,
+    tracked: &mut Option<ObjectRef>,
+    c: &mut [Option<Object>],
+    p_c: Option<&mut [Option<Object>]>,
+    obj: Option<ObjectId>,
 ) {
     todo!()
 }
@@ -127,45 +111,52 @@ pub fn object_pile_free(
 ///
 /// Chests, and activatable items, except rods, never stack (for various
 /// reasons).
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_similar:394-493`.
 pub fn object_similar(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    obj1: Option<&crate::obj::types::Object>,
-    obj2: Option<&crate::obj::types::Object>,
-    mode: crate::types::state::OpaqueObjectStackT,
+    game_data: &GameData,
+    player: &Player,
+    obj1: &Object,
+    known1: Option<&Object>,
+    obj2: &Object,
+    known2: Option<&Object>,
+    mode: u32,
 ) -> bool {
     todo!()
 }
 /// Determine if one item like obj1 can be stacked with one item like obj2
 /// (i.e. identical to object_similar() except for the inscription check).
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_stackable:499-507`.
 pub fn object_stackable(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    obj1: Option<&crate::obj::types::Object>,
-    obj2: Option<&crate::obj::types::Object>,
-    mode: crate::types::state::OpaqueObjectStackT,
+    game_data: &GameData,
+    player: &Player,
+    obj1: &Object,
+    known1: Option<&Object>,
+    obj2: &Object,
+    known2: Option<&Object>,
+    mode: u32,
 ) -> bool {
     todo!()
 }
 /// Return whether each stack of objects can be merged into one stack.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_mergeable:512-538`.
 pub fn object_mergeable(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    obj1: Option<&crate::obj::types::Object>,
-    obj2: Option<&crate::obj::types::Object>,
-    mode: crate::types::state::OpaqueObjectStackT,
+    game_data: &GameData,
+    player: &Player,
+    obj1: &Object,
+    known1: Option<&Object>,
+    obj2: &Object,
+    known2: Option<&Object>,
+    mode: u32,
 ) -> bool {
     todo!()
 }
 /// Combine the origins of two objects
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_origin_combine:543-567`.
-pub fn object_origin_combine(
-    obj1: Option<&mut crate::obj::types::Object>,
-    obj2: Option<&crate::obj::types::Object>,
-) {
+pub fn object_origin_combine(obj1: &mut Object, obj2: &Object) {
     todo!()
 }
 /// Merge a smaller stack into a larger stack, leaving two uneven stacks.
@@ -179,67 +170,48 @@ pub fn object_origin_combine(
 /// \param mode2 Describes the behavior, most notable the upper limit on size,
 /// for the second stack.  Can not include OSTACK_STORE, which typically has
 /// no limit on the stack size.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_absorb_partial:624-671`.
 pub fn object_absorb_partial(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    obj1: Option<&mut crate::obj::types::Object>,
-    obj2: Option<&mut crate::obj::types::Object>,
-    mode1: crate::types::state::OpaqueObjectStackT,
-    mode2: crate::types::state::OpaqueObjectStackT,
+    game_data: &GameData,
+    obj1: &mut Object,
+    obj2: &mut Object,
+    mode1: u32,
+    mode2: u32,
 ) {
     todo!()
 }
 /// Merge two stacks into one stack.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_absorb:676-693`.
 pub fn object_absorb(
-    paths: &crate::types::state::Paths,
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    obj1: Option<&mut crate::obj::types::Object>,
-    obj2: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    obj1: ObjectRef,
+    obj2: ObjectLocation<'_>,
 ) {
     todo!()
 }
 /// Wipe an object clean.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_wipe:698-707`.
-pub fn object_wipe(obj: Option<&mut crate::obj::types::Object>) {
+pub fn object_wipe(obj: &mut Object) {
     todo!()
 }
 /// Prepare an object based on an existing object
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_copy:713-735`.
-pub fn object_copy(
-    game_data: &mut crate::types::state::GameData,
-    dest: Option<&mut crate::obj::types::Object>,
-    src: Option<&crate::obj::types::Object>,
-) {
+pub fn object_copy(dest: &mut Object, src: &Object) {
     todo!()
 }
 /// Prepare an object `dst` representing `amt` objects,  based on an existing
 /// object `src` representing at least `amt` objects.
 ///
 /// Takes care of the charge redistribution concerns of stacked items.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_copy_amt:743-769`.
-pub fn object_copy_amt(
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    dest: Option<&mut crate::obj::types::Object>,
-    src: Option<&mut crate::obj::types::Object>,
-    amt: i32,
-) {
+pub fn object_copy_amt(dest: &mut Object, src: &Object, amt: i32) {
     todo!()
 }
 /// Split off 'amt' items from 'src' and return.
@@ -248,13 +220,14 @@ pub fn object_copy_amt(
 /// total number unchanged; otherwise the two functions are similar.
 ///
 /// This function should only be used when amt < src->number
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_split:779-822`.
-pub fn object_split<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    rng: &'a mut crate::types::state::Rng,
-    src: Option<&'a mut crate::obj::types::Object>,
+pub fn object_split(
+    game_data: &GameData,
+    src: &mut Object,
+    src_known: Option<&mut Object>,
     amt: i32,
-) -> Option<&'a mut crate::obj::types::Object> {
+) -> DetachedObject {
     todo!()
 }
 /// Remove an amount of an object from the floor, returning a detached object
@@ -262,46 +235,37 @@ pub fn object_split<'a>(
 /// given player and is on that player's grid.
 ///
 /// Optionally describe what remains.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:floor_object_for_use:831-880`.
-pub fn floor_object_for_use<'a>(
-    paths: &'a crate::types::state::Paths,
-    game_data: &'a mut crate::types::state::GameData,
-    chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &'a mut crate::types::state::Rng,
-    messages: &'a mut crate::types::state::Messages,
-    command_queue: &'a mut crate::types::state::CommandQueue,
-    event_bus: &'a mut crate::types::state::EventBus,
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    p: Option<&'a mut crate::player::types::Player>,
-    obj: Option<&'a mut crate::obj::types::Object>,
+pub fn floor_object_for_use(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    command_queue: &mut CommandQueue,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectId,
     num: i32,
     message: bool,
-    none_left: Option<&'a mut bool>,
-) -> Option<&'a mut crate::obj::types::Object> {
+    none_left: &mut bool,
+) -> DetachedObject {
     todo!()
 }
 /// Let the floor carry an object, deleting old ignored items if necessary.
 /// The calling function must deal with the dropped object on failure.
 ///
 /// Optionally put the object at the top or bottom of the pile
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:floor_carry:905-986`.
 pub fn floor_carry(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    drop: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    drop: &mut Option<DetachedObject>,
     note: Option<&mut bool>,
 ) -> bool {
     todo!()
@@ -322,24 +286,19 @@ pub fn floor_carry(
 ///
 /// The calling function needs to deal with the consequences of the dropped
 /// object being destroyed or absorbed into an existing pile.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:drop_near:1128-1157`.
 pub fn drop_near(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    dropped: Option<&mut Option<&mut crate::obj::types::Object>>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    dropped: &mut Option<DetachedObject>,
     chance: i32,
-    grid: crate::types::misc::Loc,
+    grid: Loc,
     verbose: bool,
     prefer_pile: bool,
 ) {
@@ -350,66 +309,53 @@ pub fn drop_near(
 /// The methodology is to load all objects on the square into a queue. Replace
 /// the previous square with a type that does not allow for objects. Drop the
 /// objects. Last, put the square back to its original type.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:push_object:1166-1270`.
 pub fn push_object(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    grid: crate::types::misc::Loc,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    grid: Loc,
 ) {
     todo!()
 }
 /// Describe the charges on an item on the floor.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:floor_item_charges:1275-1286`.
-pub fn floor_item_charges(
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn floor_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
     todo!()
 }
 /// Get a list of the objects at the player's location.
 ///
 /// Return the number of objects acquired.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:scan_floor:1295-1327`.
 pub fn scan_floor(
-    game_data: &crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    items: &mut [Option<&mut crate::obj::types::Object>],
+    game_data: &GameData,
+    game_state: &GameState,
+    items: &mut [Option<ObjectId>],
     max_size: i32,
-    p: Option<&mut crate::player::types::Player>,
-    mode: crate::types::state::OpaqueObjectFloorT,
-    tester: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
+    p: &Player,
+    mode: u32,
+    tester: Option<&dyn Fn(&Object) -> bool>,
 ) -> i32 {
     todo!()
 }
 /// Get a list of the known objects at the given location.
 ///
 /// Return the number of objects acquired.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:scan_distant_floor:1334-1359`.
 pub fn scan_distant_floor(
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    items: &mut [Option<&mut crate::obj::types::Object>],
+    game_data: &GameData,
+    game_state: &GameState,
+    items: &mut [Option<ObjectId>],
     max_size: i32,
-    p: Option<&mut crate::player::types::Player>,
-    grid: crate::types::misc::Loc,
+    p: &Player,
+    grid: Loc,
 ) -> i32 {
     todo!()
 }
@@ -426,27 +372,23 @@ pub fn scan_distant_floor(
 /// z_info->pack_size + z_info->quiver_size + player->body.count +
 /// z_info->floor_size,
 /// though practically speaking much smaller numbers are likely.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:scan_items:1376-1420`.
 pub fn scan_items(
-    game_data: &crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    item_list: &mut [Option<&mut crate::obj::types::Object>],
+    game_data: &GameData,
+    game_state: &GameState,
+    item_list: &mut [Option<ObjectRef>],
     item_max: usize,
-    p: Option<&mut crate::player::types::Player>,
+    p: &Player,
     mode: i32,
-    tester: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
+    tester: Option<&dyn Fn(&Object) -> bool>,
 ) -> i32 {
     todo!()
 }
 /// Check if the given item is available for the player to use.
+/// Rust ownership signature.
 /// Port of `src/obj-pile.c:item_is_available:1426-1432`.
-pub fn item_is_available(
-    player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    obj: Option<&mut crate::obj::types::Object>,
-) -> bool {
+pub fn item_is_available(player: &Player, game_state: &GameState, obj: ObjectRef) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

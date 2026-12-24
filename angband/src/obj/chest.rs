@@ -5,6 +5,9 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::obj::types::Object;
+use crate::types::state::{GameData, Rng};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The name of a chest trap
@@ -27,12 +30,9 @@ pub fn is_locked_chest(obj: Option<&crate::obj::types::Object>) -> bool {
 }
 /// Pick a set of chest traps
 /// Currently this only depends on the level of the chest object
+/// Rust ownership signature.
 /// Port of `src/obj-chest.c:pick_chest_traps:381-409`.
-pub fn pick_chest_traps(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    obj: Option<&mut crate::obj::types::Object>,
-) -> i32 {
+pub fn pick_chest_traps(game_data: &GameData, rng: &mut Rng, obj: &Object) -> i32 {
     todo!()
 }
 /// Unlock a chest

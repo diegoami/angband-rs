@@ -283,20 +283,23 @@ fn shared_effect_cleanup_releases_only_the_selected_chain() {
 pub fn effect_valid(effect: Option<&crate::obj::types::Effect>) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_aim:88-101`.
-pub fn effect_aim(effect: Option<&crate::obj::types::Effect>) -> bool {
+pub fn effect_aim(store: &EffectStore, effect: Option<EffectId>) -> bool {
     todo!()
 }
 /// Port of `src/effects.c:effect_info:103-109`.
 pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_desc:111-117`.
-pub fn effect_desc(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
+pub fn effect_desc(effect: Option<&Effect>) -> Option<&'static CStr> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_lookup:119-132`.
-pub fn effect_lookup(name: Option<&std::ffi::CStr>) -> crate::types::state::OpaqueEffectIndex {
+pub fn effect_lookup(name: Option<&CStr>) -> i32 {
     todo!()
 }
 /// Execute an effect chain.

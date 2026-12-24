@@ -79,6 +79,23 @@ fn at_mut(c: &mut Chunk<Object, Monster>, grid: Loc) -> &mut Square {
     &mut c.squares[grid.y as usize][grid.x as usize]
 }
 
+/// Borrow the pile head and its chunk's object slots together. The slots
+/// belong to the same chunk that owns the head.
+pub(crate) fn square_pile_mut(
+    c: &mut Chunk<Object, Monster>,
+    grid: Loc,
+) -> Option<(&mut Option<ObjectId>, &mut [Option<Object>])> {
+    if !grid_in_bounds(c, grid) {
+        return None;
+    }
+    let head = &mut c
+        .squares
+        .get_mut(grid.y as usize)?
+        .get_mut(grid.x as usize)?
+        .obj;
+    Some((head, &mut c.objects))
+}
+
 /// `square(c, grid)->feat` as the `int` the feature predicates take.
 fn feature_of(c: &Chunk<Object, Monster>, grid: Loc) -> i32 {
     i32::from(at(c, grid).feat)
@@ -930,7 +947,7 @@ fn forget_remembered_objects(
         },
         |object| object.next,
     ) {
-        let (_, remembered) = remembered.expect("a listed known object");
+        let (_remembered_id, remembered) = remembered.expect("a listed known object");
         let real = game_state.chunk(c).expect("the chunk");
         let original = real
             .object(ObjectId(remembered.oidx))
@@ -952,7 +969,7 @@ fn forget_remembered_objects(
 /// Port of `src/cave-square.c:square_know_pile:1163-1186`.
 pub fn square_know_pile(
     game_state: &mut GameState,
-    player: &Player,
+    player: &mut Player,
     c: ChunkId,
     grid: Loc,
     pred: Option<&dyn Fn(&Object) -> bool>,
@@ -968,8 +985,12 @@ pub fn square_know_pile(
      * knowledge for the player grid.
      */
     let chunk = game_state.chunk(c).expect("the chunk");
-    for object in object_chain(chunk, square_object(chunk, grid)) {
-        let object = object.expect("a listed pile object");
+    let mut pile = LinkCursor::new(square_object(chunk, grid));
+    while let Some(object) = pile.advance(
+        |id| game_state.chunk(c).expect("the chunk").object(id),
+        |object| object.next,
+    ) {
+        let (_id, object) = object.expect("a listed pile object");
         if pred.is_none_or(|pred| pred(object)) {
             // object_see(player, obj); if (loc_eq(grid, player->grid))
             // object_touch(player, obj): P5.5's (cave-square.c:1178-1181).
@@ -1864,32 +1885,55 @@ fn cave_grid_bounds_handle_singleton_and_empty_storage() {
     assert!(square(empty, origin).is_none());
 }
 
+#[test]
+fn live_and_known_pile_heads_borrow_only_their_own_slots() {
+    use crate::cave::cave_new;
+
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let known = cave_new(&data, &mut state, 1, 1).unwrap();
+    let live = cave_new(&data, &mut state, 1, 1).unwrap();
+    let [live, known] = state.chunk_pair_mut(live, known).unwrap();
+    let grid = Loc::default();
+    let slot = ObjectId(1);
+    let (live_head, live_slots) = square_pile_mut(live, grid).unwrap();
+    let (known_head, known_slots) = square_pile_mut(known, grid).unwrap();
+
+    *live_head = Some(slot);
+    *known_head = Some(slot);
+    live_slots[1] = Some(Object {
+        known: Some(slot),
+        oidx: 1,
+        ..Object::default()
+    });
+    known_slots[1] = Some(Object {
+        oidx: 1,
+        ..Object::default()
+    });
+
+    let _: fn(&mut [Option<Object>], &mut Option<ObjectId>, ObjectId) =
+        crate::obj::pile::pile_excise;
+    let _: fn(&GameData, &mut GameState, ChunkId, &Player, ObjectId) =
+        crate::obj::knowledge::object_see;
+
+    *known_head = None;
+    assert_eq!(known_slots[1].take().unwrap().oidx, 1);
+    assert_eq!(*live_head, Some(slot));
+    assert_eq!(live_slots[1].as_ref().unwrap().known, Some(slot));
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Excise an object from a floor pile, leaving it orphaned.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_excise_object:1022-1025`.
-pub fn square_excise_object(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn square_excise_object(c: &mut Chunk<Object, Monster>, grid: Loc, obj: ObjectId) {
     todo!()
 }
 /// Excise an entire floor pile.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_excise_pile:1030-1035`.
-pub fn square_excise_pile(
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-) {
+pub fn square_excise_pile(game_state: &mut GameState, player: &mut Player, c: ChunkId, grid: Loc) {
     todo!()
 }
 /// Remove all imagined objects from a floor pile.
@@ -1903,19 +1947,14 @@ pub fn square_excise_pile(
 /// If calling square_excise_pile() on p_c it will necessary to call this
 /// function first to avoid leaving dangling references (via the known pointer
 /// in orphaned objects within c's object list).
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_excise_all_imagined:1050-1074`.
 pub fn square_excise_all_imagined(
-    paths: &crate::types::state::Paths,
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p_c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
+    game_state: &mut GameState,
+    player: &mut Player,
+    p_c: ChunkId,
+    c: ChunkId,
+    grid: Loc,
 ) {
     todo!()
 }
@@ -1928,23 +1967,17 @@ pub fn square_excise_all_imagined(
 /// except as an optimization/simplification when the caller would call
 /// square_note_spot()/square_light_spot() anyways or knows that those aren't
 /// necessary.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_delete_object:1087-1099`.
 pub fn square_delete_object(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    obj: ObjectId,
     do_note: bool,
     do_light: bool,
 ) {
@@ -1953,19 +1986,15 @@ pub fn square_delete_object(
 /// Sense the existence of objects on a grid in the current level
 ///
 /// If pred is not NULL, only modify an object, o, if (*pred)(o) is true.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_sense_pile:1141-1156`.
 pub fn square_sense_pile(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    pred: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: ChunkId,
+    grid: Loc,
+    pred: Option<&dyn Fn(&Object) -> bool>,
 ) {
     todo!()
 }
