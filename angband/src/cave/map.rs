@@ -242,9 +242,7 @@ pub fn map_info(
     /* Objects */
     let mut obj = square_object(known, grid);
     while let Some(id) = obj {
-        let object = known.objects[id.0 as usize]
-            .as_ref()
-            .expect("a listed known object");
+        let object = known.object(id).expect("a listed known object");
         let next = object.next;
         if object.kind == game_data.artifacts.unknown_gold_kind {
             g.unseen_money = true;
