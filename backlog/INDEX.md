@@ -205,7 +205,7 @@ Open: 0 items, about 0 lane-days.
 | T5.29 | task | 3 | types | 1d | T5.28 | in progress | [#450](https://github.com/diegoami/angband-rs/issues/450) Borrow two occupied arena slots together |
 | T5.31 | task | 3 | parity | 1d | T5.1 | open | [#454](https://github.com/diegoami/angband-rs/issues/454) Resolve the object-info statistical suite's later-milestone dependencies |
 | T5.30 | task | 4 | types | 3h | T5.29 | in progress | [#452](https://github.com/diegoami/angband-rs/issues/452) Preserve the next pile slot across arena edits |
-| T5.2 | task | 5 | types | 3d | T5.1, T5.29, T5.30 | in progress | [#412](https://github.com/diegoami/angband-rs/issues/412) Review object ownership and signatures |
+| T5.2 | task | 5 | types | 3d | T5.1, T5.22, T5.29, T5.30 | in progress | [#412](https://github.com/diegoami/angband-rs/issues/412) Review object ownership and signatures |
 | T5.32 | task | 6 | types | 1d | T5.2 | open | [#457](https://github.com/diegoami/angband-rs/issues/457) Pass object knowledge state through cave observation |
 | T5.4 | task | 6 | object | 1d | T5.2 | open | [#413](https://github.com/diegoami/angband-rs/issues/413) Port the object source accessors |
 | T5.5 | task | 6 | object | 2d | T5.2 | open | [#414](https://github.com/diegoami/angband-rs/issues/414) Port object properties and tval queries |
