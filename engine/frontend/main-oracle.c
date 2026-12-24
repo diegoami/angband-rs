@@ -45,6 +45,7 @@
 #include "ui-term.h"
 #include "vec_cave.h"
 #include "vec_data.h"
+#include "vec_obj.h"
 #include "vec_z.h"
 
 #include <errno.h>
@@ -92,6 +93,7 @@ static const char *opt_output;
 static const char *opt_case;
 static const char *opt_script;
 static const char *opt_keys;
+static const char *object_capture_command;
 static const char *opt_race_name;
 static const char *opt_class_name;
 static const char *opt_start_build;
@@ -1182,11 +1184,20 @@ static void oracle_init_status(game_event_type type, game_event_data *data, void
 {
 	(void)type;
 	(void)user;
-	if (!dump_init_requested || dump_init_done) return;
 	if (!data || !data->message.msg || !streq(data->message.msg, ORACLE_TEXTUI_FIRST_STATUS))
 		return;
-	dump_data_command("after-init");
-	dump_init_done = true;
+	if (object_capture_command) {
+		if (!oracle_vec_obj(object_capture_command, opt_output))
+			oracle_fail("object capture failed for '%s'", object_capture_command);
+		accepted_commands++;
+		if (commands_fp) fprintf(commands_fp, "%d %s\n", script_lines[0].line,
+			object_capture_command);
+		oracle_finish("object-capture", 0);
+	}
+	if (dump_init_requested && !dump_init_done) {
+		dump_data_command("after-init");
+		dump_init_done = true;
+	}
 }
 
 void oracle_after_store_init(void)
@@ -1763,7 +1774,7 @@ static void execute_line(const char *text, int source_line)
 	string_free(copy);
 }
 
-static void scan_data_boundary_requests(void)
+static void scan_init_boundary_requests(void)
 {
 	int i;
 	for (i = 0; i < script_count; i++) {
@@ -1773,9 +1784,15 @@ static void scan_data_boundary_requests(void)
 			dump_store_requested = true;
 		if (argc == 2 && streq(argv[0], "dump-data") && streq(argv[1], "after-init"))
 			dump_init_requested = true;
+		if (argc > 0 && oracle_vec_obj_supported(argv[0])) {
+			if (argc != 1 || script_count != 1 || opt_keys)
+				oracle_fail("%s must be the sole command in a fresh capture", argv[0]);
+			object_capture_command = string_make(argv[0]);
+		}
 		string_free(copy);
 	}
-	if (dump_init_requested) event_add_handler(EVENT_INITSTATUS, oracle_init_status, NULL);
+	if (dump_init_requested || object_capture_command)
+		event_add_handler(EVENT_INITSTATUS, oracle_init_status, NULL);
 }
 
 static void term_event(bool wait)
@@ -2114,7 +2131,7 @@ errr init_oracle(int argc, char *argv[])
 	else if (!script_count && !opt_keys && (!opt_case || !case_has_command_section))
 		load_script_stream(stdin, "<stdin>");
 	if (opt_keys) load_replay(opt_keys);
-	scan_data_boundary_requests();
+	scan_init_boundary_requests();
 	savefile[0] = '\0';
 	if (arg_name[0] && savefile_name_already_used(arg_name, true, true))
 		oracle_fail("output directory already contains a save for '%s'; use a fresh run directory", arg_name);

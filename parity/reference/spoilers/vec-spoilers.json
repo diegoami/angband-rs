@@ -1,0 +1,31 @@
+{
+  "format":"angband-rs/vector@1",
+  "name":"vec-spoilers",
+  "build":{
+    "impl": "oracle",
+    "build_name": "object-vectors",
+    "git_rev": "2fb52c6c5b26e577de81a7e73e47277cbc8aae2e",
+    "inputs_dirty": "no",
+    "source_sha256": "7206d72a4dfb9dcc6b6826bbee1ee55ad5f7df4d13e058e621f8f10051d56016",
+    "engine_upstream": "c14fa18b0c94c29904ce834f243a5d2af1152935",
+    "binary": "build/object-vectors/game/angband",
+    "binary_sha256": "0616ad10d6d2260615d7b1a9a85e12b899d37ba1f7371e785e5979693143911c",
+    "platform": "Linux-x86_64",
+    "libc": "ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39",
+    "cc": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+    "c_flags": "",
+    "arg_order": "rtl",
+    "allow_other_games": "0",
+    "build_type": "Release",
+    "angband_trace": "0",
+    "cmake": "cmake version 3.28.3"
+  },
+  "fixture":{"boundary":"after-init","class":"Warrior","rng_seed":23063,"flavor_seed":24301},
+  "cases":[
+    {"name":"case-0","output":"objects.txt","seed":0,"bytes":30704,"sha256":"67701a2faa03d3a867a6681eca1dd3b63a0772471d965ec920cdfb53044afe9b"},
+    {"name":"case-1","output":"artifacts.txt","seed":0,"bytes":67791,"sha256":"606dd3aafa1de99fe12d4b9be0cb4632c1eec1f4909ae6cddfe5e574d57b6885"},
+    {"name":"case-2","output":"egos.txt","seed":0,"bytes":7438,"sha256":"68d5f8271b2fbd802702749ec488851a2f009070a16df329f4c5d2dc13580be9"},
+    {"name":"case-3","output":"flavors.prf","seed":0,"bytes":12418,"sha256":"8fce6a62dd6bd92d8b7c905e8778631ae25ce760204db63c7459f092183906f0"},
+    {"name":"case-4","output":"terrain.prf","seed":0,"bytes":2825,"sha256":"83cc7d79d793a92eba375c28b50965efadf5466aa8d68fdbe4e6acf1f6d790da"}
+  ]
+}
