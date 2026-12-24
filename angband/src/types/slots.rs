@@ -44,20 +44,46 @@ pub(crate) fn get_pair_mut<T>(
     Some([first.as_mut()?, second.as_mut()?])
 }
 
-/// Walk an acyclic chain, resolving each ID only when its record is requested.
-/// A missing record yields its ID as an error and ends the walk.
-pub(crate) fn follow_links<'a, T: 'a, I: Copy>(
-    mut next: Option<I>,
-    mut lookup: impl FnMut(I) -> Option<&'a T>,
-    mut link: impl FnMut(&T) -> Option<I>,
-) -> impl Iterator<Item = Result<&'a T, I>> {
-    std::iter::from_fn(move || {
-        let id = next.take()?;
+/// Walk an acyclic chain across edits to the records already visited.
+pub(crate) struct LinkCursor<I> {
+    next: Option<I>,
+}
+
+impl<I: Copy> LinkCursor<I> {
+    pub(crate) fn new(head: Option<I>) -> Self {
+        Self { next: head }
+    }
+
+    /// Resolve one slot and save its successor before handing back the record.
+    /// The cursor holds only the successor ID, so the caller can release the
+    /// borrow and edit the arena before advancing again. A missing slot ends
+    /// the walk and returns its ID.
+    pub(crate) fn advance<'a, T: 'a>(
+        &mut self,
+        lookup: impl FnOnce(I) -> Option<&'a T>,
+        link: impl FnOnce(&T) -> Option<I>,
+    ) -> Option<Result<(I, &'a T), I>> {
+        let id = self.next.take()?;
         let Some(record) = lookup(id) else {
             return Some(Err(id));
         };
-        next = link(record);
-        Some(Ok(record))
+        self.next = link(record);
+        Some(Ok((id, record)))
+    }
+}
+
+/// Walk an acyclic chain, resolving each ID only when its record is requested.
+/// A missing record yields its ID as an error and ends the walk.
+pub(crate) fn follow_links<'a, T: 'a, I: Copy>(
+    head: Option<I>,
+    mut lookup: impl FnMut(I) -> Option<&'a T>,
+    mut link: impl FnMut(&T) -> Option<I>,
+) -> impl Iterator<Item = Result<&'a T, I>> {
+    let mut cursor = LinkCursor::new(head);
+    std::iter::from_fn(move || {
+        cursor
+            .advance(&mut lookup, &mut link)
+            .map(|entry| entry.map(|(_, record)| record))
     })
 }
 
@@ -65,7 +91,7 @@ pub(crate) fn follow_links<'a, T: 'a, I: Copy>(
 mod tests {
     use std::cell::Cell;
 
-    use super::{follow_links, get, get_mut, get_pair_mut, try_insert};
+    use super::{follow_links, get, get_mut, get_pair_mut, try_insert, LinkCursor};
 
     #[test]
     fn insertion_fills_vacancies_in_order_then_appends() {
@@ -130,6 +156,28 @@ mod tests {
         assert!(walk(Some(2))
             .map(|record| record.unwrap().0)
             .eq(["head", "tail"]));
+    }
+
+    #[test]
+    fn cursor_keeps_the_successor_when_the_current_slot_is_removed() {
+        let mut slots = [Some(("tail", None)), None, Some(("head", Some(0)))];
+        let mut cursor = LinkCursor::new(Some(2));
+
+        let (id, record) = cursor
+            .advance(|id| get(&slots, id), |record| record.1)
+            .unwrap()
+            .unwrap();
+        assert_eq!((id, record.0), (2, "head"));
+        assert_eq!(slots[id].take(), Some(("head", Some(0))));
+
+        assert_eq!(
+            cursor.advance(|id| get(&slots, id), |record| record.1),
+            Some(Ok((0, &("tail", None))))
+        );
+        assert_eq!(
+            cursor.advance(|id| get(&slots, id), |record| record.1),
+            None
+        );
     }
 
     #[test]
