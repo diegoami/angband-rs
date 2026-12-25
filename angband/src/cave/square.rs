@@ -968,8 +968,11 @@ fn forget_remembered_objects(
 /// If pred is not NULL, only modify an object, o, if (*pred)(o) is true.
 /// Port of `src/cave-square.c:square_know_pile:1163-1186`.
 pub fn square_know_pile(
+    game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
     c: ChunkId,
     grid: Loc,
     pred: Option<&dyn Fn(&Object) -> bool>,
@@ -992,8 +995,8 @@ pub fn square_know_pile(
     ) {
         let (_id, object) = object.expect("a listed pile object");
         if pred.is_none_or(|pred| pred(object)) {
-            // object_see(player, obj); if (loc_eq(grid, player->grid))
-            // object_touch(player, obj): P5.5's (cave-square.c:1178-1181).
+            // T5.10 uses the data, messages and events here for object_see
+            // and object_touch after ending the slot borrow.
             todo!("object_see and object_touch are P5.5's (cave-square.c:1178-1181)")
         }
     }
@@ -1070,7 +1073,7 @@ pub fn square_num_walls_diagonal(
 /// loading code.
 /// Port of `src/cave-square.c:square_set_feat:1235-1268`.
 pub fn square_set_feat(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1106,7 +1109,9 @@ pub fn square_set_feat(
             square_destroy_trap(game_state, player, event_bus, c, grid);
         }
 
-        crate::cave::map::square_note_spot(game_state, player, messages, event_bus, c, grid);
+        crate::cave::map::square_note_spot(
+            game_data, game_state, player, messages, event_bus, c, grid,
+        );
         crate::cave::map::square_light_spot(game_state, player, event_bus, c, grid);
     } else {
         /* Make sure no incorrect wall flags set for dungeon generation */
@@ -1247,7 +1252,7 @@ pub fn square_add_web(
 
 /// Port of `src/cave-square.c:square_add_door:1336-1338`.
 pub fn square_add_door(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1271,7 +1276,7 @@ pub fn square_add_door(
 /// Feature modifiers
 /// Port of `src/cave-square.c:square_open_door:1340-1348`.
 pub fn square_open_door(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1293,7 +1298,7 @@ pub fn square_open_door(
 
 /// Port of `src/cave-square.c:square_close_door:1350-1354`.
 pub fn square_close_door(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1316,7 +1321,7 @@ pub fn square_close_door(
 
 /// Port of `src/cave-square.c:square_smash_door:1356-1364`.
 pub fn square_smash_door(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1359,7 +1364,7 @@ pub fn square_unlock_door(
 
 /// Port of `src/cave-square.c:square_destroy_door:1371-1378`.
 pub fn square_destroy_door(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1428,7 +1433,7 @@ pub fn square_destroy_decoy(
 
 /// Port of `src/cave-square.c:square_tunnel_wall:1403-1406`.
 pub fn square_tunnel_wall(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1443,7 +1448,7 @@ pub fn square_tunnel_wall(
 
 /// Port of `src/cave-square.c:square_destroy_wall:1408-1411`.
 pub fn square_destroy_wall(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1458,7 +1463,7 @@ pub fn square_destroy_wall(
 
 /// Port of `src/cave-square.c:square_smash_wall:1413-1446`.
 pub fn square_smash_wall(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -1512,7 +1517,7 @@ pub fn square_smash_wall(
 
 /// Port of `src/cave-square.c:square_destroy:1448-1460`.
 pub fn square_destroy(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -1539,7 +1544,7 @@ pub fn square_destroy(
 
 /// Port of `src/cave-square.c:square_earthquake:1462-1478`.
 pub fn square_earthquake(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -1572,7 +1577,7 @@ pub fn square_earthquake(
 /// Add visible treasure to a mineral square.
 /// Port of `src/cave-square.c:square_upgrade_mineral:1483-1489`.
 pub fn square_upgrade_mineral(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1608,7 +1613,7 @@ pub fn square_upgrade_mineral(
 
 /// Port of `src/cave-square.c:square_destroy_rubble:1491-1494`.
 pub fn square_destroy_rubble(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
@@ -1624,7 +1629,7 @@ pub fn square_destroy_rubble(
 
 /// Port of `src/cave-square.c:square_force_floor:1496-1498`.
 pub fn square_force_floor(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
