@@ -298,22 +298,14 @@ class PortedFunctionTest(unittest.TestCase):
         self.assertIn("pub fn loc(", text)
 
     def test_moving_a_stub_above_the_block_leaves_the_rest_current(self):
-        # a module no M2 task ports, so that no port landing in the tree can change this
-        # test: its first stub is moved above the block with a real body
+        # Keep a remaining stub in the fixture even after the real module is ported.
         path = "angband/src/cave/square.rs"
         real = ROOT / path
-        original = real.read_text()
-        block_start = original.index(GEN.MARK_BEGIN)
-        match = re.search(
-            r"(?:///[^\n]*\n)*/// Port of `[^`]+`\.\n(pub fn (\w+)\b.*?\n\}\n)",
-            original[block_start:], re.S,
-        )
-        stub_start, stub_end = block_start + match.start(), block_start + match.end()
-        name = match.group(2)
+        name = "square_in_bounds"
+        sibling = "square_in_bounds_fully"
         ported = f"/// Port of `src/cave-square.c:{name}:1-1`.\npub fn {name}() -> i32 {{\n    7\n}}\n\n"
-        edited = original[:stub_start] + original[stub_end:]
-        edited = edited.replace(GEN.MARK_BEGIN, ported + GEN.MARK_BEGIN, 1)
-        self.assertEqual(edited.count(f"pub fn {name}("), 1)
+        sibling_stub = f"pub fn {sibling}() -> bool {{\n    todo!()\n}}\n"
+        edited = ported + GEN.generated_block([sibling_stub])
         read = Path.read_text
 
         def patched(path_, *args, **kwargs):
@@ -327,6 +319,7 @@ class PortedFunctionTest(unittest.TestCase):
         head, block = output.split(GEN.MARK_BEGIN)
         self.assertIn(f"pub fn {name}(", head)
         self.assertNotIn(f"pub fn {name}(", block)
+        self.assertIn(f"pub fn {sibling}(", block)
         self.assertIn(name, inventory.ported[path])
         # a generated module reads back as the same set of ported names
         self.assertIn(name, GEN.ported_names(output))

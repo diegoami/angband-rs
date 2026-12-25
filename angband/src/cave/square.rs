@@ -20,6 +20,7 @@ use crate::list::terrain::*;
 use crate::list::terrain_flags::*;
 use crate::list::trap_flags::{TRF_TRAP, TRF_VISIBLE};
 use crate::mon::types::Monster;
+use crate::obj::knowledge::object_sense;
 use crate::obj::pile::{object_delete, object_pile_free, pile_excise};
 use crate::obj::types::{Object, OBJ_NOTICE_IMAGINED};
 use crate::player::types::{ChunkId, Player};
@@ -1077,6 +1078,34 @@ fn forget_remembered_objects(
             excise_remembered_object(game_state, player, c, knownc, grid, id);
         }
     }
+}
+
+/// Sense matching objects on a grid in the current level.
+/// Port of `src/cave-square.c:square_sense_pile:1141-1156`.
+pub fn square_sense_pile(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: ChunkId,
+    grid: Loc,
+    pred: Option<&dyn Fn(&Object) -> bool>,
+) {
+    if game_state.cave != Some(c) {
+        return;
+    }
+    let chunk = game_state.chunk(c).expect("the chunk");
+    let mut pile = LinkCursor::new(square_object(chunk, grid));
+    while let Some(entry) = pile.advance(
+        |id| game_state.chunk(c).expect("the chunk").object(id),
+        |object| object.next,
+    ) {
+        let (id, object) = entry.expect("a listed pile object");
+        if pred.is_none_or(|pred| pred(object)) {
+            object_sense(game_data, game_state, c, player, id);
+        }
+    }
+    let known = player.cave.expect("the player's chunk");
+    forget_remembered_objects(game_state, player, c, known, grid, pred);
 }
 
 /// Update the player's knowledge of the objects on a grid in the current level
@@ -2226,21 +2255,6 @@ pub fn square_delete_object(
     obj: ObjectId,
     do_note: bool,
     do_light: bool,
-) {
-    todo!()
-}
-/// Sense the existence of objects on a grid in the current level
-///
-/// If pred is not NULL, only modify an object, o, if (*pred)(o) is true.
-/// Rust ownership signature.
-/// Port of `src/cave-square.c:square_sense_pile:1141-1156`.
-pub fn square_sense_pile(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    c: ChunkId,
-    grid: Loc,
-    pred: Option<&dyn Fn(&Object) -> bool>,
 ) {
     todo!()
 }
