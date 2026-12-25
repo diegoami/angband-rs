@@ -445,52 +445,49 @@ pub fn object_see(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{init_rune, GameData, RuneVariety};
+#[test]
+fn shared_runes_keep_the_first_property_index() {
     use crate::obj::types::{Brand, Slay};
 
-    #[test]
-    fn shared_runes_keep_the_first_property_index() {
-        let brand = Brand {
-            name: Some(c"test brand".to_owned()),
-            ..Brand::default()
-        };
-        let slay = Slay {
-            name: Some(c"first target".to_owned()),
-            race_flag: 1,
-            ..Slay::default()
-        };
-        let data = GameData {
-            brands: vec![Brand::default(), brand.clone(), brand],
-            slays: vec![
-                Slay::default(),
-                slay.clone(),
-                Slay {
-                    name: Some(c"alternate name".to_owned()),
-                    ..slay.clone()
-                },
-                Slay {
-                    race_flag: 2,
-                    ..slay
-                },
-            ],
-            ..GameData::default()
-        };
-        let runes = init_rune(&data);
-        let shared: Vec<_> = runes
-            .iter()
-            .filter(|rune| matches!(rune.variety, RuneVariety::Brand | RuneVariety::Slay))
-            .map(|rune| (rune.variety, rune.index))
-            .collect();
-        assert_eq!(
-            shared,
-            [
-                (RuneVariety::Brand, 1),
-                (RuneVariety::Slay, 1),
-                (RuneVariety::Slay, 3)
-            ]
-        );
-    }
+    let brand = Brand {
+        name: Some(c"test brand".to_owned()),
+        ..Brand::default()
+    };
+    let slay = Slay {
+        name: Some(c"first target".to_owned()),
+        race_flag: 1,
+        ..Slay::default()
+    };
+    let data = GameData {
+        brands: vec![Brand::default(), brand.clone(), brand],
+        slays: vec![
+            Slay::default(),
+            slay.clone(),
+            Slay {
+                name: Some(c"alternate name".to_owned()),
+                ..slay.clone()
+            },
+            Slay {
+                race_flag: 2,
+                ..slay
+            },
+        ],
+        ..GameData::default()
+    };
+    let runes = init_rune(&data);
+    let shared: Vec<_> = runes
+        .iter()
+        .filter(|rune| matches!(rune.variety, RuneVariety::Brand | RuneVariety::Slay))
+        .map(|rune| (rune.variety, rune.index))
+        .collect();
+    assert_eq!(
+        shared,
+        [
+            (RuneVariety::Brand, 1),
+            (RuneVariety::Slay, 1),
+            (RuneVariety::Slay, 3)
+        ]
+    );
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
