@@ -24,6 +24,20 @@ pub fn summon_name_to_idx(
         .map_or(-1, |index| index as i32)
 }
 
+/// The description for a particular summon
+/// Port of `src/mon-summon.c:summon_desc:258-264`.
+pub fn summon_desc(
+    game_data: &crate::types::state::GameData,
+    r#type: i32,
+) -> Option<&std::ffi::CStr> {
+    game_data
+        .summons
+        .records
+        .get(r#type as usize)?
+        .desc
+        .as_deref()
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The message type for a particular summon
@@ -34,14 +48,6 @@ pub fn summon_message_type(game_data: &crate::types::state::GameData, summon_typ
 /// The fallback type for a particular summon
 /// Port of `src/mon-summon.c:summon_fallback_type:250-253`.
 pub fn summon_fallback_type(game_data: &crate::types::state::GameData, summon_type: i32) -> i32 {
-    todo!()
-}
-/// The description for a particular summon
-/// Port of `src/mon-summon.c:summon_desc:258-264`.
-pub fn summon_desc(
-    game_data: &crate::types::state::GameData,
-    r#type: i32,
-) -> Option<&std::ffi::CStr> {
     todo!()
 }
 /// Decide if a monster race is "okay" to summon.
