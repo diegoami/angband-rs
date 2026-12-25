@@ -820,7 +820,7 @@ fn update_view_one(game_data: &GameData, c: &mut Chunk<Object, Monster>, grid: L
 /// Update view for a single square
 /// (`src/cave-view.c:update_one:835-878`, static.)
 fn update_one(
-    game_data: &GameData,
+    game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
     messages: &mut Messages,
@@ -866,7 +866,7 @@ fn update_one(
                 }
             }
 
-            square_note_spot(game_state, player, messages, event_bus, c, grid);
+            square_note_spot(game_data, game_state, player, messages, event_bus, c, grid);
             square_light_spot(game_state, player, event_bus, c, grid);
         } else {
             sqinfo_off(level_mut(game_state, c), grid, SQUARE_WASSEEN);
@@ -881,7 +881,7 @@ fn update_one(
 /// Update the player's current view
 /// Port of `src/cave-view.c:update_view:883-926`.
 pub fn update_view(
-    game_data: &GameData,
+    game_data: &mut GameData,
     game_state: &mut GameState,
     messages: &mut Messages,
     event_bus: &mut EventBus,

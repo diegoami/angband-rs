@@ -308,6 +308,7 @@ pub fn map_info(
 /// each grid which becomes newly "see-able".
 /// Port of `src/cave-map.c:square_note_spot:222-242`.
 pub fn square_note_spot(
+    game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
     messages: &mut Messages,
@@ -324,7 +325,9 @@ pub fn square_note_spot(
     }
 
     /* Make the player know precisely what is on this grid */
-    square_know_pile(game_state, player, c, grid, None);
+    square_know_pile(
+        game_data, game_state, player, messages, event_bus, c, grid, None,
+    );
 
     /* Notice traps, memorize those we can see */
     if square_issecrettrap(level(game_state, c), grid) {
