@@ -8,6 +8,8 @@
 use super::project::proj_name_to_idx;
 use crate::base::dice::Dice;
 use crate::base::util::my_stricmp;
+use crate::data::init::EFFECT_NAMES;
+use crate::list::effects::EF_MAX;
 use crate::mon::summon::summon_name_to_idx;
 use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
@@ -277,6 +279,27 @@ fn shared_effect_cleanup_releases_only_the_selected_chain() {
     assert_eq!(store.dice(outside_dice).unwrap().b, 12);
 }
 
+/// Resolve an effect name to the ID used by loaded effect records.
+/// Port of `src/effects.c:effect_lookup:119-132`.
+pub fn effect_lookup(name: Option<&CStr>) -> i32 {
+    let Some(name) = name else {
+        return EF_MAX;
+    };
+    (1..EF_MAX)
+        .find(|&index| EFFECT_NAMES[index as usize] == name)
+        .unwrap_or(EF_MAX)
+}
+
+#[test]
+fn effect_lookup_matches_runtime_names_and_missing_values() {
+    use crate::list::effects::EF_TIMED_INC;
+
+    assert_eq!(effect_lookup(Some(c"TIMED_INC")), EF_TIMED_INC);
+    assert_eq!(effect_lookup(Some(c"timed_inc")), EF_MAX);
+    assert_eq!(effect_lookup(Some(c"NONE")), EF_MAX);
+    assert_eq!(effect_lookup(None), EF_MAX);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Port of `src/effects.c:effect_valid:82-86`.
@@ -295,11 +318,6 @@ pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::f
 /// Rust ownership signature.
 /// Port of `src/effects.c:effect_desc:111-117`.
 pub fn effect_desc(effect: Option<&Effect>) -> Option<&'static CStr> {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/effects.c:effect_lookup:119-132`.
-pub fn effect_lookup(name: Option<&CStr>) -> i32 {
     todo!()
 }
 /// Execute an effect chain.
