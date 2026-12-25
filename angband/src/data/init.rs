@@ -74,7 +74,7 @@ use std::ffi::CStr;
 use std::ffi::CString;
 
 /// Effect names from the table at `src/init.c:135-141`.
-const EFFECT_NAMES: [&CStr; EF_COUNT + 2] = {
+pub(crate) const EFFECT_NAMES: [&CStr; EF_COUNT + 2] = {
     let mut names = [c"MAX"; EF_COUNT + 2];
     names[0] = c"NONE";
     let mut index = 1;
