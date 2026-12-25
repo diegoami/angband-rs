@@ -37,7 +37,7 @@ pub fn chest_trap_name<'a>(game_data: &'a GameData, obj: Option<&'a Object>) -> 
 }
 
 /// Pick a single mask from the ordered prefix.
-/// Port of `src/obj-chest.c:pick_one_chest_trap:359-375`.
+/// See `src/obj-chest.c:pick_one_chest_trap:359-375`.
 fn pick_one_chest_trap(game_data: &GameData, rng: &mut Rng, level: i32) -> i32 {
     let traps = game_data.chest_traps.records.get(1..).unwrap_or_default();
     let count = traps.iter().filter(|trap| trap.level <= level).count();
