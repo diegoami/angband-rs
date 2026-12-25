@@ -170,3 +170,8 @@ harness = false
 name = "upstream_object_slays"
 path = "tests/upstream/object_slays.rs"
 harness = false
+
+[[test]]
+name = "upstream_object_util"
+path = "tests/upstream/object_util.rs"
+harness = false

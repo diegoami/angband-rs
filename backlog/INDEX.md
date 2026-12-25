@@ -217,7 +217,7 @@ Open: 0 items, about 0 lane-days.
 | T5.8 | task | 9 | object | 2d | T5.2, T5.4, T5.5, T5.35 | in progress | [#418](https://github.com/diegoami/angband-rs/issues/418) Port object curse routines |
 | T5.12 | task | 10 | rules | 3d | T5.8 | in progress | [#419](https://github.com/diegoami/angband-rs/issues/419) Cover effect queries reached by object info |
 | T5.36 | task | 11 | types | 1d | T5.2, T5.12 | in progress | [#472](https://github.com/diegoami/angband-rs/issues/472) Give object utility routines their owned context |
-| T5.3 | task | 12 | object | 3d | T5.2, T5.5, T5.6, T5.12, T5.36 | open | [#417](https://github.com/diegoami/angband-rs/issues/417) Port object utility and flavor routines |
+| T5.3 | task | 12 | object | 3d | T5.2, T5.5, T5.6, T5.12, T5.36 | in progress | [#417](https://github.com/diegoami/angband-rs/issues/417) Port object utility and flavor routines |
 | T5.9 | task | 13 | object | 3d | T5.3, T5.4, T5.8 | open | [#420](https://github.com/diegoami/angband-rs/issues/420) Port object piles and complete cave list operations |
 | T5.10 | task | 14 | object | 3d | T5.9, T5.6, T5.32 | open | [#421](https://github.com/diegoami/angband-rs/issues/421) Port object knowledge and complete cave pile memory |
 | T5.11 | task | 15 | object | 2d | T5.10 | open | [#422](https://github.com/diegoami/angband-rs/issues/422) Port object ignoring and list data |
