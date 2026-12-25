@@ -6,23 +6,32 @@
 )]
 
 use crate::base::bitflag::{flag_has, flag_is_subset};
+use crate::base::form::{format, FormatBuffer};
+use crate::base::quark::quark_add;
 use crate::base::rand::randcalc_varies;
 use crate::base::types::loc_is_zero;
 use crate::cave::square::{square_excise_object, square_holds_object, square_pile_mut};
 use crate::list::kind_flags::KF_EASY_KNOW;
+use crate::list::object_flags::OF_MAX;
+use crate::list::object_modifiers::OBJ_MOD_MAX;
 use crate::mon::types::Monster;
 use crate::obj::curse::curses_are_equal;
 use crate::obj::pile::{object_new, pile_insert_end};
+use crate::obj::properties::lookup_obj_property;
+use crate::obj::slays::same_monsters_slain;
 use crate::obj::tval::{
     tval_find_idx, tval_is_body_armor, tval_is_launcher, tval_is_money, tval_is_wearable,
 };
-use crate::obj::types::{Object, ObjectKind, ObjectLocation, Quark, ELEM_MAX, KF_SIZE, OF_SIZE};
+use crate::obj::types::{
+    Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX, ELEM_MAX, KF_SIZE, OBJ_PROPERTY_FLAG,
+    OBJ_PROPERTY_MOD, OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_NONE, OFT_THROW, OF_SIZE,
+};
 use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{Loc, ObjectId};
-use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
-use std::ffi::CString;
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
+use std::ffi::{CStr, CString};
 
 /// `enum rune_variety` (`obj-knowledge.h:23-31`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +55,122 @@ pub struct Rune {
     /// Autoinscription quark, or zero when absent.
     pub note: Quark,
     pub name: Option<CString>,
+}
+
+/// Build rune records in table order from the loaded property data.
+/// `src/obj-knowledge.c:init_rune:75-193` (static).
+pub(crate) fn init_rune(game_data: &GameData) -> Vec<Rune> {
+    let mut runes = Vec::new();
+    let mut push = |variety, index, name| {
+        runes.push(Rune {
+            variety,
+            index,
+            note: 0,
+            name,
+        });
+    };
+
+    let combat = [
+        c"enchantment to armor",
+        c"enchantment to hit",
+        c"enchantment to damage",
+    ];
+    for (index, name) in combat.into_iter().enumerate() {
+        push(RuneVariety::Combat, index as i32, Some(name.to_owned()));
+    }
+    for index in 0..OBJ_MOD_MAX {
+        let property = lookup_obj_property(game_data, OBJ_PROPERTY_MOD as i32, index);
+        push(
+            RuneVariety::Modifier,
+            index,
+            property.and_then(|property| property.name.clone()),
+        );
+    }
+    for index in 0..ELEM_HIGH_MAX {
+        push(
+            RuneVariety::Resistance,
+            index,
+            game_data
+                .projections
+                .get(index as usize)
+                .and_then(|projection| projection.name.clone()),
+        );
+    }
+    for (index, brand) in game_data.brands.iter().enumerate().skip(1) {
+        let Some(name) = &brand.name else {
+            continue;
+        };
+        if !game_data.brands[1..index]
+            .iter()
+            .any(|earlier| earlier.name.as_ref() == Some(name))
+        {
+            push(RuneVariety::Brand, index as i32, Some(name.clone()));
+        }
+    }
+    for (index, slay) in game_data.slays.iter().enumerate().skip(1) {
+        let Some(name) = &slay.name else {
+            continue;
+        };
+        if !(1..index).any(|earlier| same_monsters_slain(game_data, index as i32, earlier as i32)) {
+            push(RuneVariety::Slay, index as i32, Some(name.clone()));
+        }
+    }
+    for (index, curse) in game_data.curses.records.iter().enumerate().skip(1) {
+        if let Some(name) = &curse.name {
+            push(RuneVariety::Curse, index as i32, Some(name.clone()));
+        }
+    }
+    let excluded =
+        [OFT_NONE, OFT_LIGHT, OFT_DIG, OFT_THROW, OFT_CURSE_ONLY].map(|kind| kind as i32);
+    for index in 1..OF_MAX {
+        let Some(property) = lookup_obj_property(game_data, OBJ_PROPERTY_FLAG as i32, index) else {
+            continue;
+        };
+        if !excluded.contains(&property.subtype) {
+            push(RuneVariety::Flag, index, property.name.clone());
+        }
+    }
+    runes
+}
+
+/// The number of runes.
+/// Port of `src/obj-knowledge.c:max_runes:234-237`.
+pub fn max_runes(game_state: &GameState) -> i32 {
+    game_state.runes.len() as i32
+}
+
+/// The variety of a rune.
+/// Port of `src/obj-knowledge.c:rune_variety:242-245`.
+pub fn rune_variety(game_state: &GameState, i: usize) -> RuneVariety {
+    game_state.runes[i].variety
+}
+
+/// The display name of a rune.
+/// Port of `src/obj-knowledge.c:rune_name:325-341`.
+pub fn rune_name(game_state: &GameState, i: usize) -> Option<CString> {
+    let rune = &game_state.runes[i];
+    let template = match rune.variety {
+        RuneVariety::Brand => c"%s brand",
+        RuneVariety::Slay => c"slay %s",
+        RuneVariety::Curse => c"%s curse",
+        RuneVariety::Resistance => c"resist %s",
+        _ => c"%s",
+    };
+    let args = [VariadicArg::Text(rune.name.clone().unwrap_or_default())];
+    Some(format(&mut FormatBuffer::default(), Some(template), &args).to_owned())
+}
+
+/// The autoinscription index for a rune, or zero when absent.
+/// Port of `src/obj-knowledge.c:rune_note:406-409`.
+pub fn rune_note(game_state: &GameState, i: usize) -> Quark {
+    game_state.runes[i].note
+}
+
+/// Set or clear a rune's autoinscription.
+/// Port of `src/obj-knowledge.c:rune_set_note:414-422`.
+pub fn rune_set_note(game_state: &mut GameState, i: usize, inscription: Option<&CStr>) {
+    let rune = &mut game_state.runes[i];
+    rune.note = inscription.map_or(0, |text| quark_add(&mut game_state.quarks, text));
 }
 
 /// Whether the remembered record has the object's effect.
@@ -319,21 +444,57 @@ pub fn object_see(
     append_remembered_object(remembered, grid, obj);
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{init_rune, GameData, RuneVariety};
+    use crate::obj::types::{Brand, Slay};
+
+    #[test]
+    fn shared_runes_keep_the_first_property_index() {
+        let brand = Brand {
+            name: Some(c"test brand".to_owned()),
+            ..Brand::default()
+        };
+        let slay = Slay {
+            name: Some(c"first target".to_owned()),
+            race_flag: 1,
+            ..Slay::default()
+        };
+        let data = GameData {
+            brands: vec![Brand::default(), brand.clone(), brand],
+            slays: vec![
+                Slay::default(),
+                slay.clone(),
+                Slay {
+                    name: Some(c"alternate name".to_owned()),
+                    ..slay.clone()
+                },
+                Slay {
+                    race_flag: 2,
+                    ..slay
+                },
+            ],
+            ..GameData::default()
+        };
+        let runes = init_rune(&data);
+        let shared: Vec<_> = runes
+            .iter()
+            .filter(|rune| matches!(rune.variety, RuneVariety::Brand | RuneVariety::Slay))
+            .map(|rune| (rune.variety, rune.index))
+            .collect();
+        assert_eq!(
+            shared,
+            [
+                (RuneVariety::Brand, 1),
+                (RuneVariety::Slay, 1),
+                (RuneVariety::Slay, 3)
+            ]
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// The number of runes
-/// Port of `src/obj-knowledge.c:max_runes:234-237`.
-pub fn max_runes(game_state: &crate::types::state::GameState) -> i32 {
-    todo!()
-}
-/// The variety of a rune
-/// Port of `src/obj-knowledge.c:rune_variety:242-245`.
-pub fn rune_variety(
-    game_state: &crate::types::state::GameState,
-    i: usize,
-) -> crate::obj::knowledge::RuneVariety {
-    todo!()
-}
 /// Reports if the player knows a given rune
 ///
 /// \param p is the player
@@ -348,33 +509,10 @@ pub fn player_knows_rune(
 ) -> bool {
     todo!()
 }
-/// The name of a rune
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:rune_name:325-341`.
-pub fn rune_name(game_state: &GameState, i: usize) -> Option<CString> {
-    todo!()
-}
 /// The description of a rune
 /// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:rune_desc:346-401`.
 pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
-    todo!()
-}
-/// The autoinscription index (if any) of a rune
-/// Port of `src/obj-knowledge.c:rune_note:406-409`.
-pub fn rune_note(
-    game_state: &crate::types::state::GameState,
-    i: usize,
-) -> crate::obj::types::Quark {
-    todo!()
-}
-/// Set an autoinscription on a rune
-/// Port of `src/obj-knowledge.c:rune_set_note:414-422`.
-pub fn rune_set_note(
-    game_state: &mut crate::types::state::GameState,
-    i: usize,
-    inscription: Option<&std::ffi::CStr>,
-) {
     todo!()
 }
 /// Check if a brand is known to the player
