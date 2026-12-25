@@ -7,7 +7,7 @@
 
 use crate::base::quark::Quarks;
 use crate::obj::types::{DetachedObject, Object};
-use crate::player::types::{Player, PlayerBody};
+use crate::player::types::{EquipSlot, Player, PlayerBody};
 use crate::types::misc::{ObjectId, ObjectRef};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng, Ui};
 use std::ffi::CStr;
@@ -17,7 +17,7 @@ use std::ffi::CStr;
 /// Return the slot number for a given name, or quit game
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:slot_by_name:51-66`.
-pub fn slot_by_name(p: &Player, name: &CStr) -> i32 {
+pub fn slot_by_name(slots: &[EquipSlot], p: &Player, name: &CStr) -> i32 {
     todo!()
 }
 /// Indicate whether a slot is of a given type.
@@ -28,28 +28,38 @@ pub fn slot_by_name(p: &Player, name: &CStr) -> i32 {
 /// \return true if the slot can hold that type; otherwise false
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:slot_type_is:103-109`.
-pub fn slot_type_is(game_data: &GameData, p: Option<&Player>, slot: i32, r#type: i32) -> bool {
+pub fn slot_type_is(
+    game_data: &GameData,
+    slots: &[EquipSlot],
+    p: Option<&Player>,
+    slot: i32,
+    r#type: i32,
+) -> bool {
     todo!()
 }
 /// Get the object in a specific slot (if any).  Quit if slot index is invalid.
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:slot_object:114-125`.
-pub fn slot_object(p: &Player, slot: i32) -> Option<ObjectId> {
+pub fn slot_object(slots: &[EquipSlot], p: &Player, slot: i32) -> Option<ObjectId> {
     todo!()
 }
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:equipped_item_by_slot_name:127-135`.
-pub fn equipped_item_by_slot_name(p: &Player, name: &CStr) -> Option<ObjectId> {
+pub fn equipped_item_by_slot_name(
+    slots: &[EquipSlot],
+    p: &Player,
+    name: &CStr,
+) -> Option<ObjectId> {
     todo!()
 }
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:object_slot:137-148`.
-pub fn object_slot(body: &PlayerBody, obj: ObjectId) -> i32 {
+pub fn object_slot(slots: &[EquipSlot], body: &PlayerBody, obj: ObjectId) -> i32 {
     todo!()
 }
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:object_is_equipped:150-153`.
-pub fn object_is_equipped(body: &PlayerBody, obj: ObjectId) -> bool {
+pub fn object_is_equipped(slots: &[EquipSlot], body: &PlayerBody, obj: ObjectId) -> bool {
     todo!()
 }
 /// Rust ownership signature.
