@@ -8,7 +8,11 @@
 
 mod common;
 
+use angband::base::bitflag::flag_on;
 use angband::cave::square::*;
+use angband::list::square_flags::SQUARE_SEEN;
+use angband::list::terrain::{FEAT_GRANITE, FEAT_NONE};
+use angband::types::cave::SQUARE_SIZE;
 use angband::types::misc::Loc;
 use angband_parity::json::JsonValue;
 use common::cave::{vector, Fixture};
@@ -468,7 +472,7 @@ fn the_terrain_changes_track_feature_counts_and_generation_flags() {
     );
     let was_count = fixture.cave().feat_count[was as usize];
     square_set_feat(
-        &fixture.data,
+        &mut fixture.data,
         &mut fixture.player,
         &mut fixture.messages,
         &mut fixture.event_bus,
@@ -491,7 +495,7 @@ fn the_terrain_changes_track_feature_counts_and_generation_flags() {
     assert!(!square_isglow(fixture.cave(), grid));
     let lava = Loc { x: 12, y: 6 };
     square_set_feat(
-        &fixture.data,
+        &mut fixture.data,
         &mut fixture.player,
         &mut fixture.messages,
         &mut fixture.event_bus,
@@ -505,7 +509,7 @@ fn the_terrain_changes_track_feature_counts_and_generation_flags() {
     let flagged = Loc { x: 4, y: 3 };
     assert!(square_iswall_outer(fixture.cave(), flagged));
     square_set_feat(
-        &fixture.data,
+        &mut fixture.data,
         &mut fixture.player,
         &mut fixture.messages,
         &mut fixture.event_bus,
@@ -515,4 +519,39 @@ fn the_terrain_changes_track_feature_counts_and_generation_flags() {
         angband::list::terrain::FEAT_FLOOR,
     );
     assert!(!square_iswall_outer(fixture.cave(), flagged));
+}
+
+#[test]
+fn live_terrain_changes_update_memory_for_seen_squares() {
+    let mut fixture = Fixture::new();
+    fixture.state.character_dungeon = true;
+    let seen = Loc { x: 3, y: 6 };
+    let hidden = Loc { x: 4, y: 6 };
+    let actual = fixture.state.chunk_mut(fixture.actual).unwrap();
+    flag_on(
+        &mut actual.squares[seen.y as usize][seen.x as usize].info,
+        SQUARE_SIZE,
+        SQUARE_SEEN,
+    );
+
+    for (grid, remembered) in [(seen, FEAT_GRANITE), (hidden, FEAT_NONE)] {
+        square_set_feat(
+            &mut fixture.data,
+            &mut fixture.player,
+            &mut fixture.messages,
+            &mut fixture.event_bus,
+            &mut fixture.state,
+            fixture.actual,
+            grid,
+            FEAT_GRANITE,
+        );
+        assert_eq!(
+            i32::from(square(fixture.cave(), grid).unwrap().feat),
+            FEAT_GRANITE
+        );
+        assert_eq!(
+            i32::from(square(fixture.player_cave(), grid).unwrap().feat),
+            remembered,
+        );
+    }
 }
