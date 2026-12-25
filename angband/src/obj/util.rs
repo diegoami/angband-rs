@@ -508,6 +508,7 @@ pub fn verify_object(
 /// Rust ownership signature.
 /// Port of `src/obj-util.c:print_custom_message:1118-1185`.
 pub fn print_custom_message(
+    player: &Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     obj: Option<&Object>,
@@ -563,7 +564,7 @@ pub fn mark_artifact_seen(
 pub fn mark_artifact_everseen(
     artifact_upkeep: &mut [ArtifactUpkeep],
     art: Option<&Artifact>,
-    everseen: bool,
+    seen: bool,
 ) {
     todo!()
 }
