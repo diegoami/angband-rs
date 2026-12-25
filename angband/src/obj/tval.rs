@@ -252,18 +252,20 @@ pub fn tval_is_zapper(obj: Option<&crate::obj::types::Object>) -> bool {
     todo!()
 }
 /// Counts the svals (from object.txt) of a given non-null tval
+/// Rust ownership signature.
 /// Port of `src/obj-tval.c:tval_sval_count:429-445`.
 pub fn tval_sval_count(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     name: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
 }
 /// Lists up to max_size svals (from object.txt) of a given non-null tval
 /// Assumes list has allocated space for at least max_size elements
+/// Rust ownership signature.
 /// Port of `src/obj-tval.c:tval_sval_list:451-469`.
 pub fn tval_sval_list(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     name: Option<&std::ffi::CStr>,
     list: &mut [i32],
     max_size: i32,
