@@ -5,19 +5,76 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
 use crate::obj::types::Object;
 use crate::types::state::{GameData, Rng};
 
+/// Read the label for a chest's trap mask or open state.
+/// Port of `src/obj-chest.c:chest_trap_name:297-321`.
+pub fn chest_trap_name<'a>(game_data: &'a GameData, obj: Option<&'a Object>) -> Option<&'a CStr> {
+    let mask = i32::from(obj?.pval);
+    match mask {
+        -1 => Some(c"unlocked"),
+        ..=-2 => Some(c"disarmed"),
+        0 => Some(c"empty"),
+        _ => {
+            let mut matching = game_data
+                .chest_traps
+                .records
+                .iter()
+                .filter(|trap| mask & trap.pval != 0);
+            let Some(first) = matching.next() else {
+                return Some(c"empty");
+            };
+            if matching.next().is_some() {
+                Some(c"multiple traps")
+            } else {
+                first.name.as_deref()
+            }
+        }
+    }
+}
+
+/// Pick a single mask from the ordered prefix.
+/// See `src/obj-chest.c:pick_one_chest_trap:359-375`.
+fn pick_one_chest_trap(game_data: &GameData, rng: &mut Rng, level: i32) -> i32 {
+    let traps = game_data.chest_traps.records.get(1..).unwrap_or_default();
+    let count = traps.iter().filter(|trap| trap.level <= level).count();
+    // The pinned selector counts eligible records, then indexes the ordered prefix.
+    let index = rng.randint0(count as i32) as usize;
+    traps.get(index).map_or(0, |trap| trap.pval)
+}
+
+/// Choose a trap mask using the chest kind's level and the loaded trap order.
+/// Port of `src/obj-chest.c:pick_chest_traps:381-409`.
+pub fn pick_chest_traps(game_data: &GameData, rng: &mut Rng, obj: &Object) -> i32 {
+    let Some(kind) = obj
+        .kind
+        .and_then(|id| game_data.object_kinds.records.get(id.0 as usize))
+    else {
+        return 0;
+    };
+    let level = kind.level;
+    if rng.one_in_(10) {
+        return 1;
+    }
+
+    let mut mask = pick_one_chest_trap(game_data, rng, level);
+    if level > 5 && rng.one_in_(1 + (65 - level) / 10) {
+        mask |= pick_one_chest_trap(game_data, rng, level);
+    }
+    if level > 45 && rng.one_in_(65 - level) {
+        mask |= pick_one_chest_trap(game_data, rng, level);
+        if rng.one_in_(40) {
+            mask |= pick_one_chest_trap(game_data, rng, level);
+        }
+    }
+    mask
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// The name of a chest trap
-/// Port of `src/obj-chest.c:chest_trap_name:297-321`.
-pub fn chest_trap_name<'a>(
-    game_data: &'a crate::types::state::GameData,
-    obj: Option<&'a crate::obj::types::Object>,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
 /// Determine if a chest is trapped
 /// Port of `src/obj-chest.c:is_trapped_chest:326-337`.
 pub fn is_trapped_chest(obj: Option<&crate::obj::types::Object>) -> bool {
@@ -26,13 +83,6 @@ pub fn is_trapped_chest(obj: Option<&crate::obj::types::Object>) -> bool {
 /// Determine if a chest is locked or trapped
 /// Port of `src/obj-chest.c:is_locked_chest:343-350`.
 pub fn is_locked_chest(obj: Option<&crate::obj::types::Object>) -> bool {
-    todo!()
-}
-/// Pick a set of chest traps
-/// Currently this only depends on the level of the chest object
-/// Rust ownership signature.
-/// Port of `src/obj-chest.c:pick_chest_traps:381-409`.
-pub fn pick_chest_traps(game_data: &GameData, rng: &mut Rng, obj: &Object) -> i32 {
     todo!()
 }
 /// Unlock a chest

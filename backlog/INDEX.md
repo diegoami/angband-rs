@@ -210,7 +210,7 @@ Open: 0 items, about 0 lane-days.
 | T5.33 | task | 6 | types | 1d | T5.2 | in progress | [#461](https://github.com/diegoami/angband-rs/issues/461) Align object query signatures with the loaded tables |
 | T5.34 | task | 6 | types | 1d | T5.2 | in progress | [#465](https://github.com/diegoami/angband-rs/issues/465) Align slay and brand query signatures with loaded data |
 | T5.4 | task | 6 | object | 1d | T5.2 | open | [#413](https://github.com/diegoami/angband-rs/issues/413) Port the object source accessors |
-| T5.7 | task | 6 | object | 1d | T5.2 | open | [#416](https://github.com/diegoami/angband-rs/issues/416) Port the chest helpers used by object vectors |
+| T5.7 | task | 6 | object | 1d | T5.2 | in progress | [#416](https://github.com/diegoami/angband-rs/issues/416) Port the chest helpers used by object vectors |
 | T5.5 | task | 7 | object | 2d | T5.2, T5.33 | in progress | [#414](https://github.com/diegoami/angband-rs/issues/414) Port object properties and tval queries |
 | T5.6 | task | 7 | object | 2d | T5.2, T5.34 | in progress | [#415](https://github.com/diegoami/angband-rs/issues/415) Port object slays and brands |
 | T5.3 | task | 8 | object | 3d | T5.2, T5.5, T5.6 | open | [#417](https://github.com/diegoami/angband-rs/issues/417) Port object utility and flavor routines |
