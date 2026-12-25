@@ -10,13 +10,13 @@
 /// ------------------------------------------------------------------------
 /// Functions
 /// ------------------------------------------------------------------------
+/// Rust ownership signature.
 /// Port of `src/obj-properties.c:lookup_obj_property:24-44`.
-pub fn lookup_obj_property<'a>(
-    game_data: &'a crate::types::state::GameData,
-    game_state: &'a mut crate::types::state::GameState,
+pub fn lookup_obj_property(
+    game_data: &crate::types::state::GameData,
     r#type: i32,
     index: i32,
-) -> Option<&'a mut crate::obj::types::ObjProperty> {
+) -> Option<&crate::obj::types::ObjProperty> {
     todo!()
 }
 /// Create a "mask" of object flags of a specific type or ID threshold.
@@ -26,13 +26,13 @@ pub fn lookup_obj_property<'a>(
 /// \param ... is the list of flags or ID types we're looking for
 ///
 /// N.B. OFT_MAX must be the last item in the ... list
+/// Rust ownership signature.
 /// Port of `src/obj-properties.c:create_obj_flag_mask:55-78`.
 pub fn create_obj_flag_mask(
     game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
     f: &mut [crate::types::misc::Bitflag],
-    id: i32,
-    args: &[crate::types::state::VariadicArg],
+    id: bool,
+    args: &[i32],
 ) {
     todo!()
 }
@@ -40,14 +40,14 @@ pub fn create_obj_flag_mask(
 ///
 /// \param flag is the flag being noticed
 /// \param name is the object name
+/// Rust ownership signature.
 /// Port of `src/obj-properties.c:flag_message:86-139`.
 pub fn flag_message(
     game_data: &crate::types::state::GameData,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     flag: i32,
-    name: &mut [u8],
+    name: &std::ffi::CStr,
 ) {
     todo!()
 }

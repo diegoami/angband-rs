@@ -154,14 +154,14 @@ class GeneratedArrayFrameTest(unittest.TestCase):
             self.assertIn(name, {key[0] for key in self.inventory.arrays}, name)
 
     def test_no_stub_in_the_tree_types_an_array_as_one_element(self):
-        # Every C bitflag pointer, every writable char buffer and every named
-        # array is a slice or Vec in the generated Rust.
+        # Generated Rust uses slices or Vecs for C arrays and writable buffers.
+        # A reviewed read-only C string can use CStr for its NUL-terminated input.
         roots = [ROOT / "angband/src"] + sorted((ROOT / "frontends").glob("*/src"))
         texts = [path.read_text() for root in roots for path in root.rglob("*.rs")]
         stubs = "\n".join(texts)
         # A ported function (outside the generated block, T2.38) chooses its own
         # representation: `utf8_fskip`'s position is an index, `my_stristr`'s too (T2.2).
-        # Only the generated stubs must still be slices; a ported function is counted.
+        # A ported function is counted separately from the generated stubs.
         block = re.compile(re.escape(GEN.MARK_BEGIN) + r".*?" + re.escape(GEN.MARK_END), re.S)
         generated = "\n".join(match.group(0) for text in texts for match in block.finditer(text))
         matched = 0
@@ -169,6 +169,12 @@ class GeneratedArrayFrameTest(unittest.TestCase):
             pattern = re.compile(r"pub fn %s\b[^{]*?\b%s: ([^,]*?)(?=,|\s*\))" % (re.escape(GEN.snake(function)), re.escape(GEN.rust_identifier(parameter))), re.S)
             matched += len(pattern.findall(stubs))
             for match in pattern.finditer(generated):
+                if (function, parameter) == ("flag_message", "name"):
+                    # The C uses the name only as a %s input to its formatter.
+                    self.assertTrue(spec["buffer"])
+                    self.assertEqual(spec["extent"], "nul")
+                    self.assertEqual(match.group(1), "&std::ffi::CStr")
+                    continue
                 self.assertTrue(
                     "[" in match.group(1) or "Vec<" in match.group(1),
                     f"{function}({parameter}) is {match.group(1)}",
