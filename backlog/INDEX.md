@@ -212,9 +212,10 @@ Open: 0 items, about 0 lane-days.
 | T5.37 | task | 6 | object | 1d | T5.2, T5.30 | in progress | [#475](https://github.com/diegoami/angband-rs/issues/475) Implement pile links and cave object slots |
 | T5.4 | task | 6 | object | 1d | T5.2 | open | [#413](https://github.com/diegoami/angband-rs/issues/413) Port the object source accessors |
 | T5.7 | task | 6 | object | 1d | T5.2 | in progress | [#416](https://github.com/diegoami/angband-rs/issues/416) Port the chest helpers used by object vectors |
+| T5.38 | task | 7 | object | 1d | T5.32, T5.37 | in progress | [#477](https://github.com/diegoami/angband-rs/issues/477) Complete remembered pile cleanup |
 | T5.5 | task | 7 | object | 2d | T5.2, T5.33 | in progress | [#414](https://github.com/diegoami/angband-rs/issues/414) Port object properties and tval queries |
 | T5.6 | task | 7 | object | 2d | T5.2, T5.34 | in progress | [#415](https://github.com/diegoami/angband-rs/issues/415) Port object slays and brands |
-| T5.10 | task | 8 | object | 3d | T5.6, T5.32, T5.37 | open | [#421](https://github.com/diegoami/angband-rs/issues/421) Port object knowledge and complete cave pile memory |
+| T5.10 | task | 8 | object | 3d | T5.6, T5.38 | open | [#421](https://github.com/diegoami/angband-rs/issues/421) Port object knowledge and complete cave pile memory |
 | T5.35 | task | 8 | types | 1d | T5.5 | in progress | [#464](https://github.com/diegoami/angband-rs/issues/464) Borrow curse templates through shared game data |
 | T5.11 | task | 9 | object | 2d | T5.10 | open | [#422](https://github.com/diegoami/angband-rs/issues/422) Port object ignoring and list data |
 | T5.13 | task | 9 | player | 4d | T5.10 | open | [#423](https://github.com/diegoami/angband-rs/issues/423) Cover player queries reached by object info |
@@ -245,7 +246,7 @@ Open: 0 items, about 0 lane-days.
 | P5.8 | package | 3 | object | 3d | T4.6, P5.5, P5.1 | broken | [#72](https://github.com/diegoami/angband-rs/issues/72) Port obj-power.c: value and power |
 | P5.9 | package | 4 | object | 5d | T4.6, P5.3, P5.8, P5.11 | broken | [#73](https://github.com/diegoami/angband-rs/issues/73) Port obj-randart.c: the random artifacts |
 
-Open: 38 items, about 74 lane-days.
+Open: 39 items, about 75 lane-days.
 
 ## M6. Monsters and the character
 
@@ -374,4 +375,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 329 lane-days.
+All open work: about 330 lane-days.
