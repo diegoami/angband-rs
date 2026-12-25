@@ -20,7 +20,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/base/types.rs` | `src/z-type.c` (T2.2); `src/z-type.h` (T2.2) |
 | `angband/src/base/util.rs` | `src/h-basic.h` (T2.2); `src/z-util.c` (T2.2); `src/z-util.h` (T2.2) |
 | `angband/src/cave/map.rs` | `src/cave-map.c` (T4.4, T5.11) |
-| `angband/src/cave/mod.rs` | `src/cave.c` (T3.10, T4.2, T5.9); `src/cave.h` (T4.2) |
+| `angband/src/cave/mod.rs` | `src/cave.c` (T3.10, T4.2, T5.37, T5.9); `src/cave.h` (T4.2) |
 | `angband/src/cave/square.rs` | `src/cave-square.c` (T4.3, T5.10) |
 | `angband/src/cave/trap.rs` | `src/trap.c` (T3.45, T7.7, P8.11); `src/trap.h` (T7.7) |
 | `angband/src/cave/view.rs` | `src/cave-view.c` (T4.4) |

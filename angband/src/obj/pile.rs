@@ -19,56 +19,125 @@ pub fn object_free(obj: crate::obj::types::Object) {
     drop(obj);
 }
 
-use crate::obj::types::{DetachedObject, Object, ObjectLocation};
+use crate::obj::types::{DetachedObject, Object, ObjectLocation, OBJ_NOTICE_IMAGINED};
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Loc, ObjectContainer, ObjectId, ObjectRef};
+use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Insert 'obj' into the pile 'pile'.
-///
-/// 'obj' must not already be in any other lists.
-/// Rust ownership signature.
+/// Insert a detached object at the front of a pile.
 /// Port of `src/obj-pile.c:pile_insert:167-181`.
 pub fn pile_insert(arena: &mut [Option<Object>], pile: &mut Option<ObjectId>, obj: ObjectId) {
-    todo!()
+    let entry = slots::get(arena, usize::from(obj.0)).expect("inserted object must exist");
+    assert!(entry.prev.is_none() && entry.next.is_none());
+    let _ = pile_last_item(arena, *pile);
+    if let Some(head) = *pile {
+        let [entry, first] = slots::get_pair_mut(arena, usize::from(obj.0), usize::from(head.0))
+            .expect("inserted object must be distinct from the pile head");
+        entry.next = Some(head);
+        first.prev = Some(obj);
+    }
+    *pile = Some(obj);
 }
-/// Insert 'obj' at the end of pile 'pile'.
-///
-/// Unlike pile_insert(), obj can be the beginning of a new list of objects.
-/// Rust ownership signature.
+
+/// Append an object or a complete pile rooted at that object.
 /// Port of `src/obj-pile.c:pile_insert_end:188-204`.
 pub fn pile_insert_end(arena: &mut [Option<Object>], pile: &mut Option<ObjectId>, obj: ObjectId) {
-    todo!()
+    assert_ne!(*pile, Some(obj));
+    let _ = pile_last_item(arena, Some(obj));
+    if let Some(last) = pile_last_item(arena, *pile) {
+        let [tail, appended] = slots::get_pair_mut(arena, usize::from(last.0), usize::from(obj.0))
+            .expect("both piles must have distinct occupied slots");
+        tail.next = Some(obj);
+        appended.prev = Some(last);
+    } else {
+        *pile = Some(obj);
+    }
 }
-/// Remove object 'obj' from pile 'pile'.
-/// Rust ownership signature.
+
+/// Remove an object from a pile and leave its arena slot occupied.
 /// Port of `src/obj-pile.c:pile_excise:209-243`.
 pub fn pile_excise(arena: &mut [Option<Object>], pile: &mut Option<ObjectId>, obj: ObjectId) {
-    todo!()
+    let _ = pile_last_item(arena, *pile);
+    assert!(pile_contains(arena, *pile, Some(obj)));
+    let next = unlink_object(arena, obj);
+    if *pile == Some(obj) {
+        *pile = next;
+    }
 }
-/// Return the last item in pile 'pile'.
-/// Rust ownership signature.
+
+/// Return the last item in a pile and validate the back links.
+/// A cycle would revisit a record with a different predecessor, enforcing
+/// the invariant from `src/obj-pile.c:pile_check_integrity:124-160`.
 /// Port of `src/obj-pile.c:pile_last_item:248-263`.
 pub fn pile_last_item(arena: &[Option<Object>], pile: Option<ObjectId>) -> Option<ObjectId> {
-    todo!()
+    let mut previous = None;
+    let mut cursor = LinkCursor::new(pile);
+    while let Some(entry) =
+        cursor.advance(|id| slots::get(arena, usize::from(id.0)), |obj| obj.next)
+    {
+        let (id, obj) = entry.expect("pile link must name an occupied slot");
+        assert_eq!(obj.prev, previous, "inconsistent back link at {id:?}");
+        previous = Some(id);
+    }
+    previous
 }
-/// Check if pile 'pile' contains object 'obj'.
-/// Rust ownership signature.
+
+/// Check whether the pile starting at `top` contains `obj`.
 /// Port of `src/obj-pile.c:pile_contains:268-279`.
 pub fn pile_contains(
     arena: &[Option<Object>],
     top: Option<ObjectId>,
     obj: Option<ObjectId>,
 ) -> bool {
-    todo!()
+    let Some(obj) = obj else {
+        return false;
+    };
+    let mut top = top;
+    for _ in 0..arena.len() {
+        let Some(id) = top else {
+            return false;
+        };
+        if id == obj {
+            return true;
+        }
+        top = slots::get(arena, usize::from(id.0)).and_then(|entry| entry.next);
+    }
+    false
 }
-/// Delete an object and free its memory, and set its pointer to NULL
-/// \param c is the chunk the object belongs to (usually)
-/// \param p_c is the corresponding known chunk (eg player->cave if c is cave)
-/// \param obj_address is the address of the struct object* to be deleted
-/// Rust ownership signature.
+
+/// Unlink an occupied record, returning the successor for callers that own the head.
+fn unlink_object(arena: &mut [Option<Object>], id: ObjectId) -> Option<ObjectId> {
+    let index = usize::from(id.0);
+    let obj = arena[index].as_ref().expect("unlinked object must exist");
+    let (prev, next) = (obj.prev, obj.next);
+    if let Some(prev) = prev {
+        assert_eq!(
+            arena[usize::from(prev.0)].as_ref().and_then(|obj| obj.next),
+            Some(id)
+        );
+    }
+    if let Some(next) = next {
+        assert_eq!(
+            arena[usize::from(next.0)].as_ref().and_then(|obj| obj.prev),
+            Some(id)
+        );
+    }
+    if let Some(prev) = prev {
+        arena[usize::from(prev.0)].as_mut().unwrap().next = next;
+    }
+    if let Some(next) = next {
+        arena[usize::from(next.0)].as_mut().unwrap().prev = prev;
+    }
+    let obj = arena[index].as_mut().unwrap();
+    obj.prev = None;
+    obj.next = None;
+    next
+}
+
+/// Unlink an object and clear its tracking reference. The caller owns any pile head.
+/// If a listed real object still has a remembered twin, retain the real slot
+/// and mark the twin imagined. Otherwise release the slot and clear the caller's ID.
 /// Port of `src/obj-pile.c:object_delete:308-355`.
 pub fn object_delete(
     container: ObjectContainer,
@@ -77,16 +146,39 @@ pub fn object_delete(
     p_c: Option<&mut [Option<Object>]>,
     obj_address: &mut Option<ObjectId>,
 ) {
-    todo!()
+    let Some(id) = *obj_address else {
+        return;
+    };
+    let index = usize::from(id.0);
+    let Some(obj) = slots::get(c, index) else {
+        *obj_address = None;
+        return;
+    };
+    let known = p_c
+        .filter(|_| obj.oidx != 0 && obj.oidx == id.0)
+        .and_then(|arena| slots::get_mut(arena, index));
+    if known.is_some() {
+        assert_eq!(obj.known, Some(id));
+    }
+
+    unlink_object(c, id);
+    if *tracked == Some(ObjectRef { container, id }) {
+        *tracked = None;
+    }
+
+    if let Some(known) = known {
+        let obj = c[index].as_mut().unwrap();
+        obj.grid = Loc::default();
+        obj.held_m_idx = 0;
+        obj.mimicking_m_idx = 0;
+        known.notice |= OBJ_NOTICE_IMAGINED as u8;
+    } else {
+        object_free(c[index].take().unwrap());
+        *obj_address = None;
+    }
 }
-/// Free an entire object pile
-/// \param c is the chunk holding the pile; should be NULL for piles held by
-/// players or stores.
-/// \param p_c is the player's view of the chunk holding the pile; should be NULL
-/// when excising a pile in the player's view or for piles held by players or
-/// stores.
-/// \param obj is the pointer to the start of the pile to excise.
-/// Rust ownership signature.
+
+/// Delete the objects in a pile in order, preserving any remembered twins.
 /// Port of `src/obj-pile.c:object_pile_free:366-375`.
 pub fn object_pile_free(
     container: ObjectContainer,
@@ -95,8 +187,17 @@ pub fn object_pile_free(
     p_c: Option<&mut [Option<Object>]>,
     obj: Option<ObjectId>,
 ) {
-    todo!()
+    let _ = pile_last_item(c, obj);
+    let mut p_c = p_c;
+    let mut cursor = LinkCursor::new(obj);
+    while let Some(entry) = cursor.advance(|id| slots::get(c, usize::from(id.0)), |obj| obj.next) {
+        let (id, _) = entry.expect("pile link must name an occupied slot");
+        object_delete(container, tracked, c, p_c.as_deref_mut(), &mut Some(id));
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Determine if, ignoring any inscriptions, one item like obj1 can be stacked
 /// with one item like obj2.
 ///

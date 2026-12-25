@@ -106,6 +106,8 @@ pub fn lookup_feat(
 
 // Initial object slot table size, including slot zero (src/obj-pile.h:22).
 const OBJECT_LIST_SIZE: u16 = 128;
+/// Number of slots added when a cave object list fills (`src/obj-pile.h:23`).
+const OBJECT_LIST_INCR: u16 = 128;
 
 fn allocate_slots<T>(length: usize, initial: impl FnMut() -> T) -> Option<Vec<T>> {
     let mut slots = Vec::new();
@@ -524,24 +526,115 @@ fn object_chain(
     slots::follow_links(head, move |id| chunk.object(id), |object| object.next)
 }
 
-/// `pile_contains` (`src/obj-pile.c:268-279`) over the chunk's object list:
-/// whether `obj` is in the pile that starts at `top`. By id, since the list's
-/// objects live in `chunk.objects`; P5.2 ports `pile_contains` itself.
+/// Borrow a chunk's object list and the player's corresponding list on the current level.
+fn object_list_chunks<'a>(
+    game_state: &'a mut GameState,
+    player: &Player,
+    c: ChunkId,
+) -> Option<(
+    &'a mut Chunk<Object, Monster>,
+    Option<&'a mut Chunk<Object, Monster>>,
+)> {
+    if game_state.cave == Some(c) {
+        if let Some(known) = player.cave {
+            let [actual, known] = game_state.chunk_pair_mut(c, known)?;
+            return Some((actual, Some(known)));
+        }
+    }
+    Some((game_state.chunk_mut(c)?, None))
+}
+
+/// Move an object into the first unoccupied, unreserved slot of a chunk.
+/// The caller keeps ownership if the lists cannot accommodate it.
+/// Port of `src/cave.c:list_object:439-480`.
+pub fn list_object(
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    obj: &mut Option<Object>,
+) -> Option<ObjectId> {
+    obj.as_ref()?;
+    let (actual, known) = object_list_chunks(game_state, player, c)?;
+    let end = usize::from(actual.obj_max);
+    let vacancy = actual
+        .objects
+        .get(1..end)?
+        .iter()
+        .enumerate()
+        .find_map(|(offset, slot)| {
+            let index = offset + 1;
+            (slot.is_none()
+                && known
+                    .as_ref()
+                    .is_none_or(|known| slots::get(&known.objects, index).is_none()))
+            .then_some(index)
+        });
+
+    let index = if let Some(index) = vacancy {
+        index
+    } else {
+        if actual.objects.get(end)?.is_some()
+            || known
+                .as_ref()
+                .is_some_and(|known| slots::get(&known.objects, end).is_some())
+        {
+            return None;
+        }
+        let new_max = actual.obj_max.checked_add(OBJECT_LIST_INCR)?;
+        let new_len = usize::from(new_max) + 1;
+        actual
+            .objects
+            .try_reserve_exact(new_len.checked_sub(actual.objects.len())?)
+            .ok()?;
+        if let Some(known) = known {
+            known
+                .objects
+                .try_reserve_exact(new_len.checked_sub(known.objects.len())?)
+                .ok()?;
+            known.objects.resize_with(new_len, || None);
+            known.obj_max = new_max;
+        }
+        actual.objects.resize_with(new_len, || None);
+        actual.obj_max = new_max;
+        end
+    };
+
+    let id = ObjectId(index as u16);
+    let mut obj = obj.take().unwrap();
+    obj.oidx = id.0;
+    actual.objects[index] = Some(obj);
+    Some(id)
+}
+
+/// Remove and return an indexed object unless its known counterpart is still listed.
+/// Port of `src/cave.c:delist_object:486-496`.
+pub fn delist_object(
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    obj: ObjectId,
+) -> Option<Object> {
+    let (actual, known) = object_list_chunks(game_state, player, c)?;
+    let index = usize::from(obj.0);
+    if obj.0 == 0 || known.is_some_and(|known| slots::get(&known.objects, index).is_some()) {
+        return None;
+    }
+    let entry = actual.objects.get_mut(index)?;
+    if entry.as_ref()?.oidx != obj.0 {
+        return None;
+    }
+    let mut obj = entry.take().unwrap();
+    obj.oidx = 0;
+    Some(obj)
+}
+
+/// Whether `obj` is in the pile that starts at `top`.
 pub(crate) fn pile_holds(
     chunk: &Chunk<Object, Monster>,
     top: Option<ObjectId>,
     obj: ObjectId,
 ) -> bool {
-    let mut top = top;
-    while let Some(candidate) = top {
-        if candidate == obj {
-            return true;
-        }
-        top = chunk.objects[candidate.0 as usize]
-            .as_ref()
-            .and_then(|next| next.next);
-    }
-    false
+    crate::obj::pile::pile_contains(&chunk.objects, top, Some(obj))
 }
 
 /// Check consistency of an object list or a pair of object lists
@@ -1038,30 +1131,6 @@ pub mod view;
 /// Free a linked list of cave connections.
 /// Port of `src/cave.c:cave_connectors_free:382-391`.
 pub fn cave_connectors_free(join: Option<&mut crate::types::cave::Connector>) {
-    todo!()
-}
-/// Enter an object in the list of objects for the current level/chunk.  This
-/// function is robust against listing of duplicates or non-objects
-/// Rust ownership signature.
-/// Port of `src/cave.c:list_object:439-480`.
-pub fn list_object(
-    game_state: &mut GameState,
-    player: &Player,
-    c: ChunkId,
-    obj: &mut Option<Object>,
-) -> Option<ObjectId> {
-    todo!()
-}
-/// Remove an object from the list of objects for the current level/chunk.  This
-/// function is robust against delisting of unlisted objects.
-/// Rust ownership signature.
-/// Port of `src/cave.c:delist_object:486-496`.
-pub fn delist_object(
-    game_state: &mut GameState,
-    player: &Player,
-    c: ChunkId,
-    obj: ObjectId,
-) -> Option<Object> {
     todo!()
 }
 /// Randomly select a staircase terrain appropriate for the given conditions.
