@@ -96,9 +96,12 @@ fn subtype_lookup_uses_unsigned_c_numbers_and_formatted_names() {
     assert_eq!(lookup_sval(&kinds, 8, Some(c"2147483647")), -1);
 }
 
-use crate::obj::types::Object;
-use crate::types::misc::Bitflag;
-use crate::types::state::GameData;
+use crate::obj::types::{Artifact, ArtifactUpkeep, Object, ObjectKind};
+use crate::player::types::Player;
+use crate::rules::effects::EffectStore;
+use crate::types::misc::{Bitflag, EffectId, Loc};
+use crate::types::state::{EventBus, GameData, Messages};
+use std::ffi::CStr;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
@@ -202,15 +205,9 @@ pub fn object_test(
     todo!()
 }
 /// Return true if the item is unknown (has yet to be seen by the player).
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:is_unknown:402-419`.
-pub fn is_unknown(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn is_unknown(obj: Option<&Object>, unseen: &mut dyn FnMut(Loc) -> bool) -> bool {
     todo!()
 }
 /// Looks if "inscrip" is present on the given object.
@@ -276,15 +273,15 @@ pub fn object_short_name(buf: &mut [u8], max: usize, name: Option<&std::ffi::CSt
 /// 0 if it doesn't matter
 ///
 /// The sort order is designed with the "list items" command in mind.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:compare_items:646-674`.
 pub fn compare_items(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    o1: Option<&crate::obj::types::Object>,
-    o2: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    o1: Option<&Object>,
+    o2: Option<&Object>,
+    known1: Option<&Object>,
+    known2: Option<&Object>,
+    unseen: &mut dyn FnMut(Loc) -> bool,
 ) -> i32 {
     todo!()
 }
@@ -313,48 +310,54 @@ pub fn obj_can_zap(
     todo!()
 }
 /// Determine if an object is activatable
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_is_activatable:721-725`.
-pub fn obj_is_activatable(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn obj_is_activatable(game_data: &GameData, obj: Option<&Object>) -> bool {
     todo!()
 }
 /// Determine if an object can be activated now
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_activate:730-738`.
-pub fn obj_can_activate(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn obj_can_activate(game_data: &GameData, obj: Option<&Object>) -> bool {
     todo!()
 }
 /// Check if an object can be used to refuel other objects.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_refill:743-760`.
-pub fn obj_can_refill(
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn obj_can_refill(light: Option<&Object>, obj: Option<&Object>) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_kind_can_browse:762-773`.
 pub fn obj_kind_can_browse(
-    player: &crate::player::types::Player,
-    kind: Option<&crate::obj::types::ObjectKind>,
+    game_data: &GameData,
+    player: &Player,
+    kind: Option<&ObjectKind>,
 ) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_browse:775-778`.
-pub fn obj_can_browse(
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn obj_can_browse(game_data: &GameData, player: &Player, obj: Option<&Object>) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_cast_from:780-784`.
 pub fn obj_can_cast_from(
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    player: &Player,
+    obj: Option<&Object>,
+    has_castable_spell: &dyn Fn(&Object) -> bool,
 ) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_study:786-790`.
 pub fn obj_can_study(
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    player: &Player,
+    obj: Option<&Object>,
+    has_studiable_spell: &dyn Fn(&Object) -> bool,
 ) -> bool {
     todo!()
 }
@@ -368,20 +371,15 @@ pub fn obj_can_takeoff(
 }
 /// Can only throw an item that is not equipped or the equipped weapon if it
 /// can be taken off.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_throw:803-807`.
-pub fn obj_can_throw(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn obj_can_throw(game_data: &GameData, obj: Option<&Object>, equipped: bool) -> bool {
     todo!()
 }
 /// Can only put on wieldable items
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_wear:810-813`.
-pub fn obj_can_wear(
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn obj_can_wear(obj: Option<&Object>, wield_slot: &dyn Fn(&Object) -> Option<usize>) -> bool {
     todo!()
 }
 /// Can only fire an item with the right tval
@@ -398,8 +396,9 @@ pub fn obj_is_throwing(obj: Option<&crate::obj::types::Object>) -> bool {
     todo!()
 }
 /// Determine if an object is a known artifact
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_is_known_artifact:832-838`.
-pub fn obj_is_known_artifact(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn obj_is_known_artifact(obj: Option<&Object>, known: Option<&Object>) -> bool {
     todo!()
 }
 /// Can has inscrip pls
@@ -415,31 +414,35 @@ pub fn obj_has_flag(
 ) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_is_useable:867-879`.
-pub fn obj_is_useable(
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn obj_is_useable(game_data: &GameData, player: &Player, obj: Option<&Object>) -> bool {
     todo!()
 }
 /// Return an object's effect.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:object_effect:886-894`.
-pub fn object_effect(
-    obj: Option<&crate::obj::types::Object>,
-) -> Option<&mut crate::obj::types::Effect> {
+pub fn object_effect<'a>(
+    game_data: &'a GameData,
+    effect_store: &'a EffectStore,
+    obj: Option<&Object>,
+) -> Option<(&'a EffectStore, EffectId)> {
     todo!()
 }
 /// Does the given object need to be aimed?
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_needs_aim:899-908`.
-pub fn obj_needs_aim(obj: Option<&crate::obj::types::Object>) -> bool {
+pub fn obj_needs_aim(
+    game_data: &GameData,
+    effect_store: &EffectStore,
+    obj: Option<&Object>,
+) -> bool {
     todo!()
 }
 /// Can the object fail if used?
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:obj_can_fail:913-919`.
-pub fn obj_can_fail(
-    player: &crate::player::types::Player,
-    o: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn obj_can_fail(o: Option<&Object>, wield_slot: &dyn Fn(&Object) -> Option<usize>) -> bool {
     todo!()
 }
 /// Failure rate for magic devices.
@@ -448,11 +451,9 @@ pub fn obj_can_fail(
 /// It uses a scaled, shifted version of the sigmoid function x/(1+|x|), namely
 /// 380 - 370(x/(5+|x|)), where x is 2 * (device skill - device level) + 1,
 /// to give fail rates out of 1000.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:get_use_device_chance:930-948`.
-pub fn get_use_device_chance(
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
-) -> i32 {
+pub fn get_use_device_chance(game_data: &GameData, player: &Player, obj: Option<&Object>) -> i32 {
     todo!()
 }
 /// Distribute charges of rods, staves, or wands.
@@ -492,80 +493,77 @@ pub fn recharge_timeout(
 /// Verify the choice of an item.
 ///
 /// The item can be negative to mean "item on floor".
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:verify_object:1074-1089`.
 pub fn verify_object(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    prompt: Option<&std::ffi::CStr>,
-    obj: Option<&crate::obj::types::Object>,
-    p: Option<&crate::player::types::Player>,
+    prompt: Option<&CStr>,
+    obj: Option<&Object>,
+    p: Option<&Player>,
+    describe: &mut dyn FnMut(&mut [u8], Option<&Object>, u32, Option<&Player>) -> usize,
+    confirm: &mut dyn FnMut(&CStr) -> bool,
 ) -> bool {
     todo!()
 }
 /// Print a message from a string, customised to include details about an object
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:print_custom_message:1118-1185`.
 pub fn print_custom_message(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
-    string: Option<&std::ffi::CStr>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj: Option<&Object>,
+    string: Option<&CStr>,
     msg_type: i32,
-    p: Option<&crate::player::types::Player>,
+    p: Option<&Player>,
+    describe: &mut dyn FnMut(&mut [u8], Option<&Object>, u32, Option<&Player>) -> usize,
+    kind_name: &mut dyn FnMut(&mut [u8], &Object),
 ) {
     todo!()
 }
 /// Return if the given artifact has been created.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:is_artifact_created:1190-1194`.
-pub fn is_artifact_created(
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    art: Option<&crate::obj::types::Artifact>,
-) -> bool {
+pub fn is_artifact_created(artifact_upkeep: &[ArtifactUpkeep], art: Option<&Artifact>) -> bool {
     todo!()
 }
 /// Return if the given artifact has been seen.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:is_artifact_seen:1199-1203`.
-pub fn is_artifact_seen(
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    art: Option<&crate::obj::types::Artifact>,
-) -> bool {
+pub fn is_artifact_seen(artifact_upkeep: &[ArtifactUpkeep], art: Option<&Artifact>) -> bool {
     todo!()
 }
 /// Return if the given artifact has ever been seen.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:is_artifact_everseen:1208-1212`.
-pub fn is_artifact_everseen(
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    art: Option<&crate::obj::types::Artifact>,
-) -> bool {
+pub fn is_artifact_everseen(artifact_upkeep: &[ArtifactUpkeep], art: Option<&Artifact>) -> bool {
     todo!()
 }
 /// Set whether the given artifact has been created or not.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:mark_artifact_created:1217-1221`.
 pub fn mark_artifact_created(
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    art: Option<&crate::obj::types::Artifact>,
+    artifact_upkeep: &mut [ArtifactUpkeep],
+    art: Option<&Artifact>,
     created: bool,
 ) {
     todo!()
 }
 /// Set whether the given artifact has been created or not.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:mark_artifact_seen:1226-1230`.
 pub fn mark_artifact_seen(
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    art: Option<&crate::obj::types::Artifact>,
+    artifact_upkeep: &mut [ArtifactUpkeep],
+    art: Option<&Artifact>,
     seen: bool,
 ) {
     todo!()
 }
 /// Set whether the given artifact has been seen or not.
+/// Rust ownership signature.
 /// Port of `src/obj-util.c:mark_artifact_everseen:1235-1239`.
 pub fn mark_artifact_everseen(
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    art: Option<&crate::obj::types::Artifact>,
-    seen: bool,
+    artifact_upkeep: &mut [ArtifactUpkeep],
+    art: Option<&Artifact>,
+    everseen: bool,
 ) {
     todo!()
 }
