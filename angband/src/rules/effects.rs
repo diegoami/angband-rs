@@ -9,7 +9,7 @@ use super::project::proj_name_to_idx;
 use crate::base::dice::Dice;
 use crate::base::util::my_stricmp;
 use crate::data::init::EFFECT_NAMES;
-use crate::list::effects::EF_MAX;
+use crate::list::effects::{EF_MAX, EF_NONE};
 use crate::mon::summon::summon_name_to_idx;
 use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
@@ -300,24 +300,100 @@ fn effect_lookup_matches_runtime_names_and_missing_values() {
     assert_eq!(effect_lookup(None), EF_MAX);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Argument layout for the description template in the shared effect list.
+#[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum EffectFormat {
+    EFINFO_NONE,
+    EFINFO_DICE,
+    EFINFO_HEAL,
+    EFINFO_CONST,
+    EFINFO_FOOD,
+    EFINFO_CURE,
+    EFINFO_TIMED,
+    EFINFO_STAT,
+    EFINFO_SEEN,
+    EFINFO_SUMM,
+    EFINFO_TELE,
+    EFINFO_QUAKE,
+    EFINFO_BALL,
+    EFINFO_SPOT,
+    EFINFO_BREATH,
+    EFINFO_SHORT,
+    EFINFO_LASH,
+    EFINFO_BOLT,
+    EFINFO_BOLTD,
+    EFINFO_TOUCH,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct EffectDefinition {
+    aimed: bool,
+    pub format: EffectFormat,
+    pub description: &'static CStr,
+}
+
+const EFFECT_DEFINITIONS: [EffectDefinition; EF_MAX as usize] = {
+    let mut definitions = [EffectDefinition {
+        aimed: false,
+        format: EffectFormat::EFINFO_NONE,
+        description: c"",
+    }; EF_MAX as usize];
+    let mut index = 1;
+    macro_rules! define {
+        ($name:ident, $aimed:literal, $info:tt, $args:literal, $format:ident, $description:literal, $menu:literal) => {{
+            definitions[index] = EffectDefinition {
+                aimed: $aimed,
+                format: EffectFormat::$format,
+                description: match CStr::from_bytes_with_nul(concat!($description, "\0").as_bytes())
+                {
+                    Ok(description) => description,
+                    Err(_) => panic!("invalid effect description template"),
+                },
+            };
+            index += 1;
+        }};
+    }
+    crate::list_effects_entries!(define);
+    assert!(index == definitions.len());
+    definitions
+};
+
+pub(super) fn effect_definition(effect: &Effect) -> Option<&'static EffectDefinition> {
+    effect_valid(Some(effect)).then(|| &EFFECT_DEFINITIONS[effect.index as usize])
+}
 
 /// Port of `src/effects.c:effect_valid:82-86`.
 pub fn effect_valid(effect: Option<&crate::obj::types::Effect>) -> bool {
-    todo!()
+    effect.is_some_and(|effect| (EF_NONE + 1..EF_MAX).contains(&i32::from(effect.index)))
 }
-/// Rust ownership signature.
+
+/// Check whether any effect in a valid chain requires aiming.
 /// Port of `src/effects.c:effect_aim:88-101`.
 pub fn effect_aim(store: &EffectStore, effect: Option<EffectId>) -> bool {
-    todo!()
+    let mut current = effect.and_then(|id| store.effect(id));
+    if !effect_valid(current) {
+        return false;
+    }
+    while let Some(effect) = current {
+        if effect_definition(effect).is_some_and(|definition| definition.aimed) {
+            return true;
+        }
+        current = effect.next.and_then(|id| store.effect(id));
+    }
+    false
 }
-/// Port of `src/effects.c:effect_info:103-109`.
-pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
-    todo!()
-}
-/// Rust ownership signature.
+
+/// Borrow the description template for an effect.
 /// Port of `src/effects.c:effect_desc:111-117`.
 pub fn effect_desc(effect: Option<&Effect>) -> Option<&'static CStr> {
+    Some(effect_definition(effect?)?.description)
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Port of `src/effects.c:effect_info:103-109`.
+pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
     todo!()
 }
 /// Execute an effect chain.
