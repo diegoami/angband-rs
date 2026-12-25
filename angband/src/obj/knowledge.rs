@@ -127,6 +127,7 @@ pub fn object_flavor_is_aware(game_data: &GameData, obj: &Object) -> bool {
 pub fn object_flavor_was_tried(game_data: &GameData, obj: &Object) -> bool {
     flavor_kind(game_data, obj).tried
 }
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The number of runes
