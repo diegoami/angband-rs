@@ -20,13 +20,14 @@ use crate::list::terrain::*;
 use crate::list::terrain_flags::*;
 use crate::list::trap_flags::{TRF_TRAP, TRF_VISIBLE};
 use crate::mon::types::Monster;
-use crate::obj::types::Object;
+use crate::obj::pile::{object_delete, object_pile_free, pile_excise};
+use crate::obj::types::{Object, OBJ_NOTICE_IMAGINED};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{
     Chunk, Feature, Square, DIR_E, DIR_N, DIR_NE, DIR_NW, DIR_S, DIR_SE, DIR_SW, DIR_W,
     SQUARE_SIZE, TF_SIZE,
 };
-use crate::types::misc::{Loc, ObjectId};
+use crate::types::misc::{Loc, ObjectContainer, ObjectId};
 use crate::types::slots::LinkCursor;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use crate::types::trap::{Trap, GLYPH_DECOY, GLYPH_WARDING};
@@ -920,24 +921,142 @@ pub fn square_holds_object(c: &Chunk<Object, Monster>, grid: Loc, obj: Option<Ob
     obj.is_some_and(|obj| crate::cave::pile_holds(c, square_object(c, grid), obj))
 }
 
-/// Helper for `square_sense_pile` and `square_know_pile`: remove known
-/// location for the requested items that are not on this grid
-/// (`src/cave-square.c:forget_remembered_objects:1105-1134`, static).
-///
-/// With no known object on the grid the loop does not run, which is every
-/// grid of the cave vectors. Its body excises and deletes through
-/// `pile_excise`, `object_delete` and `delist_object`, P5.2's.
+/// Excise an object from a floor pile, leaving its slot occupied.
+/// Port of `src/cave-square.c:square_excise_object:1022-1025`.
+pub fn square_excise_object(c: &mut Chunk<Object, Monster>, grid: Loc, obj: ObjectId) {
+    let (head, arena) = square_pile_mut(c, grid).expect("an in-bounds floor pile");
+    pile_excise(arena, head, obj);
+}
+
+/// Excise the floor pile, retaining objects still remembered on the current level.
+/// Port of `src/cave-square.c:square_excise_pile:1030-1035`.
+pub fn square_excise_pile(game_state: &mut GameState, player: &mut Player, c: ChunkId, grid: Loc) {
+    let is_current = game_state.cave == Some(c);
+    let (chunk, known) = if let Some(known) = player.cave.filter(|_| is_current) {
+        let [chunk, known] = game_state
+            .chunk_pair_mut(c, known)
+            .expect("distinct live and remembered chunks");
+        (chunk, Some(known.objects.as_mut_slice()))
+    } else {
+        (game_state.chunk_mut(c).expect("the chunk"), None)
+    };
+    let is_remembered = player.cave == Some(c);
+    let container = if is_remembered {
+        ObjectContainer::KnownChunk
+    } else {
+        ObjectContainer::Chunk
+    };
+    let (head, arena) = square_pile_mut(chunk, grid).expect("an in-bounds floor pile");
+    let mut untracked = None;
+    let tracked = if is_current || is_remembered {
+        &mut player.upkeep.object
+    } else {
+        &mut untracked
+    };
+    object_pile_free(container, tracked, arena, known, *head);
+    *head = None;
+}
+
+/// Remove imagined objects and their orphaned twins from a remembered pile.
+/// Port of `src/cave-square.c:square_excise_all_imagined:1050-1074`.
+pub fn square_excise_all_imagined(
+    game_state: &mut GameState,
+    player: &mut Player,
+    p_c: ChunkId,
+    c: ChunkId,
+    grid: Loc,
+) {
+    let known = game_state.chunk(p_c).expect("the remembered chunk");
+    assert!(square_in_bounds(known, grid));
+    let mut pile = LinkCursor::new(square_object(known, grid));
+    while let Some(entry) = pile.advance(
+        |id| {
+            game_state
+                .chunk(p_c)
+                .expect("the remembered chunk")
+                .object(id)
+        },
+        |obj| obj.next,
+    ) {
+        let (id, obj) = entry.expect("a listed remembered object");
+        if obj.notice & OBJ_NOTICE_IMAGINED as u8 != 0 {
+            excise_remembered_object(game_state, player, c, p_c, grid, id);
+        }
+    }
+}
+
+/// Remove a location from the remembered pile. Imagined records and their
+/// orphaned real twins also leave their aligned arena slots.
+fn excise_remembered_object(
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: ChunkId,
+    knownc: ChunkId,
+    grid: Loc,
+    id: ObjectId,
+) {
+    let is_current = game_state.cave == Some(c);
+    let is_remembered = player.cave == Some(knownc);
+    let [real, known] = game_state
+        .chunk_pair_mut(c, knownc)
+        .expect("distinct live and remembered chunks");
+    let remembered = known.object(id).expect("a listed remembered object");
+    assert_eq!(remembered.oidx, id.0);
+    let imagined = remembered.notice & OBJ_NOTICE_IMAGINED as u8 != 0;
+    let index = usize::from(id.0);
+    let original = imagined.then(|| {
+        real.objects[index]
+            .as_mut()
+            .expect("a remembered object has its original")
+    });
+
+    square_excise_object(known, grid, id);
+    if let Some(original) = original {
+        // Deleting an arena record also delists it. Clear the known slot
+        // first so deletion can also release its real counterpart.
+        let mut untracked = None;
+        let tracked = if is_remembered {
+            &mut player.upkeep.object
+        } else {
+            &mut untracked
+        };
+        object_delete(
+            ObjectContainer::KnownChunk,
+            tracked,
+            &mut known.objects,
+            None,
+            &mut Some(id),
+        );
+        original.known = None;
+        let tracked = if is_current {
+            &mut player.upkeep.object
+        } else {
+            &mut untracked
+        };
+        object_delete(
+            ObjectContainer::Chunk,
+            tracked,
+            &mut real.objects,
+            None,
+            &mut Some(id),
+        );
+    } else {
+        known.objects[index].as_mut().unwrap().grid = Loc::default();
+    }
+}
+
+/// Forget the remembered location of matching objects no longer on this grid.
+/// `src/cave-square.c:forget_remembered_objects:1105-1134` (static).
 fn forget_remembered_objects(
     game_state: &mut GameState,
+    player: &mut Player,
     c: ChunkId,
     knownc: ChunkId,
     grid: Loc,
     pred: Option<&dyn Fn(&Object) -> bool>,
 ) {
     let known = game_state.chunk(knownc).expect("the known chunk");
-    game_state.chunk(c).expect("the chunk");
     let mut pile = LinkCursor::new(square_object(known, grid));
-    // The C saves the successor before excising the current remembered object.
     while let Some(remembered) = pile.advance(
         |id| {
             game_state
@@ -947,7 +1066,7 @@ fn forget_remembered_objects(
         },
         |object| object.next,
     ) {
-        let (_remembered_id, remembered) = remembered.expect("a listed known object");
+        let (id, remembered) = remembered.expect("a listed known object");
         let real = game_state.chunk(c).expect("the chunk");
         let original = real
             .object(ObjectId(remembered.oidx))
@@ -955,14 +1074,11 @@ fn forget_remembered_objects(
         if !square_holds_object(real, grid, Some(ObjectId(original.oidx)))
             && pred.is_none_or(|pred| pred(original))
         {
-            // square_excise_object(knownc, grid, obj); obj->grid = loc(0, 0)
-            // (cave-square.c:1117-1118) and, for an imagined one, the deletions
-            // of cave-square.c:1123-1129: pile_excise, object_delete and
-            // delist_object are P5.2's.
-            todo!("forget_remembered_objects: pile_excise and object_delete are P5.2's (cave-square.c:1117-1129)")
+            excise_remembered_object(game_state, player, c, knownc, grid, id);
         }
     }
 }
+
 /// Update the player's knowledge of the objects on a grid in the current level
 ///
 /// If pred is not NULL, only modify an object, o, if (*pred)(o) is true.
@@ -1001,13 +1117,8 @@ pub fn square_know_pile(
         }
     }
 
-    forget_remembered_objects(
-        game_state,
-        c,
-        player.cave.expect("the player's chunk"),
-        grid,
-        pred,
-    );
+    let known = player.cave.expect("the player's chunk");
+    forget_remembered_objects(game_state, player, c, known, grid, pred);
 }
 
 /// Return how many cardinal directions around a grid contain walls.
@@ -1927,42 +2038,172 @@ fn live_and_known_pile_heads_borrow_only_their_own_slots() {
     assert_eq!(live_slots[1].as_ref().unwrap().known, Some(slot));
 }
 
+#[test]
+fn square_knowledge_forgets_matching_stale_records() {
+    use crate::cave::cave_new;
+    use crate::obj::pile::pile_insert_end;
+    use crate::types::misc::ObjectRef;
+
+    let mut data = GameData::default();
+    let mut state = GameState::default();
+    let real = cave_new(&data, &mut state, 4, 4).unwrap();
+    let known = cave_new(&data, &mut state, 4, 4).unwrap();
+    let mut player = Player {
+        cave: Some(known),
+        ..Player::default()
+    };
+    state.cave = Some(real);
+    let old = Loc { x: 1, y: 1 };
+    let new = Loc { x: 2, y: 1 };
+    let moved = ObjectId(1);
+    let imagined = ObjectId(2);
+    let excluded = ObjectId(3);
+
+    let [actual, remembered] = state.chunk_pair_mut(real, known).unwrap();
+    let (head, arena) = square_pile_mut(remembered, old).unwrap();
+    for id in [moved, imagined, excluded] {
+        let index = usize::from(id.0);
+        actual.objects[index] = Some(Object {
+            known: Some(id),
+            oidx: id.0,
+            grid: if id == moved { new } else { Loc::default() },
+            number: if id == excluded { 2 } else { 1 },
+            ..Object::default()
+        });
+        arena[index] = Some(Object {
+            oidx: id.0,
+            grid: old,
+            notice: if id == moved {
+                0
+            } else {
+                OBJ_NOTICE_IMAGINED as u8
+            },
+            ..Object::default()
+        });
+        pile_insert_end(arena, head, id);
+    }
+    square_set_obj(actual, new, Some(moved));
+    player.upkeep.object = Some(ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: imagined,
+    });
+
+    square_know_pile(
+        &mut data,
+        &mut state,
+        &mut player,
+        &mut Messages::default(),
+        &mut EventBus::default(),
+        real,
+        old,
+        Some(&|object| object.number == 1),
+    );
+
+    let actual = state.chunk(real).unwrap();
+    let remembered = state.chunk(known).unwrap();
+    assert_eq!(square_object(actual, new), Some(moved));
+    assert_eq!(actual.object(moved).unwrap().known, Some(moved));
+    let moved_memory = remembered.object(moved).unwrap();
+    assert_eq!(moved_memory.grid, Loc::default());
+    assert_eq!((moved_memory.prev, moved_memory.next), (None, None));
+    assert!(actual.object(imagined).is_none());
+    assert!(remembered.object(imagined).is_none());
+    assert_eq!(player.upkeep.object, None);
+    assert_eq!(square_object(remembered, old), Some(excluded));
+    assert_eq!(remembered.object(excluded).unwrap().prev, None);
+
+    player.upkeep.object = Some(ObjectRef {
+        container: ObjectContainer::KnownChunk,
+        id: excluded,
+    });
+    square_excise_all_imagined(&mut state, &mut player, known, real, old);
+    let remembered = state.chunk(known).unwrap();
+    assert_eq!(square_object(remembered, old), None);
+    assert!(remembered.object(excluded).is_none());
+    assert!(state.chunk(real).unwrap().object(excluded).is_none());
+    assert_eq!(player.upkeep.object, None);
+}
+
+#[test]
+fn clearing_a_live_pile_keeps_its_remembered_objects() {
+    use crate::cave::cave_new;
+    use crate::obj::pile::pile_insert_end;
+    use crate::types::misc::ObjectRef;
+
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let real = cave_new(&data, &mut state, 3, 3).unwrap();
+    let known = cave_new(&data, &mut state, 3, 3).unwrap();
+    let inactive = cave_new(&data, &mut state, 3, 3).unwrap();
+    let mut player = Player {
+        cave: Some(known),
+        ..Player::default()
+    };
+    state.cave = Some(real);
+    let grid = Loc { x: 1, y: 1 };
+    let seen = ObjectId(1);
+    let unseen = ObjectId(2);
+    let [actual, remembered] = state.chunk_pair_mut(real, known).unwrap();
+    let (head, arena) = square_pile_mut(actual, grid).unwrap();
+    arena[1] = Some(Object {
+        known: Some(seen),
+        oidx: seen.0,
+        grid,
+        ..Object::default()
+    });
+    arena[2] = Some(Object {
+        oidx: unseen.0,
+        grid,
+        ..Object::default()
+    });
+    pile_insert_end(arena, head, seen);
+    pile_insert_end(arena, head, unseen);
+    remembered.objects[1] = Some(Object {
+        oidx: seen.0,
+        grid,
+        ..Object::default()
+    });
+    square_set_obj(remembered, grid, Some(seen));
+
+    let inactive_chunk = state.chunk_mut(inactive).unwrap();
+    inactive_chunk.objects[1] = Some(Object {
+        oidx: seen.0,
+        grid,
+        ..Object::default()
+    });
+    square_set_obj(inactive_chunk, grid, Some(seen));
+    let live_tracking = Some(ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: seen,
+    });
+    player.upkeep.object = live_tracking;
+    square_excise_pile(&mut state, &mut player, inactive, grid);
+    assert_eq!(player.upkeep.object, live_tracking);
+    let inactive_chunk = state.chunk(inactive).unwrap();
+    assert_eq!(square_object(inactive_chunk, grid), None);
+    assert!(inactive_chunk.object(seen).is_none());
+
+    player.upkeep.object = Some(ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: unseen,
+    });
+    square_excise_pile(&mut state, &mut player, real, grid);
+    let actual = state.chunk(real).unwrap();
+    let remembered = state.chunk(known).unwrap();
+    assert_eq!(square_object(actual, grid), None);
+    assert!(actual.object(unseen).is_none());
+    assert_eq!(actual.object(seen).unwrap().grid, Loc::default());
+    assert_eq!(actual.object(seen).unwrap().known, Some(seen));
+    assert_eq!(square_object(remembered, grid), Some(seen));
+    assert_ne!(
+        remembered.object(seen).unwrap().notice & OBJ_NOTICE_IMAGINED as u8,
+        0
+    );
+    assert_eq!(player.upkeep.object, None);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Excise an object from a floor pile, leaving it orphaned.
-/// Rust ownership signature.
-/// Port of `src/cave-square.c:square_excise_object:1022-1025`.
-pub fn square_excise_object(c: &mut Chunk<Object, Monster>, grid: Loc, obj: ObjectId) {
-    todo!()
-}
-/// Excise an entire floor pile.
-/// Rust ownership signature.
-/// Port of `src/cave-square.c:square_excise_pile:1030-1035`.
-pub fn square_excise_pile(game_state: &mut GameState, player: &mut Player, c: ChunkId, grid: Loc) {
-    todo!()
-}
-/// Remove all imagined objects from a floor pile.
-///
-/// \param p_c is the chunk for a player's point of view which will be tested
-/// for the imagined objects.
-/// \param c is the chunk (typically cave) which holds the orphaned objects
-/// corresponding to the imagined objects in p_c.
-/// \param grid is the grid to check for imagined objects.
-///
-/// If calling square_excise_pile() on p_c it will necessary to call this
-/// function first to avoid leaving dangling references (via the known pointer
-/// in orphaned objects within c's object list).
-/// Rust ownership signature.
-/// Port of `src/cave-square.c:square_excise_all_imagined:1050-1074`.
-pub fn square_excise_all_imagined(
-    game_state: &mut GameState,
-    player: &mut Player,
-    p_c: ChunkId,
-    c: ChunkId,
-    grid: Loc,
-) {
-    todo!()
-}
 /// Excise an object from a floor pile and delete it while doing the other
 /// necessary bookkeeping.  Normally, this is only called for the chunk
 /// representing the true nature of the environment and not the one
