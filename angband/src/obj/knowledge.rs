@@ -16,12 +16,37 @@ use crate::obj::pile::{object_new, pile_insert_end};
 use crate::obj::tval::{
     tval_find_idx, tval_is_body_armor, tval_is_launcher, tval_is_money, tval_is_wearable,
 };
-use crate::obj::types::{Object, ObjectKind, ObjectLocation, ELEM_MAX, KF_SIZE, OF_SIZE};
+use crate::obj::types::{Object, ObjectKind, ObjectLocation, Quark, ELEM_MAX, KF_SIZE, OF_SIZE};
 use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{Loc, ObjectId};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
+use std::ffi::CString;
+
+/// `enum rune_variety` (`obj-knowledge.h:23-31`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(i32)]
+pub enum RuneVariety {
+    Combat = 0,
+    Modifier,
+    Resistance,
+    Brand,
+    Slay,
+    Curse,
+    Flag,
+}
+
+/// `struct rune` (`obj-knowledge.h:41-46`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rune {
+    pub variety: RuneVariety,
+    /// Property index within this variety.
+    pub index: i32,
+    /// Autoinscription quark, or zero when absent.
+    pub note: Quark,
+    pub name: Option<CString>,
+}
 
 /// Whether the remembered record has the object's effect.
 /// Port of `src/obj-knowledge.c:object_effect_is_known:540-545`.
@@ -306,37 +331,33 @@ pub fn max_runes(game_state: &crate::types::state::GameState) -> i32 {
 pub fn rune_variety(
     game_state: &crate::types::state::GameState,
     i: usize,
-) -> crate::types::state::OpaqueRuneVariety {
+) -> crate::obj::knowledge::RuneVariety {
     todo!()
 }
 /// Reports if the player knows a given rune
 ///
 /// \param p is the player
 /// \param i is the rune's number in the rune list
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:player_knows_rune:253-320`.
 pub fn player_knows_rune(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &GameData,
+    game_state: &GameState,
+    p: &Player,
     i: usize,
 ) -> bool {
     todo!()
 }
 /// The name of a rune
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:rune_name:325-341`.
-pub fn rune_name(
-    game_state: &mut crate::types::state::GameState,
-    i: usize,
-) -> Option<&std::ffi::CStr> {
+pub fn rune_name(game_state: &GameState, i: usize) -> Option<CString> {
     todo!()
 }
 /// The description of a rune
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:rune_desc:346-401`.
-pub fn rune_desc<'a>(
-    game_data: &'a crate::types::state::GameData,
-    game_state: &'a mut crate::types::state::GameState,
-    i: usize,
-) -> Option<&'a std::ffi::CStr> {
+pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
     todo!()
 }
 /// The autoinscription index (if any) of a rune
@@ -415,12 +436,12 @@ pub fn object_is_in_store(
 ///
 /// \param obj is the object
 /// \param rune_no is the rune's number in the rune list
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_has_rune:603-671`.
 pub fn object_has_rune(
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    game_state: &GameState,
+    obj: &Object,
     rune_no: i32,
 ) -> bool {
     todo!()
