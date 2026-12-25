@@ -203,7 +203,7 @@ Open: 0 items, about 0 lane-days.
 | T5.1 | task | 2 | parity | 3d | T5.0, T5.25 | in progress | [#411](https://github.com/diegoami/angband-rs/issues/411) Capture the object vectors and spoilers |
 | T5.28 | task | 2 | types | 1d | T5.27 | in progress | [#448](https://github.com/diegoami/angband-rs/issues/448) Share lazy traversal of indexed links |
 | T5.29 | task | 3 | types | 1d | T5.28 | in progress | [#450](https://github.com/diegoami/angband-rs/issues/450) Borrow two occupied arena slots together |
-| T5.31 | task | 3 | parity | 1d | T5.1 | open | [#454](https://github.com/diegoami/angband-rs/issues/454) Resolve the object-info statistical suite's later-milestone dependencies |
+| T5.31 | task | 3 | parity | 1d | T5.1 | in progress | [#454](https://github.com/diegoami/angband-rs/issues/454) Resolve the object-info statistical suite's later-milestone dependencies |
 | T5.30 | task | 4 | types | 3h | T5.29 | in progress | [#452](https://github.com/diegoami/angband-rs/issues/452) Preserve the next pile slot across arena edits |
 | T5.2 | task | 5 | types | 3d | T5.1, T5.29, T5.30 | open | [#412](https://github.com/diegoami/angband-rs/issues/412) Review object ownership and signatures |
 | T5.4 | task | 6 | object | 1d | T5.2 | open | [#413](https://github.com/diegoami/angband-rs/issues/413) Port the object source accessors |

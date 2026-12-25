@@ -354,3 +354,68 @@ already accounted for in the ledger. The two preference-loading branches of
 from the upstream test setup and combat sampler. That evidence boundary is
 tracked in [T5.31](https://github.com/diegoami/angband-rs/issues/454) before
 T5.18.
+
+## Object-info statistical samples (T5.31)
+
+`parity/reference/objects/info/object-info.jsonl` records the empirical side
+of upstream `object/info` in the original suite order. The 142 comparisons
+cover melee (46), launched weapons (58), and thrown weapons (38). Each record
+identifies the suite function and source line. It gives the C prediction in
+tenths, the sample mean and variance as hexadecimal binary64 bits, and the RNG
+checkpoint after the sample. The checkpoint carries the quick-mode flag, quick
+value, WELL cursor, and all 32 WELL words. The suite takes 10,000 hits per
+sample. Its original 0.05 absolute tolerance and five-standard-deviation
+bound both still apply. The test starts the complex RNG with seed 1 before
+engine initialization.
+
+The capture script compiles a scratch copy of the pinned suite using the
+upstream-test build's compiler and linker commands. The first run calls the
+live sampler and saves its outputs. The second reads the JSON tape, restores
+its RNG at each sample boundary, and runs all original assertions with the
+original suite setup. Replay also checks the prediction at each assertion
+against the live run. Two independent captures must produce identical JSONL.
+Each run uses its own game-data copy so birth writes stay in scratch.
+
+```sh
+flock /tmp/angband-validation.lock ci/run.sh bash -ec '
+  cmake -G "Unix Makefiles" -S engine -B build/object-info-test -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DORACLE_HARNESS=OFF -DORACLE_UPSTREAM_TESTS=ON
+  cmake --build build/object-info-test --target oracle-test-object-info game_lib -j2
+  python3 scripts/capture-object-info.py build/object-info-test build/info-capture-a
+  python3 scripts/capture-object-info.py build/object-info-test build/info-capture-b
+  cmp build/info-capture-a/object-info.jsonl build/info-capture-b/object-info.jsonl
+  cmp build/info-capture-a/object-info.jsonl parity/reference/objects/info/object-info.jsonl
+'
+```
+
+T5.18 uses the recorded mean and variance as inputs to its statistical
+assertions and restores the checkpoint where the original sampler returned.
+It must independently compute the Rust object-info prediction and run all
+original checks on brand, slay, equipment, and damage. The recorded C
+prediction is a cross-check for the capture. The Rust suite still needs to
+establish equivalent fixture state at each assertion. M8's attack port
+(P8.6) owns the live melee, shot, and throw sampler paths. The original C
+suite continues to exercise those paths in upstream-test CI.
+
+M5 exit evidence still covers all six upstream suites.
+
+| Upstream suite | M5 evidence owner |
+| --- | --- |
+| `object/pile` | T5.9 runs the pile assertions and checks arena lifetimes. |
+| `object/util` | T5.3 runs the utility assertions. |
+| `object/alloc` | T5.15 runs the fixed-seed frequency checks with the original acceptance bound. |
+| `object/slays` | T5.6 runs the brand and slay assertions. Its player fixture still needs reconciliation with M6 birth (P6.7). |
+| `object/info` | T5.18 runs the damage assertions against the T5.31 sample tape and previews the relevant object-info output in the spoiler comparison. |
+| `artifact/name` | T5.19 runs the artifact name assertions. |
+
+The M5 path audit skips three direct edges from `collect_damage_results` to
+the live attacks. The upstream-suite setup through `player_make_simple` still
+reaches M6 birth (P6.7) and the M9 command queue (P9.2). The static graph
+follows the dispatcher into the gameplay bloodlust attack branch as well.
+The birth commands in the pinned setup do not take that branch, but the
+static graph still reports it. Object-info also places and removes a test
+monster (M6, P6.6), recalculates equipment state (M6, P6.9), and mutates
+player timed effects (M6, P6.10). The sample tape preserves the original C
+setup and teardown in its proof. T5.18 still needs equivalent Rust fixtures
+or earlier paths claimed for M5, alongside the full path audit at M5 exit
+(T5.24).
