@@ -1,3 +1,10 @@
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
+
 use crate::base::bitflag::{flag_on, flag_wipe};
 use crate::data::p_race::OBJECT_FLAG_NAMES;
 use crate::game::message::msg;
