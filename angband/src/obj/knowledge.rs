@@ -6,11 +6,21 @@
 )]
 
 use crate::base::bitflag::{flag_has, flag_is_subset};
+use crate::base::rand::randcalc_varies;
+use crate::base::types::loc_is_zero;
+use crate::cave::square::{square_excise_object, square_holds_object, square_pile_mut};
 use crate::list::kind_flags::KF_EASY_KNOW;
+use crate::mon::types::Monster;
 use crate::obj::curse::curses_are_equal;
+use crate::obj::pile::{object_new, pile_insert_end};
+use crate::obj::tval::{
+    tval_find_idx, tval_is_body_armor, tval_is_launcher, tval_is_money, tval_is_wearable,
+};
 use crate::obj::types::{Object, ObjectKind, ObjectLocation, ELEM_MAX, KF_SIZE, OF_SIZE};
+use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
-use crate::types::misc::ObjectId;
+use crate::types::cave::Chunk;
+use crate::types::misc::{Loc, ObjectId};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 
 /// Whether the remembered record has the object's effect.
@@ -104,28 +114,184 @@ pub fn object_element_is_known(
         || known.is_some_and(|known| known.el_info[element].res_level != 0)
 }
 
-fn flavor_kind<'a>(game_data: &'a GameData, obj: &Object) -> &'a ObjectKind {
-    let id = obj.kind.expect("flavor queries require an object kind");
+fn loaded_kind<'a>(game_data: &'a GameData, obj: &Object) -> &'a ObjectKind {
+    let id = obj.kind.expect("a loaded object kind");
     &game_data.object_kinds.records[id.0 as usize]
 }
 
 /// Whether the object's kind is aware and has the easy-know flag.
 /// Port of `src/obj-knowledge.c:easy_know:2247-2254`.
 pub fn easy_know(game_data: &GameData, obj: &Object) -> bool {
-    let kind = flavor_kind(game_data, obj);
+    let kind = loaded_kind(game_data, obj);
     kind.aware && flag_has(&kind.kind_flags, KF_SIZE, KF_EASY_KNOW)
 }
 
 /// Whether the object's kind is aware.
 /// Port of `src/obj-knowledge.c:object_flavor_is_aware:2261-2265`.
 pub fn object_flavor_is_aware(game_data: &GameData, obj: &Object) -> bool {
-    flavor_kind(game_data, obj).aware
+    loaded_kind(game_data, obj).aware
 }
 
 /// Whether an object of this kind has been tried.
 /// Port of `src/obj-knowledge.c:object_flavor_was_tried:2272-2276`.
 pub fn object_flavor_was_tried(game_data: &GameData, obj: &Object) -> bool {
-    flavor_kind(game_data, obj).tried
+    loaded_kind(game_data, obj).tried
+}
+
+/// Check whether the object's to-hit value is standard for its kind.
+/// Port of `src/obj-knowledge.c:object_has_standard_to_h:584-595`.
+pub fn object_has_standard_to_h(game_data: &GameData, obj: &Object) -> bool {
+    if obj.kind.is_none() {
+        return true;
+    }
+    if tval_is_body_armor(Some(obj)) {
+        let kind = loaded_kind(game_data, obj);
+        // Only the minimum and maximum are evaluated, so this consumes no draws.
+        if !randcalc_varies(&mut Rng::default(), kind.to_h) {
+            return i32::from(obj.to_h) == kind.to_h.base;
+        }
+    }
+    obj.to_h == 0
+}
+
+/// Copy the basic visible details and apply learned base properties.
+/// Port of `src/obj-knowledge.c:object_set_base_known:820-857`.
+pub fn object_set_base_known(game_data: &GameData, p: &Object, obj: &Object, known: &mut Object) {
+    let kind = loaded_kind(game_data, obj);
+    known.kind = obj.kind;
+    known.tval = obj.tval;
+    known.sval = obj.sval;
+    known.weight = obj.weight;
+    known.number = obj.number;
+
+    if known.dd == 0 {
+        known.dd = kind.dd.wrapping_mul(i32::from(p.dd)) as u8;
+    }
+    if known.ds == 0 {
+        known.ds = kind.ds.wrapping_mul(i32::from(p.ds)) as u8;
+    }
+    if known.ac == 0 {
+        known.ac = kind.ac.wrapping_mul(i32::from(p.ac)) as i16;
+    }
+    if object_has_standard_to_h(game_data, obj) {
+        known.to_h = kind.to_h.base as i16;
+    }
+    if tval_is_launcher(Some(obj)) {
+        known.pval = obj.pval;
+    }
+
+    let wearable = tval_is_wearable(Some(obj));
+    let flavored = kind.flavor.is_some();
+    if (kind.aware && flavored) || (!wearable && !flavored) {
+        known.pval = obj.pval;
+        known.effect = obj.effect;
+    }
+    if wearable && kind.effect.is_some() && kind.aware {
+        known.effect = obj.effect;
+    }
+}
+
+fn observation_pair<'a>(
+    game_state: &'a mut GameState,
+    c: ChunkId,
+    player: &Player,
+    id: ObjectId,
+) -> (&'a mut Object, &'a mut Chunk<Object, Monster>) {
+    let [actual, remembered] = game_state
+        .chunk_pair_mut(c, player.cave.expect("the player's chunk"))
+        .expect("distinct live and remembered chunks");
+    let object = actual.objects[usize::from(id.0)]
+        .as_mut()
+        .expect("a listed live object");
+    assert_eq!(object.oidx, id.0);
+    (object, remembered)
+}
+
+/// Claim the known slot at the same index as its live record.
+fn remembered_object<'a>(
+    actual: &mut Object,
+    remembered: &'a mut Chunk<Object, Monster>,
+    id: ObjectId,
+) -> &'a mut Object {
+    let slot = &mut remembered.objects[usize::from(id.0)];
+    assert_eq!(actual.known, slot.as_ref().map(|_| id));
+    slot.get_or_insert_with(|| {
+        actual.known = Some(id);
+        Object {
+            oidx: id.0,
+            ..object_new()
+        }
+    })
+}
+
+fn append_remembered_object(c: &mut Chunk<Object, Monster>, grid: Loc, id: ObjectId) {
+    let (head, arena) = square_pile_mut(c, grid).expect("an in-bounds floor pile");
+    arena[usize::from(id.0)]
+        .as_mut()
+        .expect("a remembered object")
+        .grid = grid;
+    pile_insert_end(arena, head, id);
+}
+
+/// Sense that a floor object exists and record its placeholder kind.
+/// Port of `src/obj-knowledge.c:object_sense:862-898`.
+pub fn object_sense(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    c: ChunkId,
+    p: &Player,
+    obj: ObjectId,
+) {
+    let (actual, remembered) = observation_pair(game_state, c, p, obj);
+    let grid = actual.grid;
+    if remembered.object(obj).is_some() && square_holds_object(remembered, grid, Some(obj)) {
+        return;
+    }
+    let (kind, name) = if tval_is_money(Some(actual)) {
+        (game_data.artifacts.unknown_gold_kind, c"<unknown treasure>")
+    } else {
+        (game_data.artifacts.unknown_item_kind, c"<unknown item>")
+    };
+    let known = remembered_object(actual, remembered, obj);
+    known.number = 1;
+    known.kind = kind;
+    known.sval = lookup_sval(
+        &game_data.object_kinds.records,
+        tval_find_idx(Some(c"none")),
+        Some(name),
+    ) as u8;
+    append_remembered_object(remembered, grid, obj);
+}
+
+/// Observe an object's visible details and update its remembered location.
+/// Port of `src/obj-knowledge.c:object_see:903-955`.
+pub fn object_see(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    c: ChunkId,
+    p: &Player,
+    obj: ObjectId,
+) {
+    let (actual, remembered) = observation_pair(game_state, c, p, obj);
+    let old = remembered.object(obj).map(|known| known.grid);
+    let known = remembered_object(actual, remembered, obj);
+    if old.is_none() || known.kind != actual.kind {
+        let learned = p.obj_k.as_deref().expect("the player's learned properties");
+        object_set_base_known(game_data, learned, actual, known);
+    } else {
+        known.number = actual.number;
+    }
+
+    let grid = actual.grid;
+    if actual.held_m_idx != 0 || square_holds_object(remembered, grid, Some(obj)) {
+        return;
+    }
+    if let Some(old) =
+        old.filter(|&old| !loc_is_zero(old) && square_holds_object(remembered, old, Some(obj)))
+    {
+        square_excise_object(remembered, old, obj);
+    }
+    append_remembered_object(remembered, grid, obj);
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -245,14 +411,6 @@ pub fn object_is_in_store(
 ) -> bool {
     todo!()
 }
-/// Checks whether the object has the usual to-hit value
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_has_standard_to_h:584-595`.
-pub fn object_has_standard_to_h(game_data: &GameData, obj: &Object) -> bool {
-    todo!()
-}
 /// Check if an object has a rune
 ///
 /// \param obj is the object
@@ -265,36 +423,6 @@ pub fn object_has_rune(
     obj: Option<&crate::obj::types::Object>,
     rune_no: i32,
 ) -> bool {
-    todo!()
-}
-/// Sets the basic details on a known object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_set_base_known:820-857`.
-pub fn object_set_base_known(game_data: &GameData, p: &Object, obj: &Object, known: &mut Object) {
-    todo!()
-}
-/// Gain knowledge based on sensing an object on the floor
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_sense:862-898`.
-pub fn object_sense(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    c: ChunkId,
-    p: &Player,
-    obj: ObjectId,
-) {
-    todo!()
-}
-/// Gain knowledge based on seeing an object on the floor
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_see:903-955`.
-pub fn object_see(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    c: ChunkId,
-    p: &Player,
-    obj: ObjectId,
-) {
     todo!()
 }
 /// Gain knowledge based on being an the same square as an object
