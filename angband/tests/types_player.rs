@@ -89,8 +89,9 @@ fn equipment_slot_count_is_body_data_not_a_global_constant() {
 
 #[test]
 fn saved_record_sizes_are_deliberate_regression_pins() {
-    // obj_k and upkeep are owned boxes (8 bytes each), no longer ID options (T2.24)
-    assert_eq!(size_of::<Player>(), 1256);
+    // The Rust player owns the rune knowledge and upkeep boxes (T2.24)
+    // and two gear slot vectors (T5.2).
+    assert_eq!(size_of::<Player>(), 1304);
     assert_eq!(size_of::<PlayerState>(), 288);
     assert_eq!(size_of::<PlayerUpkeep>(), 176);
     assert_eq!(size_of::<PlayerRace>(), 248);

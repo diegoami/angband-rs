@@ -5,6 +5,12 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::file::AngFile;
+use crate::base::textblock::Textblock;
+use crate::obj::types::{EgoItemId, ObjectLocation};
+use crate::player::types::Player;
+use crate::types::state::{GameData, GameState, Rng};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Gets information about the average damage/turn that can be inflicted if
@@ -34,16 +40,17 @@
 ///
 /// Note that the results are meaningless if called on a fake ego object as
 /// the actual ego may have different properties.
+/// Rust ownership signature.
 /// Port of `src/obj-info.c:obj_known_damage:1046-1256`.
 pub fn obj_known_damage(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
-    normal_damage: Option<&mut i32>,
+    game_data: &GameData,
+    game_state: &GameState,
+    player: &mut Player,
+    obj: ObjectLocation<'_>,
+    normal_damage: &mut i32,
     brand_damage: &mut [i32],
     slay_damage: &mut [i32],
-    nonweap_slay: Option<&mut bool>,
+    nonweap_slay: &mut bool,
     throw: bool,
 ) -> bool {
     todo!()
@@ -74,16 +81,17 @@ pub fn obj_known_damage(
 ///
 /// Note that the results are meaningless if called on a fake ego object as
 /// the actual ego may have different properties.
+/// Rust ownership signature.
 /// Port of `src/obj-info.c:o_obj_known_damage:1287-1537`.
 pub fn o_obj_known_damage(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
-    normal_damage: Option<&mut i32>,
+    game_data: &GameData,
+    game_state: &GameState,
+    player: &mut Player,
+    obj: ObjectLocation<'_>,
+    normal_damage: &mut i32,
     brand_damage: &mut [i32],
     slay_damage: &mut [i32],
-    nonweap_slay: Option<&mut bool>,
+    nonweap_slay: &mut bool,
     throw: bool,
 ) -> bool {
     todo!()
@@ -92,47 +100,41 @@ pub fn o_obj_known_damage(
 /// player's state.
 ///
 /// returns true if anything is printed.
+/// Rust ownership signature.
 /// Port of `src/obj-info.c:object_info:2417-2421`.
-pub fn object_info<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    player: &'a mut crate::player::types::Player,
-    stores: &'a mut crate::types::state::Stores,
-    rng: &'a mut crate::types::state::Rng,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
-    game_state: &'a mut crate::types::state::GameState,
-    obj: Option<&'a crate::obj::types::Object>,
-    mode: crate::types::state::OpaqueOinfoDetailT,
-) -> Option<&'a mut crate::base::textblock::Textblock> {
+pub fn object_info(
+    game_data: &mut GameData,
+    game_state: &GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    obj: ObjectLocation<'_>,
+    mode: u32,
+) -> Textblock {
     todo!()
 }
 /// Provide information on an ego-item type
+/// Rust ownership signature.
 /// Port of `src/obj-info.c:object_info_ego:2426-2469`.
-pub fn object_info_ego<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    player: &'a mut crate::player::types::Player,
-    stores: &'a mut crate::types::state::Stores,
-    rng: &'a mut crate::types::state::Rng,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
-    game_state: &'a mut crate::types::state::GameState,
-    ego: Option<&'a mut crate::obj::types::EgoItem>,
-) -> Option<&'a mut crate::base::textblock::Textblock> {
+pub fn object_info_ego(
+    game_data: &mut GameData,
+    game_state: &GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    ego: EgoItemId,
+) -> Textblock {
     todo!()
 }
 /// Provide information on an item suitable for writing to the character dump
 /// - keep it brief.
+/// Rust ownership signature.
 /// Port of `src/obj-info.c:object_info_chardump:2477-2483`.
 pub fn object_info_chardump(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    f: Option<&mut crate::base::file::AngFile>,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    f: &mut AngFile,
+    obj: ObjectLocation<'_>,
     indent: i32,
     wrap: i32,
 ) {
@@ -142,17 +144,15 @@ pub fn object_info_chardump(
 ///
 /// Practically, this means that we should not print anything which relies upon
 /// the player's current state, since that is not suitable for spoiler material.
+/// Rust ownership signature.
 /// Port of `src/obj-info.c:object_info_spoil:2492-2497`.
 pub fn object_info_spoil(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    f: Option<&mut crate::base::file::AngFile>,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    f: &mut AngFile,
+    obj: ObjectLocation<'_>,
     wrap: i32,
 ) {
     todo!()

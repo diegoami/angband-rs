@@ -1042,28 +1042,26 @@ pub fn cave_connectors_free(join: Option<&mut crate::types::cave::Connector>) {
 }
 /// Enter an object in the list of objects for the current level/chunk.  This
 /// function is robust against listing of duplicates or non-objects
+/// Rust ownership signature.
 /// Port of `src/cave.c:list_object:439-480`.
 pub fn list_object(
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    obj: &mut Option<Object>,
+) -> Option<ObjectId> {
     todo!()
 }
 /// Remove an object from the list of objects for the current level/chunk.  This
 /// function is robust against delisting of unlisted objects.
+/// Rust ownership signature.
 /// Port of `src/cave.c:delist_object:486-496`.
 pub fn delist_object(
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    obj: ObjectId,
+) -> Option<Object> {
     todo!()
 }
 /// Randomly select a staircase terrain appropriate for the given conditions.

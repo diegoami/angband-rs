@@ -5,12 +5,19 @@
 //! bounds. Gear, known gear, quiver and inventory remain distinct references as
 //! ARCHITECTURE §3 requires. `player-path.h` has only an opaque `pfdistances`
 //! declaration, so this frame invents no fields for it.
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 
 use crate::obj::types::{ElementInfo, Object};
 use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterId, MonsterRaceId, ObjectId, ObjectKindId, ObjectRef, StrBuf,
 };
 use crate::types::option::{PlayerOptions, PLAYER_NAME_LEN};
+use crate::types::slots;
 use std::ffi::CString;
 
 /// C array bound `STAT_MAX` (`player.h:29-38`; `list-stats.h`).
@@ -415,6 +422,10 @@ pub struct Player {
     /// `struct player_upkeep *upkeep`: exactly one per player, allocated with it
     /// (`player.c:494`, `player-birth.c:431`) and so owned, not a reference.
     pub upkeep: Box<PlayerUpkeep>,
+    /// Stable Rust slots with the real gear list headed by `gear`.
+    pub gear_slots: Vec<Option<Object>>,
+    /// Stable Rust slots with the known gear list headed by `gear_k`.
+    pub known_gear_slots: Vec<Option<Object>>,
 }
 
 impl Default for Player {
@@ -484,8 +495,60 @@ impl Default for Player {
             state: PlayerState::default(),
             known_state: PlayerState::default(),
             upkeep: Box::default(),
+            gear_slots: Vec::new(),
+            known_gear_slots: Vec::new(),
         }
     }
+}
+
+impl Player {
+    /// Borrow real gear by its slot, independent of the C-visible object index.
+    pub fn gear_object(&self, id: ObjectId) -> Option<&Object> {
+        slots::get(&self.gear_slots, usize::from(id.0))
+    }
+
+    /// Borrow a gear item and the known record named by its link.
+    /// A dangling link, missing slot, or vacant slot fails the borrow.
+    pub fn gear_object_and_known_mut(
+        &mut self,
+        id: ObjectId,
+    ) -> Option<(&mut Object, Option<&mut Object>)> {
+        let real = slots::get_mut(&mut self.gear_slots, usize::from(id.0))?;
+        let known = match real.known {
+            Some(id) => Some(slots::get_mut(
+                &mut self.known_gear_slots,
+                usize::from(id.0),
+            )?),
+            None => None,
+        };
+        Some((real, known))
+    }
+}
+
+#[test]
+fn gear_borrow_uses_each_arena_slot_even_when_both_object_indices_are_zero() {
+    let mut player = Player {
+        gear: Some(ObjectId(0)),
+        gear_k: Some(ObjectId(2)),
+        gear_slots: vec![Some(Object {
+            known: Some(ObjectId(2)),
+            ..Object::default()
+        })],
+        known_gear_slots: vec![None, None, Some(Object::default())],
+        ..Player::default()
+    };
+
+    let (real, known) = player.gear_object_and_known_mut(ObjectId(0)).unwrap();
+    real.number = 2;
+    let known = known.unwrap();
+    known.number = real.number;
+    assert_eq!(real.oidx, 0);
+    assert_eq!(known.oidx, 0);
+    assert_eq!(player.gear_object(ObjectId(0)).unwrap().number, 2);
+    assert_eq!(player.known_gear_slots[2].as_ref().unwrap().number, 2);
+    assert!(player.gear_object_and_known_mut(ObjectId(2)).is_none());
+    player.known_gear_slots[2] = None;
+    assert!(player.gear_object_and_known_mut(ObjectId(0)).is_none());
 }
 
 /// Player history table entry (`player-history.h:history_info:44-54`).

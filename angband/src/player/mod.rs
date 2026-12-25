@@ -185,9 +185,11 @@ pub fn player_exp_lose(
     todo!()
 }
 /// Obtain object flags for the player
+/// Rust ownership signature.
 /// Port of `src/player.c:player_flags:303-313`.
 pub fn player_flags(
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &crate::types::state::GameData,
+    p: &crate::player::types::Player,
     f: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
@@ -197,10 +199,11 @@ pub fn player_flags(
 /// Hack:  TMD_TRAPSAFE is excluded so a player's flags can be tested for
 /// OF_TRAP_IMMUNE and know that did not come from a timed effect; that is
 /// used for learning the trap immune rune when working with traps
+/// Rust ownership signature.
 /// Port of `src/player.c:player_flags_timed:323-333`.
 pub fn player_flags_timed(
-    game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &crate::types::state::GameData,
+    p: &crate::player::types::Player,
     f: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()

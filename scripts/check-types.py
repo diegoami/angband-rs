@@ -837,13 +837,20 @@ def check_records(engine, rust, errors):
             except ValueError as exc:
                 errors.append(str(exc))
                 continue
+            field_count += len(expected)
+            if rust_name == "Player":
+                # The C gear heads name linked allocations. Rust owns those
+                # allocations in separate slot tables while preserving the heads.
+                expected.extend([
+                    ("gear_slots", "Vec<Option<Object>>"),
+                    ("known_gear_slots", "Vec<Option<Object>>"),
+                ])
             if expected != rust_fields:
                 errors.append(
                     f"{header}:{c_name} -> {rust_name}: fields differ\n"
                     f"  C/Rust expected: {expected}\n  actual Rust: {rust_fields}"
                 )
             struct_count += 1
-            field_count += len(expected)
     return struct_count, field_count
 
 
@@ -1503,6 +1510,8 @@ FRAME_EXCLUSIONS = {
     "StrBuf": "the carrier of C `char name[N]` arrays: the capacity N of every use is compared as `StrBuf<N>` by the record checks",
     "ObjectContainer": "T2.24 frame type with no C counterpart: which of the three object arenas an ObjectId indexes (ARCHITECTURE section 3); tested in tests/types_obj_mon.rs",
     "ObjectRef": "T2.24 frame type with no C counterpart: a struct object * that may point into any container; tested in tests/types_obj_mon.rs",
+    "DetachedObject": "T5.2 owned real and known records for a stack split or transfer; object.h does not own links",
+    "ObjectLocation": "T5.2 distinguishes an arena reference from a caller-owned detached record",
     "ModuleLifecycle": "identity of an init.c lifecycle function replacing a C function pointer: the init_module record compares its field names (Option<ModuleLifecycle>)",
     "CaveBuilder": "identity of a list-dun-profiles.h builder replacing a C function pointer: the list's entries are compared by check_lists",
     "RoomBuilder": "identity of a list-rooms.h builder replacing a C function pointer: the list's entries are compared by check_lists",

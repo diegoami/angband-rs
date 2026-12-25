@@ -444,12 +444,18 @@ class SmallerItemsTest(unittest.TestCase):
         cls.inventory = GEN.build_inventory()
         cls.scoped = GEN.build_inventory("T1.15")
 
-    def test_a_const_pointer_parameter_is_a_writable_object_in_the_tree(self):
-        # obj-pile.c:248 `struct object *const pile`: the pointer is const, not the object
+    def test_the_pile_last_item_override_preserves_the_c_object_qualifier(self):
+        function = next(fn for fn in self.inventory.functions if fn.name == "pile_last_item")
+        pile, = GEN.TypeResolver().parameters(function.parameters)
+        self.assertEqual(pile.rust_type, "Option<&mut crate::obj::types::Object>")
+
+        # The ownership override locates the last slot using a read-only arena borrow.
         text = (ROOT / "angband/src/obj/pile.rs").read_text()
-        match = re.search(r"pub fn pile_last_item<[^>]*>\((.*?)\) ->", text, re.S)
-        self.assertIsNotNone(match)
-        self.assertIn("pile: Option<&'a mut crate::obj::types::Object>", match.group(1))
+        self.assertRegex(
+            text,
+            r"pub fn pile_last_item\(\s*arena: &\[Option<Object>\],\s*"
+            r"pile: Option<ObjectId>,?\s*\) -> Option<ObjectId>",
+        )
 
     def test_a_static_function_of_the_same_name_in_another_file_is_not_a_stub(self):
         # cmd-obj.c:112 and player-spell.c:486 each define their own static beam_chance

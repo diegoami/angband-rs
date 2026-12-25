@@ -5,6 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::obj::types::Object;
+use crate::player::types::{Player, PlayerBody, PlayerState, PlayerUpkeep};
+use crate::types::misc::{ObjectId, ObjectRef};
+use crate::types::state::GameData;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Decide which object comes earlier in the standard inventory listing,
@@ -22,11 +27,9 @@ pub fn earlier_object(
 ) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:equipped_item_slot:1005-1017`.
-pub fn equipped_item_slot(
-    body: crate::player::types::PlayerBody,
-    item: Option<&mut crate::obj::types::Object>,
-) -> i32 {
+pub fn equipped_item_slot(body: &PlayerBody, item: ObjectId) -> i32 {
     todo!()
 }
 /// Put the player's inventory and quiver into easily accessible arrays.  The
@@ -46,11 +49,9 @@ pub fn calc_inventory(
 }
 /// Populates `chances` with the player's chance of digging through
 /// the diggable terrain types in one turn out of 1600.
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:calc_digging_chances:1651-1665`.
-pub fn calc_digging_chances(
-    state: Option<&mut crate::player::types::PlayerState>,
-    chances: &mut [i32],
-) {
+pub fn calc_digging_chances(state: &PlayerState, chances: &mut [i32]) {
     todo!()
 }
 /// Return the chance, out of 100, for unlocking a locked door with the given
@@ -77,12 +78,13 @@ pub fn calc_unlocking_chance(
 /// this state
 ///
 /// N.B. state->num_blows is now 100x the number of blows.
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:calc_blows:1703-1735`.
 pub fn calc_blows(
-    game_data: &crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&crate::obj::types::Object>,
-    state: Option<&mut crate::player::types::PlayerState>,
+    game_data: &GameData,
+    p: &Player,
+    obj: Option<&Object>,
+    state: &PlayerState,
     extra_blows: i32,
 ) -> i32 {
     todo!()
@@ -112,12 +114,13 @@ pub fn weight_remaining(p: Option<&mut crate::player::types::Player>) -> i32 {
 /// If known_only is true, calc_bonuses() will only use the known
 /// information of objects; thus it returns what the player _knows_
 /// the character state to be.
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:calc_bonuses:1877-2331`.
 pub fn calc_bonuses(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    state: Option<&mut crate::player::types::PlayerState>,
+    game_data: &GameData,
+    weapon_override: Option<(&Object, Option<&Object>)>,
+    p: &mut Player,
+    state: &mut PlayerState,
     known_only: bool,
     update: bool,
 ) {
@@ -140,11 +143,9 @@ pub fn monster_race_track(
     todo!()
 }
 /// Track the given object
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:track_object:2491-2496`.
-pub fn track_object(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn track_object(upkeep: &mut PlayerUpkeep, obj: Option<ObjectRef>) {
     todo!()
 }
 /// Track the given object kind
@@ -161,11 +162,9 @@ pub fn track_object_cancel(upkeep: Option<&mut crate::player::types::PlayerUpkee
     todo!()
 }
 /// Is the given item tracked?
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:tracked_object_is:2521-2524`.
-pub fn tracked_object_is(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    obj: Option<&mut crate::obj::types::Object>,
-) -> bool {
+pub fn tracked_object_is(upkeep: &PlayerUpkeep, obj: ObjectRef) -> bool {
     todo!()
 }
 /// Handle "player->upkeep->notice"
