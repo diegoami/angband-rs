@@ -8,9 +8,10 @@
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return the index of the curse with the given name
+/// Rust ownership signature.
 /// Port of `src/obj-curse.c:lookup_curse:34-44`.
 pub fn lookup_curse(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     name: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
@@ -19,12 +20,13 @@ pub fn lookup_curse(
 ///
 /// \param obj the object the curses are being attached to
 /// \param source the curses being copied
+/// Rust ownership signature.
 /// Port of `src/obj-curse.c:copy_curses:52-69`.
 pub fn copy_curses(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     obj: Option<&mut crate::obj::types::Object>,
-    source: Option<&mut [i32]>,
+    source: Option<&[i32]>,
 ) {
     todo!()
 }
@@ -45,9 +47,10 @@ pub fn curses_are_equal(
 /// \param obj the object to curse
 /// \param pick the index of the curse to append
 /// \param power the power of the new curse
+/// Rust ownership signature.
 /// Port of `src/obj-curse.c:append_object_curse:143-208`.
 pub fn append_object_curse(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     obj: Option<&mut crate::obj::types::Object>,
     pick: i32,
