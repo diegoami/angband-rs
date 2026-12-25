@@ -2035,12 +2035,12 @@ def build_inventory(task=None):
     # Under --task only a review that owns the shared frame regenerates it (F23).
     if is_owned("angband/src/types/state.rs", selected_paths):
         outputs["angband/src/types/state.rs"] = state_file(resolvers[False].opaque)
-    frontend_roots = {
-        module.split("/src/", 1)[0] for module in by_module
-        if module.startswith("frontends/") and is_owned(module, selected_paths)
+    frontend_state_paths = {
+        f"{module.rsplit('/', 1)[0]}/state.rs" for module in FRONTEND_ROUTES.values()
     }
-    for frontend_root in sorted(frontend_roots):
-        outputs[f"{frontend_root}/src/state.rs"] = state_file(resolvers[True].opaque, frontend=True)
+    for path in sorted(frontend_state_paths):
+        if is_owned(path, selected_paths):
+            outputs[path] = state_file(resolvers[True].opaque, frontend=True)
 
     # Declare every generated leaf, including empty modules, but only through a
     # parent root the selected task owns. A manually maintained C record frame is

@@ -479,4 +479,13 @@ class SmallerItemsTest(unittest.TestCase):
         # T1.15 does not own it; T1.14 does, and still regenerates it
         self.assertNotIn("angband/src/types/state.rs", self.scoped.outputs)
         self.assertTrue(self.scoped.outputs)
-        self.assertIn("angband/src/types/state.rs", GEN.build_inventory("T1.14").outputs)
+        # A review may also own a frontend state frame without owning that
+        # frontend's stubs, as when a Rust type replaces an opaque marker.
+        frontend_state = "frontends/gcu/src/state.rs"
+        items = GEN.backlog_items()
+        items["T1.14"]["owns"].append(frontend_state)
+        with mock.patch.object(GEN, "backlog_items", return_value=items):
+            refreshed = GEN.build_inventory("T1.14").outputs
+        self.assertIn("angband/src/types/state.rs", refreshed)
+        self.assertNotIn("frontends/gcu/src/lib.rs", refreshed)
+        self.assertEqual(refreshed[frontend_state], self.inventory.outputs[frontend_state])
