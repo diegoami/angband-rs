@@ -9,9 +9,10 @@
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Check if two slays affect the same set of monsters
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:same_monsters_slain:40-48`.
 pub fn same_monsters_slain(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     slay1: i32,
     slay2: i32,
 ) -> bool {
@@ -21,11 +22,12 @@ pub fn same_monsters_slain(
 ///
 /// \param dest the address the slays are going to
 /// \param source the slays being copied
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:copy_slays:56-83`.
 pub fn copy_slays(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     dest: &mut Vec<bool>,
-    source: Option<&mut [bool]>,
+    source: Option<&[bool]>,
 ) {
     todo!()
 }
@@ -33,11 +35,12 @@ pub fn copy_slays(
 ///
 /// \param dest the address the brands are going to
 /// \param source the brands being copied
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:copy_brands:91-117`.
 pub fn copy_brands(
     game_data: &crate::types::state::GameData,
     dest: &mut Vec<bool>,
-    source: Option<&mut [bool]>,
+    source: Option<&[bool]>,
 ) {
     todo!()
 }
@@ -52,9 +55,10 @@ pub fn copy_brands(
 /// the list for the same element
 ///
 /// Internally assumes that current has no redundant brands.
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:append_brand:132-165`.
 pub fn append_brand(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     current: &mut Vec<bool>,
     pick: i32,
 ) -> bool {
@@ -71,9 +75,10 @@ pub fn append_brand(
 /// and affecting the same set of creatures
 ///
 /// Internally assumes that current has no redundant slays.
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:append_slay:180-215`.
 pub fn append_slay(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     current: &mut Vec<bool>,
     pick: i32,
 ) -> bool {
@@ -99,9 +104,10 @@ pub fn slay_count(game_data: &crate::types::state::GameData, slays_on: &[bool]) 
 ///
 /// \param p is the player
 /// \param idx is the index of the brand
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:player_has_temporary_brand:287-298`.
 pub fn player_has_temporary_brand(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     p: Option<&crate::player::types::Player>,
     idx: i32,
 ) -> bool {
@@ -111,9 +117,10 @@ pub fn player_has_temporary_brand(
 ///
 /// \param p is the player
 /// \param idx is the index of the slay
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:player_has_temporary_slay:306-317`.
 pub fn player_has_temporary_slay(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     p: Option<&crate::player::types::Player>,
     idx: i32,
 ) -> bool {
@@ -121,8 +128,10 @@ pub fn player_has_temporary_slay(
 }
 /// Return the multiplicative factor for a brand hitting a given monster.
 /// Account for any elemental vulnerabilities but not for resistances.
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:get_monster_brand_multiplier:323-341`.
 pub fn get_monster_brand_multiplier(
+    game_data: &crate::types::state::GameData,
     mon: Option<&crate::mon::types::Monster>,
     b: Option<&crate::obj::types::Brand>,
     is_o_combat: bool,
@@ -138,11 +147,12 @@ pub fn get_monster_brand_multiplier(
 /// \param slay_used is the slay that gave the best multiplier, or NULL
 /// \param verb is the verb used in the attack ("smite", etc)
 /// \param range is whether or not this is a ranged attack
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:improve_attack_modifier:354-426`.
 pub fn improve_attack_modifier(
-    game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &crate::types::state::GameData,
+    p: Option<&crate::player::types::Player>,
+    obj: Option<&crate::obj::types::Object>,
     mon: Option<&crate::mon::types::Monster>,
     brand_used: Option<&mut i32>,
     slay_used: Option<&mut i32>,
@@ -155,10 +165,11 @@ pub fn improve_attack_modifier(
 ///
 /// \param obj is the object we're testing for slays
 /// \param mon is the monster we're testing for being slain
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:react_to_slay:435-449`.
 pub fn react_to_slay(
-    game_data: &mut crate::types::state::GameData,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &crate::types::state::GameData,
+    obj: Option<&crate::obj::types::Object>,
     mon: Option<&crate::mon::types::Monster>,
 ) -> bool {
     todo!()
