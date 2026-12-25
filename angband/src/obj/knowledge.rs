@@ -5,10 +5,376 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::obj::types::{Object, ObjectLocation};
+use crate::base::bitflag::{flag_has, flag_is_subset};
+use crate::list::kind_flags::KF_EASY_KNOW;
+use crate::obj::curse::curses_are_equal;
+use crate::obj::types::{Object, ObjectKind, ObjectLocation, ELEM_MAX, KF_SIZE, OF_SIZE};
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::ObjectId;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
+
+/// Whether the remembered record has the object's effect.
+/// Port of `src/obj-knowledge.c:object_effect_is_known:540-545`.
+pub fn object_effect_is_known(obj: &Object, known: Option<&Object>) -> bool {
+    known.is_some_and(|known| known.effect == obj.effect)
+}
+
+/// Whether the remembered record identifies the object as an artifact.
+/// Port of `src/obj-knowledge.c:object_is_known_artifact:552-556`.
+pub fn object_is_known_artifact(obj: &Object, known: Option<&Object>) -> bool {
+    known.is_some_and(|known| known.artifact.is_some())
+}
+
+/// Compare the presence of brands or slays indexed by a loaded table. An empty
+/// slice represents an absent table on the object.
+fn indexed_flags_known(actual: &[bool], known: &[bool], count: usize) -> bool {
+    actual.is_empty()
+        || (!known.is_empty()
+            && actual
+                .iter()
+                .take(count)
+                .enumerate()
+                .all(|(index, &present)| !present || known.get(index) == Some(&true)))
+}
+
+/// Compare the non-curse properties of an actual and remembered object.
+/// `src/obj-knowledge.c:object_non_curse_runes_known:678-727` (static).
+fn object_non_curse_runes_known(game_data: &GameData, obj: &Object, known: &Object) -> bool {
+    (obj.to_a, obj.to_h, obj.to_d) == (known.to_a, known.to_h, known.to_d)
+        && obj.modifiers == known.modifiers
+        && obj
+            .el_info
+            .iter()
+            .zip(&known.el_info)
+            .all(|(actual, known)| actual.res_level == 0 || known.res_level != 0)
+        && indexed_flags_known(&obj.brands, &known.brands, game_data.brands.len())
+        && indexed_flags_known(&obj.slays, &known.slays, game_data.slays.len())
+        && flag_is_subset(&known.flags, &obj.flags, OF_SIZE)
+}
+
+/// Whether the remembered record accounts for all the object's runes.
+/// Port of `src/obj-knowledge.c:object_runes_known:734-746`.
+pub fn object_runes_known(game_data: &GameData, obj: &Object, known: Option<&Object>) -> bool {
+    let Some(known) = known else {
+        return false;
+    };
+    curses_are_equal(game_data, Some(obj), Some(known))
+        && object_non_curse_runes_known(game_data, obj, known)
+}
+
+/// Whether the object's runes and its effect are known.
+/// Port of `src/obj-knowledge.c:object_fully_known:754-763`.
+pub fn object_fully_known(game_data: &GameData, obj: &Object, known: Option<&Object>) -> bool {
+    object_runes_known(game_data, obj, known) && object_effect_is_known(obj, known)
+}
+
+/// Whether the player can determine the presence of a flag on the object.
+/// Port of `src/obj-knowledge.c:object_flag_is_known:773-786`.
+pub fn object_flag_is_known(
+    game_data: &GameData,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
+    flag: i32,
+) -> bool {
+    object_fully_known(game_data, obj, known)
+        || p.obj_k
+            .as_ref()
+            .is_some_and(|learned| flag_has(&learned.flags, OF_SIZE, flag))
+        || known.is_some_and(|known| flag_has(&known.flags, OF_SIZE, flag))
+}
+
+/// Whether the player knows the object's properties for an element.
+/// Port of `src/obj-knowledge.c:object_element_is_known:795-810`.
+pub fn object_element_is_known(
+    game_data: &GameData,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
+    element: i32,
+) -> bool {
+    if !(0..ELEM_MAX as i32).contains(&element) {
+        return false;
+    }
+    let element = element as usize;
+    object_fully_known(game_data, obj, known)
+        || p.obj_k
+            .as_ref()
+            .is_some_and(|learned| learned.el_info[element].res_level != 0)
+        || known.is_some_and(|known| known.el_info[element].res_level != 0)
+}
+
+fn flavor_kind<'a>(game_data: &'a GameData, obj: &Object) -> &'a ObjectKind {
+    let id = obj.kind.expect("flavor queries require an object kind");
+    &game_data.object_kinds.records[id.0 as usize]
+}
+
+/// Whether the object's kind is aware and has the easy-know flag.
+/// Port of `src/obj-knowledge.c:easy_know:2247-2254`.
+pub fn easy_know(game_data: &GameData, obj: &Object) -> bool {
+    let kind = flavor_kind(game_data, obj);
+    kind.aware && flag_has(&kind.kind_flags, KF_SIZE, KF_EASY_KNOW)
+}
+
+/// Whether the object's kind is aware.
+/// Port of `src/obj-knowledge.c:object_flavor_is_aware:2261-2265`.
+pub fn object_flavor_is_aware(game_data: &GameData, obj: &Object) -> bool {
+    flavor_kind(game_data, obj).aware
+}
+
+/// Whether an object of this kind has been tried.
+/// Port of `src/obj-knowledge.c:object_flavor_was_tried:2272-2276`.
+pub fn object_flavor_was_tried(game_data: &GameData, obj: &Object) -> bool {
+    flavor_kind(game_data, obj).tried
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::bitflag::flag_on;
+    use crate::list::elements::ELEM_FIRE;
+    use crate::list::object_flags::{OF_FREE_ACT, OF_REGEN};
+    use crate::obj::types::{ArtifactId, Brand, Curse, CurseData, Slay};
+    use crate::types::misc::{EffectId, ObjectKindId};
+
+    fn check(name: &str, observed: bool, expected: bool) {
+        println!("knowledge-case {name} {}", u8::from(observed));
+        assert_eq!(observed, expected, "{name}");
+    }
+
+    #[test]
+    fn remembered_properties_distinguish_partial_and_complete_records() {
+        let mut data = GameData {
+            brands: vec![Brand::default(); 2],
+            slays: vec![Slay::default(); 2],
+            ..GameData::default()
+        };
+        data.curses.records = vec![Curse::default(); 2];
+        let mut actual = Object {
+            to_h: 2,
+            artifact: Some(ArtifactId(1)),
+            effect: Some(EffectId(1)),
+            ..Object::default()
+        };
+        let mut known = Object::default();
+        check("no-record", object_runes_known(&data, &actual, None), false);
+        check(
+            "artifact-hidden",
+            object_is_known_artifact(&actual, Some(&known)),
+            false,
+        );
+        check(
+            "effect-hidden",
+            object_effect_is_known(&actual, Some(&known)),
+            false,
+        );
+        check(
+            "combat-hidden",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.to_h = actual.to_h;
+        actual.modifiers[0] = 4;
+        check(
+            "modifier-hidden",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.modifiers[0] = actual.modifiers[0];
+
+        let fire = ELEM_FIRE as usize;
+        actual.el_info[fire].res_level = -1;
+        check(
+            "resistance-hidden",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.el_info[fire].res_level = 1;
+
+        actual.brands = vec![false, true];
+        check(
+            "brand-table-absent",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.brands = vec![false, false];
+        check(
+            "brand-hidden",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.brands[1] = true;
+        actual.slays = vec![false, true];
+        known.slays = vec![false, false];
+        check(
+            "slay-hidden",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.slays[1] = true;
+
+        flag_on(&mut actual.flags, OF_SIZE, OF_FREE_ACT);
+        flag_on(&mut known.flags, OF_SIZE, OF_REGEN);
+        check(
+            "flag-hidden",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        flag_on(&mut known.flags, OF_SIZE, OF_FREE_ACT);
+        check(
+            "extra-observed-flag",
+            object_runes_known(&data, &actual, Some(&known)),
+            true,
+        );
+
+        actual.curses = vec![
+            CurseData::default(),
+            CurseData {
+                power: 5,
+                timeout: 1,
+            },
+        ];
+        known.curses = vec![
+            CurseData::default(),
+            CurseData {
+                power: 4,
+                timeout: 8,
+            },
+        ];
+        check(
+            "curse-power-hidden",
+            object_runes_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.curses[1].power = 5;
+        check(
+            "curse-timeout-differs",
+            object_runes_known(&data, &actual, Some(&known)),
+            true,
+        );
+        check(
+            "runes-known-effect-hidden",
+            object_fully_known(&data, &actual, Some(&known)),
+            false,
+        );
+        known.effect = actual.effect;
+        known.artifact = actual.artifact;
+        check(
+            "fully-known",
+            object_fully_known(&data, &actual, Some(&known)),
+            true,
+        );
+        check(
+            "artifact-known",
+            object_is_known_artifact(&actual, Some(&known)),
+            true,
+        );
+    }
+
+    #[test]
+    fn learned_and_observed_properties_are_independent() {
+        let data = GameData::default();
+        let actual = Object {
+            to_h: 2,
+            ..Object::default()
+        };
+        let mut known = Object::default();
+        let mut player = Player {
+            obj_k: Some(Box::default()),
+            ..Player::default()
+        };
+        let fire = ELEM_FIRE as usize;
+
+        check(
+            "flag-unobserved",
+            object_flag_is_known(&data, &player, &actual, Some(&known), OF_FREE_ACT),
+            false,
+        );
+        flag_on(
+            &mut player.obj_k.as_mut().unwrap().flags,
+            OF_SIZE,
+            OF_FREE_ACT,
+        );
+        check(
+            "flag-learned",
+            object_flag_is_known(&data, &player, &actual, Some(&known), OF_FREE_ACT),
+            true,
+        );
+        flag_on(&mut known.flags, OF_SIZE, OF_REGEN);
+        check(
+            "flag-observed",
+            object_flag_is_known(&data, &player, &actual, Some(&known), OF_REGEN),
+            true,
+        );
+
+        check(
+            "element-unobserved",
+            object_element_is_known(&data, &player, &actual, Some(&known), ELEM_FIRE),
+            false,
+        );
+        player.obj_k.as_mut().unwrap().el_info[fire].res_level = 1;
+        check(
+            "element-learned",
+            object_element_is_known(&data, &player, &actual, Some(&known), ELEM_FIRE),
+            true,
+        );
+        player.obj_k.as_mut().unwrap().el_info[fire].res_level = 0;
+        known.el_info[fire].res_level = -1;
+        check(
+            "element-observed",
+            object_element_is_known(&data, &player, &actual, Some(&known), ELEM_FIRE),
+            true,
+        );
+        known.to_h = actual.to_h;
+        known.el_info[fire].res_level = 0;
+        check(
+            "element-fully-known",
+            object_element_is_known(&data, &player, &actual, Some(&known), ELEM_FIRE),
+            true,
+        );
+        check(
+            "element-out-of-range",
+            object_element_is_known(&data, &player, &actual, Some(&known), ELEM_MAX as i32),
+            false,
+        );
+        check(
+            "element-negative",
+            object_element_is_known(&data, &player, &actual, Some(&known), -1),
+            false,
+        );
+    }
+
+    #[test]
+    fn flavor_knowledge_uses_the_loaded_kind() {
+        let mut data = GameData::default();
+        let mut kind = ObjectKind::default();
+        flag_on(&mut kind.kind_flags, KF_SIZE, KF_EASY_KNOW);
+        data.object_kinds.records.push(kind);
+        let actual = Object {
+            kind: Some(ObjectKindId(0)),
+            ..Object::default()
+        };
+        check(
+            "flavor-before-try",
+            object_flavor_was_tried(&data, &actual),
+            false,
+        );
+        check("easy-kind-unaware", easy_know(&data, &actual), false);
+        data.object_kinds.records[0].tried = true;
+        check(
+            "flavor-tried",
+            object_flavor_was_tried(&data, &actual),
+            true,
+        );
+        check(
+            "flavor-unaware",
+            object_flavor_is_aware(&data, &actual),
+            false,
+        );
+        data.object_kinds.records[0].aware = true;
+        check("flavor-aware", object_flavor_is_aware(&data, &actual), true);
+        check("easy-kind-aware", easy_know(&data, &actual), true);
+    }
+}
 
 // BEGIN GENERATED SIGNATURE STUBS
 
@@ -116,22 +482,6 @@ pub fn player_knows_ego(
 ) -> bool {
     todo!()
 }
-/// Checks whether the player is aware of the object's effect when used
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_effect_is_known:540-545`.
-pub fn object_effect_is_known(obj: &Object, known: Option<&Object>) -> bool {
-    todo!()
-}
-/// Checks whether the object is known to be an artifact
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_is_known_artifact:552-556`.
-pub fn object_is_known_artifact(obj: &Object, known: Option<&Object>) -> bool {
-    todo!()
-}
 /// Checks whether the object is in a store (not the home)
 ///
 /// \param obj is the object
@@ -164,54 +514,6 @@ pub fn object_has_rune(
     game_state: &mut crate::types::state::GameState,
     obj: Option<&crate::obj::types::Object>,
     rune_no: i32,
-) -> bool {
-    todo!()
-}
-/// Check if all the runes on an object are known to the player
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_runes_known:734-746`.
-pub fn object_runes_known(game_data: &GameData, obj: &Object, known: Option<&Object>) -> bool {
-    todo!()
-}
-/// Check if an object is fully known to the player
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_fully_known:754-763`.
-pub fn object_fully_known(game_data: &GameData, obj: &Object, known: Option<&Object>) -> bool {
-    todo!()
-}
-/// Checks whether a player knows whether an object has a given flag
-///
-/// \param p is the player
-/// \param obj is the object
-/// \param flag is the flag
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_flag_is_known:773-786`.
-pub fn object_flag_is_known(
-    game_data: &GameData,
-    p: &Player,
-    obj: &Object,
-    known: Option<&Object>,
-    flag: i32,
-) -> bool {
-    todo!()
-}
-/// Checks whether a player knows the given element properties of an object
-///
-/// \param p is the player
-/// \param obj is the object
-/// \param element is the element
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_element_is_known:795-810`.
-pub fn object_element_is_known(
-    game_data: &GameData,
-    p: &Player,
-    obj: &Object,
-    known: Option<&Object>,
-    element: i32,
 ) -> bool {
     todo!()
 }
@@ -581,30 +883,6 @@ pub fn equip_learn_after_time(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Checks whether an object counts as "known" due to EASY_KNOW status
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:easy_know:2247-2254`.
-pub fn easy_know(game_data: &GameData, obj: &Object) -> bool {
-    todo!()
-}
-/// Checks whether the player is aware of the object's flavour
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_flavor_is_aware:2261-2265`.
-pub fn object_flavor_is_aware(game_data: &GameData, obj: &Object) -> bool {
-    todo!()
-}
-/// Checks whether the player has tried to use other objects of the same kind
-///
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_flavor_was_tried:2272-2276`.
-pub fn object_flavor_was_tried(game_data: &GameData, obj: &Object) -> bool {
     todo!()
 }
 /// Mark an object's flavour as as one the player is aware of.
