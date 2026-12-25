@@ -165,3 +165,8 @@ harness = false
 name = "upstream_cave_scatter"
 path = "tests/upstream/cave_scatter.rs"
 harness = false
+
+[[test]]
+name = "upstream_object_slays"
+path = "tests/upstream/object_slays.rs"
+harness = false
