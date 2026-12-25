@@ -248,11 +248,9 @@ pub fn object_is_in_store(
 /// Checks whether the object has the usual to-hit value
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_has_standard_to_h:584-595`.
-pub fn object_has_standard_to_h(
-    rng: &mut crate::types::state::Rng,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn object_has_standard_to_h(game_data: &GameData, obj: &Object) -> bool {
     todo!()
 }
 /// Check if an object has a rune
