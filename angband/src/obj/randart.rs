@@ -11,8 +11,20 @@ use crate::base::bitflag::flag_has;
 use crate::base::rand::randcalc_min;
 use crate::base::util::{mean, my_strcap, variance};
 use crate::data::randname::{randname_make, NameSections, RandnameGenerator, RandnameType};
-use crate::list::object_flags::{OF_AGGRAVATE, OF_BLESSED, OF_SEE_INVIS};
-use crate::list::object_modifiers::{OBJ_MOD_BLOWS, OBJ_MOD_MIGHT, OBJ_MOD_SHOTS, OBJ_MOD_TUNNEL};
+use crate::list::elements::{
+    ELEM_ACID, ELEM_CHAOS, ELEM_COLD, ELEM_DARK, ELEM_DISEN, ELEM_ELEC, ELEM_FIRE, ELEM_LIGHT,
+    ELEM_NETHER, ELEM_NEXUS, ELEM_POIS, ELEM_SHARD, ELEM_SOUND,
+};
+use crate::list::object_flags::{
+    OF_AGGRAVATE, OF_BLESSED, OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE, OF_PROT_BLIND, OF_PROT_CONF,
+    OF_PROT_FEAR, OF_PROT_STUN, OF_REGEN, OF_SEE_INVIS, OF_SLOW_DIGEST, OF_SUST_CON, OF_SUST_DEX,
+    OF_SUST_INT, OF_SUST_STR, OF_SUST_WIS, OF_TELEPATHY, OF_TRAP_IMMUNE,
+};
+use crate::list::object_modifiers::{
+    OBJ_MOD_BLOWS, OBJ_MOD_CON, OBJ_MOD_DAM_RED, OBJ_MOD_DEX, OBJ_MOD_INFRA, OBJ_MOD_INT,
+    OBJ_MOD_LIGHT, OBJ_MOD_MIGHT, OBJ_MOD_MOVES, OBJ_MOD_SEARCH, OBJ_MOD_SHOTS, OBJ_MOD_SPEED,
+    OBJ_MOD_STEALTH, OBJ_MOD_STR, OBJ_MOD_TUNNEL, OBJ_MOD_WIS,
+};
 use crate::list::randart_properties::*;
 use crate::list::tvals::{
     TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES, TV_HAFTED,
@@ -375,6 +387,210 @@ fn count_combat_abilities(
         TV_BOW => count_bow_abilities(game_data, artifact, kind, counts),
         _ => count_nonweapon_abilities(game_data, artifact, kind, counts),
     }
+}
+
+fn artifact_is_body_armor(artifact: &Artifact) -> bool {
+    matches!(artifact.tval, TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR)
+}
+
+// src/obj-randart.c:count_modifiers:630-759 (static).
+fn count_modifiers(artifact: &Artifact, counts: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+    let bonus = |modifier: i32| artifact.modifiers[modifier as usize] > 0;
+    let mut stats = [
+        OBJ_MOD_STR,
+        OBJ_MOD_INT,
+        OBJ_MOD_WIS,
+        OBJ_MOD_DEX,
+        OBJ_MOD_CON,
+    ]
+    .into_iter()
+    .filter(|&modifier| bonus(modifier))
+    .count() as i32;
+    match artifact.tval {
+        TV_HELM | TV_CROWN => {
+            let wisdom = i32::from(bonus(OBJ_MOD_WIS));
+            let intelligence = i32::from(bonus(OBJ_MOD_INT));
+            counts[ART_IDX_HELM_WIS as usize] += wisdom;
+            counts[ART_IDX_HELM_INT as usize] += intelligence;
+            stats -= wisdom + intelligence;
+        }
+        TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR if bonus(OBJ_MOD_CON) => {
+            counts[ART_IDX_ARMOR_CON as usize] += 1;
+            stats -= 1;
+        }
+        TV_GLOVES if bonus(OBJ_MOD_DEX) => {
+            counts[ART_IDX_GLOVE_DEX as usize] += 1;
+            stats -= 1;
+        }
+        _ => {}
+    }
+    counts[ART_IDX_GEN_STAT as usize] += stats;
+
+    let stealth = match artifact.tval {
+        TV_BOOTS => ART_IDX_BOOT_STEALTH,
+        TV_CLOAK => ART_IDX_CLOAK_STEALTH,
+        TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR => ART_IDX_ARMOR_STEALTH,
+        _ => ART_IDX_GEN_STEALTH,
+    };
+    counts[stealth as usize] += i32::from(bonus(OBJ_MOD_STEALTH));
+    counts[ART_IDX_GEN_SEARCH as usize] += i32::from(bonus(OBJ_MOD_SEARCH));
+    counts[ART_IDX_GEN_INFRA as usize] += i32::from(bonus(OBJ_MOD_INFRA));
+    counts[ART_IDX_GEN_DAM_RED as usize] += i32::from(bonus(OBJ_MOD_DAM_RED));
+    let moves = if artifact.tval == TV_BOOTS {
+        ART_IDX_BOOT_MOVES
+    } else {
+        ART_IDX_GEN_MOVES
+    };
+    counts[moves as usize] += i32::from(bonus(OBJ_MOD_MOVES));
+
+    let speed = artifact.modifiers[OBJ_MOD_SPEED as usize];
+    if speed > 0 {
+        let index = if speed > 7 {
+            ART_IDX_GEN_SPEED_SUPER
+        } else if artifact.tval == TV_BOOTS {
+            ART_IDX_BOOT_SPEED
+        } else {
+            ART_IDX_GEN_SPEED
+        };
+        counts[index as usize] += 1;
+    }
+    counts[ART_IDX_GEN_LIGHT as usize] += i32::from(bonus(OBJ_MOD_LIGHT));
+}
+
+// src/obj-randart.c:count_low_resists:764-811 (static).
+fn count_low_resists(artifact: &Artifact, counts: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+    let levels = [ELEM_ACID, ELEM_ELEC, ELEM_FIRE, ELEM_COLD]
+        .map(|element| artifact.el_info[element as usize].res_level);
+    counts[ART_IDX_GEN_IMMUNE as usize] +=
+        levels.iter().filter(|&&level| level == 3).count() as i32;
+    let resists = levels.iter().filter(|&&level| level == 1).count() as i32;
+    if artifact.tval == TV_SHIELD {
+        counts[ART_IDX_SHIELD_LRES as usize] += resists;
+    } else if artifact_is_body_armor(artifact) {
+        if resists == 4 {
+            counts[ART_IDX_ARMOR_ALLRES as usize] += 1;
+        } else {
+            counts[ART_IDX_ARMOR_LRES as usize] += resists;
+        }
+    } else {
+        counts[ART_IDX_GEN_LRES as usize] += resists;
+    }
+}
+
+// src/obj-randart.c:count_high_resists:816-931 (static).
+fn count_high_resists(artifact: &Artifact, counts: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+    let resist = |element: i32| artifact.el_info[element as usize].res_level == 1;
+    let protects = |flag| flag_has(&artifact.flags, OF_SIZE, flag);
+    let blindness = if matches!(artifact.tval, TV_HELM | TV_CROWN) {
+        ART_IDX_HELM_RBLIND
+    } else {
+        ART_IDX_GEN_RBLIND
+    };
+    let protections = [
+        (resist(ELEM_POIS), ART_IDX_GEN_RPOIS),
+        (protects(OF_PROT_FEAR), ART_IDX_GEN_RFEAR),
+        (resist(ELEM_LIGHT), ART_IDX_GEN_RLIGHT),
+        (resist(ELEM_DARK), ART_IDX_GEN_RDARK),
+        (protects(OF_PROT_BLIND), blindness),
+        (protects(OF_PROT_CONF), ART_IDX_GEN_RCONF),
+        (resist(ELEM_SOUND), ART_IDX_GEN_RSOUND),
+        (resist(ELEM_SHARD), ART_IDX_GEN_RSHARD),
+        (resist(ELEM_NEXUS), ART_IDX_GEN_RNEXUS),
+        (resist(ELEM_NETHER), ART_IDX_GEN_RNETHER),
+        (resist(ELEM_CHAOS), ART_IDX_GEN_RCHAOS),
+        (resist(ELEM_DISEN), ART_IDX_GEN_RDISEN),
+        (protects(OF_PROT_STUN), ART_IDX_GEN_PSTUN),
+    ];
+    if artifact_is_body_armor(artifact) {
+        counts[ART_IDX_ARMOR_HRES as usize] +=
+            protections.iter().filter(|&&(present, _)| present).count() as i32;
+    }
+    for (present, index) in protections {
+        counts[index as usize] += i32::from(present);
+    }
+}
+
+// src/obj-randart.c:count_abilities:943-1053 (static).
+fn count_abilities(
+    artifact: &Artifact,
+    kind: &ObjectKind,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+) {
+    let has_flag = |flag| flag_has(&artifact.flags, OF_SIZE, flag);
+    counts[ART_IDX_GEN_SUST as usize] += [
+        OF_SUST_STR,
+        OF_SUST_INT,
+        OF_SUST_WIS,
+        OF_SUST_DEX,
+        OF_SUST_CON,
+    ]
+    .into_iter()
+    .filter(|&flag| has_flag(flag))
+    .count() as i32;
+
+    let headgear = matches!(artifact.tval, TV_HELM | TV_CROWN);
+    let boots = artifact.tval == TV_BOOTS;
+    let melee = matches!(
+        artifact.tval,
+        TV_DIGGING | TV_HAFTED | TV_POLEARM | TV_SWORD
+    );
+    let abilities = [
+        (
+            has_flag(OF_FREE_ACT),
+            if artifact.tval == TV_GLOVES {
+                ART_IDX_GLOVE_FA
+            } else {
+                ART_IDX_GEN_FA
+            },
+        ),
+        (
+            has_flag(OF_HOLD_LIFE),
+            if artifact_is_body_armor(artifact) {
+                ART_IDX_ARMOR_HLIFE
+            } else {
+                ART_IDX_GEN_HLIFE
+            },
+        ),
+        (
+            has_flag(OF_FEATHER),
+            if boots {
+                ART_IDX_BOOT_FEATHER
+            } else {
+                ART_IDX_GEN_FEATHER
+            },
+        ),
+        (
+            !melee && has_flag(OF_SEE_INVIS),
+            if headgear {
+                ART_IDX_HELM_SINV
+            } else {
+                ART_IDX_GEN_SINV
+            },
+        ),
+        (
+            has_flag(OF_TELEPATHY),
+            if headgear {
+                ART_IDX_HELM_ESP
+            } else {
+                ART_IDX_GEN_ESP
+            },
+        ),
+        (has_flag(OF_SLOW_DIGEST), ART_IDX_GEN_SDIG),
+        (has_flag(OF_REGEN), ART_IDX_GEN_REGEN),
+        (
+            has_flag(OF_TRAP_IMMUNE),
+            if boots {
+                ART_IDX_BOOT_TRAP_IMM
+            } else {
+                ART_IDX_GEN_TRAP_IMM
+            },
+        ),
+    ];
+    for (present, index) in abilities {
+        counts[index as usize] += i32::from(present);
+    }
+    counts[ART_IDX_GEN_ACTIV as usize] +=
+        i32::from(artifact.activation.is_some() || kind.activation.is_some());
 }
 
 struct ArtifactFrequencies {
@@ -1227,6 +1443,246 @@ mod combat_ability_tests {
         }
         for (index, count) in counts.iter().enumerate() {
             println!("artifact-combat total {index} {count}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod defensive_ability_tests {
+    use super::{
+        count_abilities, count_high_resists, count_low_resists, count_modifiers,
+        ARTIFACT_ABILITY_COUNT,
+    };
+    use crate::base::bitflag::flag_on;
+    use crate::list::elements::{
+        ELEM_ACID, ELEM_CHAOS, ELEM_COLD, ELEM_DARK, ELEM_DISEN, ELEM_ELEC, ELEM_FIRE, ELEM_LIGHT,
+        ELEM_NETHER, ELEM_NEXUS, ELEM_POIS, ELEM_SHARD, ELEM_SOUND,
+    };
+    use crate::list::object_flags::{
+        OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE, OF_PROT_BLIND, OF_PROT_CONF, OF_PROT_FEAR,
+        OF_PROT_STUN, OF_REGEN, OF_SEE_INVIS, OF_SLOW_DIGEST, OF_SUST_CON, OF_SUST_DEX,
+        OF_SUST_INT, OF_SUST_STR, OF_SUST_WIS, OF_TELEPATHY, OF_TRAP_IMMUNE,
+    };
+    use crate::list::object_modifiers::{
+        OBJ_MOD_CON, OBJ_MOD_DAM_RED, OBJ_MOD_DEX, OBJ_MOD_INFRA, OBJ_MOD_INT, OBJ_MOD_LIGHT,
+        OBJ_MOD_MOVES, OBJ_MOD_SEARCH, OBJ_MOD_SPEED, OBJ_MOD_STEALTH, OBJ_MOD_STR, OBJ_MOD_WIS,
+    };
+    use crate::list::randart_properties::*;
+    use crate::list::tvals::{
+        TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES, TV_HARD_ARMOR,
+        TV_HELM, TV_RING, TV_SHIELD, TV_SOFT_ARMOR,
+    };
+    use crate::obj::types::{ActivationId, Artifact, ObjectKind, OF_SIZE};
+    use crate::types::misc::EffectId;
+
+    #[test]
+    fn synthetic_defensive_counts_match_the_pinned_fixture() {
+        // Speed, low levels, high-resistance mask, modifier profile, flag mask, activation mask.
+        let cases = [
+            (
+                "headgear-helm",
+                TV_HELM,
+                4,
+                [1, 3, -1, 2],
+                0x155,
+                1,
+                0x1ffff,
+                1,
+            ),
+            ("headgear-crown", TV_CROWN, 0, [0; 4], 0x066, 2, 0x5420, 0),
+            (
+                "boots-normal",
+                TV_BOOTS,
+                7,
+                [1, -1, 2, 3],
+                0x078,
+                1,
+                0x1ffff,
+                2,
+            ),
+            ("boots-super", TV_BOOTS, 8, [0; 4], 0x180, 2, 0x10000, 3),
+            ("cloak", TV_CLOAK, 3, [1, 1, 0, 0], 0x1ff, 1, 0x1fffe, 0),
+            ("gloves", TV_GLOVES, 0, [3, 0, 1, -1], 0x155, 1, 0x1ffff, 0),
+            ("shield-all", TV_SHIELD, 1, [1; 4], 0x066, 2, 0x4484, 1),
+            ("soft-all", TV_SOFT_ARMOR, 0, [1; 4], 0x1ff, 1, 0x1ffff, 3),
+            (
+                "hard-mixed",
+                TV_HARD_ARMOR,
+                0,
+                [3, 1, 1, 2],
+                0x078,
+                1,
+                0x18000,
+                2,
+            ),
+            (
+                "dragon-mixed",
+                TV_DRAG_ARMOR,
+                2,
+                [3, 3, 1, -1],
+                0x180,
+                2,
+                0x2222,
+                1,
+            ),
+            ("generic-ring", TV_RING, 8, [3; 4], 0x1ff, 1, 0x1ffff, 0),
+            ("digging", TV_DIGGING, 0, [0; 4], 0, 0, 0x100, 0),
+            ("bow", TV_BOW, 0, [0; 4], 0, 0, 0x100, 0),
+            ("empty-artifact", TV_CLOAK, -8, [0; 4], 0, 0, 0, 0),
+        ];
+        let modifiers = [
+            OBJ_MOD_STR,
+            OBJ_MOD_INT,
+            OBJ_MOD_WIS,
+            OBJ_MOD_DEX,
+            OBJ_MOD_CON,
+            OBJ_MOD_STEALTH,
+            OBJ_MOD_SEARCH,
+            OBJ_MOD_INFRA,
+            OBJ_MOD_DAM_RED,
+            OBJ_MOD_MOVES,
+            OBJ_MOD_LIGHT,
+        ];
+        let flags = [
+            OF_SUST_STR,
+            OF_SUST_INT,
+            OF_SUST_WIS,
+            OF_SUST_DEX,
+            OF_SUST_CON,
+            OF_FREE_ACT,
+            OF_HOLD_LIFE,
+            OF_FEATHER,
+            OF_SEE_INVIS,
+            OF_TELEPATHY,
+            OF_SLOW_DIGEST,
+            OF_REGEN,
+            OF_TRAP_IMMUNE,
+            OF_PROT_FEAR,
+            OF_PROT_BLIND,
+            OF_PROT_CONF,
+            OF_PROT_STUN,
+        ];
+        let high_elements = [
+            ELEM_POIS,
+            ELEM_LIGHT,
+            ELEM_DARK,
+            ELEM_SOUND,
+            ELEM_SHARD,
+            ELEM_NEXUS,
+            ELEM_NETHER,
+            ELEM_CHAOS,
+            ELEM_DISEN,
+        ];
+        let mut counts = [0; ARTIFACT_ABILITY_COUNT];
+        for (label, tval, speed, low, high, profile, selected_flags, activations) in cases {
+            let mut artifact = Artifact {
+                tval,
+                sval: 1,
+                activation: (activations & 1 != 0).then_some(ActivationId(1)),
+                ..Artifact::default()
+            };
+            let mut kind = ObjectKind {
+                tval,
+                sval: 1,
+                activation: (activations & 2 != 0).then_some(ActivationId(2)),
+                effect: Some(EffectId(1)),
+                ..ObjectKind::default()
+            };
+            for (position, modifier) in modifiers.into_iter().enumerate() {
+                artifact.modifiers[modifier as usize] = match profile {
+                    1 => position as i32 + 1,
+                    2 => position as i32 % 3 - 1,
+                    _ => position as i32 % 2 - 1,
+                };
+            }
+            artifact.modifiers[OBJ_MOD_SPEED as usize] = speed;
+            for (position, flag) in flags.into_iter().enumerate() {
+                flag_on(&mut kind.flags, OF_SIZE, flag);
+                if selected_flags & (1 << position) != 0 {
+                    flag_on(&mut artifact.flags, OF_SIZE, flag);
+                }
+            }
+            for (element, level) in [ELEM_ACID, ELEM_ELEC, ELEM_FIRE, ELEM_COLD]
+                .into_iter()
+                .zip(low)
+            {
+                artifact.el_info[element as usize].res_level = level;
+            }
+            for (position, element) in high_elements.into_iter().enumerate() {
+                artifact.el_info[element as usize].res_level = if high & (1 << position) != 0 {
+                    1
+                } else {
+                    [0, -1, 2, 3][position % 4]
+                };
+            }
+
+            let before = counts;
+            let mut previous = counts;
+            let mut emit = |stage: &str, counts: &[i32; ARTIFACT_ABILITY_COUNT]| {
+                for (index, (&count, old)) in counts.iter().zip(previous).enumerate() {
+                    println!("artifact-defense {label}-{stage} {index} {}", count - old);
+                }
+                previous = *counts;
+            };
+            count_modifiers(&artifact, &mut counts);
+            emit("modifiers", &counts);
+            count_low_resists(&artifact, &mut counts);
+            emit("low", &counts);
+            count_high_resists(&artifact, &mut counts);
+            emit("high", &counts);
+            count_abilities(&artifact, &kind, &mut counts);
+            emit("flags", &counts);
+
+            let added = |index: i32| counts[index as usize] - before[index as usize];
+            match label {
+                "headgear-helm" => {
+                    assert_eq!(added(ART_IDX_HELM_INT), 1);
+                    assert_eq!(added(ART_IDX_HELM_WIS), 1);
+                    assert_eq!(added(ART_IDX_GEN_STAT), 3);
+                    assert_eq!(added(ART_IDX_HELM_RBLIND), 1);
+                    assert_eq!(added(ART_IDX_HELM_ESP), 1);
+                    assert_eq!(added(ART_IDX_HELM_SINV), 1);
+                }
+                "boots-normal" => {
+                    assert_eq!(added(ART_IDX_BOOT_SPEED), 1);
+                    assert_eq!(added(ART_IDX_BOOT_MOVES), 1);
+                    assert_eq!(added(ART_IDX_BOOT_TRAP_IMM), 1);
+                    assert_eq!(added(ART_IDX_GEN_IMMUNE), 1);
+                    assert_eq!(added(ART_IDX_GEN_LRES), 1);
+                    assert_eq!(added(ART_IDX_GEN_ACTIV), 1);
+                }
+                "boots-super" => {
+                    assert_eq!(added(ART_IDX_BOOT_SPEED), 0);
+                    assert_eq!(added(ART_IDX_GEN_SPEED_SUPER), 1);
+                    assert_eq!(added(ART_IDX_GEN_ACTIV), 1);
+                }
+                "gloves" => {
+                    assert_eq!(added(ART_IDX_GLOVE_DEX), 1);
+                    assert_eq!(added(ART_IDX_GLOVE_FA), 1);
+                    assert_eq!(added(ART_IDX_GEN_STAT), 4);
+                }
+                "shield-all" => assert_eq!(added(ART_IDX_SHIELD_LRES), 4),
+                "soft-all" => {
+                    assert_eq!(added(ART_IDX_ARMOR_ALLRES), 1);
+                    assert_eq!(added(ART_IDX_ARMOR_LRES), 0);
+                    assert_eq!(added(ART_IDX_ARMOR_HRES), 13);
+                    assert_eq!(added(ART_IDX_GEN_RPOIS), 1);
+                    assert_eq!(added(ART_IDX_GEN_PSTUN), 1);
+                    assert_eq!(added(ART_IDX_ARMOR_HLIFE), 1);
+                    assert_eq!(added(ART_IDX_GEN_ACTIV), 1);
+                }
+                "hard-mixed" => {
+                    assert_eq!(added(ART_IDX_GEN_IMMUNE), 1);
+                    assert_eq!(added(ART_IDX_ARMOR_LRES), 2);
+                    assert_eq!(added(ART_IDX_ARMOR_HRES), 6);
+                }
+                "bow" => assert_eq!(added(ART_IDX_GEN_SINV), 1),
+                "digging" | "empty-artifact" => assert_eq!(counts, before),
+                _ => {}
+            }
+        }
+        for (index, count) in counts.iter().enumerate() {
+            println!("artifact-defense total {index} {count}");
         }
     }
 }
