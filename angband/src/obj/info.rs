@@ -4,45 +4,74 @@
     clippy::type_complexity,
     clippy::doc_lazy_continuation
 )]
-// The generator places its stub block after the hand-written items.
+// Keep the unit tests beside the calculations they cover.
 #![cfg_attr(test, allow(clippy::items_after_test_module))]
 
+use std::ffi::{CStr, CString};
+
+use crate::base::bitflag::{flag_diff, flag_has};
+use crate::base::color::{
+    COLOUR_GREEN, COLOUR_L_GREEN, COLOUR_L_RED, COLOUR_L_WHITE, COLOUR_RED, COLOUR_WHITE,
+    COLOUR_YELLOW,
+};
 use crate::base::file::AngFile;
 use crate::base::rand::{randcalc_max, randcalc_min};
-use crate::base::textblock::Textblock;
-use crate::base::util::{
-    my_rational_construct, my_rational_product, my_rational_sum, my_rational_to_uint,
+use crate::base::textblock::{
+    textblock_append, textblock_append_c, textblock_append_textblock, textblock_new,
+    textblock_to_file, Textblock,
 };
-use crate::list::stats::{STAT_DEX, STAT_STR};
-use crate::obj::gear::{equipped_item_by_slot_name, slot_object};
-use crate::obj::knowledge::object_effect_is_known;
+use crate::base::util::{
+    is_a_vowel, my_rational_construct, my_rational_product, my_rational_sum, my_rational_to_uint,
+    TextHooks,
+};
+use crate::game::world::turn_energy;
+use crate::list::kind_flags::{KF_RAND_HI_RES, KF_RAND_POWER, KF_RAND_RES_POWER, KF_RAND_SUSTAIN};
+use crate::list::mon_race_flags::{RF_NAME_COMMA, RF_UNIQUE};
+use crate::list::object_flags::{OF_LIGHT_2, OF_LIGHT_3, OF_MAX, OF_NO_FUEL, OF_TAKES_FUEL};
+use crate::list::object_modifiers::{OBJ_MOD_LIGHT, OBJ_MOD_TUNNEL};
+use crate::list::options::{OPT_BIRTH_PERCENT_DAMAGE, OPT_BIRTH_RANDARTS};
+use crate::list::origins::{ORIGIN_COUNT, ORIGIN_DROP_MIMIC, ORIGIN_FLOOR};
+use crate::list::stats::{STAT_DEX, STAT_MAX, STAT_STR};
+use crate::obj::gear::{equipped_item_by_slot_name, slot_object, wield_slot};
+use crate::obj::knowledge::{
+    object_effect_is_known, object_flavor_is_aware, object_fully_known, object_is_in_store,
+};
+use crate::obj::make::ego_apply_magic;
 use crate::obj::pile::object_copy;
+use crate::obj::properties::{lookup_obj_property, sustain_flag};
 use crate::obj::slays::{
     append_brand, append_slay, copy_brands, copy_slays, player_has_temporary_brand,
     player_has_temporary_slay,
 };
 use crate::obj::tval::{
-    tval_is_edible, tval_is_melee_weapon, tval_is_potion, tval_is_rod, tval_is_scroll,
-    tval_is_useable, tval_is_wand,
+    tval_can_have_flavor_k, tval_is_ammo, tval_is_edible, tval_is_fuel, tval_is_light,
+    tval_is_melee_weapon, tval_is_potion, tval_is_rod, tval_is_scroll, tval_is_staff,
+    tval_is_useable, tval_is_wand, tval_is_weapon, tval_is_wearable,
 };
-use crate::obj::types::{DetachedObject, EgoItemId, Object, ObjectLocation};
+use crate::obj::types::{
+    DetachedObject, EgoItem, EgoItemId, ElementInfo, Object, ObjectLocation, ELEM_MAX,
+    EL_INFO_HATES, EL_INFO_IGNORE, KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_PROPERTY_FLAG,
+    OBJ_PROPERTY_MOD, OBJ_PROPERTY_STAT, OFT_BAD, OFT_MELEE, OFT_MISC, OFT_PROT, OF_SIZE,
+};
 use crate::obj::util::{
-    get_use_device_chance, object_effect, object_to_dam, object_to_hit, object_weight_one,
+    get_use_device_chance, obj_can_browse, obj_can_wear, obj_is_throwing, object_effect,
+    object_flags_known, object_to_dam, object_to_hit, object_weight_one,
 };
 use crate::player::attack::{
-    apply_deadliness, chance_of_melee_hit_base, chance_of_missile_hit_base,
+    apply_deadliness, breakage_chance, chance_of_melee_hit_base, chance_of_missile_hit_base,
 };
-use crate::player::calcs::calc_bonuses;
+use crate::player::calcs::{calc_bonuses, calc_digging_chances};
 use crate::player::types::{
-    Player, PlayerState, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW,
+    Player, PlayerState, SKILL_DEVICE, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW,
 };
 use crate::rules::effects::{effect_aim, EffectStore};
+use crate::rules::info::effect_describe;
 use crate::types::misc::{
-    AngbandConstants, CriticalLevel, EffectId, MyRational, OCriticalLevel, ObjectContainer,
-    ObjectId,
+    AngbandConstants, Bitflag, CriticalLevel, EffectId, MyRational, OCriticalLevel,
+    ObjectContainer, ObjectId, ObjectKindId, RF_SIZE,
 };
 use crate::types::slots;
-use crate::types::state::{GameData, GameState, Rng};
+use crate::types::state::{GameData, GameState, Rng, VariadicArg};
 
 /// The affine critical expectation and its unrounded remainder terms.
 #[derive(Debug, PartialEq, Eq)]
@@ -1463,7 +1492,1068 @@ mod known_item_effect_tests {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Detail flags from `src/obj-info.h:oinfo_detail_t:25-33`.
+pub const OINFO_NONE: u32 = 0;
+pub const OINFO_TERSE: u32 = 0x01;
+pub const OINFO_SUBJ: u32 = 0x02;
+pub const OINFO_EGO: u32 = 0x04;
+pub const OINFO_FAKE: u32 = 0x08;
+pub const OINFO_SPOIL: u32 = 0x10;
+
+struct InfoText {
+    block: Textblock,
+    hooks: TextHooks,
+}
+
+impl InfoText {
+    fn new() -> Self {
+        Self {
+            block: textblock_new(),
+            hooks: TextHooks::default(),
+        }
+    }
+
+    fn write(&mut self, text: &str) {
+        self.colored(COLOUR_WHITE, text);
+    }
+
+    fn colored(&mut self, color: u8, text: &str) {
+        self.value(color, &CString::new(text).expect("object information text"));
+    }
+
+    fn value(&mut self, color: u8, text: &CStr) {
+        textblock_append_c(
+            &mut self.block,
+            &self.hooks,
+            color,
+            c"%s",
+            &[VariadicArg::Text(text.to_owned())],
+        );
+    }
+
+    /// `src/obj-info.c:info_out_list:78-89` (static).
+    fn list(&mut self, heading: &str, values: impl IntoIterator<Item = impl AsRef<CStr>>) -> bool {
+        let mut values = values.into_iter();
+        let Some(first) = values.next() else {
+            return false;
+        };
+        self.write(heading);
+        self.value(COLOUR_WHITE, first.as_ref());
+        for value in values {
+            self.write(", ");
+            self.value(COLOUR_WHITE, value.as_ref());
+        }
+        self.write(".\n");
+        true
+    }
+}
+
+/// `src/obj-info.c:get_known_flags:818-832` (static).
+fn info_flags(data: &GameData, real: &Object, known: &Object, mode: u32) -> [Bitflag; OF_SIZE] {
+    if mode & OINFO_EGO != 0 {
+        return real.flags;
+    }
+    let mut flags = [0; OF_SIZE];
+    object_flags_known(data, real, Some(known), &mut flags);
+    if mode & OINFO_TERSE != 0 {
+        let base = real
+            .kind
+            .and_then(|id| data.object_kinds.records.get(id.0 as usize))
+            .and_then(|kind| data.object_bases.get(kind.base?.0 as usize));
+        if let Some(base) = base {
+            flag_diff(&mut flags, &base.flags, OF_SIZE);
+        }
+    }
+    flags
+}
+
+/// `src/obj-info.c:get_known_elements:837-865` (static).
+fn info_elements(
+    player: &Player,
+    real: &Object,
+    known: &Object,
+    mode: u32,
+) -> [ElementInfo; ELEM_MAX] {
+    std::array::from_fn(|i| {
+        let mut entry = known.el_info[i];
+        if mode & OINFO_SPOIL == 0
+            && !player
+                .obj_k
+                .as_ref()
+                .is_some_and(|runes| runes.el_info[i].res_level != 0)
+        {
+            entry.res_level = 0;
+        }
+        let actual = real.el_info[i].flags;
+        if actual & EL_INFO_IGNORE as u8 != 0 {
+            entry.flags &= if actual & EL_INFO_HATES as u8 != 0 {
+                !(EL_INFO_HATES as u8)
+            } else {
+                !(EL_INFO_IGNORE as u8)
+            };
+        }
+        if mode & OINFO_TERSE != 0 {
+            entry.flags &= !(EL_INFO_HATES as u8);
+        }
+        entry
+    })
+}
+
+/// `src/obj-info.c:describe_curses:116-135` (static).
+fn describe_curses(out: &mut InfoText, data: &GameData, known: &Object) -> bool {
+    for (curse, record) in known.curses.iter().zip(&data.curses.records).skip(1) {
+        if curse.power == 0 {
+            continue;
+        }
+        if let Some(description) = record.desc.as_deref() {
+            out.value(COLOUR_L_RED, description);
+            out.write(".\n");
+        }
+        if curse.power == 100 {
+            out.write("This curse is permanent.\n");
+        }
+    }
+    !known.curses.is_empty()
+}
+
+/// `src/obj-info.c:describe_stats:142-185` (static).
+fn describe_stats(
+    out: &mut InfoText,
+    data: &GameData,
+    real: &Object,
+    known: &Object,
+    mode: u32,
+) -> bool {
+    let kind = real
+        .kind
+        .and_then(|id| data.object_kinds.records.get(id.0 as usize));
+    let known_effect =
+        known.ego.is_some() || (tval_can_have_flavor_k(kind) && object_flavor_is_aware(data, real));
+    for (index, &value) in known
+        .modifiers
+        .iter()
+        .enumerate()
+        .filter(|(_, value)| **value != 0)
+    {
+        let name = lookup_obj_property(data, OBJ_PROPERTY_MOD as i32, index as i32)
+            .and_then(|property| property.name.as_deref());
+        let Some(name) = name else {
+            continue;
+        };
+        if mode & (OINFO_EGO | OINFO_FAKE) == 0 {
+            let color = if value > 0 {
+                COLOUR_L_GREEN
+            } else {
+                COLOUR_RED
+            };
+            out.colored(color, &format!("{value:+} "));
+            out.value(color, name);
+            out.colored(color, ".\n");
+        } else if known_effect {
+            out.write("Affects your ");
+            out.value(COLOUR_WHITE, name);
+            out.write(".\n");
+        }
+    }
+    known.modifiers.iter().any(|&value| value != 0)
+}
+
+/// `src/obj-info.c:element_info_collect:94-107` and `src/obj-info.c:describe_elements:191-232` (static).
+fn describe_elements(
+    out: &mut InfoText,
+    data: &GameData,
+    elements: &[ElementInfo; ELEM_MAX],
+) -> bool {
+    let mut printed = false;
+    for (heading, level) in [
+        ("Provides immunity to ", 3),
+        ("Provides resistance to ", 1),
+        ("Makes you vulnerable to ", -1),
+    ] {
+        let names = elements
+            .iter()
+            .zip(&data.projections)
+            .filter(|(el, _)| el.res_level == level)
+            .filter_map(|(_, projection)| projection.name.as_deref());
+        printed |= out.list(heading, names);
+    }
+    printed
+}
+
+/// `src/obj-info.c:describe_ignores:264-280` and `src/obj-info.c:describe_hates:286-303` (static).
+fn describe_element_damage(
+    out: &mut InfoText,
+    data: &GameData,
+    elements: &[ElementInfo; ELEM_MAX],
+) -> bool {
+    let mut printed = false;
+    for (heading, flag) in [
+        ("Cannot be harmed by ", EL_INFO_IGNORE),
+        ("Can be destroyed by ", EL_INFO_HATES),
+    ] {
+        let names = elements
+            .iter()
+            .zip(&data.projections)
+            .filter(|(el, _)| el.flags & flag as u8 != 0)
+            .filter_map(|(_, projection)| projection.name.as_deref());
+        printed |= out.list(heading, names);
+    }
+    printed
+}
+
+/// `src/obj-info.c:describe_protects:238-258` (static).
+fn describe_protections(out: &mut InfoText, data: &GameData, flags: &[Bitflag; OF_SIZE]) -> bool {
+    let names = (1..OF_MAX)
+        .filter_map(|i| lookup_obj_property(data, OBJ_PROPERTY_FLAG as i32, i))
+        .filter(|prop| prop.subtype == OFT_PROT as i32 && flag_has(flags, OF_SIZE, prop.index))
+        .filter_map(|prop| prop.desc.as_deref());
+    out.list("Provides protection from ", names)
+}
+
+/// `src/obj-info.c:describe_sustains:309-327` and `src/obj-info.c:describe_misc_magic:333-352` (static).
+fn describe_sustains_and_flags(
+    out: &mut InfoText,
+    data: &GameData,
+    flags: &[Bitflag; OF_SIZE],
+) -> bool {
+    let sustains = (0..STAT_MAX)
+        .filter_map(|i| lookup_obj_property(data, OBJ_PROPERTY_STAT as i32, i))
+        .filter(|prop| flag_has(flags, OF_SIZE, sustain_flag(prop.index)))
+        .filter_map(|prop| prop.name.as_deref());
+    let sustained = out.list("Sustains ", sustains);
+    let other = (1..OF_MAX)
+        .filter_map(|i| lookup_obj_property(data, OBJ_PROPERTY_FLAG as i32, i))
+        .filter(|prop| [OFT_MISC as i32, OFT_MELEE as i32, OFT_BAD as i32].contains(&prop.subtype))
+        .filter(|prop| flag_has(flags, OF_SIZE, prop.index))
+        .filter_map(|prop| prop.desc.as_deref());
+    let mut printed = false;
+    for name in other {
+        out.value(COLOUR_WHITE, name);
+        out.write(".  ");
+        printed = true;
+    }
+    if printed {
+        out.write("\n");
+    }
+    sustained || printed
+}
+
+/// `src/obj-info.c:describe_slays:358-390` and `src/obj-info.c:describe_brands:396-428` (static).
+fn describe_damage_properties(
+    out: &mut InfoText,
+    data: &GameData,
+    real: &Object,
+    known: &Object,
+) -> bool {
+    let direct = tval_is_weapon(Some(real)) || tval_is_fuel(Some(real));
+    let slays = known
+        .slays
+        .iter()
+        .zip(&data.slays)
+        .skip(1)
+        .filter(|(present, _)| **present)
+        .filter_map(|(_, slay)| {
+            let mut label = slay.name.as_ref()?.to_bytes().to_vec();
+            if slay.multiplier > 3 {
+                label.extend_from_slice(b" (strong)");
+            }
+            CString::new(label).ok()
+        });
+    let mut printed = out.list(
+        if direct {
+            "Slays "
+        } else {
+            "Adds melee slays against "
+        },
+        slays,
+    );
+    let brands = known
+        .brands
+        .iter()
+        .zip(&data.brands)
+        .skip(1)
+        .filter(|(present, _)| **present)
+        .filter_map(|(_, brand)| {
+            let mut label = if brand.multiplier < 3 {
+                b"weak ".to_vec()
+            } else {
+                Vec::new()
+            };
+            label.extend_from_slice(brand.name.as_ref()?.to_bytes());
+            CString::new(label).ok()
+        });
+    printed |= out.list(
+        if direct {
+            "Branded with "
+        } else {
+            "Adds melee brands for "
+        },
+        brands,
+    );
+    printed
+}
+
+/// `src/obj-info.c:obj_known_light:1938-1973` and `src/obj-info.c:describe_light:1979-2009` (static).
+fn describe_light(
+    out: &mut InfoText,
+    data: &GameData,
+    real: &Object,
+    known: &Object,
+    terse: bool,
+) -> bool {
+    let light = tval_is_light(Some(real));
+    let modifier = OBJ_MOD_LIGHT as usize;
+    if !light && real.modifiers[modifier] <= 0 {
+        return false;
+    }
+    let base = if flag_has(&real.flags, OF_SIZE, OF_LIGHT_2) {
+        2
+    } else if flag_has(&real.flags, OF_SIZE, OF_LIGHT_3) {
+        3
+    } else {
+        0
+    };
+    let intensity = base + known.modifiers[modifier];
+    if intensity == 0 {
+        return false;
+    }
+    if light {
+        out.write("Light radius: ");
+        out.colored(COLOUR_L_GREEN, &intensity.to_string());
+        out.write(".");
+        if real.artifact.is_none()
+            && (known.artifact.is_some() || flag_has(&known.flags, OF_SIZE, OF_NO_FUEL))
+        {
+            out.write("  No fuel required.");
+        }
+        if !terse {
+            if flag_has(&known.flags, OF_SIZE, OF_TAKES_FUEL) && data.constants.fuel_lamp != 0 {
+                out.write(&format!(
+                    "  Refuels compatible lights up to {} turns.",
+                    data.constants.fuel_lamp
+                ));
+            } else {
+                out.write("  Cannot be refueled.");
+            }
+        }
+        out.write("\n");
+    }
+    true
+}
+
+/// `src/obj-info.c:describe_flavor_text:2276-2299` (static).
+fn describe_supplied_text(
+    out: &mut InfoText,
+    data: &GameData,
+    player: &Player,
+    real: &Object,
+    known: &Object,
+    ego_preview: bool,
+) {
+    let artifact = real
+        .artifact
+        .and_then(|id| data.artifacts.records.get(id.0 as usize));
+    if !player.opts.opt[OPT_BIRTH_RANDARTS as usize] && known.artifact.is_some() {
+        if let Some(text) = artifact.and_then(|record| record.text.as_deref()) {
+            out.value(COLOUR_WHITE, text);
+            out.write("\n\n");
+            return;
+        }
+    }
+    if !ego_preview && !object_flavor_is_aware(data, real) {
+        return;
+    }
+    let kind_text = real
+        .kind
+        .and_then(|id| data.object_kinds.records.get(id.0 as usize))
+        .and_then(|record| record.text.as_deref())
+        .filter(|_| !ego_preview);
+    let ego_text = real
+        .ego
+        .and_then(|id| data.egos.records.get(id.0 as usize))
+        .and_then(|record| record.text.as_deref())
+        .filter(|_| ego_preview || known.ego.is_some());
+    if let Some(text) = kind_text {
+        out.value(COLOUR_WHITE, text);
+        if ego_text.is_some() {
+            out.write("  ");
+        }
+    }
+    if let Some(text) = ego_text {
+        out.value(COLOUR_WHITE, text);
+    }
+    if kind_text.is_some() || ego_text.is_some() {
+        out.write("\n\n");
+    }
+}
+
+/// `src/obj-info.c:describe_ego:2305-2330` (static).
+fn describe_ego(out: &mut InfoText, ego: &EgoItem) -> bool {
+    let random_property = [
+        (KF_RAND_HI_RES, "Adds one random higher resistance.  "),
+        (KF_RAND_SUSTAIN, "Adds one random sustain.  "),
+        (KF_RAND_POWER, "Adds one random ability.  "),
+        (
+            KF_RAND_RES_POWER,
+            "Adds one random ability or base resistance.  ",
+        ),
+    ]
+    .into_iter()
+    .find(|&(flag, _)| flag_has(&ego.kind_flags, KF_SIZE, flag));
+    if let Some((_, description)) = random_property {
+        out.write(description);
+    }
+    let removes_fuel = flag_has(&ego.flags, OF_SIZE, OF_NO_FUEL)
+        && flag_has(&ego.flags_off, OF_SIZE, OF_TAKES_FUEL);
+    if removes_fuel {
+        out.write("Removes the fuel requirement.  ");
+    }
+    random_property.is_some() || removes_fuel
+}
+/// Origin format and argument count from `src/obj-info.c:origins:56-65`.
+const ORIGIN_FORMATS: [(i8, &str); ORIGIN_COUNT] = {
+    let mut formats = [(-1, ""); ORIGIN_COUNT];
+    let mut index = 0;
+    macro_rules! entry {
+        ($name:ident, $args:expr, $format:literal) => {
+            formats[index] = ($args, $format);
+            index += 1;
+        };
+    }
+    crate::list_origins_entries!(entry);
+    assert!(index == ORIGIN_COUNT);
+    formats
+};
+
+/// `src/obj-info.c:describe_origin:2201-2264` (static).
+fn describe_origin(
+    out: &mut InfoText,
+    data: &GameData,
+    player: &Player,
+    real: &Object,
+    terse: bool,
+) {
+    // obj_can_wear checks for a recognized category, even if the body lacks that slot.
+    if terse
+        && !obj_can_wear(Some(real), &|item| {
+            usize::try_from(wield_slot(data, player, Some(item))).ok()
+        })
+    {
+        return;
+    }
+    let index = if i32::from(real.origin) == ORIGIN_DROP_MIMIC && real.mimicking_m_idx != 0 {
+        ORIGIN_FLOOR as usize
+    } else {
+        usize::from(real.origin)
+    };
+    let Some(&(arity, format)) = ORIGIN_FORMATS.get(index) else {
+        return;
+    };
+    if arity < 0 {
+        return;
+    }
+    let mut args = Vec::new();
+    if arity == 2 {
+        let race = real
+            .origin_race
+            .and_then(|id| data.monsters.records.get(id.0 as usize));
+        let source = race
+            .and_then(|record| record.name.as_deref())
+            .unwrap_or(c"unknown creature");
+        let unique = race.is_some_and(|record| flag_has(&record.flags, RF_SIZE, RF_UNIQUE));
+        let comma = race.is_some_and(|record| flag_has(&record.flags, RF_SIZE, RF_NAME_COMMA));
+        let mut name = Vec::new();
+        if !unique {
+            let vowel = source
+                .to_bytes()
+                .first()
+                .is_some_and(|&ch| is_a_vowel(i32::from(ch)));
+            name.extend_from_slice(if vowel { b"an " } else { b"a " });
+        }
+        name.extend_from_slice(source.to_bytes());
+        if comma {
+            name.push(b',');
+        }
+        name.truncate(79);
+        args.push(VariadicArg::Text(
+            CString::new(name).expect("object origin name"),
+        ));
+    }
+    if arity >= 1 {
+        let depth = i32::from(real.origin_depth);
+        let place = if depth == 0 {
+            c"in town".to_owned()
+        } else {
+            CString::new(format!("at {} feet (level {depth})", depth * 50)).unwrap()
+        };
+        args.push(VariadicArg::Text(place));
+    }
+    let format = CString::new(format).expect("object origin format");
+    textblock_append(&mut out.block, &out.hooks, &format, &args);
+    out.write("\n\n");
+}
+
+/// `src/obj-info.c:describe_effect:2084-2195` (static).
+fn describe_effect(
+    out: &mut InfoText,
+    data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    real: &Object,
+    known: &Object,
+    in_store: bool,
+    mode: u32,
+) -> bool {
+    if mode & OINFO_TERSE != 0 && real.artifact.is_none() {
+        return false;
+    }
+    let item = Some(real);
+    let usual = &data.object_kinds.effects;
+    let Some(effect) = obj_known_effect(data, usual, player, item, Some(known), in_store) else {
+        return false;
+    };
+    if effect.effect.is_none() && object_effect(data, usual, item).is_some() {
+        let message = if tval_is_edible(item) {
+            "Can be eaten.\n"
+        } else if tval_is_potion(item) {
+            "Can be drunk.\n"
+        } else if tval_is_scroll(item) {
+            "Can be read.\n"
+        } else if tval_is_wand(item) {
+            "Requires a target to use.\n"
+        } else if tval_is_staff(item) {
+            "Can be used.\n"
+        } else {
+            "May require a target to use.\n"
+        };
+        out.write(message);
+        return true;
+    }
+    let activation = real
+        .activation
+        .and_then(|id| data.activations.records.get(id.0 as usize));
+    if let Some(description) = activation.and_then(|record| record.desc.as_deref()) {
+        if effect.aimed {
+            out.write("Requires a target. ");
+        }
+        out.write("When used, it ");
+        out.value(COLOUR_WHITE, description);
+    } else {
+        let Some((store, id)) = effect.effect else {
+            return false;
+        };
+        let level = real
+            .artifact
+            .and_then(|id| data.artifacts.records.get(id.0 as usize))
+            .map(|record| record.level)
+            .or_else(|| activation.map(|record| record.level))
+            .or_else(|| {
+                real.kind
+                    .and_then(|id| data.object_kinds.records.get(id.0 as usize))
+                    .map(|record| record.level)
+            })
+            .unwrap_or(0);
+        let boost = ((player.state.skills[SKILL_DEVICE] - level) / 2).max(0);
+        let prefix = if tval_is_edible(item) {
+            c"When eaten, it "
+        } else if tval_is_potion(item) {
+            c"When drunk, it "
+        } else if tval_is_scroll(item) {
+            c"When read, it "
+        } else {
+            c"When used, it "
+        };
+        let Some(description) = effect_describe(
+            data,
+            player,
+            rng,
+            store,
+            Some(id),
+            Some(prefix),
+            boost,
+            false,
+        ) else {
+            return false;
+        };
+        if effect.aimed {
+            out.write("Requires a target. ");
+        }
+        textblock_append_textblock(&mut out.block, &description);
+    }
+    out.write(".\n");
+    let subjective = mode & OINFO_SUBJ != 0;
+    if effect.min_recharge != 0 || effect.max_recharge != 0 {
+        let speed = player.state.speed;
+        let multiplier = if subjective {
+            turn_energy(data, speed)
+        } else {
+            10
+        };
+        let minimum = effect.min_recharge * multiplier / 10;
+        let maximum = effect.max_recharge * multiplier / 10;
+        out.write("Takes ");
+        out.colored(COLOUR_L_GREEN, &minimum.to_string());
+        if minimum != maximum {
+            out.write(" to ");
+            out.colored(COLOUR_L_GREEN, &maximum.to_string());
+        }
+        out.write(" turns to recharge");
+        if subjective && speed != 110 {
+            out.write(" at your current speed");
+        }
+        out.write(".\n");
+    }
+    if effect.failure_chance > 0 {
+        let success = 1000 - effect.failure_chance;
+        out.write(&format!(
+            "Chance of success: {}.{}%\n",
+            success / 10,
+            success % 10
+        ));
+    }
+    true
+}
+
+// `src/player.h:STAT_RANGE:74` is the number of STR and DEX index values.
+const BLOW_STAT_RANGE: i32 = 38;
+
+fn preview_bonuses(
+    data: &GameData,
+    game: &GameState,
+    player: &mut Player,
+    weapon: Option<(&Object, Option<&Object>)>,
+    str_plus: i32,
+    dex_plus: i32,
+) -> PlayerState {
+    let mut state = player.state.clone();
+    state.stat_ind[STAT_STR as usize] = str_plus;
+    state.stat_ind[STAT_DEX as usize] = dex_plus;
+    // The full calculator also normalizes the mana fields for non-casters.
+    let mana = (player.msp, player.csp, player.csp_frac);
+    calc_bonuses(data, game, weapon, player, &mut state, true, false);
+    (player.msp, player.csp, player.csp_frac) = mana;
+    state
+}
+
+/// `src/obj-info.c:obj_known_blows:887-972` and `src/obj-info.c:describe_blows:980-1017` (static).
+fn describe_blows(
+    out: &mut InfoText,
+    data: &GameData,
+    game: &GameState,
+    player: &mut Player,
+    real: &Object,
+    known: &Object,
+) {
+    let weapon = Some((real, Some(known)));
+    let state = preview_bonuses(data, game, player, weapon, 0, 0);
+    let old = state.num_blows;
+    if state.heavy_wield {
+        out.colored(
+            COLOUR_RED,
+            "This weapon is too heavy to wield effectively.\n",
+        );
+    }
+    out.colored(COLOUR_L_GREEN, &format!("{}.{}", old / 100, old / 10 % 10));
+    out.write(if old > 100 {
+        " blows per round.\n"
+    } else {
+        " blow per round.\n"
+    });
+    let strength_bound = BLOW_STAT_RANGE - state.stat_ind[STAT_STR as usize];
+    let dexterity_bound = BLOW_STAT_RANGE - state.stat_ind[STAT_DEX as usize];
+    let mut faster = strength_bound;
+    let mut more_blows = strength_bound;
+    let mut count = 1;
+    for dexterity in 0..dexterity_bound {
+        for strength in 0..strength_bound {
+            if count == 2 * BLOW_STAT_RANGE {
+                return;
+            }
+            let new = preview_bonuses(data, game, player, weapon, strength, dexterity).num_blows;
+            if new / 10 > old / 10 && strength < more_blows {
+                out.write(&format!(
+                    "With +{strength} STR and +{dexterity} DEX: {}.{} blows per round.\n",
+                    new / 100,
+                    new / 10 % 10
+                ));
+                more_blows = strength;
+                count += 1;
+                break;
+            }
+            if new > old && strength < faster && strength < more_blows {
+                out.write(&format!(
+                    "With +{strength} STR and +{dexterity} DEX: faster attacks.\n"
+                ));
+                faster = strength;
+                count += 1;
+            }
+        }
+    }
+}
+
+fn damage_value(out: &mut InfoText, tenths: i32) {
+    let damage = tenths.max(0);
+    let line = if damage % 10 == 0 {
+        (damage / 10).to_string()
+    } else {
+        format!("{}.{}", damage / 10, damage % 10)
+    };
+    out.colored(
+        if damage == 0 {
+            COLOUR_RED
+        } else {
+            COLOUR_L_GREEN
+        },
+        &line,
+    );
+}
+
+/// `src/obj-info.c:describe_damage:1543-1716` (static).
+fn describe_damage(
+    out: &mut InfoText,
+    data: &GameData,
+    game: &GameState,
+    player: &mut Player,
+    real: &Object,
+    known: &Object,
+    thrown: bool,
+) {
+    let mut normal = 0;
+    let mut brand_damage = vec![0; usize::from(data.constants.brand_max)];
+    let mut slay_damage = vec![0; usize::from(data.constants.slay_max)];
+    let mut off_weapon = false;
+    let mut target = Some(DetachedObject {
+        real: info_object_copy(real),
+        known: Some(info_object_copy(known)),
+    });
+    let query = if player.opts.opt[OPT_BIRTH_PERCENT_DAMAGE as usize] {
+        o_obj_known_damage
+    } else {
+        obj_known_damage
+    };
+    let mana = (player.msp, player.csp, player.csp_frac);
+    let properties = query(
+        data,
+        game,
+        player,
+        ObjectLocation::Detached(&mut target),
+        &mut normal,
+        &mut brand_damage,
+        &mut slay_damage,
+        &mut off_weapon,
+        thrown,
+    );
+    (player.msp, player.csp, player.csp_frac) = mana;
+    if off_weapon {
+        out.write("Other equipment may contribute brands or slays.\n");
+    }
+    out.write(if thrown {
+        "Average thrown damage: "
+    } else {
+        "Average damage per round: "
+    });
+    if properties {
+        let mut results = Vec::new();
+        for (&damage, slay) in slay_damage.iter().zip(&data.slays) {
+            if damage > 0 {
+                if let Some(name) = slay.name.as_deref() {
+                    results.push((damage, name, false));
+                }
+            }
+        }
+        for (&damage, brand) in brand_damage.iter().zip(&data.brands) {
+            if damage > 0 {
+                if let Some(name) = brand.name.as_deref() {
+                    results.push((damage, name, true));
+                }
+            }
+        }
+        // Match the source's swaps and its first-maximum tie selection.
+        for at in 0..results.len() {
+            let mut largest = at;
+            for i in at + 1..results.len() {
+                if results[i].0 > results[largest].0 {
+                    largest = i;
+                }
+            }
+            results.swap(at, largest);
+        }
+        let mut remaining = results.as_slice();
+        while let Some(&(damage, _, _)) = remaining.first() {
+            let end = remaining.partition_point(|entry| entry.0 == damage);
+            let (group, rest) = remaining.split_at(end);
+            damage_value(out, damage);
+            out.write(" vs ");
+            for (i, &(_, target, brand)) in group.iter().enumerate() {
+                if i > 0 {
+                    out.write(if i + 1 < group.len() {
+                        ", "
+                    } else if group.len() > 2 {
+                        ", and "
+                    } else {
+                        " and "
+                    });
+                }
+                if brand {
+                    out.write("targets without resistance to ");
+                }
+                out.value(COLOUR_WHITE, target);
+            }
+            remaining = rest;
+            if !remaining.is_empty() {
+                out.write(", ");
+            }
+        }
+        if !results.is_empty() {
+            out.write(if results.len() == 1 {
+                " and "
+            } else {
+                ", and "
+            });
+            damage_value(out, normal);
+            out.write(" vs others.\n");
+            return;
+        }
+    }
+    damage_value(out, normal);
+    out.write(".\n");
+}
+
+/// `src/obj-info.c:obj_known_misc_combat:1726-1770` and `src/obj-info.c:describe_combat:1776-1824` (static).
+fn describe_combat(
+    out: &mut InfoText,
+    data: &GameData,
+    game: &GameState,
+    player: &mut Player,
+    real: &Object,
+    known: &Object,
+) -> bool {
+    let item = Some(real);
+    let weapon = tval_is_melee_weapon(item);
+    let ammo = tval_is_ammo(item);
+    let thrown = obj_is_throwing(item) && (weapon || ammo);
+    let bow = ammo
+        && player.state.ammo_tval == i32::from(real.tval)
+        && equipped_item_by_slot_name(&data.bodies.slots, player, c"shooting")
+            .is_some_and(|id| player.gear_object(id).is_some());
+    if !weapon && !bow && !thrown {
+        if tval_is_potion(item)
+            && real.dd != 0
+            && real.ds != 0
+            && object_flavor_is_aware(data, real)
+        {
+            out.write("Deals damage when thrown.\n");
+            return true;
+        }
+        return false;
+    }
+    if player.race.is_none() || player.r#class.is_none() || player.body.slots.is_none() {
+        return false;
+    }
+    out.colored(COLOUR_L_WHITE, "Combat information:\n");
+    if weapon {
+        describe_blows(out, data, game, player, real, known);
+    }
+    if bow {
+        let range = 10 * (6 + 2 * player.state.ammo_mult).min(i32::from(data.constants.max_range));
+        out.write("Firing range: ");
+        out.colored(COLOUR_L_GREEN, &range.to_string());
+        out.write(" feet.\n");
+    }
+    if weapon || bow {
+        describe_damage(out, data, game, player, real, known, false);
+    }
+    if thrown {
+        describe_damage(out, data, game, player, real, known, true);
+    }
+    if bow {
+        let chance = breakage_chance(data, real, true);
+        out.colored(COLOUR_L_GREEN, &format!("{chance}%"));
+        out.write(" chance to break on impact.\n");
+    }
+    true
+}
+
+fn info_object_copy(source: &Object) -> Object {
+    let mut copy = Object::default();
+    object_copy(&mut copy, source);
+    copy
+}
+
+/// `src/obj-info.c:obj_known_digging:1837-1876` (static).
+fn digging_preview(
+    data: &mut GameData,
+    game: &GameState,
+    player: &mut Player,
+    real: &Object,
+    known: &Object,
+) -> Option<PlayerState> {
+    if !tval_is_wearable(Some(real)) || player.race.is_none() || player.r#class.is_none() {
+        return None;
+    }
+    let rel_slot = wield_slot(data, player, Some(real));
+    if rel_slot < 0 || rel_slot >= i32::from(player.body.count) {
+        return None;
+    }
+    if tval_is_melee_weapon(Some(real)) {
+        return Some(preview_bonuses(
+            data,
+            game,
+            player,
+            Some((real, Some(known))),
+            0,
+            0,
+        ));
+    }
+    let tunnel = OBJ_MOD_TUNNEL as usize;
+    if real.modifiers[tunnel] <= 0 || known.modifiers[tunnel] == 0 {
+        return None;
+    }
+    let absolute_slot = player.body.slots?.0 + rel_slot as usize;
+    let entry = data.bodies.slots.get_mut(absolute_slot)?;
+    let real_id = ObjectId(u16::try_from(player.gear_slots.len()).ok()?);
+    let known_id = ObjectId(u16::try_from(player.known_gear_slots.len()).ok()?);
+    let mut preview = info_object_copy(real);
+    preview.known = Some(known_id);
+    player.gear_slots.push(Some(preview));
+    player.known_gear_slots.push(Some(info_object_copy(known)));
+    // Only the equipment lookup can see these records. The gear lists,
+    // upkeep, carried weight and tracked item never change during preview.
+    let original = entry.obj.replace(real_id);
+    let state = preview_bonuses(data, game, player, None, 0, 0);
+    data.bodies.slots[absolute_slot].obj = original;
+    player.known_gear_slots.pop();
+    player.gear_slots.pop();
+    Some(state)
+}
+
+/// `src/obj-info.c:describe_digger:1882-1931` (static).
+fn describe_digging(
+    out: &mut InfoText,
+    data: &mut GameData,
+    game: &GameState,
+    player: &mut Player,
+    real: &Object,
+    known: &Object,
+) -> bool {
+    let Some(state) = digging_preview(data, game, player, real, known) else {
+        return false;
+    };
+    let mut chances = [0; 5]; // Rubble, magma, quartz, granite and doors.
+    calc_digging_chances(&state, &mut chances);
+    for (index, (chance, terrain)) in chances
+        .into_iter()
+        .zip(["rubble", "magma", "quartz", "granite"])
+        .enumerate()
+    {
+        let chance = chance.min(1600);
+        if index == 0 && chance > 0 {
+            out.write(if tval_is_melee_weapon(Some(real)) {
+                "Clears "
+            } else {
+                "With this item equipped, clears "
+            });
+        }
+        if index == 3 || (index != 0 && chance == 0) {
+            out.write("and ");
+        }
+        if chance == 0 {
+            out.colored(COLOUR_L_RED, "cannot clear ");
+            out.write(terrain);
+            out.write(".\n");
+            break;
+        }
+        let deciturns = 16000 / chance;
+        out.write(&format!("{terrain} in "));
+        let (color, time) = match deciturns {
+            10 => (COLOUR_L_GREEN, "1".to_owned()),
+            ..=99 => (
+                COLOUR_GREEN,
+                format!("{}.{}", deciturns / 10, deciturns % 10),
+            ),
+            100..=999 => (COLOUR_YELLOW, ((deciturns + 5) / 10).to_string()),
+            _ => (COLOUR_RED, ((deciturns + 5) / 10).to_string()),
+        };
+        out.colored(color, &time);
+        out.write(if deciturns == 10 { " turn" } else { " turns" });
+        out.write(if index == 3 { ".\n" } else { ", " });
+    }
+    true
+}
+/// `src/obj-info.c:object_info_out:2339-2409` (static).
+fn object_info_out(
+    data: &mut GameData,
+    game: &GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    location: ObjectLocation<'_>,
+    mode: u32,
+) -> Textblock {
+    let mut out = InfoText::new();
+    let mut snapshot = None;
+    let Some((real, known)) = damage_target_pair(game, player, &location, &mut snapshot)
+        .filter(|(real, known)| real.kind.is_some() && real.kind == known.kind)
+    else {
+        out.write("\n\nThis item is unidentified.\n");
+        return out.block;
+    };
+    let terse = mode & OINFO_TERSE != 0;
+    let subjective = mode & OINFO_SUBJ != 0;
+    let ego = mode & OINFO_EGO != 0;
+    let flags = info_flags(data, real, known, mode);
+    let elements = info_elements(player, real, known, mode);
+    if subjective {
+        describe_origin(&mut out, data, player, real, terse);
+    }
+    if !terse {
+        describe_supplied_text(&mut out, data, player, real, known, ego);
+    }
+    let mut printed = !object_fully_known(data, real, Some(known))
+        && i32::from(known.notice) & OBJ_NOTICE_ASSESSED != 0
+        && !tval_is_useable(Some(real));
+    if printed {
+        out.write("Some properties are still unknown.\n");
+    }
+    printed |= describe_curses(&mut out, data, known);
+    printed |= describe_stats(&mut out, data, real, known, mode);
+    printed |= describe_damage_properties(&mut out, data, real, known);
+    printed |= describe_elements(&mut out, data, &elements);
+    printed |= describe_protections(&mut out, data, &flags);
+    printed |= describe_element_damage(&mut out, data, &elements);
+    printed |= describe_sustains_and_flags(&mut out, data, &flags);
+    printed |= describe_light(&mut out, data, real, known, terse);
+    // `src/obj-info.c:describe_book:2014-2022` (static).
+    if obj_can_browse(data, player, Some(real)) {
+        out.write("\nYou can read this book.\n");
+        printed = true;
+    }
+    if ego {
+        if let Some(record) = real.ego.and_then(|id| data.egos.records.get(id.0 as usize)) {
+            printed |= describe_ego(&mut out, record);
+        }
+    }
+    if printed {
+        out.write("\n");
+    }
+    if !ego {
+        let in_store = object_is_in_store(game, Some(real));
+        if describe_effect(&mut out, data, player, rng, real, known, in_store, mode) {
+            out.write("\n");
+            printed = true;
+        }
+        if subjective && describe_combat(&mut out, data, game, player, real, known) {
+            out.write("\n");
+            printed = true;
+        }
+        if subjective && !terse {
+            printed |= describe_digging(&mut out, data, game, player, real, known);
+        }
+    }
+    if !printed && !terse {
+        out.write("\n\nNo special abilities are known.");
+    }
+    out.block
+}
 
 /// Provide information on an item, including how it would affect the current
 /// player's state.
@@ -1479,7 +2569,7 @@ pub fn object_info(
     obj: ObjectLocation<'_>,
     mode: u32,
 ) -> Textblock {
-    todo!()
+    object_info_out(game_data, game_state, player, rng, obj, mode | OINFO_SUBJ)
 }
 /// Provide information on an ego-item type
 /// Rust ownership signature.
@@ -1491,7 +2581,52 @@ pub fn object_info_ego(
     rng: &mut Rng,
     ego: EgoItemId,
 ) -> Textblock {
-    todo!()
+    let mut out = InfoText::new();
+    let Some(template) = game_data.egos.records.get(ego.0 as usize) else {
+        out.write("The item template is unavailable.");
+        return out.block;
+    };
+    let Some(first) = template.poss_items else {
+        out.write("This template applies to no items.");
+        return out.block;
+    };
+    let Some((index, kind)) = game_data
+        .egos
+        .possible_items
+        .get(first.0)
+        .and_then(|entry| {
+            game_data
+                .object_kinds
+                .records
+                .iter()
+                .enumerate()
+                .find(|&(index, kind)| index == entry.kidx as usize && kind.name.is_some())
+        })
+    else {
+        out.write("The template's first compatible item is unavailable.");
+        return out.block;
+    };
+    let mut real = Object {
+        kind: Some(ObjectKindId(index as u32)),
+        tval: kind.tval as u8,
+        sval: kind.sval as u8,
+        ego: Some(ego),
+        ..Object::default()
+    };
+    ego_apply_magic(game_data, rng, &mut real, 0);
+    let known = info_object_copy(&real);
+    let mut pair = Some(DetachedObject {
+        real,
+        known: Some(known),
+    });
+    object_info_out(
+        game_data,
+        game_state,
+        player,
+        rng,
+        ObjectLocation::Detached(&mut pair),
+        OINFO_EGO,
+    )
 }
 /// Provide information on an item suitable for writing to the character dump
 /// - keep it brief.
@@ -1507,7 +2642,15 @@ pub fn object_info_chardump(
     indent: i32,
     wrap: i32,
 ) {
-    todo!()
+    let info = object_info_out(
+        game_data,
+        game_state,
+        player,
+        rng,
+        obj,
+        OINFO_TERSE | OINFO_SUBJ,
+    );
+    textblock_to_file(&info, &TextHooks::default(), Some(f), indent, wrap);
 }
 /// Provide spoiler information on an item.
 ///
@@ -1524,6 +2667,6 @@ pub fn object_info_spoil(
     obj: ObjectLocation<'_>,
     wrap: i32,
 ) {
-    todo!()
+    let info = object_info_out(game_data, game_state, player, rng, obj, OINFO_SPOIL);
+    textblock_to_file(&info, &TextHooks::default(), Some(f), 0, wrap);
 }
-// END GENERATED SIGNATURE STUBS
