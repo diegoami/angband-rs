@@ -273,21 +273,22 @@ Open: 0 items, about 0 lane-days.
 | T5.16 | task | 19 | object | 3d | T5.7, T5.58, T5.63, T5.73 | in progress | [#426](https://github.com/diegoami/angband-rs/issues/426) Port object descriptions |
 | T5.57 | task | 19 | object | 1d | T5.49, T5.50, T5.51, T5.55 | in progress | [#511](https://github.com/diegoami/angband-rs/issues/511) Propagate awareness of an item kind |
 | T5.88 | task | 19 | object | 2d | T5.82 | in progress | [#576](https://github.com/diegoami/angband-rs/issues/576) Build and sample the ego allocation table |
+| T5.96 | task | 19 | types | 1d | T5.92 | in progress | [#592](https://github.com/diegoami/angband-rs/issues/592) Pass observation state to floor item scans |
 | T5.69 | task | 20 | parity | 1d | T5.53, T5.57, T5.64 | in progress | [#536](https://github.com/diegoami/angband-rs/issues/536) Verify the recorded object flags vector |
 | T5.83 | task | 20 | types | 1d | T5.16 | in progress | [#564](https://github.com/diegoami/angband-rs/issues/564) Pass typed object locations to autoinscriptions |
-| T5.9 | task | 20 | object | 3d | T5.3, T5.4, T5.8, T5.16, T5.37, T5.39, T5.60, T5.64, T5.67, T5.70, T5.81, T5.85, T5.92 | open | [#420](https://github.com/diegoami/angband-rs/issues/420) Port object piles and complete cave list operations |
 | T5.91 | task | 20 | types | 1d | T5.88 | in progress | [#583](https://github.com/diegoami/angband-rs/issues/583) Pass the message context through object generation |
 | T5.10 | task | 21 | object | 3d | T5.6, T5.40, T5.41, T5.42, T5.43, T5.44, T5.45, T5.49, T5.55, T5.57, T5.69 | open | [#421](https://github.com/diegoami/angband-rs/issues/421) Port object knowledge and complete cave pile memory |
 | T5.13 | task | 21 | player | 4d | T5.47, T5.52, T5.54, T5.59, T5.68, T5.69, T5.75, T5.80 | in progress | [#423](https://github.com/diegoami/angband-rs/issues/423) Cover player queries reached by object info |
 | T5.14 | task | 21 | object | 3d | T5.8, T5.69, T5.72, T5.77 | in progress | [#424](https://github.com/diegoami/angband-rs/issues/424) Port object value and power |
 | T5.11 | task | 22 | object | 2d | T5.10, T5.46, T5.50, T5.56, T5.66, T5.71, T5.73, T5.83 | open | [#422](https://github.com/diegoami/angband-rs/issues/422) Port object ignoring and list data |
-| T5.15 | task | 23 | object | 4d | T3.12, T5.7, T5.9, T5.11, T5.14, T5.48, T5.53, T5.61, T5.74, T5.78, T5.82, T5.88, T5.91 | open | [#425](https://github.com/diegoami/angband-rs/issues/425) Port object allocation and making |
-| T5.17 | task | 23 | object | 4d | T5.9, T5.11, T5.13, T5.16, T5.39, T5.54, T5.65, T5.72, T5.77, T5.89, T5.94, T5.95 | open | [#427](https://github.com/diegoami/angband-rs/issues/427) Port inventory, equipment and quiver |
-| T5.18 | task | 24 | object | 3d | T5.12, T5.13, T5.15, T5.16, T5.17, T5.31, T5.90 | open | [#429](https://github.com/diegoami/angband-rs/issues/429) Port object information text |
-| T5.19 | task | 24 | object | 5d | T5.15, T5.14, T5.8, T5.84, T5.86 | open | [#428](https://github.com/diegoami/angband-rs/issues/428) Port random artifacts |
-| T5.20 | task | 25 | frontend | 3d | T5.18, T5.19 | open | [#431](https://github.com/diegoami/angband-rs/issues/431) Verify the object spoiler tool against the captures |
-| T5.21 | task | 25 | parity | 2d | T5.11, T5.15, T5.19, T5.76, T5.87 | open | [#430](https://github.com/diegoami/angband-rs/issues/430) Compare the after-init object tables |
-| T5.24 | task | 26 | process | 1d | T5.0, T5.1, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9, T5.10, T5.11, T5.12, T5.13, T5.14, T5.15, T5.16, T5.17, T5.18, T5.19, T5.20, T5.21, T5.22, T5.23, T5.26, T5.51, T5.62 | open | [#432](https://github.com/diegoami/angband-rs/issues/432) M5 exit: the milestone report and the review |
+| T5.9 | task | 23 | object | 3d | T5.3, T5.4, T5.8, T5.11, T5.16, T5.37, T5.39, T5.60, T5.64, T5.67, T5.70, T5.81, T5.85, T5.92, T5.96 | open | [#420](https://github.com/diegoami/angband-rs/issues/420) Port object piles and complete cave list operations |
+| T5.15 | task | 24 | object | 4d | T3.12, T5.7, T5.9, T5.11, T5.14, T5.48, T5.53, T5.61, T5.74, T5.78, T5.82, T5.88, T5.91 | open | [#425](https://github.com/diegoami/angband-rs/issues/425) Port object allocation and making |
+| T5.17 | task | 24 | object | 4d | T5.9, T5.11, T5.13, T5.16, T5.39, T5.54, T5.65, T5.72, T5.77, T5.89, T5.94, T5.95 | open | [#427](https://github.com/diegoami/angband-rs/issues/427) Port inventory, equipment and quiver |
+| T5.18 | task | 25 | object | 3d | T5.12, T5.13, T5.15, T5.16, T5.17, T5.31, T5.90 | open | [#429](https://github.com/diegoami/angband-rs/issues/429) Port object information text |
+| T5.19 | task | 25 | object | 5d | T5.15, T5.14, T5.8, T5.84, T5.86 | open | [#428](https://github.com/diegoami/angband-rs/issues/428) Port random artifacts |
+| T5.20 | task | 26 | frontend | 3d | T5.18, T5.19 | open | [#431](https://github.com/diegoami/angband-rs/issues/431) Verify the object spoiler tool against the captures |
+| T5.21 | task | 26 | parity | 2d | T5.11, T5.15, T5.19, T5.76, T5.87 | open | [#430](https://github.com/diegoami/angband-rs/issues/430) Compare the after-init object tables |
+| T5.24 | task | 27 | process | 1d | T5.0, T5.1, T5.2, T5.3, T5.4, T5.5, T5.6, T5.7, T5.8, T5.9, T5.10, T5.11, T5.12, T5.13, T5.14, T5.15, T5.16, T5.17, T5.18, T5.19, T5.20, T5.21, T5.22, T5.23, T5.26, T5.51, T5.62 | open | [#432](https://github.com/diegoami/angband-rs/issues/432) M5 exit: the milestone report and the review |
 | P5.1 | package | 0 | parity | 2d | T4.6 | broken | [#63](https://github.com/diegoami/angband-rs/issues/63) The object vectors and the object spoilers |
 | P5.13 | package | 0 | object | 1d | T4.6 | broken | [#144](https://github.com/diegoami/angband-rs/issues/144) Port the chest functions the object paths reach |
 | P5.11 | package | 1 | object | 2d | T4.6, P5.1 | broken | [#64](https://github.com/diegoami/angband-rs/issues/64) Port obj-curse.c |
@@ -301,7 +302,7 @@ Open: 0 items, about 0 lane-days.
 | P5.8 | package | 3 | object | 3d | T4.6, P5.5, P5.1 | broken | [#72](https://github.com/diegoami/angband-rs/issues/72) Port obj-power.c: value and power |
 | P5.9 | package | 4 | object | 5d | T4.6, P5.3, P5.8, P5.11 | broken | [#73](https://github.com/diegoami/angband-rs/issues/73) Port obj-randart.c: the random artifacts |
 
-Open: 94 items, about 132 lane-days.
+Open: 95 items, about 133 lane-days.
 
 ## M6. Monsters and the character
 
@@ -430,4 +431,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 387 lane-days.
+All open work: about 388 lane-days.

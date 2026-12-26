@@ -626,7 +626,8 @@ pub fn floor_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj
 /// Port of `src/obj-pile.c:scan_floor:1295-1327`.
 pub fn scan_floor(
     game_data: &GameData,
-    game_state: &GameState,
+    game_state: &mut GameState,
+    rng: &mut Rng,
     items: &mut [Option<ObjectId>],
     max_size: i32,
     p: &Player,
@@ -667,7 +668,8 @@ pub fn scan_distant_floor(
 /// Port of `src/obj-pile.c:scan_items:1376-1420`.
 pub fn scan_items(
     game_data: &GameData,
-    game_state: &GameState,
+    game_state: &mut GameState,
+    rng: &mut Rng,
     item_list: &mut [Option<ObjectRef>],
     item_max: usize,
     p: &Player,
