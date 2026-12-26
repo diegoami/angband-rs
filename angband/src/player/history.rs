@@ -7,12 +7,16 @@
 )]
 
 use crate::base::bitflag::{flag_copy, flag_off, flag_on};
+use crate::base::form::strnfmt;
 use crate::base::util::my_strcpy;
 use crate::list::history_types::{HIST_ARTIFACT_KNOWN, HIST_ARTIFACT_UNKNOWN};
-use crate::obj::types::{Artifact, ArtifactId};
+use crate::obj::desc::{object_desc, ODESC_BASE, ODESC_PREFIX, ODESC_SPOIL};
+use crate::obj::make::make_fake_artifact;
+use crate::obj::pile::object_copy;
+use crate::obj::types::{Artifact, ArtifactId, Object};
 use crate::player::types::{HistoryInfo, Player, PlayerHistory, HIST_SIZE};
 use crate::types::misc::Bitflag;
-use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
 use std::ffi::CStr;
 
 // Ledger allocation increments (`src/player-history.c:30-31`).
@@ -106,6 +110,97 @@ pub(crate) fn history_mark_artifact_known(h: &mut PlayerHistory, artifact: &Arti
     flag_off(&mut entry.r#type, HIST_SIZE, HIST_ARTIFACT_UNKNOWN);
     flag_on(&mut entry.r#type, HIST_SIZE, HIST_ARTIFACT_KNOWN);
     true
+}
+
+/// Describe the artifact with a temporary object and its fully known record.
+/// `src/player-history.c:get_artifact_name:197-215` (static).
+fn get_artifact_name(
+    game_data: &mut GameData,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &GameState,
+    buf: &mut [u8],
+    artifact: ArtifactId,
+) {
+    let mut fake = Object::default();
+    let mut known = Object::default();
+    make_fake_artifact(
+        game_data,
+        rng,
+        messages,
+        event_bus,
+        &mut fake,
+        &game_data.artifacts.records[artifact.0 as usize],
+    );
+    object_copy(&mut known, &fake);
+    let max = buf.len();
+    object_desc(
+        game_data,
+        game_state,
+        buf,
+        max,
+        Some(&fake),
+        Some(&known),
+        ODESC_PREFIX | ODESC_BASE | ODESC_SPOIL,
+        None,
+    );
+}
+
+/// Add an artifact to the history log.
+///
+/// Call this to add an artifact to the history list or make the history
+/// entry visible.
+/// Rust ownership signature.
+/// Port of `src/player-history.c:history_find_artifact:223-241`.
+pub fn history_find_artifact(
+    game_data: &mut GameData,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &GameState,
+    p: &mut Player,
+    artifact: ArtifactId,
+) {
+    let index = artifact.0 as usize;
+    let record = game_data
+        .artifacts
+        .records
+        .get(index)
+        .expect("a loaded artifact");
+    if history_mark_artifact_known(&mut p.hist, record) {
+        return;
+    }
+
+    let mut o_name = [0; 80];
+    let mut text = [0; 80];
+    get_artifact_name(
+        game_data,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        &mut o_name,
+        artifact,
+    );
+    let o_name = CStr::from_bytes_until_nul(&o_name).expect("a terminated artifact description");
+    let max = text.len();
+    strnfmt(
+        &mut text,
+        max,
+        Some(c"Found %s"),
+        &[VariadicArg::Text(o_name.to_owned())],
+    );
+    let text = CStr::from_bytes_until_nul(&text).expect("a terminated history entry");
+
+    let mut flags = [0; HIST_SIZE];
+    flag_on(&mut flags, HIST_SIZE, HIST_ARTIFACT_KNOWN);
+    history_add_with_flags(
+        p,
+        text,
+        &mut flags,
+        Some(&game_data.artifacts.records[index]),
+    );
 }
 
 #[test]
@@ -255,23 +350,6 @@ pub fn history_is_artifact_known(
     p: Option<&mut crate::player::types::Player>,
     artifact: Option<&crate::obj::types::Artifact>,
 ) -> bool {
-    todo!()
-}
-/// Add an artifact to the history log.
-///
-/// Call this to add an artifact to the history list or make the history
-/// entry visible.
-/// Rust ownership signature.
-/// Port of `src/player-history.c:history_find_artifact:223-241`.
-pub fn history_find_artifact(
-    game_data: &mut GameData,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &GameState,
-    p: &mut Player,
-    artifact: ArtifactId,
-) {
     todo!()
 }
 /// Mark artifact number `id` as lost forever.
