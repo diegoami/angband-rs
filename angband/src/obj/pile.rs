@@ -854,6 +854,7 @@ pub fn item_is_available(player: &Player, game_state: &GameState, obj: ObjectRef
 fn stack_record_mut<'a>(
     game_state: &'a mut GameState,
     player: &'a mut Player,
+    c: Option<ChunkId>,
     target: &'a mut ObjectLocation<'_>,
 ) -> Option<(&'a mut Object, Option<&'a mut Object>)> {
     match target {
@@ -861,11 +862,14 @@ fn stack_record_mut<'a>(
             let index = usize::from(id.0);
             match container {
                 ObjectContainer::Chunk => {
-                    let actual = game_state.cave?;
+                    let actual = c.or(game_state.cave)?;
                     let Some(known_id) = game_state.chunk(actual)?.object(*id)?.known else {
                         let chunk = game_state.chunk_mut(actual)?;
                         return Some((slots::get_mut(&mut chunk.objects, index)?, None));
                     };
+                    if game_state.cave != Some(actual) {
+                        return None;
+                    }
                     let [actual, remembered] = game_state.chunk_pair_mut(actual, player.cave?)?;
                     let real = slots::get_mut(&mut actual.objects, index)?;
                     let known = slots::get_mut(&mut remembered.objects, usize::from(known_id.0))?;
@@ -917,17 +921,18 @@ fn object_absorb_merge(
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
+    c: Option<ChunkId>,
     obj1: &mut ObjectLocation<'_>,
     obj2: &mut ObjectLocation<'_>,
     combine_charges_timeouts: bool,
 ) {
-    let source_effect_known = stack_record_mut(game_state, player, obj2)
+    let source_effect_known = stack_record_mut(game_state, player, c, obj2)
         .expect("an occupied source stack")
         .1
         .map(|known| known.effect.is_some());
     if let Some(source_effect_known) = source_effect_known {
         let (actual, known) =
-            stack_record_mut(game_state, player, obj1).expect("an occupied destination stack");
+            stack_record_mut(game_state, player, c, obj1).expect("an occupied destination stack");
         if let Some(known) = known {
             if source_effect_known {
                 known.effect = actual.effect;
@@ -944,10 +949,20 @@ fn object_absorb_merge(
         }
     }
 
-    let (source, _) = stack_record_mut(game_state, player, obj2).expect("an occupied source stack");
+    let (source, _) =
+        stack_record_mut(game_state, player, c, obj2).expect("an occupied source stack");
     let source = stack_merge_fields(source);
     let (dest, _) =
-        stack_record_mut(game_state, player, obj1).expect("an occupied destination stack");
+        stack_record_mut(game_state, player, c, obj1).expect("an occupied destination stack");
+    blend_stack_properties(game_data, dest, &source, combine_charges_timeouts);
+}
+
+fn blend_stack_properties(
+    game_data: &GameData,
+    dest: &mut Object,
+    source: &Object,
+    combine_charges_timeouts: bool,
+) {
     if source.note != 0 {
         dest.note = source.note;
     }
@@ -960,7 +975,15 @@ fn object_absorb_merge(
             dest.pval = total.min(i32::from(i16::MAX)) as i16;
         }
     }
-    object_origin_combine(game_data, dest, &source);
+    object_origin_combine(game_data, dest, source);
+}
+
+fn stack_limit(game_data: &GameData, dest: &Object) -> i32 {
+    let kind = dest.kind.expect("a stack has a loaded base kind");
+    let base = game_data.object_kinds.records[kind.0 as usize]
+        .base
+        .expect("a stack has an object base");
+    game_data.object_bases[base.0 as usize].max_stack
 }
 
 fn partial_stack_counts(
@@ -971,13 +994,7 @@ fn partial_stack_counts(
     mode2: u32,
 ) -> (i32, i32) {
     let total = i32::from(obj1.number) + i32::from(obj2.number);
-    let pack_limit = || {
-        let kind = obj1.kind.expect("a partial stack has a loaded base kind");
-        let base = game_data.object_kinds.records[kind.0 as usize]
-            .base
-            .expect("a partial stack has an object base");
-        game_data.object_bases[base.0 as usize].max_stack
-    };
+    let pack_limit = || stack_limit(game_data, obj1);
     let quiver_limit = |obj: &Object| {
         let constants = &game_data.constants;
         let multiplier = if tval_is_ammo(Some(obj)) {
@@ -1032,11 +1049,11 @@ pub fn object_absorb_partial(
     let mut obj1 = obj1;
     let mut obj2 = obj2;
     let (source, _) =
-        stack_record_mut(game_state, player, &mut obj2).expect("an occupied source stack");
+        stack_record_mut(game_state, player, None, &mut obj2).expect("an occupied source stack");
     let source_address = std::ptr::from_ref(source);
     let mut source = stack_merge_fields(source);
-    let (dest, _) =
-        stack_record_mut(game_state, player, &mut obj1).expect("an occupied destination stack");
+    let (dest, _) = stack_record_mut(game_state, player, None, &mut obj1)
+        .expect("an occupied destination stack");
     assert!(
         !std::ptr::eq(source_address, dest),
         "partial stacks must be distinct"
@@ -1055,7 +1072,7 @@ pub fn object_absorb_partial(
     let combine_charges_timeouts = tval_is_money(Some(dest));
 
     let (actual_source, _) =
-        stack_record_mut(game_state, player, &mut obj2).expect("an occupied source stack");
+        stack_record_mut(game_state, player, None, &mut obj2).expect("an occupied source stack");
     actual_source.pval = source.pval;
     actual_source.timeout = source.timeout;
     actual_source.number = size2 as u8;
@@ -1065,15 +1082,151 @@ pub fn object_absorb_partial(
         player,
         messages,
         event_bus,
+        None,
         &mut obj1,
         &mut obj2,
         combine_charges_timeouts,
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+fn retire_stack_slot(
+    container: ObjectContainer,
+    tracked: &mut Option<ObjectRef>,
+    arena: &mut [Option<Object>],
+    head: &mut Option<ObjectId>,
+    id: ObjectId,
+) {
+    if *head == Some(id) {
+        *head = slots::get(arena, usize::from(id.0))
+            .expect("a listed source stack")
+            .next;
+    }
+    object_delete(container, tracked, arena, None, &mut Some(id));
+}
+
+fn retire_chunk_stack(
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: ChunkId,
+    container: ObjectContainer,
+    id: ObjectId,
+) {
+    let trackable = match container {
+        ObjectContainer::Chunk => game_state.cave == Some(c),
+        ObjectContainer::KnownChunk => player.cave == Some(c),
+        _ => unreachable!("a chunk holds only floor or monster stacks"),
+    };
+    let chunk = game_state.chunk_mut(c).expect("the source chunk");
+    let source = chunk.object(id).expect("a listed source stack");
+    let (grid, holder, next) = (source.grid, source.held_m_idx, source.next);
+    if grid != Loc::default() && square_holds_object(chunk, grid, Some(id)) {
+        square_excise_object(chunk, grid, id);
+    } else if let Ok(holder) = usize::try_from(holder) {
+        if let Some(monster) = slots::get_mut(&mut chunk.monsters, holder) {
+            if monster.held_obj == Some(id) {
+                monster.held_obj = next;
+            }
+        }
+    }
+    let mut untracked = None;
+    let tracked = if trackable {
+        &mut player.upkeep.object
+    } else {
+        &mut untracked
+    };
+    object_delete(container, tracked, &mut chunk.objects, None, &mut Some(id));
+}
+
+fn retire_stack_knowledge(
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: Option<ChunkId>,
+    source: &mut ObjectLocation<'_>,
+) {
+    if let ObjectLocation::Detached(detached) = source {
+        detached.as_mut().expect("a detached source stack").known = None;
+        return;
+    }
+    let (source_real, _) =
+        stack_record_mut(game_state, player, c, source).expect("an occupied source stack");
+    let Some(known) = source_real.known.take() else {
+        return;
+    };
+    match source {
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Chunk,
+            ..
+        }) => {
+            let remembered = player.cave.expect("the remembered chunk");
+            retire_chunk_stack(
+                game_state,
+                player,
+                remembered,
+                ObjectContainer::KnownChunk,
+                known,
+            );
+        }
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            ..
+        }) => {
+            retire_stack_slot(
+                ObjectContainer::KnownGear,
+                &mut player.upkeep.object,
+                &mut player.known_gear_slots,
+                &mut player.gear_k,
+                known,
+            );
+        }
+        _ => unreachable!("a linked remembered stack belongs to a real stack"),
+    }
+}
+
+fn retire_stack_source(
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: Option<ChunkId>,
+    mut source: ObjectLocation<'_>,
+) {
+    retire_stack_knowledge(game_state, player, c, &mut source);
+    match source {
+        ObjectLocation::Detached(detached) => {
+            detached.take();
+        }
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        }) => {
+            retire_stack_slot(
+                ObjectContainer::Gear,
+                &mut player.upkeep.object,
+                &mut player.gear_slots,
+                &mut player.gear,
+                id,
+            );
+        }
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id,
+        }) => {
+            let c = c.or(game_state.cave).expect("the source chunk");
+            retire_chunk_stack(game_state, player, c, ObjectContainer::Chunk, id);
+        }
+        _ => unreachable!("an absorbed source is a real stack"),
+    }
+}
+
+fn combine_stack_count(game_data: &GameData, dest: &mut Object, source_count: u8) {
+    let total = i32::from(dest.number) + i32::from(source_count);
+    dest.number = total.min(stack_limit(game_data, dest)) as u8;
+}
 
 /// Merge two stacks into one stack.
+/// A listed floor stack uses `c` or the active cave. The real gear and
+/// home-stock locations include the remembered-first merge. Gear also
+/// aligns the surviving remembered count. The source can be detached or
+/// a real gear or chunk stack. The caller handles weight and inventory
+/// layout changes appropriate to its own operation.
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_absorb:676-693`.
 pub fn object_absorb(
@@ -1086,8 +1239,72 @@ pub fn object_absorb(
     obj1: ObjectLocation<'_>,
     obj2: ObjectLocation<'_>,
 ) {
-    todo!()
+    let mut obj1 = obj1;
+    let mut obj2 = obj2;
+    let is_real_stack = |location: &ObjectLocation<'_>| {
+        matches!(
+            location,
+            ObjectLocation::Listed(ObjectRef {
+                container: ObjectContainer::Chunk | ObjectContainer::Gear,
+                ..
+            }) | ObjectLocation::Detached(_)
+        )
+    };
+    assert!(
+        is_real_stack(&obj2),
+        "the source is a detached, gear, or chunk stack"
+    );
+    assert!(
+        is_real_stack(&obj1) || matches!(obj1, ObjectLocation::Stock { .. }),
+        "the destination is a real stack"
+    );
+    let align_known = matches!(
+        obj1,
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            ..
+        })
+    );
+    let known_first = align_known || matches!(obj1, ObjectLocation::Stock { .. });
+    let (source, known) =
+        stack_record_mut(game_state, player, c, &mut obj2).expect("an occupied source stack");
+    let source_address = std::ptr::from_ref(source);
+    let count = source.number;
+    let source_known = known
+        .filter(|_| known_first)
+        .map(|known| stack_merge_fields(known));
+    let (dest, known) =
+        stack_record_mut(game_state, player, c, &mut obj1).expect("an occupied destination stack");
+    assert!(
+        !std::ptr::eq(source_address, dest),
+        "full stacks must be distinct"
+    );
+
+    if let (Some(source_known), Some(dest_known)) = (source_known, known) {
+        combine_stack_count(game_data, dest_known, source_known.number);
+        blend_stack_properties(game_data, dest_known, &source_known, true);
+        retire_stack_knowledge(game_state, player, c, &mut obj2);
+    }
+
+    let (dest, _) =
+        stack_record_mut(game_state, player, c, &mut obj1).expect("an occupied destination stack");
+    combine_stack_count(game_data, dest, count);
+    object_absorb_merge(
+        game_data, game_state, player, messages, event_bus, c, &mut obj1, &mut obj2, true,
+    );
+    retire_stack_source(game_state, player, c, obj2);
+
+    if align_known {
+        let (dest, known) = stack_record_mut(game_state, player, c, &mut obj1)
+            .expect("an occupied destination stack");
+        if let Some(known) = known {
+            known.number = dest.number;
+        }
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Wipe an object clean.
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_wipe:698-707`.
