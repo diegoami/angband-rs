@@ -5,6 +5,13 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Owned state for the command queue.
+#[derive(Default)]
+pub struct CommandQueue {
+    /// Permission to repeat the previous command (`src/cmd-core.c:260`).
+    repeat_prev_allowed: bool,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Make a deep copy of a command and its arguments.

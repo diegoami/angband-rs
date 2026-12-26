@@ -341,11 +341,15 @@ class StateHomeTest(unittest.TestCase):
         self.assertIn("pub use crate::data::gamedata::GameData;", text)
         self.assertIn("pub use crate::data::gamedata::GameState;", text)
         self.assertNotIn("pub struct Rng;", text)
-        self.assertIn("pub struct CommandQueue;", text)
+        self.assertIn("pub use crate::game::cmd::core::CommandQueue;", text)
+        with mock.patch.dict(GEN.STATE_HOMES):
+            del GEN.STATE_HOMES["CommandQueue"]
+            self.assertIn("pub struct CommandQueue;", GEN.state_file(set()))
 
     def test_a_frontend_reexports_through_the_engine_crate(self):
         text = GEN.state_file(set(), frontend=True)
         self.assertIn("pub use angband::base::rand::Rng;", text)
+        self.assertIn("pub use angband::game::cmd::core::CommandQueue;", text)
         self.assertNotIn("crate::base", text)
 
     def test_every_state_part_is_declared_once(self):
