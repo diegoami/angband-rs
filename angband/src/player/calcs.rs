@@ -6,9 +6,24 @@
 )]
 
 use crate::obj::types::Object;
-use crate::player::types::{Player, PlayerBody, PlayerState, PlayerUpkeep};
+use crate::player::types::{Player, PlayerBody, PlayerState, PlayerUpkeep, SKILL_DIGGING};
 use crate::types::misc::{ObjectId, ObjectRef};
 use crate::types::state::GameData;
+
+/// Write the five digging chances out of 1600 in terrain order.
+/// Port of `src/player-calcs.c:calc_digging_chances:1651-1665`.
+pub fn calc_digging_chances(state: &PlayerState, chances: &mut [i32]) {
+    let skill = state.skills[SKILL_DIGGING];
+    // Rubble, magma, quartz, granite, and doors (player.h:106-112).
+    let values = [
+        skill * 8,
+        (skill - 10) * 4,
+        (skill - 20) * 2,
+        skill - 40,
+        (skill * 4 - 119) / 3,
+    ];
+    chances[..values.len()].copy_from_slice(&values.map(|value| value.max(0)));
+}
 
 // BEGIN GENERATED SIGNATURE STUBS
 
@@ -45,13 +60,6 @@ pub fn calc_inventory(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Populates `chances` with the player's chance of digging through
-/// the diggable terrain types in one turn out of 1600.
-/// Rust ownership signature.
-/// Port of `src/player-calcs.c:calc_digging_chances:1651-1665`.
-pub fn calc_digging_chances(state: &PlayerState, chances: &mut [i32]) {
     todo!()
 }
 /// Return the chance, out of 100, for unlocking a locked door with the given

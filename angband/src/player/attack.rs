@@ -5,29 +5,40 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::flag_has;
+use crate::list::object_flags::OF_EXPLODE;
+use crate::obj::tval::tval_is_ammo;
+use crate::obj::types::{Object, OF_SIZE};
+use crate::obj::util::obj_is_throwing;
+use crate::types::state::GameData;
+
+/// Return the percentage chance that a thrown or fired item breaks.
+///
+/// A miss squares the hit probability. Artifacts have a zero chance.
+/// Port of `src/player-attack.c:breakage_chance:67-78`.
+pub fn breakage_chance(game_data: &GameData, obj: &Object, hit_target: bool) -> i32 {
+    if obj.artifact.is_some() {
+        return 0;
+    }
+    let kind_id = obj.kind.expect("a projectile has an object kind");
+    let kind = &game_data.object_kinds.records[kind_id.0 as usize];
+    let base_id = kind.base.expect("a projectile kind has an object base");
+    let mut percent = game_data.object_bases[base_id.0 as usize].break_perc;
+    if obj_is_throwing(Some(obj))
+        && !flag_has(&obj.flags, OF_SIZE, OF_EXPLODE)
+        && !tval_is_ammo(Some(obj))
+    {
+        percent = 1;
+    }
+    if hit_target {
+        percent
+    } else {
+        percent * percent / 100
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Returns percent chance of an object breaking after throwing or shooting.
-///
-/// Artifacts will never break.
-///
-/// Beyond that, each item kind has a percent chance to break (0-100). When the
-/// object hits its target this chance is used.
-///
-/// When an object misses it also has a chance to break. This is determined by
-/// squaring the normaly breakage probability. So an item that breaks 100% of
-/// the time on hit will also break 100% of the time on a miss, whereas a 50%
-/// hit-breakage chance gives a 25% miss-breakage chance, and a 10% hit breakage
-/// chance gives a 1% miss-breakage chance.
-/// Rust ownership signature.
-/// Port of `src/player-attack.c:breakage_chance:67-78`.
-pub fn breakage_chance(
-    game_data: &crate::types::state::GameData,
-    obj: &crate::obj::types::Object,
-    hit_target: bool,
-) -> i32 {
-    todo!()
-}
 /// Calculate the player's base melee to-hit value without regard to a specific
 /// monster.
 /// See also: chance_of_missile_hit_base
