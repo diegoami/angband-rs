@@ -2,14 +2,18 @@
 #include <stdio.h>
 
 #include "angband.h"
+#include "cave.h"
 #include "effects.h"
 #include "init.h"
 #include "obj-curse.h"
+#include "obj-ignore.h"
 #include "obj-knowledge.h"
 #include "obj-slays.h"
 #include "object.h"
+#include "player-calcs.h"
 #include "player.h"
 #include "project.h"
+#include "store.h"
 
 extern struct init_module rune_module;
 
@@ -279,6 +283,67 @@ static void project_knowledge(void)
     mem_free(known.brands);
 }
 
+static void propagate_flavor_awareness(void)
+{
+    static struct angband_constants limits = { .store_max = 2, .ordinary_kind_max = 2 };
+    struct flavor flavor = { 0 };
+    struct object_kind kind = { .kidx = 1, .flavor = &flavor, .dd = 2, .ds = 3, .ac = 4,
+        .ignore = IGNORE_IF_UNAWARE };
+    struct object_kind other_kind = { .kidx = 2 };
+    struct effect effect = { 0 };
+    struct object learned = { .dd = 1, .ds = 1, .ac = 1 };
+    struct object known = { .weight = 31 };
+    struct object obj = { .kind = &kind, .known = &known, .tval = TV_POTION,
+        .effect = &effect, .weight = 7 };
+    struct object carried_known = { 0 };
+    struct object other_carried_known = { 0 };
+    struct object other_carried = { .kind = &other_kind, .known = &other_carried_known,
+        .tval = TV_POTION, .number = 4 };
+    struct object carried = { .kind = &kind, .known = &carried_known, .next = &other_carried,
+        .tval = TV_POTION, .number = 3, .pval = 11, .effect = &effect };
+    struct object stock_known = { 0 };
+    struct object other_stock_known = { 0 };
+    struct object stock = { .kind = &kind, .known = &stock_known, .tval = TV_POTION,
+        .number = 5, .pval = 13, .effect = &effect };
+    struct object other_stock = { .kind = &other_kind, .known = &other_stock_known,
+        .tval = TV_POTION, .number = 6 };
+    struct store stores_here[2] = { { .stock = &stock }, { .stock = &other_stock } };
+    struct player_upkeep upkeep = { .notice = PN_COMBINE };
+    struct player player_here = { .gear = &carried, .obj_k = &learned, .upkeep = &upkeep };
+
+    z_info = &limits;
+    player = &player_here;
+    stores = stores_here;
+    cave = NULL;
+    object_flavor_aware(&player_here, &obj);
+    report("awareness-target-effect", kind.aware && known.effect == &effect && known.weight == 31);
+    report("awareness-ignores", kind_is_ignored_aware(&kind) && kind_is_ignored_unaware(&kind) &&
+        upkeep.notice == (PN_COMBINE | PN_IGNORE));
+    report("awareness-carried", carried_known.kind == &kind && carried_known.number == 3 &&
+        carried_known.pval == 11 && carried_known.effect == &effect && carried_known.dd == 2 &&
+        carried_known.ds == 3 && carried_known.ac == 4);
+    report("awareness-other-carried", other_carried_known.kind == &other_kind &&
+        other_carried_known.number == 4 && !other_kind.aware);
+    report("awareness-stores", stock_known.kind == &kind && stock_known.number == 5 &&
+        stock_known.pval == 13 && stock_known.effect == &effect &&
+        other_stock_known.kind == &other_kind && other_stock_known.number == 6);
+
+    known.effect = NULL;
+    carried_known.number = 1;
+    stock_known.number = 1;
+    upkeep.notice = PN_COMBINE;
+    object_flavor_aware(&player_here, &obj);
+    report("awareness-idempotent", !known.effect && carried_known.number == 1 &&
+        stock_known.number == 1 && upkeep.notice == PN_COMBINE);
+
+    object_flavor_tried(&obj);
+    object_flavor_tried(&other_carried);
+    report("awareness-ordinary-tried", kind.tried);
+    report("awareness-special-tried", other_kind.tried);
+    player = NULL;
+    stores = NULL;
+}
+
 int main(void)
 {
     static struct angband_constants limits = {
@@ -293,5 +358,6 @@ int main(void)
     rune_matching();
     ego_knowledge();
     project_knowledge();
+    propagate_flavor_awareness();
     return 0;
 }

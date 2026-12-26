@@ -10,12 +10,16 @@ use crate::base::form::{format, FormatBuffer};
 use crate::base::quark::quark_add;
 use crate::base::rand::{randcalc, randcalc_varies, MAX_RAND_DEPTH};
 use crate::base::types::loc_is_zero;
-use crate::cave::square::{square_excise_object, square_holds_object, square_pile_mut};
+use crate::cave::map::square_light_spot;
+use crate::cave::square::{
+    square_excise_object, square_holds_object, square_object, square_pile_mut,
+};
 use crate::list::kind_flags::KF_EASY_KNOW;
 use crate::list::object_flags::OF_MAX;
 use crate::list::object_modifiers::OBJ_MOD_MAX;
 use crate::mon::types::Monster;
 use crate::obj::curse::curses_are_equal;
+use crate::obj::ignore::{kind_ignore_when_aware, kind_is_ignored_unaware, PN_IGNORE};
 use crate::obj::pile::{object_new, pile_insert_end};
 use crate::obj::properties::lookup_obj_property;
 use crate::obj::slays::same_monsters_slain;
@@ -31,7 +35,8 @@ use crate::obj::types::{
 use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Aspect, Loc, ObjectId};
+use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId};
+use crate::types::slots;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
 use std::ffi::{CStr, CString};
 
@@ -726,6 +731,126 @@ pub fn object_see(
     append_remembered_object(remembered, grid, obj);
 }
 
+fn refresh_base_knowledge(
+    game_data: &GameData,
+    learned: Option<&Object>,
+    head: Option<ObjectId>,
+    real_slots: &[Option<Object>],
+    known_slots: &mut [Option<Object>],
+) {
+    let pile = slots::follow_links(
+        head,
+        |id| slots::get(real_slots, usize::from(id.0)),
+        |obj| obj.next,
+    );
+    for obj in pile {
+        let obj = obj.expect("a listed object");
+        let id = obj.known.expect("a known object link");
+        let known = slots::get_mut(known_slots, usize::from(id.0)).expect("a listed known object");
+        object_set_base_known(
+            game_data,
+            learned.expect("the player's learned properties"),
+            obj,
+            known,
+        );
+    }
+}
+
+/// Mark a kind's flavor as aware and refresh the affected records.
+/// Port of `src/obj-knowledge.c:object_flavor_aware:2284-2331`.
+pub fn object_flavor_aware(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
+) {
+    let (actual, known) = match obj {
+        ObjectLocation::Listed(target) => match target.container {
+            ObjectContainer::Chunk => {
+                let c = game_state.cave.expect("the active dungeon");
+                let (actual, remembered) = observation_pair(game_state, c, p, target.id);
+                assert_eq!(actual.known, Some(target.id));
+                let known = slots::get_mut(&mut remembered.objects, usize::from(target.id.0));
+                (actual, known)
+            }
+            ObjectContainer::Gear => p
+                .gear_object_and_known_mut(target.id)
+                .expect("listed gear and its known link"),
+            _ => panic!("a listed flavor awareness target must be a live cave or gear item"),
+        },
+        ObjectLocation::Stock { store, id } => game_state.stores[store.0]
+            .stock_object_and_known_mut(id)
+            .expect("listed stock and its known link"),
+        ObjectLocation::Detached(detached) => {
+            let detached = detached.as_mut().expect("a detached object");
+            (&mut detached.real, detached.known.as_mut())
+        }
+    };
+    let known = known.expect("the object's known record");
+    let kind_id = actual.kind.expect("a loaded object kind");
+    let kind = &mut game_data.object_kinds.records[kind_id.0 as usize];
+    if kind.aware {
+        return;
+    }
+    kind.aware = true;
+    known.effect = actual.effect;
+
+    if kind_is_ignored_unaware(Some(kind)) {
+        kind_ignore_when_aware(p, Some(kind));
+    }
+    p.upkeep.notice |= PN_IGNORE;
+
+    let learned = p.obj_k.as_deref();
+    refresh_base_knowledge(
+        game_data,
+        learned,
+        p.gear,
+        &p.gear_slots,
+        &mut p.known_gear_slots,
+    );
+    for store in &mut game_state.stores {
+        refresh_base_knowledge(
+            game_data,
+            learned,
+            store.stock,
+            &store.stock_slots,
+            &mut store.known_stock_slots,
+        );
+    }
+
+    let Some(c) = game_state.cave else {
+        return;
+    };
+    let chunk = game_state.chunk(c).expect("the active dungeon");
+    let (height, width) = (chunk.height, chunk.width);
+    for y in 1..height {
+        for x in 1..width {
+            let grid = Loc { x, y };
+            let chunk = game_state.chunk(c).expect("the active dungeon");
+            let light = slots::follow_links(
+                square_object(chunk, grid),
+                |id| chunk.object(id),
+                |floor_obj| floor_obj.next,
+            )
+            .any(|floor_obj| floor_obj.expect("a listed floor object").kind == Some(kind_id));
+            if light {
+                square_light_spot(game_state, p, event_bus, c, grid);
+            }
+        }
+    }
+}
+
+/// Mark the kind's flavor as tried when it is an ordinary kind.
+/// Port of `src/obj-knowledge.c:object_flavor_tried:2338-2347`.
+pub fn object_flavor_tried(game_data: &mut GameData, obj: &Object) {
+    let id = obj.kind.expect("a loaded object kind");
+    let kind = &mut game_data.object_kinds.records[id.0 as usize];
+    if kind.kidx < u32::from(game_data.constants.ordinary_kind_max) {
+        kind.tried = true;
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn shared_runes_keep_the_first_property_index() {
@@ -1127,29 +1252,6 @@ pub fn equip_learn_after_time(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Mark an object's flavour as as one the player is aware of.
-///
-/// \param p is the player becoming aware of the flavor
-/// \param obj is the object whose flavour should be marked as aware
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_flavor_aware:2284-2331`.
-pub fn object_flavor_aware(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    obj: ObjectLocation<'_>,
-) {
-    todo!()
-}
-/// Mark an object's flavour as tried.
-///
-/// \param obj is the object whose flavour should be marked
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_flavor_tried:2338-2347`.
-pub fn object_flavor_tried(game_data: &mut GameData, obj: &Object) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
