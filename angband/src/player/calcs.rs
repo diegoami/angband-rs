@@ -40,9 +40,9 @@ use crate::obj::util::{obj_can_browse, object_flags, object_flags_known, object_
 use crate::player::spell::class_magic_realms;
 use crate::player::timed::player_timed_grade_eq;
 use crate::player::types::{
-    Player, PlayerBody, PlayerClass, PlayerShape, PlayerState, PlayerUpkeep, PF_SIZE, SKILL_DEVICE,
-    SKILL_DIGGING, SKILL_DISARM_MAGIC, SKILL_DISARM_PHYS, SKILL_SAVE, SKILL_SEARCH, SKILL_STEALTH,
-    SKILL_TO_HIT_MELEE,
+    EquipSlot, Player, PlayerBody, PlayerClass, PlayerShape, PlayerState, PlayerUpkeep, PF_SIZE,
+    SKILL_DEVICE, SKILL_DIGGING, SKILL_DISARM_MAGIC, SKILL_DISARM_PHYS, SKILL_SAVE, SKILL_SEARCH,
+    SKILL_STEALTH, SKILL_TO_HIT_MELEE,
 };
 use crate::player::util::modify_stat_value;
 use crate::player::{player_flags, player_flags_timed};
@@ -1088,7 +1088,7 @@ pub fn calc_inventory(
 
 /// Rust ownership signature.
 /// Port of `src/player-calcs.c:equipped_item_slot:1005-1017`.
-pub fn equipped_item_slot(body: &PlayerBody, item: ObjectId) -> i32 {
+pub fn equipped_item_slot(slots: &[EquipSlot], body: &PlayerBody, item: Option<ObjectId>) -> i32 {
     todo!()
 }
 /// Return the chance, out of 100, for unlocking a locked door with the given
