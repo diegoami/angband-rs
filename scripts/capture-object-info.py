@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture and replay the pinned upstream object/info statistical comparisons."""
+"""Capture and replay the pinned upstream object/info samples and damage inputs."""
 
 import argparse
 import hashlib
@@ -31,7 +31,7 @@ def instrument(source):
     # of each comparison without changing the order of the original assertions.
     compare = "\t\tdouble dev = 0.1 * oi - mca;"
     unique(source, compare)
-    source = source.replace(compare, compare + " check_prediction(__func__, __LINE__, oi);")
+    source = source.replace(compare, compare + " check_prediction(__func__, __LINE__, oi, &(oi));")
     include = '#include "z-virt.h"\n'
     init = "\tset_file_paths();\n"
     sample = "\tstruct my_rational favg, fvar;\n"
@@ -102,10 +102,12 @@ def run_suite(probe, game_lib, output, mode, tape):
         result = subprocess.run(
             [probe, "-v"], cwd=run, stdout=stream, stderr=subprocess.STDOUT, timeout=180,
             env={"HOME": str(run), "LC_ALL": "C", "TZ": "UTC",
-                 "ANGBAND_OBJECT_INFO_TAPE": str(tape), "ANGBAND_OBJECT_INFO_TAPE_MODE": mode},
+                 "ANGBAND_OBJECT_INFO_TAPE": str(tape), "ANGBAND_OBJECT_INFO_TAPE_MODE": mode,
+                 "ANGBAND_OBJECT_INFO_DAMAGE_INPUTS": str(run / "damage-inputs.raw.jsonl")},
         )
     if result.returncode or f"{SUITE} finished: 3/3 passed" not in log.read_text():
         raise ValueError(f"{mode} failed or did not run all three suites, see {log}")
+    return run / "damage-inputs.raw.jsonl"
 
 
 def read_tape(tape):
@@ -136,6 +138,46 @@ def write_tape(tape, cases):
             print("check", case["group"], case["line"], case["prediction_tenths"], file=stream)
 
 
+def write_damage_inputs(path, captured, samples, identity):
+    def intern(record, pool, indices):
+        if record is None:
+            return None
+        key = json.dumps(record, sort_keys=True, separators=(",", ":"))
+        if key not in indices:
+            indices[key] = len(pool)
+            pool.append(record)
+        return indices[key]
+
+    limits, *rows = [json.loads(line) for line in captured.read_text().splitlines()]
+    objects, object_indices = [], {}
+    players, player_indices = [], {}
+
+    def object_pair(pair):
+        if pair is None:
+            return None
+        real, known = pair
+        return [intern(real, objects, object_indices), intern(known, objects, object_indices)]
+
+    if len(rows) != len(samples):
+        raise ValueError(f"expected {len(samples)} damage inputs, found {len(rows)}")
+    for index, (row, sample) in enumerate(zip(rows, samples, strict=True)):
+        if (row["case"], row["group"], row["comparison_line"]) != (
+            index, sample["group"], sample["line"]
+        ):
+            raise ValueError(f"damage input {index} does not match the sample tape")
+        player = row["player"]
+        player["learned"] = intern(player["learned"], objects, object_indices)
+        row["player"] = intern(player, players, player_indices)
+        row["target"] = object_pair(row["target"])
+        row["equipment"] = [object_pair(pair) for pair in row["equipment"]]
+    header = {"format": "angband-rs/object-info-damage-inputs@1", "build": identity,
+              "suite": SUITE, "cases": len(rows), "limits": limits, "objects": objects,
+              "players": players}
+    with path.open("x") as stream:
+        for entry in [header, *rows]:
+            print(json.dumps(entry, separators=(",", ":")), file=stream)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="CMake upstream-test build with exported compile commands")
@@ -145,7 +187,7 @@ def main():
     output.mkdir()
     probe, identity = build_probe(build, output)
     tape = output / "samples.tape"
-    run_suite(probe, build / "game/lib", output, "record", tape)
+    captured = run_suite(probe, build / "game/lib", output, "record", tape)
     cases = read_tape(tape)
     reference = output / "object-info.jsonl"
     header = {"format": "angband-rs/object-info-samples@1", "build": identity,
@@ -159,8 +201,13 @@ def main():
     write_tape(replay_tape, [json.loads(row) for row in reference.read_text().splitlines()[1:]])
     if replay_tape.read_bytes() != tape.read_bytes():
         raise ValueError("JSON reference did not preserve the C tape")
-    run_suite(probe, build / "game/lib", output, "replay", replay_tape)
+    replayed = run_suite(probe, build / "game/lib", output, "replay", replay_tape)
+    if replayed.read_bytes() != captured.read_bytes():
+        raise ValueError("capture and replay damage inputs differ")
+    damage_inputs = output / "damage-inputs.jsonl"
+    write_damage_inputs(damage_inputs, captured, cases, identity)
     print(f"{SUITE}: {len(cases)} captured comparisons verified in replay: {reference}")
+    print(f"{SUITE}: {len(cases)} paired damage inputs verified in replay: {damage_inputs}")
 
 
 if __name__ == "__main__":
