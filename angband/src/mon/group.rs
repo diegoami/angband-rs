@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::mon::types::{Monster, MonsterGroup, MonsterGroupType};
+use crate::mon::types::{Monster, MonsterGroup, MonsterGroupInfo, MonsterGroupType, GROUP_MAX};
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
@@ -76,6 +76,7 @@ pub fn monster_group_assign(
     log: &mut dyn Log,
     chunk: &mut Chunk<Object, Monster>,
     monster: MonsterId,
+    info: &[MonsterGroupInfo; GROUP_MAX],
     loading: bool,
 ) {
     todo!()
