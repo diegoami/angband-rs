@@ -35,6 +35,7 @@ use super::world::WorldLevel;
 use crate::base::quark::Quarks;
 use crate::game::message::Messages;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
+use crate::obj::ignore::IgnorePolicy;
 use crate::obj::knowledge::Rune;
 use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
 use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
@@ -96,6 +97,7 @@ pub struct GameState {
     pub quarks: Quarks,
     /// Rune records and their autoinscriptions (`obj-knowledge.c:64-65`).
     pub runes: Vec<Rune>,
+    pub ignore_policy: IgnorePolicy,
     pub messages: Messages,
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,

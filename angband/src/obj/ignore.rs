@@ -6,11 +6,26 @@
 )]
 
 use crate::base::quark::{quark_add, quark_str};
-use crate::obj::types::ObjectKind;
+use crate::list::ignore_types::ITYPE_COUNT;
+use crate::obj::types::{EgoItem, Object, ObjectKind};
 use crate::obj::util::objkind_byid;
 use crate::player::types::Player;
 use crate::types::state::{GameData, GameState};
 use std::ffi::CStr;
+
+/// An ignore category index from `list::ignore_types`, including `ITYPE_MAX`
+/// for an item outside the categories (`obj-ignore.h:ignore_type_t:36-43`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IgnoreType(pub i32);
+
+/// Ignore preferences stored for one game (`obj-ignore.c:107-111`).
+#[derive(Default)]
+pub struct IgnorePolicy {
+    /// One quality level per category, initially `IGNORE_NONE` (0).
+    pub quality_levels: [u8; ITYPE_COUNT],
+    /// One row per loaded ego index, with one flag per category.
+    pub ego_ignores: Vec<[bool; ITYPE_COUNT]>,
+}
 
 /// `obj-ignore.h:IGNORE_IF_AWARE:79`.
 const IGNORE_IF_AWARE: u8 = 0x01;
@@ -178,21 +193,15 @@ pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
     todo!()
 }
 /// Find the ignore type of the object, or ITYPE_MAX if none
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ignore_type_of:382-400`.
-pub fn ignore_type_of(
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
-) -> crate::types::state::OpaqueIgnoreTypeT {
+pub fn ignore_type_of(game_data: &GameData, obj: Option<&Object>) -> IgnoreType {
     todo!()
 }
 /// Find whether an ignore type is valid for a given ego item
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ego_has_ignore_type:405-423`.
-pub fn ego_has_ignore_type(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    ego: Option<&mut crate::obj::types::EgoItem>,
-    itype: crate::types::state::OpaqueIgnoreTypeT,
-) -> bool {
+pub fn ego_has_ignore_type(game_data: &GameData, ego: Option<&EgoItem>, itype: IgnoreType) -> bool {
     todo!()
 }
 /// Determine the ignore level of an object
@@ -290,7 +299,7 @@ pub fn ignore_drop(
 /// Port of `src/obj-ignore.c:ignore_name_for_type:716-726`.
 pub fn ignore_name_for_type(
     game_state: &mut crate::types::state::GameState,
-    r#type: crate::types::state::OpaqueIgnoreTypeT,
+    r#type: crate::obj::ignore::IgnoreType,
 ) -> Option<&std::ffi::CStr> {
     todo!()
 }
