@@ -592,6 +592,21 @@ pub fn list_object(
     obj: &mut Option<Object>,
 ) -> Option<ObjectId> {
     obj.as_ref()?;
+    let id = reserve_object_slot(game_state, player, c, None)?;
+    let mut obj = obj.take().unwrap();
+    obj.oidx = id.0;
+    game_state.chunk_mut(c).expect("the reserved chunk").objects[usize::from(id.0)] = Some(obj);
+    Some(id)
+}
+
+/// Find space for a new listed object, growing both arenas if necessary.
+/// A caller replacing an object must remove it before writing to the chosen slot.
+pub(crate) fn reserve_object_slot(
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    replacing: Option<ObjectId>,
+) -> Option<ObjectId> {
     let (actual, known) = object_list_chunks(game_state, player, c)?;
     let end = usize::from(actual.obj_max);
     let vacancy = actual
@@ -601,7 +616,7 @@ pub fn list_object(
         .enumerate()
         .find_map(|(offset, slot)| {
             let index = offset + 1;
-            (slot.is_none()
+            ((slot.is_none() || replacing == Some(ObjectId(index as u16)))
                 && known
                     .as_ref()
                     .is_none_or(|known| slots::get(&known.objects, index).is_none()))
@@ -637,11 +652,7 @@ pub fn list_object(
         end
     };
 
-    let id = ObjectId(index as u16);
-    let mut obj = obj.take().unwrap();
-    obj.oidx = id.0;
-    actual.objects[index] = Some(obj);
-    Some(id)
+    Some(ObjectId(index as u16))
 }
 
 /// Remove and return an indexed object unless its known counterpart is still listed.

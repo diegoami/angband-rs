@@ -1,0 +1,412 @@
+//! Synthetic floor placement cases shared with the pinned C fixture.
+
+use angband::base::bitflag::flag_on;
+use angband::base::rand::Rng;
+use angband::cave::square::square_object;
+use angband::cave::{cave_free, cave_new, object_lists_check_integrity};
+use angband::game::message::{messages_init, messages_num};
+use angband::list::options::OPT_BIRTH_STACKING;
+use angband::list::square_flags::{SQUARE_SEEN, SQUARE_VIEW};
+use angband::list::terrain::FEAT_FLOOR;
+use angband::list::terrain_flags::{TF_FLOOR, TF_LOS, TF_OBJECT};
+use angband::list::tvals::{TV_CHEST, TV_WAND};
+use angband::obj::pile::{drop_near, floor_carry, object_wipe};
+use angband::obj::types::{
+    ArtifactId, DetachedObject, Object, ObjectBase, ObjectBaseId, ObjectKind, OBJ_NOTICE_IGNORE,
+    OBJ_NOTICE_IMAGINED,
+};
+use angband::player::types::{ChunkId, Player};
+use angband::types::cave::{Feature, SQUARE_SIZE, TF_SIZE};
+use angband::types::misc::{Loc, ObjectContainer, ObjectId, ObjectKindId, ObjectRef};
+use angband::types::state::{EventBus, GameData, GameState, Messages};
+
+const SIDE: i32 = 9;
+const START: Loc = Loc { x: 4, y: 4 };
+const RIGHT: Loc = Loc { x: 5, y: 4 };
+const LEFT: Loc = Loc { x: 3, y: 4 };
+const FAR: Loc = Loc { x: 7, y: 7 };
+const WAND: u32 = 1;
+const CHEST: u32 = 2;
+
+struct Floor {
+    data: GameData,
+    state: GameState,
+    actor: Player,
+    live: ChunkId,
+    known: ChunkId,
+    rng: Rng,
+    messages: Messages,
+    events: EventBus,
+}
+
+impl Floor {
+    fn new() -> Self {
+        let mut data = GameData {
+            features: vec![Feature::default(); FEAT_FLOOR as usize + 1],
+            ..GameData::default()
+        };
+        data.constants.floor_size = 2;
+        data.constants.ordinary_kind_max = 3;
+        data.object_bases.push(ObjectBase {
+            max_stack: 20,
+            ..ObjectBase::default()
+        });
+        data.object_kinds.records = vec![
+            ObjectKind::default(),
+            ObjectKind {
+                kidx: WAND,
+                tval: TV_WAND,
+                base: Some(ObjectBaseId(0)),
+                aware: true,
+                ..ObjectKind::default()
+            },
+            ObjectKind {
+                kidx: CHEST,
+                tval: TV_CHEST,
+                name: Some(c"Test Container".into()),
+                base: Some(ObjectBaseId(0)),
+                aware: true,
+                ..ObjectKind::default()
+            },
+        ];
+        for flag in [TF_LOS, TF_OBJECT, TF_FLOOR] {
+            flag_on(&mut data.features[FEAT_FLOOR as usize].flags, TF_SIZE, flag);
+        }
+        let mut state = GameState::default();
+        let live = cave_new(&data, &mut state, SIDE, SIDE).unwrap();
+        let known = cave_new(&data, &mut state, SIDE, SIDE).unwrap();
+        state.cave = Some(live);
+        let mut actor = Player {
+            cave: Some(known),
+            obj_k: Some(Box::default()),
+            ..Player::default()
+        };
+        actor.opts.opt[OPT_BIRTH_STACKING as usize] = true;
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        Self {
+            data,
+            state,
+            actor,
+            live,
+            known,
+            rng: Rng::default(),
+            messages,
+            events: EventBus::default(),
+        }
+    }
+
+    fn open(&mut self, grid: Loc) {
+        self.state.chunk_mut(self.live).unwrap().squares[grid.y as usize][grid.x as usize].feat =
+            FEAT_FLOOR as u8;
+    }
+
+    fn carry(&mut self, grid: Loc, item: &mut Option<DetachedObject>) -> (bool, bool) {
+        let mut note = true;
+        let placed = floor_carry(
+            &mut self.data,
+            &mut self.state,
+            &mut self.actor,
+            &mut self.rng,
+            &mut self.messages,
+            &mut self.events,
+            self.live,
+            grid,
+            item,
+            Some(&mut note),
+        );
+        (placed, note)
+    }
+
+    fn drop_near(&mut self, item: &mut Option<DetachedObject>, chance: i32, prefer_pile: bool) {
+        drop_near(
+            &mut self.data,
+            &mut self.state,
+            &mut self.actor,
+            &mut self.rng,
+            &mut self.messages,
+            &mut self.events,
+            self.live,
+            item,
+            chance,
+            START,
+            false,
+            prefer_pile,
+        );
+    }
+
+    fn head(&self, grid: Loc) -> Option<ObjectId> {
+        square_object(self.state.chunk(self.live).unwrap(), grid)
+    }
+
+    fn real(&self, id: u16) -> &Object {
+        self.state
+            .chunk(self.live)
+            .unwrap()
+            .object(ObjectId(id))
+            .unwrap()
+    }
+
+    fn remembered(&self, id: u16) -> &Object {
+        self.state
+            .chunk(self.known)
+            .unwrap()
+            .object(ObjectId(id))
+            .unwrap()
+    }
+
+    fn check(&self) {
+        object_lists_check_integrity(&self.state, &self.actor, self.live, Some(self.known));
+    }
+}
+
+fn item(kind: u32, number: u8, ignored: bool) -> Option<DetachedObject> {
+    let tval = if kind == WAND { TV_WAND } else { TV_CHEST } as u8;
+    let make = || Object {
+        tval,
+        kind: Some(ObjectKindId(kind)),
+        number,
+        pval: if kind == WAND {
+            i16::from(number) * 4
+        } else {
+            0
+        },
+        held_m_idx: 7,
+        ..Object::default()
+    };
+    let mut known = make();
+    known.notice = if ignored { OBJ_NOTICE_IGNORE as u8 } else { 0 };
+    Some(DetachedObject {
+        real: make(),
+        known: Some(known),
+    })
+}
+
+fn report(case: &str, values: &[i64]) {
+    print!("floor-placement {case}");
+    for value in values {
+        print!(" {value}");
+    }
+    println!();
+}
+
+#[test]
+fn floor_carry_places_and_absorbs_detached_pairs() {
+    let mut f = Floor::new();
+    f.open(START);
+    let mut first = item(WAND, 2, false);
+    assert_eq!(f.carry(START, &mut first), (true, true));
+    assert!(first.is_none());
+    assert_eq!(f.head(START), Some(ObjectId(1)));
+    let real = f.real(1);
+    let known = f.remembered(1);
+    assert_eq!(
+        (real.grid, real.held_m_idx, real.known),
+        (START, 0, Some(ObjectId(1)))
+    );
+    assert_eq!(
+        (known.grid, known.held_m_idx, known.oidx),
+        (Loc::default(), 0, 1)
+    );
+    report(
+        "insertion",
+        &[
+            i64::from(real.oidx),
+            i64::from(real.held_m_idx),
+            i64::from(known.oidx),
+            i64::from(known.held_m_idx),
+            i64::from(known.grid.x),
+            i64::from(known.grid.y),
+            i64::from(f.rng.rand_value),
+        ],
+    );
+
+    let seen = &mut f.state.chunk_mut(f.live).unwrap().squares[START.y as usize][START.x as usize];
+    flag_on(&mut seen.info, SQUARE_SIZE, SQUARE_VIEW);
+    flag_on(&mut seen.info, SQUARE_SIZE, SQUARE_SEEN);
+    let mut second = item(WAND, 3, false);
+    assert_eq!(f.carry(START, &mut second), (true, true));
+    assert!(second.is_none());
+    let real = f.real(1);
+    assert_eq!((real.number, real.pval, real.next), (5, 20, None));
+    let remembered = f.remembered(1);
+    assert_eq!(remembered.grid, START);
+    let memory = f.state.chunk(f.known).unwrap();
+    assert_eq!(square_object(memory, START), Some(ObjectId(1)));
+    report(
+        "absorption",
+        &[
+            i64::from(real.oidx),
+            i64::from(real.number),
+            i64::from(real.pval),
+            i64::from(remembered.oidx),
+            i64::from(remembered.grid.x),
+            i64::from(remembered.grid.y),
+            i64::from(f.rng.rand_value),
+        ],
+    );
+    f.check();
+    cave_free(&mut f.state, Some(&mut f.actor), f.live);
+    assert!(f.state.chunk(f.live).is_none());
+    assert_ne!(f.remembered(1).notice & OBJ_NOTICE_IMAGINED as u8, 0);
+}
+
+#[test]
+fn full_floor_replaces_the_oldest_ignored_item_and_keeps_its_memory() {
+    let mut f = Floor::new();
+    f.open(START);
+    for _ in 0..2 {
+        let mut ignored = item(CHEST, 1, true);
+        assert_eq!(f.carry(START, &mut ignored), (true, false));
+        assert!(ignored.is_none());
+    }
+    f.actor.upkeep.object = Some(ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: ObjectId(1),
+    });
+    let mut fresh = item(WAND, 1, false);
+    assert_eq!(f.carry(START, &mut fresh), (true, true));
+    assert!(fresh.is_none());
+    assert_eq!(f.head(START), Some(ObjectId(3)));
+    assert_eq!(f.real(3).next, Some(ObjectId(2)));
+    assert_eq!(f.real(1).grid, Loc::default());
+    assert_eq!((f.real(1).prev, f.real(1).next), (None, None));
+    assert!(f.actor.upkeep.object.is_none());
+    let imagined = f.remembered(1).notice & OBJ_NOTICE_IMAGINED as u8 != 0;
+    assert!(imagined);
+    report(
+        "eviction",
+        &[
+            i64::from(f.real(3).oidx),
+            i64::from(f.real(3).next.unwrap().0),
+            i64::from(f.real(1).grid.x),
+            i64::from(f.real(1).grid.y),
+            i64::from(imagined),
+            i64::from(f.actor.upkeep.object.is_none()),
+        ],
+    );
+    f.check();
+}
+
+#[test]
+fn failed_insertions_keep_the_caller_and_floor_intact() {
+    let mut f = Floor::new();
+    f.open(START);
+    f.actor.opts.opt[OPT_BIRTH_STACKING as usize] = false;
+    assert_eq!(f.carry(START, &mut item(CHEST, 1, false)), (true, true));
+    let mut incoming = item(WAND, 2, false);
+    assert_eq!(f.carry(START, &mut incoming), (false, true));
+    assert_eq!(incoming, item(WAND, 2, false));
+    assert_eq!(f.carry(RIGHT, &mut incoming), (false, true));
+    assert_eq!(incoming, item(WAND, 2, false));
+    report(
+        "refused",
+        &[
+            i64::from(f.head(START).unwrap().0),
+            i64::from(incoming.as_ref().unwrap().real.held_m_idx),
+            i64::from(f.rng.rand_value),
+        ],
+    );
+
+    // Force reservation to fail while the only resident has linked memory.
+    let live = f.state.chunk_mut(f.live).unwrap();
+    live.obj_max = 2;
+    live.objects.truncate(2);
+    let memory = f.state.chunk_mut(f.known).unwrap();
+    memory.obj_max = 2;
+    memory.objects[1].as_mut().unwrap().notice |= OBJ_NOTICE_IGNORE as u8;
+    assert_eq!(f.carry(START, &mut incoming), (false, true));
+    assert_eq!(incoming, item(WAND, 2, false));
+    assert_eq!(f.head(START), Some(ObjectId(1)));
+    assert_eq!(f.remembered(1).notice, OBJ_NOTICE_IGNORE as u8);
+    f.check();
+}
+
+#[test]
+fn drops_score_piles_break_ties_and_respect_artifacts() {
+    for prefer in [false, true] {
+        let mut f = Floor::new();
+        f.open(START);
+        f.open(RIGHT);
+        assert_eq!(f.carry(START, &mut item(CHEST, 1, false)), (true, true));
+        let mut incoming = item(WAND, 1, false);
+        f.drop_near(&mut incoming, 0, prefer);
+        assert!(incoming.is_none());
+        let grid = if prefer { START } else { RIGHT };
+        assert_eq!(f.real(2).grid, grid);
+        assert_eq!(f.rng.rand_value, 12_345);
+        report(
+            if prefer { "prefer-pile" } else { "prefer-open" },
+            &[
+                i64::from(grid.x),
+                i64::from(grid.y),
+                i64::from(f.rng.rand_value),
+            ],
+        );
+        f.check();
+    }
+
+    let mut f = Floor::new();
+    f.open(LEFT);
+    f.open(RIGHT);
+    let mut incoming = item(WAND, 1, false);
+    f.drop_near(&mut incoming, 0, false);
+    assert!(incoming.is_none());
+    let grid = f.real(1).grid;
+    assert_eq!(grid, RIGHT);
+    assert_eq!(f.rng.rand_value, 3_554_416_254);
+    report(
+        "tie",
+        &[
+            i64::from(grid.x),
+            i64::from(grid.y),
+            i64::from(f.rng.rand_value),
+        ],
+    );
+
+    let mut f = Floor::new();
+    f.open(START);
+    let mut incoming = item(WAND, 1, false);
+    f.drop_near(&mut incoming, 100, false);
+    assert!(incoming.is_none());
+    assert_eq!(f.head(START), None);
+    assert_eq!(messages_num(&f.messages), 1);
+    assert_eq!(f.rng.rand_value, 12_345);
+    report(
+        "breakage",
+        &[
+            i64::from(messages_num(&f.messages)),
+            i64::from(f.rng.rand_value),
+        ],
+    );
+
+    let mut f = Floor::new();
+    f.open(FAR);
+    let mut artifact = item(WAND, 1, false).unwrap();
+    artifact.known = None;
+    artifact.real.artifact = Some(ArtifactId(1));
+    let mut incoming = Some(artifact);
+    f.drop_near(&mut incoming, 100, false);
+    assert!(incoming.is_none());
+    assert_eq!(f.head(FAR), Some(ObjectId(1)));
+    assert_eq!(f.real(1).artifact, Some(ArtifactId(1)));
+    assert_eq!(f.rng.rand_value, 3_815_893_988);
+    report(
+        "artifact",
+        &[
+            i64::from(FAR.x),
+            i64::from(FAR.y),
+            i64::from(f.rng.rand_value),
+        ],
+    );
+}
+
+#[test]
+fn wiping_releases_owned_properties_and_resets_the_record() {
+    let mut obj = item(WAND, 2, false).unwrap().real;
+    obj.brands = vec![false, true];
+    obj.slays = vec![true];
+    obj.curses.push(Default::default());
+    object_wipe(&mut obj);
+    assert_eq!(obj, Object::default());
+}
