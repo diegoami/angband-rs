@@ -354,7 +354,7 @@ Open: 3 items, about 9 lane-days.
 
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T6.0 | task | 0 | process | 1d | T5.24 | open | [#693](https://github.com/diegoami/angband-rs/issues/693) Source refresh |
+| T6.0 | task | 0 | process | 1d | T5.24 | in progress | [#693](https://github.com/diegoami/angband-rs/issues/693) Source refresh |
 | T6.20 | task | 0 | process | 1d | T5.24, T5.10 | in progress | [#715](https://github.com/diegoami/angband-rs/issues/715) Distinguish M5 path claims from Rust implementations |
 | T6.21 | task | 0 | object | 1d | T5.24, T5.140 | in progress | [#716](https://github.com/diegoami/angband-rs/issues/716) Populate generated artifact description metadata |
 | T6.22 | task | 0 | object | 1d | T5.24, T5.18 | in progress | [#717](https://github.com/diegoami/angband-rs/issues/717) Correct object-info layout and strengthen synthetic export tests |
