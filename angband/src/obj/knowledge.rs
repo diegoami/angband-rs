@@ -14,6 +14,7 @@ use crate::cave::map::square_light_spot;
 use crate::cave::square::{
     square_excise_object, square_holds_object, square_object, square_pile_mut,
 };
+use crate::game::event::event_signal;
 use crate::game::message::msg;
 use crate::list::kind_flags::KF_EASY_KNOW;
 use crate::list::object_flags::OF_MAX;
@@ -22,7 +23,10 @@ use crate::mon::types::Monster;
 use crate::obj::curse::curses_are_equal;
 use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
 use crate::obj::gear::{gear_to_label, object_is_carried};
-use crate::obj::ignore::{kind_ignore_when_aware, kind_is_ignored_unaware, PN_IGNORE};
+use crate::obj::ignore::{
+    autoinscribe_ground, autoinscribe_pack, kind_ignore_when_aware, kind_is_ignored_unaware,
+    PN_IGNORE,
+};
 use crate::obj::pile::{object_new, pile_insert_end};
 use crate::obj::properties::lookup_obj_property;
 use crate::obj::slays::same_monsters_slain;
@@ -31,16 +35,18 @@ use crate::obj::tval::{
     tval_is_money, tval_is_wearable,
 };
 use crate::obj::types::{
-    CurseData, EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX, ELEM_MAX,
-    KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_CURSE_ONLY, OFT_DIG,
-    OFT_LIGHT, OFT_NONE, OFT_THROW, OF_SIZE,
+    CurseData, DetachedObject, EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX,
+    ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_CURSE_ONLY,
+    OFT_DIG, OFT_LIGHT, OFT_NONE, OFT_THROW, OF_SIZE,
 };
 use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Loc, ObjectContainer, ObjectId};
+use crate::types::event::GameEventType::{EVENT_EQUIPMENT, EVENT_INVENTORY};
+use crate::types::misc::{Loc, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
+use crate::types::store::StoreId;
 use std::ffi::{CStr, CString};
 
 /// `enum rune_variety` (`obj-knowledge.h:23-31`).
@@ -1143,6 +1149,111 @@ pub fn player_know_object(
     }
 }
 
+/// Refresh the paired template in `src/obj-knowledge.c:update_player_object_knowledge:1239-1242`.
+fn refresh_curse_template(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    id: ObjectId,
+) {
+    let objects = &mut game_data.curses.objects;
+    let real_index = usize::from(id.0);
+    let Some(known_id) = objects.get(real_index).and_then(|object| object.known) else {
+        return;
+    };
+    let indices = [real_index, usize::from(known_id.0)];
+    let Ok([real, known]) = objects.get_disjoint_mut(indices) else {
+        return;
+    };
+
+    // Both records occupy the loaded data that the projection also reads.
+    // Move just the pair out and put it back in the same slots afterwards.
+    let mut pair = Some(DetachedObject {
+        real: std::mem::take(real),
+        known: Some(std::mem::take(known)),
+    });
+    player_know_object(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        p,
+        ObjectLocation::Detached(&mut pair),
+    );
+    let pair = pair.expect("projected curse pair");
+    let [real, known] = game_data
+        .curses
+        .objects
+        .get_disjoint_mut(indices)
+        .expect("unchanged curse template slots");
+    *real = pair.real;
+    *known = pair.known.expect("remembered curse template");
+}
+
+/// Propagate player knowledge of objects to all objects
+///
+/// \param p is the player
+/// Port of `src/obj-knowledge.c:update_player_object_knowledge:1218-1250`.
+pub fn update_player_object_knowledge(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+) {
+    if let Some(obj_max) = game_state
+        .cave
+        .and_then(|id| game_state.chunk(id))
+        .map(|cave| cave.obj_max)
+    {
+        for id in (0..obj_max).map(ObjectId) {
+            let target = ObjectLocation::Listed(ObjectRef {
+                container: ObjectContainer::Chunk,
+                id,
+            });
+            player_know_object(game_data, game_state, messages, event_bus, p, target);
+        }
+    }
+
+    let mut gear = slots::LinkCursor::new(p.gear);
+    while let Some(Ok((id, _))) = gear.advance(|id| p.gear_object(id), |obj| obj.next) {
+        let target = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        player_know_object(game_data, game_state, messages, event_bus, p, target);
+    }
+
+    for index in 0..game_state.stores.len() {
+        let mut stock = slots::LinkCursor::new(game_state.stores[index].stock);
+        while let Some(Ok((id, _))) = stock.advance(
+            |id| game_state.stores[index].stock_object(id),
+            |obj| obj.next,
+        ) {
+            let target = ObjectLocation::Stock {
+                store: StoreId(index),
+                id,
+            };
+            player_know_object(game_data, game_state, messages, event_bus, p, target);
+        }
+    }
+
+    for index in 1..game_data.curses.records.len() {
+        if let Some(id) = game_data.curses.records[index].obj {
+            refresh_curse_template(game_data, game_state, messages, event_bus, p, id);
+        }
+    }
+
+    if game_state.cave.is_some() {
+        autoinscribe_ground(game_data, messages, event_bus, game_state, p);
+    }
+    autoinscribe_pack(game_data, messages, event_bus, game_state, p);
+    event_signal(event_bus, EVENT_INVENTORY);
+    event_signal(event_bus, EVENT_EQUIPMENT);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The description of a rune
@@ -1185,20 +1296,6 @@ pub fn object_grab(
     event_bus: &mut EventBus,
     p: &mut Player,
     obj: ObjectId,
-) {
-    todo!()
-}
-/// Propagate player knowledge of objects to all objects
-///
-/// \param p is the player
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:update_player_object_knowledge:1218-1250`.
-pub fn update_player_object_knowledge(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
 ) {
     todo!()
 }
