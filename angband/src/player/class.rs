@@ -7,7 +7,8 @@
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Find the loaded class record for a GUID.
+/// player-class.c
+/// Rust ownership signature.
 /// Port of `src/player-class.c:player_id2class:22-29`.
 pub fn player_id2class(
     game_data: &crate::types::state::GameData,

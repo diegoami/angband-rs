@@ -7,7 +7,8 @@
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Find the loaded race record for a GUID.
+/// player-race.c
+/// Rust ownership signature.
 /// Port of `src/player-race.c:player_id2race:21-28`.
 pub fn player_id2race(
     game_data: &crate::types::state::GameData,
