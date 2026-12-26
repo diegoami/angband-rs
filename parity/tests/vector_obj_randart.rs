@@ -7,6 +7,7 @@ mod m5_object_vectors;
 
 use angband::obj::make::make_fake_artifact;
 use angband::obj::randart::generate_random_artifacts;
+use angband::obj::tval::tval_find_name;
 use angband::obj::types::Object;
 use angband::types::state::EventBus;
 use angband_parity::diff::json_difference_ordered_with;
@@ -79,9 +80,40 @@ fn seeded_artifacts_match_every_numeric_row() {
         assert_eq!(expected[index].get("seed"), Some(&number(i64::from(seed))));
         index += 1;
         let start = index;
+        let mut generated_descriptions = 0;
         for (id, artifact) in data.artifacts.records.iter().enumerate().skip(1) {
             if artifact.name.is_none() {
                 continue;
+            }
+            if artifact.name == templates[id].name {
+                assert!(
+                    artifact.text == templates[id].text,
+                    "retained artifact {id}"
+                );
+            } else {
+                let category = tval_find_name(artifact.tval).expect("generated category");
+                let prefix = format!("Generated {}, power ", category.to_string_lossy());
+                let description = artifact
+                    .text
+                    .as_deref()
+                    .expect("generated artifact description")
+                    .to_str()
+                    .expect("UTF-8 description");
+                let power: i32 = description
+                    .strip_prefix(&prefix)
+                    .and_then(|text| text.strip_suffix('.'))
+                    .expect("description uses the final category")
+                    .parse()
+                    .expect("description contains numeric power");
+                assert!(power > 0);
+                assert_eq!(
+                    artifact.alloc_max,
+                    (power * 3 / 5)
+                        .min(127)
+                        .max((artifact.alloc_min * 2).min(127)),
+                    "description uses the allocation power for seed {seed}, artifact {id}"
+                );
+                generated_descriptions += 1;
             }
             let mut item = Object::default();
             assert!(
@@ -114,6 +146,7 @@ fn seeded_artifacts_match_every_numeric_row() {
             }
             index += 1;
         }
+        assert!(generated_descriptions > 0, "seed {seed}");
         assert_eq!(index - start, 138);
     }
     assert_eq!(index, expected.len());

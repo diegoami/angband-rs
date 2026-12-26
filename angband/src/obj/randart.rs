@@ -41,6 +41,7 @@ use crate::obj::slays::{
     append_brand, append_slay, brand_count, copy_brands, copy_slays, same_monsters_slain,
     slay_count,
 };
+use crate::obj::tval::tval_find_name;
 use crate::obj::types::{
     ActivationId, Artifact, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MIN, EL_INFO_IGNORE,
     KF_SIZE, OBJ_MOD_MIN_STAT, OF_SIZE, TV_MAX,
@@ -1750,6 +1751,13 @@ impl<'a> ArtifactDesigner<'a> {
         if artifact.activation.is_none() && kind.activation.is_none() && kind.effect.is_none() {
             artifact.level = artifact.alloc_min;
         }
+        let category = tval_find_name(artifact.tval)
+            .unwrap_or(c"item")
+            .to_string_lossy();
+        artifact.text = Some(
+            CString::new(format!("Generated {category}, power {power}."))
+                .expect("generated description contains no NUL"),
+        );
         replacements.push((*index, artifact));
         Some(())
     }
@@ -1781,9 +1789,9 @@ impl<'a> ArtifactDesigner<'a> {
     }
 }
 
-/// Generate numeric artifact records from the loaded templates, using the supplied
-/// section of words for generated names. New records omit descriptions and the
-/// complex RNG resumes after the generation attempt.
+/// Generate artifact records from the loaded templates, using the supplied
+/// section of words for names and the final category and power for descriptions.
+/// The complex RNG resumes after the generation attempt.
 /// Returns `None` without replacing templates if generation cannot complete.
 /// `src/obj-randart.c:do_randart:3154-3219` (in-memory generation and scoring).
 pub fn generate_random_artifacts(
