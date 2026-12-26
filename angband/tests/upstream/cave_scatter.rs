@@ -157,7 +157,7 @@ fn setup(_: &RunOptions) -> Result<Fixture, String> {
 
 // src/tests/cave/scatter.c:teardown_tests:49-53.
 fn teardown(f: &mut Fixture) -> Result<(), String> {
-    cave_free(&mut f.state, f.c);
+    cave_free(&mut f.state, Some(&mut f.player), f.c);
     cleanup_angband(&mut f.paths, &mut f.data, &mut f.events, &mut f.state);
     Ok(())
 }

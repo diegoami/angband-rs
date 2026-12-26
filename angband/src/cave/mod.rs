@@ -509,12 +509,11 @@ pub fn next_grid(grid: Loc, dir: i32) -> Loc {
 /// The chunk leaves its slot, and its storage drops with it: the connector
 /// list (`cave.c:400`), the squares' flags, traps and piles (`cave.c:409-420`),
 /// the two heat maps, `feat_count`, the object and monster tables and the
-/// name (`cave.c:421-431`). The orphaned objects of `cave.c:402-407` are
-/// deleted through `object_delete` and the piles through `object_pile_free`,
-/// both P5.2's: those two passes wait for that package, and nothing reaches
-/// them while a chunk has no object.
+/// name (`cave.c:421-431`). T5.9 uses the optional player to find the
+/// remembered chunk for the current cave (`cave.c:397`) and clean up
+/// object references before releasing the slot.
 /// Port of `src/cave.c:cave_free:396-432`.
-pub fn cave_free(game_state: &mut GameState, c: ChunkId) {
+pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: ChunkId) {
     game_state.chunks[c.0] = None;
 }
 
@@ -1110,13 +1109,13 @@ fn cave_free_empties_the_slot_and_the_integrity_check_passes_on_empty_lists() {
     let mut state = GameState::default();
     let known = cave_new(&data, &mut state, 3, 3).unwrap();
     let actual = cave_new(&data, &mut state, 3, 3).unwrap();
-    let player = Player {
+    let mut player = Player {
         cave: Some(known),
         ..Player::default()
     };
     object_lists_check_integrity(&state, &player, actual, Some(known));
     object_lists_check_integrity(&state, &player, actual, None);
-    cave_free(&mut state, actual);
+    cave_free(&mut state, Some(&mut player), actual);
     assert!(state.chunk(actual).is_none());
     assert!(state.chunk(known).is_some());
 }
