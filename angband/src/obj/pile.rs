@@ -22,14 +22,16 @@ pub fn object_free(obj: crate::obj::types::Object) {
 use crate::base::bitflag::{flag_has, flag_is_equal};
 use crate::base::rand::randcalc;
 use crate::cave::delist_object;
-use crate::cave::square::square_excise_object;
+use crate::cave::map::map_info;
+use crate::cave::square::{square_excise_object, square_holds_object, square_object};
 use crate::game::cmd::core::cmd_disable_repeat;
 use crate::game::message::msg;
 use crate::list::mon_race_flags::RF_UNIQUE;
 use crate::list::origins::ORIGIN_MIXED;
 use crate::obj::curse::curses_are_equal;
 use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
-use crate::obj::gear::slot_object;
+use crate::obj::gear::{object_is_carried, slot_object};
+use crate::obj::ignore::{ignore_item_ok, ignore_known_item_ok};
 use crate::obj::knowledge::object_fully_known;
 use crate::obj::tval::{
     tval_can_have_charges, tval_can_have_timeout, tval_has_variable_power, tval_is_ammo,
@@ -40,15 +42,28 @@ use crate::obj::types::{
     DetachedObject, Object, ObjectLocation, EL_INFO_HATES, EL_INFO_IGNORE, OBJ_NOTICE_IMAGINED,
     OF_SIZE,
 };
-use crate::obj::util::distribute_charges;
+use crate::obj::util::{distribute_charges, object_test};
 use crate::player::calcs::{track_object, tracked_object_is};
 use crate::player::types::{ChunkId, Player};
+use crate::types::cave::{GridData, GridLightLevel};
 use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId, ObjectRef, RF_SIZE};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
 };
 use std::ffi::CStr;
+
+// Floor scan modes (`src/obj-pile.h:45-48`).
+pub const OFLOOR_TEST: u32 = 0x01;
+pub const OFLOOR_SENSE: u32 = 0x02;
+pub const OFLOOR_TOP: u32 = 0x04;
+pub const OFLOOR_VISIBLE: u32 = 0x08;
+
+// Item source modes (`src/game-input.h:28-31`).
+pub const USE_EQUIP: i32 = 0x0001;
+pub const USE_INVEN: i32 = 0x0002;
+pub const USE_FLOOR: i32 = 0x0004;
+pub const USE_QUIVER: i32 = 0x0008;
 
 /// Insert a detached object at the front of a pile.
 /// Port of `src/obj-pile.c:pile_insert:167-181`.
@@ -598,6 +613,245 @@ pub fn floor_object_for_use(
     usable
 }
 
+fn scan_limit(items: &[Option<ObjectId>], max_size: i32) -> usize {
+    items.len().min(max_size.max(0) as usize)
+}
+
+fn scan_matches(tester: Option<&dyn Fn(&Object) -> bool>, obj: &Object) -> bool {
+    object_test(None, Some(obj)) && tester.is_none_or(|test| test(obj))
+}
+
+/// Observe the grid for unseen items as `src/obj-util.c:is_unknown:402-419` does.
+pub(crate) fn unseen_items_on_grid(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    p: &Player,
+    rng: &mut Rng,
+    grid: Loc,
+) -> bool {
+    let mut observation = GridData {
+        m_idx: 0,
+        f_idx: 0,
+        first_kind: None,
+        trap: None,
+        multiple_objects: false,
+        unseen_object: false,
+        unseen_money: false,
+        lighting: GridLightLevel::LIGHTING_LOS,
+        in_view: false,
+        is_player: false,
+        hallucinate: false,
+    };
+    map_info(game_data, game_state, p, rng, grid, &mut observation);
+    observation.unseen_object
+}
+
+/// Get a list of the objects at the player's location.
+///
+/// Return the number of objects acquired.
+/// Rust ownership signature.
+/// Port of `src/obj-pile.c:scan_floor:1295-1327`.
+pub fn scan_floor(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    items: &mut [Option<ObjectId>],
+    max_size: i32,
+    p: &Player,
+    mode: u32,
+    tester: Option<&dyn Fn(&Object) -> bool>,
+) -> i32 {
+    let Some(c) = game_state.cave else {
+        return 0;
+    };
+    let head = game_state
+        .chunk(c)
+        .and_then(|chunk| square_object(chunk, p.grid));
+    let mut pile = LinkCursor::new(head);
+    let limit = scan_limit(items, max_size);
+    let mut num = 0;
+    while num < limit {
+        let Some(entry) = pile.advance(
+            |id| game_state.chunk(c).and_then(|chunk| chunk.object(id)),
+            |obj| obj.next,
+        ) else {
+            break;
+        };
+        let (id, obj) = entry.expect("floor pile link must name an occupied slot");
+        if (mode & OFLOOR_TEST != 0 && !scan_matches(tester, obj))
+            || (mode & OFLOOR_SENSE != 0 && obj.known.is_none())
+        {
+            continue;
+        }
+
+        // The visibility observation can update map memory before the ignore check.
+        let grid = obj.grid;
+        if mode & OFLOOR_VISIBLE != 0 && !unseen_items_on_grid(game_data, game_state, p, rng, grid)
+        {
+            let obj = game_state
+                .chunk(c)
+                .and_then(|chunk| chunk.object(id))
+                .expect("the observed floor object");
+            let known = p
+                .cave
+                .and_then(|known| game_state.chunk(known))
+                .and_then(|chunk| chunk.object(obj.known?));
+            if ignore_item_ok(game_data, game_state, Some(p), Some(obj), known) {
+                continue;
+            }
+        }
+
+        items[num] = Some(id);
+        num += 1;
+        if mode & OFLOOR_TOP != 0 {
+            break;
+        }
+    }
+    num as i32
+}
+
+/// Get a list of the known objects at the given location.
+///
+/// Return the number of objects acquired.
+/// Rust ownership signature.
+/// Port of `src/obj-pile.c:scan_distant_floor:1334-1359`.
+pub fn scan_distant_floor(
+    game_data: &GameData,
+    game_state: &GameState,
+    items: &mut [Option<ObjectId>],
+    max_size: i32,
+    p: &Player,
+    grid: Loc,
+) -> i32 {
+    let Some(cave) = game_state.cave.and_then(|c| game_state.chunk(c)) else {
+        return 0;
+    };
+    let Some(known) = p.cave.and_then(|c| game_state.chunk(c)) else {
+        return 0;
+    };
+    let mut pile = LinkCursor::new(square_object(known, grid));
+    let limit = scan_limit(items, max_size);
+    let mut num = 0;
+    while num < limit {
+        let Some(entry) = pile.advance(|id| known.object(id), |obj| obj.next) else {
+            break;
+        };
+        let (_, obj) = entry.expect("remembered pile link must name an occupied slot");
+        if obj.kind == game_data.artifacts.unknown_item_kind
+            || ignore_known_item_ok(game_data, cave, game_state, Some(p), Some(obj))
+        {
+            continue;
+        }
+        let id = ObjectId(obj.oidx);
+        items[num] = cave.object(id).map(|_| id);
+        num += 1;
+    }
+    num as i32
+}
+
+/// Get a list of "valid" objects.
+///
+/// Fills item_list[] with items that are "okay" as defined by the
+/// provided tester function, etc.  mode determines what combination of
+/// inventory, equipment, quiver and player's floor location should be used
+/// when drawing up the list.
+///
+/// Returns the number of items placed into the list.
+///
+/// Maximum space that can be used is
+/// z_info->pack_size + z_info->quiver_size + player->body.count +
+/// z_info->floor_size,
+/// though practically speaking much smaller numbers are likely.
+/// Rust ownership signature.
+/// Port of `src/obj-pile.c:scan_items:1376-1420`.
+pub fn scan_items(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    item_list: &mut [Option<ObjectRef>],
+    item_max: usize,
+    p: &Player,
+    mode: i32,
+    tester: Option<&dyn Fn(&Object) -> bool>,
+) -> i32 {
+    let item_max = item_max.min(item_list.len());
+    let pack_size = if mode & USE_INVEN != 0 {
+        usize::from(game_data.constants.pack_size)
+    } else {
+        0
+    };
+    let body_count = if mode & USE_EQUIP != 0 {
+        i32::from(p.body.count)
+    } else {
+        0
+    };
+    let quiver_size = if mode & USE_QUIVER != 0 {
+        usize::from(game_data.constants.quiver_size)
+    } else {
+        0
+    };
+    let pack = p.upkeep.inven.iter().take(pack_size).flatten().copied();
+    let equipment =
+        (0..body_count).filter_map(|index| slot_object(&game_data.bodies.slots, p, index));
+    let quiver = p.upkeep.quiver.iter().take(quiver_size).flatten().copied();
+    let carried = pack.chain(equipment).chain(quiver).filter(|&id| {
+        p.gear_object(id)
+            .is_some_and(|obj| scan_matches(tester, obj))
+    });
+    let mut item_num = 0;
+    for id in carried.take(item_max) {
+        item_list[item_num] = Some(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        item_num += 1;
+    }
+
+    // The floor pass observes the map even when there is no space to copy items.
+    if mode & USE_FLOOR != 0 {
+        let floor_max = game_data.constants.floor_size;
+        let mut floor_list = vec![None; usize::from(floor_max)];
+        let floor_num = scan_floor(
+            game_data,
+            game_state,
+            rng,
+            &mut floor_list,
+            i32::from(floor_max),
+            p,
+            OFLOOR_TEST | OFLOOR_SENSE | OFLOOR_VISIBLE,
+            tester,
+        );
+        for id in floor_list
+            .into_iter()
+            .take(floor_num as usize)
+            .flatten()
+            .take(item_max - item_num)
+        {
+            item_list[item_num] = Some(ObjectRef {
+                container: ObjectContainer::Chunk,
+                id,
+            });
+            item_num += 1;
+        }
+    }
+    item_num as i32
+}
+
+/// Check if the given item is available for the player to use.
+/// Rust ownership signature.
+/// Port of `src/obj-pile.c:item_is_available:1426-1432`.
+pub fn item_is_available(player: &Player, game_state: &GameState, obj: ObjectRef) -> bool {
+    object_is_carried(player, obj)
+        || (obj.container == ObjectContainer::Chunk
+            && game_state
+                .cave
+                .and_then(|c| game_state.chunk(c))
+                .is_some_and(|cave| {
+                    cave.object(obj.id).is_some()
+                        && square_holds_object(cave, player.grid, Some(obj.id))
+                }))
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Merge a smaller stack into a larger stack, leaving two uneven stacks.
@@ -721,71 +975,6 @@ pub fn push_object(
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:floor_item_charges:1275-1286`.
 pub fn floor_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
-    todo!()
-}
-/// Get a list of the objects at the player's location.
-///
-/// Return the number of objects acquired.
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:scan_floor:1295-1327`.
-pub fn scan_floor(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    rng: &mut Rng,
-    items: &mut [Option<ObjectId>],
-    max_size: i32,
-    p: &Player,
-    mode: u32,
-    tester: Option<&dyn Fn(&Object) -> bool>,
-) -> i32 {
-    todo!()
-}
-/// Get a list of the known objects at the given location.
-///
-/// Return the number of objects acquired.
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:scan_distant_floor:1334-1359`.
-pub fn scan_distant_floor(
-    game_data: &GameData,
-    game_state: &GameState,
-    items: &mut [Option<ObjectId>],
-    max_size: i32,
-    p: &Player,
-    grid: Loc,
-) -> i32 {
-    todo!()
-}
-/// Get a list of "valid" objects.
-///
-/// Fills item_list[] with items that are "okay" as defined by the
-/// provided tester function, etc.  mode determines what combination of
-/// inventory, equipment, quiver and player's floor location should be used
-/// when drawing up the list.
-///
-/// Returns the number of items placed into the list.
-///
-/// Maximum space that can be used is
-/// z_info->pack_size + z_info->quiver_size + player->body.count +
-/// z_info->floor_size,
-/// though practically speaking much smaller numbers are likely.
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:scan_items:1376-1420`.
-pub fn scan_items(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    rng: &mut Rng,
-    item_list: &mut [Option<ObjectRef>],
-    item_max: usize,
-    p: &Player,
-    mode: i32,
-    tester: Option<&dyn Fn(&Object) -> bool>,
-) -> i32 {
-    todo!()
-}
-/// Check if the given item is available for the player to use.
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:item_is_available:1426-1432`.
-pub fn item_is_available(player: &Player, game_state: &GameState, obj: ObjectRef) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
