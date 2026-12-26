@@ -12,7 +12,9 @@ use crate::list::equip_slots::{
 };
 use crate::list::options::OPT_ROGUE_LIKE_COMMANDS;
 use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
-use crate::obj::pile::{object_stackable, pile_contains, pile_last_item};
+use crate::obj::pile::{
+    object_similar, object_stackable, pile_contains, pile_insert_end, pile_last_item,
+};
 use crate::obj::tval::{
     tval_is_ammo, tval_is_body_armor, tval_is_head_armor, tval_is_light, tval_is_melee_weapon,
     tval_is_money, tval_is_ring,
@@ -175,6 +177,51 @@ pub fn gear_last_item(p: &Player) -> Option<ObjectId> {
     pile_last_item(&p.gear_slots, p.gear)
 }
 
+fn reserve_gear_slot(arena: &mut Vec<Option<Object>>) -> Option<ObjectId> {
+    let index = arena
+        .iter()
+        .position(Option::is_none)
+        .unwrap_or(arena.len());
+    let id = ObjectId(u16::try_from(index).ok()?);
+    if index == arena.len() {
+        arena.try_reserve(1).ok()?;
+    }
+    Some(id)
+}
+
+/// Append a detached object and its remembered record to their gear lists.
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:gear_insert_end:512-516`.
+pub fn gear_insert_end(p: &mut Player, obj: &mut Option<DetachedObject>) -> Option<ObjectId> {
+    let detached = obj.as_ref()?;
+    let known = detached.known.as_ref()?;
+    if [&detached.real, known]
+        .iter()
+        .any(|obj| obj.prev.is_some() || obj.next.is_some())
+    {
+        return None;
+    }
+
+    // Both arena slots must be available before taking ownership of the pair.
+    let real_id = reserve_gear_slot(&mut p.gear_slots)?;
+    let known_id = reserve_gear_slot(&mut p.known_gear_slots)?;
+    let DetachedObject { mut real, known } = obj.take().expect("a detached gear object");
+    let known = known.expect("a detached remembered gear object");
+    real.known = Some(known_id);
+    for (arena, head, id, object) in [
+        (&mut p.gear_slots, &mut p.gear, real_id, real),
+        (&mut p.known_gear_slots, &mut p.gear_k, known_id, known),
+    ] {
+        if let Some(slot) = arena.get_mut(usize::from(id.0)) {
+            *slot = Some(object);
+        } else {
+            arena.push(Some(object));
+        }
+        pile_insert_end(arena, head, id);
+    }
+    Some(real_id)
+}
+
 /// Convert an item to its equipment, quiver, or pack shortcut.
 /// Port of `src/obj-gear.c:gear_to_label:443-470`.
 pub fn gear_to_label(game_data: &GameData, p: &Player, obj: ObjectId) -> i8 {
@@ -203,6 +250,78 @@ pub fn gear_to_label(game_data: &GameData, p: &Player, obj: ObjectId) -> i8 {
         .and_then(|index| letters.get(index))
         .copied()
         .unwrap_or_default() as i8
+}
+
+/// Get the total number of objects in the pack or quiver that are like the
+/// given object.
+///
+/// \param p is the player whose inventory is used for the calculation.
+/// \param obj is the template for the objects to look for.
+/// \param ignore_inscrip if true, ignore the inscriptions when testing whether
+/// an object is similar; otherwise, test the inscriptions as well.
+/// \param first if not NULL, set to the first stack like obj (by ordering in
+/// the quiver or pack with quiver taking precedence over pack; if the pack
+/// and quiver haven't been computed, it will be the first non-equipped stack
+/// in the gear).
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:object_pack_total:189-249`.
+pub fn object_pack_total(
+    game_data: &GameData,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
+    ignore_inscrip: bool,
+    first: Option<&mut Option<ObjectId>>,
+) -> u16 {
+    let mut total = 0u16;
+    let mut first_label = 0u8;
+    let mut first = first;
+    if let Some(first) = first.as_deref_mut() {
+        *first = None;
+    }
+    let compare = if ignore_inscrip {
+        object_similar
+    } else {
+        object_stackable
+    };
+    let mut gear = LinkCursor::new(p.gear);
+    while let Some(entry) = gear.advance(|id| p.gear_object(id), |obj| obj.next) {
+        let (id, cursor) = entry.expect("gear link must name an occupied slot");
+        let like = if std::ptr::eq(cursor, obj) {
+            // Similarity excludes the template itself, but carried copies count.
+            !object_is_equipped(&game_data.bodies.slots, &p.body, id)
+        } else {
+            let cursor_known = cursor
+                .known
+                .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+            compare(game_data, p, obj, known, cursor, cursor_known, OSTACK_PACK)
+        };
+        if !like {
+            continue;
+        }
+
+        total = total.wrapping_add(u16::from(cursor.number));
+        if let Some(first) = first.as_deref_mut() {
+            let label = gear_to_label(game_data, p, id) as u8;
+            // Only digits and lowercase letters can supersede an earlier label.
+            let precedes = match label {
+                b'a'..=b'z' => {
+                    first_label == 0 || (first_label.is_ascii_lowercase() && label < first_label)
+                }
+                b'0'..=b'9' => {
+                    first_label == 0
+                        || first_label.is_ascii_lowercase()
+                        || (first_label.is_ascii_digit() && label < first_label)
+                }
+                _ => false,
+            };
+            if first.is_none() || precedes {
+                *first = Some(id);
+                first_label = label;
+            }
+        }
+    }
+    total
 }
 
 /// Count carried pack stacks plus the combined capacity used by quivered items.
@@ -456,29 +575,6 @@ pub fn inven_carry_okay(
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Get the total number of objects in the pack or quiver that are like the
-/// given object.
-///
-/// \param p is the player whose inventory is used for the calculation.
-/// \param obj is the template for the objects to look for.
-/// \param ignore_inscrip if true, ignore the inscriptions when testing whether
-/// an object is similar; otherwise, test the inscriptions as well.
-/// \param first if not NULL, set to the first stack like obj (by ordering in
-/// the quiver or pack with quiver taking precedence over pack; if the pack
-/// and quiver haven't been computed, it will be the first non-equipped stack
-/// in the gear).
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:object_pack_total:189-249`.
-pub fn object_pack_total(
-    game_data: &GameData,
-    p: &Player,
-    obj: &Object,
-    known: Option<&Object>,
-    ignore_inscrip: bool,
-    first: Option<&mut Option<ObjectId>>,
-) -> u16 {
-    todo!()
-}
 /// Return a string mentioning how a given item is carried
 /// Port of `src/obj-gear.c:equip_mention:301-313`.
 pub fn equip_mention<'a>(
@@ -511,11 +607,6 @@ pub fn minus_ac(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) -> bool {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:gear_insert_end:512-516`.
-pub fn gear_insert_end(p: &mut Player, obj: &mut Option<DetachedObject>) -> Option<ObjectId> {
     todo!()
 }
 /// Remove an amount of an object from the inventory or quiver, returning
