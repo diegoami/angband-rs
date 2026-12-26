@@ -360,23 +360,26 @@ Open: 3 items, about 9 lane-days.
 | T6.22 | task | 0 | object | 1d | T5.24, T5.18 | in progress | [#717](https://github.com/diegoami/angband-rs/issues/717) Correct object-info layout and strengthen synthetic export tests |
 | T6.1 | task | 1 | parity | 2d | T6.0, T4.6 | in progress | [#694](https://github.com/diegoami/angband-rs/issues/694) Capture numeric character and monster evidence |
 | T6.23 | task | 1 | process | 1h | T6.21 | in progress | [#721](https://github.com/diegoami/angband-rs/issues/721) Record the randart description wording divergence |
-| T6.2 | task | 2 | process | 1d | T6.1 | open | [#695](https://github.com/diegoami/angband-rs/issues/695) Audit M6 call paths and Rust ownership |
+| T6.2 | task | 2 | process | 1d | T6.1 | in progress | [#695](https://github.com/diegoami/angband-rs/issues/695) Audit M6 call paths and Rust ownership |
 | T6.11 | task | 3 | player | 1d | T6.2 | open | [#696](https://github.com/diegoami/angband-rs/issues/696) Player races and classes |
 | T6.12 | task | 3 | player | 1d | T6.2 | open | [#697](https://github.com/diegoami/angband-rs/issues/697) Player state and property queries |
-| T6.3 | task | 3 | monster | 3d | T6.2, T5.10 | open | [#698](https://github.com/diegoami/angband-rs/issues/698) Monster predicates and utility queries |
-| T6.4 | task | 3 | monster | 1d | T6.2 | open | [#699](https://github.com/diegoami/angband-rs/issues/699) Monster description and message formatting |
-| T6.5 | task | 3 | monster | 1d | T6.2 | open | [#700](https://github.com/diegoami/angband-rs/issues/700) Monster group bookkeeping |
-| T6.6 | task | 3 | monster | 4d | T6.2, T5.10 | open | [#701](https://github.com/diegoami/angband-rs/issues/701) Monster knowledge and lore formatting |
+| T6.24 | task | 3 | types | 1d | T6.2 | open | [#725](https://github.com/diegoami/angband-rs/issues/725) Resolve monster arena ownership signatures |
+| T6.25 | task | 3 | types | 1d | T6.2 | open | [#726](https://github.com/diegoami/angband-rs/issues/726) Resolve monster description and lore signatures |
+| T6.26 | task | 3 | game | 1d | T6.2 | open | [#727](https://github.com/diegoami/angband-rs/issues/727) Port command queue reset and repeat cancellation |
 | T6.7 | task | 3 | monster | 2d | T6.2 | open | [#702](https://github.com/diegoami/angband-rs/issues/702) Monster timed effects |
 | T6.13 | task | 4 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
 | T6.14 | task | 4 | player | 2d | T6.7, T6.12 | open | [#704](https://github.com/diegoami/angband-rs/issues/704) Player timed state and status updates |
-| T6.8 | task | 4 | monster | 1d | T6.3, T6.4 | open | [#705](https://github.com/diegoami/angband-rs/issues/705) Monster list collection and ordering |
-| T6.9 | task | 4 | monster | 4d | T6.3, T6.4, T6.5, T6.6, T5.15, T3.12 | open | [#706](https://github.com/diegoami/angband-rs/issues/706) Monster construction and placement |
+| T6.3 | task | 4 | monster | 3d | T6.2, T5.10, T6.20, T6.24 | open | [#698](https://github.com/diegoami/angband-rs/issues/698) Monster predicates and utility queries |
+| T6.4 | task | 4 | monster | 1d | T6.2, T6.25 | open | [#699](https://github.com/diegoami/angband-rs/issues/699) Monster description and message formatting |
+| T6.5 | task | 4 | monster | 1d | T6.2, T6.24 | open | [#700](https://github.com/diegoami/angband-rs/issues/700) Monster group bookkeeping |
+| T6.6 | task | 4 | monster | 4d | T6.2, T5.10, T6.25 | open | [#701](https://github.com/diegoami/angband-rs/issues/701) Monster knowledge and lore formatting |
 | T6.10 | task | 5 | player | 4d | T6.11, T6.12, T6.13, T5.17, T5.19, T3.12 | open | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
-| T6.15 | task | 5 | player | 2d | T6.12, T6.14 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
-| T6.18 | task | 5 | player | 4d | T6.13, T5.17, T4.6 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
+| T6.15 | task | 5 | player | 2d | T6.12, T6.14, T6.26 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
+| T6.8 | task | 5 | monster | 1d | T6.3, T6.4 | open | [#705](https://github.com/diegoami/angband-rs/issues/705) Monster list collection and ordering |
+| T6.9 | task | 5 | monster | 4d | T6.3, T6.4, T6.5, T6.6, T5.15, T3.12 | open | [#706](https://github.com/diegoami/angband-rs/issues/706) Monster construction and placement |
 | T6.16 | task | 6 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 6 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
+| T6.18 | task | 6 | player | 4d | T6.13, T5.17, T4.6, T6.15 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
 | T6.19 | task | 7 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
@@ -391,7 +394,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 24 items, about 45 lane-days.
+Open: 27 items, about 48 lane-days.
 
 ## M7. The dungeon generates
 
@@ -405,7 +408,7 @@ Open: 24 items, about 45 lane-days.
 | T7.3 | task | 2 | world | 4d | T7.2, T3.12, T7.1 | open | [#90](https://github.com/diegoami/angband-rs/issues/90) Port gen-chunk.c and the room framework of gen-room.c |
 | T7.4 | task | 3 | world | 4d | T7.3, T7.1 | open | [#91](https://github.com/diegoami/angband-rs/issues/91) Port the built-in rooms of gen-room.c |
 | T7.5 | task | 3 | world | 4d | T7.3, T7.1 | open | [#92](https://github.com/diegoami/angband-rs/issues/92) Port gen-cave.c: the cave generators |
-| T7.8 | task | 4 | world | 3d | T7.2, T7.4, T7.5, T7.6, T7.7 | open | [#93](https://github.com/diegoami/angband-rs/issues/93) Port generate.c: from one level to the next |
+| T7.8 | task | 4 | world | 3d | T7.2, T7.4, T7.5, T7.6, T7.7, T6.26 | open | [#93](https://github.com/diegoami/angband-rs/issues/93) Port generate.c: from one level to the next |
 | T7.9 | task | 5 | parity | 2d | T7.8, T7.1 | open | [#94](https://github.com/diegoami/angband-rs/issues/94) The level matrix check in Rust |
 | T7.10 | task | 6 | process | 1d | T7.0, T7.2, T7.3, T7.6, T7.7, T7.9 | open | [#95](https://github.com/diegoami/angband-rs/issues/95) M7 exit: the milestone report and the review |
 
@@ -501,4 +504,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 270 lane-days.
+All open work: about 273 lane-days.
