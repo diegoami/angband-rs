@@ -355,6 +355,9 @@ Open: 3 items, about 9 lane-days.
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T6.0 | task | 0 | process | 1d | T5.24 | open | [#693](https://github.com/diegoami/angband-rs/issues/693) Source refresh |
+| T6.20 | task | 0 | process | 1d | T5.24, T5.10 | in progress | [#715](https://github.com/diegoami/angband-rs/issues/715) Distinguish M5 path claims from Rust implementations |
+| T6.21 | task | 0 | object | 1d | T5.24, T5.140 | in progress | [#716](https://github.com/diegoami/angband-rs/issues/716) Populate generated artifact description metadata |
+| T6.22 | task | 0 | object | 1d | T5.24, T5.18 | in progress | [#717](https://github.com/diegoami/angband-rs/issues/717) Correct object-info layout and strengthen synthetic export tests |
 | T6.1 | task | 1 | parity | 2d | T6.0, T4.6 | open | [#694](https://github.com/diegoami/angband-rs/issues/694) Capture numeric character and monster evidence |
 | T6.2 | task | 2 | process | 1d | T6.1 | open | [#695](https://github.com/diegoami/angband-rs/issues/695) Audit M6 call paths and Rust ownership |
 | T6.11 | task | 3 | player | 1d | T6.2 | open | [#696](https://github.com/diegoami/angband-rs/issues/696) Player races and classes |
@@ -373,7 +376,7 @@ Open: 3 items, about 9 lane-days.
 | T6.18 | task | 5 | player | 4d | T6.13, T5.17, T4.6 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
 | T6.16 | task | 6 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 6 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
-| T6.19 | task | 7 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
+| T6.19 | task | 7 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
 | P6.8 | package | 0 | player | 2d | T4.6 | broken | [#76](https://github.com/diegoami/angband-rs/issues/76) Port player.c, player-race.c, player-class.c and player-properties.c |
@@ -387,7 +390,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 20 items, about 42 lane-days.
+Open: 23 items, about 45 lane-days.
 
 ## M7. The dungeon generates
 
@@ -497,4 +500,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 267 lane-days.
+All open work: about 270 lane-days.
