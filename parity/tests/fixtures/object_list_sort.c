@@ -190,6 +190,56 @@ static void standard_sort(void)
 	player = NULL;
 }
 
+static void display_attributes(void)
+{
+	static const int indices[] = { 1, 2, 3, 5, 6 };
+	for (size_t i = 0; i < N_ELEMENTS(indices); ++i) {
+		struct fixture f;
+		int index = indices[i];
+		setup(&f);
+		object_list_entry_t entry = list_entry(&f, index);
+		uint8_t attr = object_list_entry_line_attribute(&entry);
+		printf("object-list-display attribute-%d %u %" PRIu32 " %u\n",
+			index, attr, Rand_value, mask_observed(&f));
+		cave = NULL;
+		player = NULL;
+	}
+}
+
+static void display_name(const char *label, object_list_entry_t *entry, size_t size)
+{
+	char buffer[24];
+	object_list_format_name(entry, buffer, size);
+	printf("object-list-display name-%s ", label);
+	for (const unsigned char *p = (const unsigned char *)buffer; *p; ++p) {
+		printf("%02x", *p);
+	}
+	puts("");
+}
+
+static void display_names(void)
+{
+	struct fixture f;
+	setup(&f);
+	object_list_entry_t entry = list_entry(&f, 3);
+	entry.count[0] = 1;
+	entry.count[1] = 1234;
+	kinds[NORMAL].name = "& Sample Flask~";
+	f.actor.grid = loc(3, 2);
+	display_name("article", &entry, 24);
+	f.actor.grid = loc(1, 2);
+	display_name("distant-count", &entry, 24);
+	display_name("short-buffer", &entry, 9);
+	kinds[NORMAL].name = "Sample Guard~";
+	kinds[NORMAL].tval = TV_HARD_ARMOR;
+	f.actual[13].tval = TV_HARD_ARMOR;
+	f.memory[3].tval = TV_HARD_ARMOR;
+	f.actor.grid = loc(3, 2);
+	display_name("singular-armor", &entry, 24);
+	cave = NULL;
+	player = NULL;
+}
+
 int main(void)
 {
 	static const int16_t ascending[] = { -3, -2, -1, 0, 1, 2, 3 };
@@ -233,5 +283,7 @@ int main(void)
 	standard_comparison("near", 3, 4, false);
 	standard_comparison("tie", 3, 4, true);
 	standard_sort();
+	display_attributes();
+	display_names();
 	return EXIT_SUCCESS;
 }

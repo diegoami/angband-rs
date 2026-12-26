@@ -390,6 +390,20 @@ pub fn ego_is_ignored(game_state: &GameState, e_idx: EgoItemId, itype: IgnoreTyp
         .unwrap_or(false)
 }
 
+/// Toggle one ego and category preference, scheduling a new ignore pass.
+/// Port of `src/obj-ignore.c:ego_ignore_toggle:539-543`.
+pub fn ego_ignore_toggle(player: &mut Player, game_state: &mut GameState, e_idx: i32, itype: i32) {
+    if let Some(ignored) = game_state
+        .ignore_policy
+        .ego_ignores
+        .get_mut(e_idx as usize)
+        .and_then(|categories| categories.get_mut(itype as usize))
+    {
+        *ignored = !*ignored;
+        player.upkeep.notice |= PN_IGNORE;
+    }
+}
+
 /// Determine whether the stored policy ignores an object.
 /// Port of `src/obj-ignore.c:object_is_ignored:576-617`.
 pub fn object_is_ignored(
@@ -755,15 +769,6 @@ pub fn ego_ignore_clear(
     player: &mut crate::player::types::Player,
     game_state: &mut crate::types::state::GameState,
     obj: Option<&mut crate::obj::types::Object>,
-) {
-    todo!()
-}
-/// Port of `src/obj-ignore.c:ego_ignore_toggle:539-543`.
-pub fn ego_ignore_toggle(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    e_idx: i32,
-    itype: i32,
 ) {
     todo!()
 }

@@ -1,20 +1,23 @@
 //! Ordered comparator and map observations shared with the pinned C fixture.
 
 use angband::base::bitflag::flag_on;
+use angband::base::color::{COLOUR_L_RED, COLOUR_RED, COLOUR_SLATE, COLOUR_VIOLET, COLOUR_WHITE};
 use angband::base::rand::Rng;
 use angband::cave::cave_new;
 use angband::list::player_timed::{TMD_COUNT, TMD_IMAGE};
 use angband::list::square_flags::SQUARE_SEEN;
 use angband::list::terrain::{FEAT_FLOOR, FEAT_PERM};
-use angband::list::tvals::{TV_FLASK, TV_GOLD, TV_POTION};
+use angband::list::tvals::{TV_FLASK, TV_GOLD, TV_HARD_ARMOR, TV_POTION};
 use angband::obj::list::{
-    object_list_sort, object_list_standard_compare, ObjectList, ObjectListEntry,
+    object_list_entry_line_attribute, object_list_format_name, object_list_sort,
+    object_list_standard_compare, ObjectList, ObjectListEntry,
 };
 use angband::obj::types::{ArtifactId, Object, ObjectKind};
 use angband::player::types::{ChunkId, Player};
 use angband::types::cave::{Feature, SQUARE_SIZE};
 use angband::types::misc::{Loc, ObjectId, ObjectKindId};
 use angband::types::state::{GameData, GameState};
+use std::ffi::CStr;
 
 const SIDE: i32 = 9;
 const LAST_REAL_SLOT: u16 = 17;
@@ -266,6 +269,111 @@ fn standard_sort() {
     assert_eq!(fixture.rng.rand_value, 3_939_628_324);
     assert_eq!(fixture.observed(), 63);
     report_list("standard", &list);
+}
+
+#[test]
+fn list_entry_attributes_observe_live_squares_before_classification() {
+    for (index, expected, after) in [
+        (1, COLOUR_RED, 12_345),
+        (2, COLOUR_L_RED, 3_554_416_254),
+        (3, COLOUR_WHITE, 12_345),
+        (5, COLOUR_VIOLET, 12_345),
+        (6, COLOUR_SLATE, 12_345),
+    ] {
+        let mut f = Fixture::new();
+        let attribute = object_list_entry_line_attribute(
+            &f.data,
+            &mut f.state,
+            &f.actor,
+            &mut f.rng,
+            Some(&entry(index)),
+        );
+        println!(
+            "object-list-display attribute-{index} {attribute} {} {}",
+            f.rng.rand_value,
+            f.observed()
+        );
+        assert_eq!(attribute, expected);
+        assert_eq!(f.rng.rand_value, after);
+        assert_eq!(f.observed(), 1 << (index - 1));
+    }
+
+    let mut f = Fixture::new();
+    for entry in [None, Some(entry(7))] {
+        assert_eq!(
+            object_list_entry_line_attribute(
+                &f.data,
+                &mut f.state,
+                &f.actor,
+                &mut f.rng,
+                entry.as_ref()
+            ),
+            COLOUR_WHITE
+        );
+    }
+    assert_eq!(f.rng.rand_value, 0);
+    assert_eq!(f.observed(), 0);
+}
+
+#[test]
+fn list_entry_names_use_section_counts_and_bounded_prefixes() {
+    let mut f = Fixture::new();
+    f.data.object_kinds.records[NORMAL as usize].name = Some(c"& Sample Flask~".into());
+    f.actor.grid = Loc { x: 3, y: 2 };
+    let mut entry = entry(3);
+    entry.count = [1, 1234];
+    for (case, size, expected) in [
+        ("article", 24, &b"  a Sample Flask"[..]),
+        ("distant-count", 24, &b"123 Sample Flasks"[..]),
+        ("short-buffer", 9, &b"123 Samp"[..]),
+        ("singular-armor", 24, &b"    Sample Guard"[..]),
+    ] {
+        if case == "distant-count" {
+            f.actor.grid = Loc { x: 1, y: 2 };
+        } else if case == "singular-armor" {
+            f.actor.grid = Loc { x: 3, y: 2 };
+            let kind = &mut f.data.object_kinds.records[NORMAL as usize];
+            kind.name = Some(c"Sample Guard~".into());
+            kind.tval = TV_HARD_ARMOR;
+            let live = f.state.cave.unwrap();
+            for (chunk, slot) in [(live, 13), (f.remembered, 3)] {
+                f.state.chunk_mut(chunk).unwrap().objects[slot]
+                    .as_mut()
+                    .unwrap()
+                    .tval = TV_HARD_ARMOR as u8;
+            }
+        }
+        let mut buffer = [b'?'; 24];
+        object_list_format_name(
+            &mut f.data,
+            &f.state,
+            &f.actor,
+            Some(&entry),
+            &mut buffer,
+            size,
+        );
+        let bytes = CStr::from_bytes_until_nul(&buffer).unwrap().to_bytes();
+        print!("object-list-display name-{case} ");
+        for byte in bytes {
+            print!("{byte:02x}");
+        }
+        println!();
+        assert_eq!(bytes, expected);
+        assert_eq!(&buffer[size..], &[b'?'; 24][size..]);
+    }
+    assert!(f.data.object_kinds.records[NORMAL as usize].everseen);
+
+    let mut buffer = [b'?'; 8];
+    object_list_format_name(&mut f.data, &f.state, &f.actor, None, &mut buffer, 8);
+    object_list_format_name(
+        &mut f.data,
+        &f.state,
+        &f.actor,
+        Some(&entry),
+        &mut buffer,
+        0,
+    );
+    assert_eq!(buffer, [b'?'; 8]);
 }
 
 #[test]

@@ -8,9 +8,11 @@ use angband::list::ignore_types::{
 };
 use angband::list::tvals::{TV_BOW, TV_DRAG_ARMOR, TV_FLASK, TV_SOFT_ARMOR, TV_SWORD};
 use angband::obj::ignore::{
-    ego_has_ignore_type, ignore_birth_init, ignore_name_for_type, ignore_type_of, IgnoreType,
+    ego_has_ignore_type, ego_ignore_toggle, ego_is_ignored, ignore_birth_init,
+    ignore_name_for_type, ignore_type_of, IgnoreType,
 };
-use angband::obj::types::{EgoItem, Object, ObjectKind, PossItem, PossItemId};
+use angband::obj::types::{EgoItem, EgoItemId, Object, ObjectKind, PossItem, PossItemId};
+use angband::player::types::Player;
 use angband::types::misc::ObjectKindId;
 use angband::types::state::{GameState, Paths};
 use std::ffi::CString;
@@ -94,6 +96,43 @@ fn categories_match_case_sensitive_bytes_in_rule_order() {
         println!("ignore-policy {case} {}", label.to_str().unwrap());
         assert_eq!(label != c"unknown", named, "{case}");
     }
+}
+
+#[test]
+fn ego_toggle_targets_one_preference_and_requests_an_ignore_pass() {
+    let mut state = GameState::default();
+    state.ignore_policy.ego_ignores = vec![[false; ITYPE_COUNT]; 2];
+    let mut actor = Player::default();
+    for (case, expected) in [("ego-toggle-on", 1), ("ego-toggle-off", 0)] {
+        actor.upkeep.notice = 1;
+        ego_ignore_toggle(&mut actor, &mut state, 1, ITYPE_ROBE);
+        check(
+            case,
+            i32::from(ego_is_ignored(&state, EgoItemId(1), IgnoreType(ITYPE_ROBE))),
+            expected,
+        );
+        assert!(!ego_is_ignored(
+            &state,
+            EgoItemId(0),
+            IgnoreType(ITYPE_ROBE)
+        ));
+        assert!(!ego_is_ignored(&state, EgoItemId(1), IgnoreType(ITYPE_BOW)));
+        assert_eq!(actor.upkeep.notice, 3);
+    }
+    check("ego-toggle-notice", actor.upkeep.notice as i32, 3);
+    assert_eq!(
+        state.ignore_policy.ego_ignores,
+        vec![[false; ITYPE_COUNT]; 2]
+    );
+
+    actor.upkeep.notice = 1;
+    ego_ignore_toggle(&mut actor, &mut state, -1, ITYPE_ROBE);
+    ego_ignore_toggle(&mut actor, &mut state, 1, ITYPE_MAX);
+    assert_eq!(actor.upkeep.notice, 1);
+    assert_eq!(
+        state.ignore_policy.ego_ignores,
+        vec![[false; ITYPE_COUNT]; 2]
+    );
 }
 
 #[test]
