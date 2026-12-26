@@ -474,6 +474,7 @@ fn the_terrain_changes_track_feature_counts_and_generation_flags() {
     square_set_feat(
         &mut fixture.data,
         &mut fixture.player,
+        &mut fixture.rng,
         &mut fixture.messages,
         &mut fixture.event_bus,
         &mut fixture.state,
@@ -497,6 +498,7 @@ fn the_terrain_changes_track_feature_counts_and_generation_flags() {
     square_set_feat(
         &mut fixture.data,
         &mut fixture.player,
+        &mut fixture.rng,
         &mut fixture.messages,
         &mut fixture.event_bus,
         &mut fixture.state,
@@ -511,6 +513,7 @@ fn the_terrain_changes_track_feature_counts_and_generation_flags() {
     square_set_feat(
         &mut fixture.data,
         &mut fixture.player,
+        &mut fixture.rng,
         &mut fixture.messages,
         &mut fixture.event_bus,
         &mut fixture.state,
@@ -538,6 +541,7 @@ fn live_terrain_changes_update_memory_for_seen_squares() {
         square_set_feat(
             &mut fixture.data,
             &mut fixture.player,
+            &mut fixture.rng,
             &mut fixture.messages,
             &mut fixture.event_bus,
             &mut fixture.state,

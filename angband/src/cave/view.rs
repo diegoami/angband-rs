@@ -28,7 +28,7 @@ use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Bitflag, Loc, PF_SIZE};
-use crate::types::state::{EventBus, GameData, GameState, Messages};
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 
 // The update and redraw bits the view sets (`player-calcs.h:41,77`, P6.9's).
 const PU_UPDATE_VIEW: u32 = 0x0000_0020;
@@ -823,6 +823,7 @@ fn update_one(
     game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     c: ChunkId,
@@ -866,7 +867,9 @@ fn update_one(
                 }
             }
 
-            square_note_spot(game_data, game_state, player, messages, event_bus, c, grid);
+            square_note_spot(
+                game_data, game_state, player, rng, messages, event_bus, c, grid,
+            );
             square_light_spot(game_state, player, event_bus, c, grid);
         } else {
             sqinfo_off(level_mut(game_state, c), grid, SQUARE_WASSEEN);
@@ -879,10 +882,12 @@ fn update_one(
 }
 
 /// Update the player's current view
+/// Rust ownership signature.
 /// Port of `src/cave-view.c:update_view:883-926`.
 pub fn update_view(
     game_data: &mut GameData,
     game_state: &mut GameState,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     c: ChunkId,
@@ -935,7 +940,7 @@ pub fn update_view(
             update_view_one(game_data, level_mut(game_state, c), grid, p);
 
             /* Update the grid */
-            update_one(game_data, game_state, p, messages, event_bus, c, grid);
+            update_one(game_data, game_state, p, rng, messages, event_bus, c, grid);
         }
     }
 }

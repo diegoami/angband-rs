@@ -428,6 +428,7 @@ pub fn capture_cave(fixture: &mut Fixture) -> JsonValue {
     update_view(
         &mut fixture.data,
         &mut fixture.state,
+        &mut fixture.rng,
         &mut fixture.messages,
         &mut fixture.event_bus,
         fixture.actual,
@@ -635,6 +636,7 @@ pub fn capture_walk(fixture: &mut Fixture, map: bool) -> JsonValue {
         update_view(
             &mut fixture.data,
             &mut fixture.state,
+            &mut fixture.rng,
             &mut fixture.messages,
             &mut fixture.event_bus,
             fixture.actual,

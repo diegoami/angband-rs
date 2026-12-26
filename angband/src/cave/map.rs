@@ -309,11 +309,13 @@ pub fn map_info(
 ///
 /// This function is called primarily from the "update_view()" function, for
 /// each grid which becomes newly "see-able".
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:square_note_spot:222-242`.
 pub fn square_note_spot(
     game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     c: ChunkId,
@@ -329,7 +331,7 @@ pub fn square_note_spot(
 
     /* Make the player know precisely what is on this grid */
     square_know_pile(
-        game_data, game_state, player, messages, event_bus, c, grid, None,
+        game_data, game_state, player, rng, messages, event_bus, c, grid, None,
     );
 
     /* Notice traps, memorize those we can see */
