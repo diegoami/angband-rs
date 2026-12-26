@@ -5,6 +5,7 @@
 #include "obj-gear.h"
 #include "obj-info.h"
 #include "obj-slays.h"
+#include "option.h"
 #include "player.h"
 #include "player-timed.h"
 
@@ -20,6 +21,14 @@ static struct critical_level ranged_first = {
     .cutoff = 20, .mult = 2, .add = 1, .next = &ranged_end,
 };
 static struct critical_level rounding = { .mult = 1, .add = 1 };
+static struct o_critical_level o_melee_end = { .added_dice = 4 };
+static struct o_critical_level o_melee_first = {
+    .chance = 3, .added_dice = 1, .next = &o_melee_end,
+};
+static struct o_critical_level o_ranged_end = { .added_dice = 6 };
+static struct o_critical_level o_ranged_first = {
+    .chance = 2, .added_dice = 1, .next = &o_ranged_end,
+};
 
 static const struct angband_constants defaults = {
     .brand_max = PROPERTY_COUNT, .slay_max = PROPERTY_COUNT, .day_length = 20,
@@ -33,25 +42,32 @@ static const struct angband_constants defaults = {
     .r_crit_chance_thrown_toh_skill_scl = 1, .r_crit_chance_offset = 9,
     .r_crit_chance_range = 1000, .r_crit_power_weight_scl = 1,
     .r_crit_power_random = 15, .r_crit_level_head = &ranged_first,
+    .o_m_crit_power_toh_scl_num = 2, .o_m_crit_power_toh_scl_den = 3,
+    .o_m_crit_chance_power_scl_num = 1, .o_m_crit_chance_power_scl_den = 2,
+    .o_m_crit_chance_add_den = 23, .o_m_crit_level_head = &o_melee_first,
+    .o_r_crit_power_launched_toh_scl_num = 3, .o_r_crit_power_launched_toh_scl_den = 5,
+    .o_r_crit_power_thrown_toh_scl_num = 2, .o_r_crit_power_thrown_toh_scl_den = 7,
+    .o_r_crit_chance_power_scl_num = 1, .o_r_crit_chance_power_scl_den = 1,
+    .o_r_crit_chance_add_den = 43, .o_r_crit_level_head = &o_ranged_first,
 };
 
 static struct brand brand_data[PROPERTY_COUNT] = {
     { 0 },
-    { .name = "pair", .multiplier = 2 },
-    { .name = "pair", .multiplier = 4 },
-    { .name = "other", .multiplier = 3 },
-    { .name = "timed", .multiplier = 5 },
+    { .name = "pair", .multiplier = 2, .o_multiplier = 13 },
+    { .name = "pair", .multiplier = 4, .o_multiplier = 17 },
+    { .name = "other", .multiplier = 3, .o_multiplier = 15 },
+    { .name = "timed", .multiplier = 5, .o_multiplier = 19 },
 };
 
 static struct slay slay_data[PROPERTY_COUNT] = {
     { 0 },
-    { .race_flag = RF_ANIMAL, .multiplier = 2 },
-    { .race_flag = RF_ANIMAL, .multiplier = 4 },
-    { .race_flag = RF_EVIL, .multiplier = 3 },
-    { .race_flag = RF_UNDEAD, .multiplier = 5 },
+    { .race_flag = RF_ANIMAL, .multiplier = 2, .o_multiplier = 16 },
+    { .race_flag = RF_ANIMAL, .multiplier = 4, .o_multiplier = 21 },
+    { .race_flag = RF_EVIL, .multiplier = 3, .o_multiplier = 18 },
+    { .race_flag = RF_UNDEAD, .multiplier = 5, .o_multiplier = 23 },
 };
 
-static bool run_case(const char *label)
+static bool run_case(const char *label, bool alternate)
 {
     struct angband_constants constants = defaults;
     struct player_race race = { .r_skills = { [SKILL_TO_HIT_MELEE] = 8 } };
@@ -101,7 +117,8 @@ static bool run_case(const char *label)
         .obj_k = &learned, .upkeep = &upkeep, .timed = timed,
     };
     bool ammo_type = streq(label, "launched") || streq(label, "thrown") ||
-        !strncmp(label, "round-", 6);
+        !strncmp(label, "round-", 6) || streq(label, "deadliness-floor") ||
+        streq(label, "deadliness-cap") || streq(label, "no-critical-levels");
     bool throw = ammo_type && !streq(label, "launched");
     struct object known = {
         .tval = ammo_type ? TV_ARROW : TV_SWORD, .dd = 3, .ds = 6,
@@ -114,6 +131,7 @@ static bool run_case(const char *label)
     int normal = UNTOUCHED, brand_damage[PROPERTY_COUNT], slay_damage[PROPERTY_COUNT];
     bool off_weapon = true, has;
 
+    p.opts.opt[OPT_birth_percent_damage] = alternate;
     z_info = &constants;
     player = &p;
     brands = brand_data;
@@ -141,18 +159,31 @@ static bool run_case(const char *label)
         known.dd = 1;
         known.ds = 4;
         known.to_d = 0;
-        constants.r_crit_chance_weight_scl = 0;
-        constants.r_crit_chance_toh_scl = 0;
-        constants.r_crit_chance_level_scl = 0;
-        constants.r_crit_chance_thrown_toh_skill_scl = 0;
-        constants.r_crit_chance_offset = streq(label, "round-below") ? 49 :
+        int offset = streq(label, "round-below") ? 49 :
             streq(label, "round-half") ? 50 : 51;
-        constants.r_crit_power_random = 1;
-        constants.r_crit_level_head = &rounding;
+        if (alternate) {
+            p.stat_cur[STAT_STR] = p.stat_max[STAT_STR] = 10;
+            armor_known.to_d = ring_known.to_d = 0;
+            brand_data[1].o_multiplier = slay_data[1].o_multiplier = 10;
+            constants.o_r_crit_chance_add_den = 0;
+            constants.o_r_max_added = (struct my_rational){
+                .n = offset + 50, .d = 10000
+            };
+        } else {
+            constants.r_crit_chance_weight_scl = 0;
+            constants.r_crit_chance_toh_scl = 0;
+            constants.r_crit_chance_level_scl = 0;
+            constants.r_crit_chance_thrown_toh_skill_scl = 0;
+            constants.r_crit_chance_offset = offset;
+            constants.r_crit_power_random = 1;
+            constants.r_crit_level_head = &rounding;
+        }
     }
-    if (streq(label, "unknown-dice")) {
-        known.dd = 0;
-    }
+    if (streq(label, "unknown-dice")) known.dd = 0;
+    if (streq(label, "unknown-sides")) known.ds = 0;
+    if (streq(label, "deadliness-floor")) known.to_d = -200;
+    if (streq(label, "deadliness-cap")) known.to_d = 200;
+    if (streq(label, "no-critical-levels")) constants.o_r_crit_level_head = NULL;
     if (streq(label, "melee-listed")) {
         p.gear = &old;
         old.next = &real;
@@ -162,8 +193,14 @@ static bool run_case(const char *label)
         brand_damage[i] = slay_damage[i] = UNTOUCHED;
     }
 
-    has = obj_known_damage(&real, &normal, brand_damage, slay_damage, &off_weapon, throw);
-    printf("damage-case %s %d %d %d", label, has, off_weapon, normal);
+    if (alternate) {
+        has = o_obj_known_damage(&real, &normal, brand_damage, slay_damage, &off_weapon, throw);
+    } else {
+        has = obj_known_damage(&real, &normal, brand_damage, slay_damage, &off_weapon, throw);
+    }
+    brand_data[1].o_multiplier = 13;
+    slay_data[1].o_multiplier = 16;
+    printf("damage-case %s%s %d %d %d", alternate ? "o-" : "", label, has, off_weapon, normal);
     for (size_t i = 0; i < PROPERTY_COUNT; ++i) printf(" %d", brand_damage[i]);
     for (size_t i = 0; i < PROPERTY_COUNT; ++i) printf(" %d", slay_damage[i]);
     printf(" %d %d %d\n", p.msp, p.csp, p.csp_frac);
@@ -180,10 +217,16 @@ int main(void)
         "melee", "melee-listed", "presence-only", "temporary-only", "launched",
         "thrown", "round-below", "round-half", "round-above", "unknown-dice",
     };
+    const char *additional_alternate_cases[] = {
+        "unknown-sides", "deadliness-floor", "deadliness-cap", "no-critical-levels",
+    };
     timed_effects[TMD_ATT_FIRE].temp_brand = 4;
     timed_effects[TMD_ATT_FIRE].temp_slay = 4;
     for (size_t i = 0; i < N_ELEMENTS(cases); ++i) {
-        if (!run_case(cases[i])) return 1;
+        if (!run_case(cases[i], false) || !run_case(cases[i], true)) return 1;
+    }
+    for (size_t i = 0; i < N_ELEMENTS(additional_alternate_cases); ++i) {
+        if (!run_case(additional_alternate_cases[i], true)) return 1;
     }
     return 0;
 }
