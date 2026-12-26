@@ -37,6 +37,7 @@ use crate::game::message::Messages;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
 use crate::obj::ignore::IgnorePolicy;
 use crate::obj::knowledge::Rune;
+use crate::obj::list::ObjectList;
 use crate::obj::make::{EgoAllocationEntry, KindAllocationRow};
 use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
 use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
@@ -44,7 +45,7 @@ use crate::types::cave::{Chunk, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
 use crate::types::slots;
-use crate::types::state::{OpaqueMonsterListT, OpaqueObjectListT};
+use crate::types::state::OpaqueMonsterListT;
 use crate::types::store::Store;
 
 /// The tables read by the M3 initialization sequence.
@@ -124,7 +125,7 @@ pub struct GameState {
     /// (`cave-square.c:1255`).
     pub character_dungeon: bool,
     pub monster_list_subwindow: Option<OpaqueMonsterListT>,
-    pub object_list_subwindow: Option<OpaqueObjectListT>,
+    pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,
     pub seed_randart: u32,
 }
