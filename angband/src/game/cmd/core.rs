@@ -5,9 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
+// `src/cmd-core.c:239-244` and `src/player-calcs.h:66`.
+const CMD_QUEUE_SIZE: usize = 20;
+const PR_STATE: u32 = 0x0000_8000;
+
 /// Owned state for the command queue.
 #[derive(Default)]
 pub struct CommandQueue {
+    /// The next slot to insert into and the next pending slot to consume.
+    head: usize,
+    tail: usize,
+    /// Repeat counts belong to individual ring slots, including consumed slots.
+    repeat_counts: [i32; CMD_QUEUE_SIZE],
+    /// Whether processing is currently repeating (`src/cmd-core.c:261`).
+    repeating: bool,
     /// Permission to repeat the previous command (`src/cmd-core.c:260`).
     repeat_prev_allowed: bool,
 }
@@ -17,6 +28,27 @@ pub struct CommandQueue {
 /// Port of `src/cmd-core.c:cmd_disable_repeat:539-542`.
 pub fn cmd_disable_repeat(command_queue: &mut crate::types::state::CommandQueue) {
     command_queue.repeat_prev_allowed = false;
+}
+
+/// Mark the pending queue empty while retaining the ring slots and repeat state.
+/// Port of `src/cmd-core.c:cmdq_flush:468-471`.
+pub fn cmdq_flush(command_queue: &mut crate::types::state::CommandQueue) {
+    command_queue.tail = command_queue.head;
+}
+
+/// Cancel automatic repetition and schedule a state redraw when needed.
+/// Port of `src/cmd-core.c:cmd_cancel_repeat:497-509`.
+pub fn cmd_cancel_repeat(
+    player: &mut crate::player::types::Player,
+    command_queue: &mut crate::types::state::CommandQueue,
+    _game_state: &mut crate::types::state::GameState,
+) {
+    let previous = (command_queue.tail + CMD_QUEUE_SIZE - 1) % CMD_QUEUE_SIZE;
+    if command_queue.repeat_counts[previous] != 0 || command_queue.repeating {
+        command_queue.repeat_counts[previous] = 0;
+        command_queue.repeating = false;
+        player.upkeep.redraw |= PR_STATE;
+    }
 }
 
 #[test]
@@ -55,6 +87,7 @@ fn floor_stack_use_disables_repeat_only_when_it_removes_the_stack() {
 
     let mut queue = CommandQueue {
         repeat_prev_allowed: true,
+        ..CommandQueue::default()
     };
     let mut messages = Messages::default();
     let mut events = EventBus::default();
@@ -74,6 +107,66 @@ fn floor_stack_use_disables_repeat_only_when_it_removes_the_stack() {
         );
         assert_eq!(queue.repeat_prev_allowed, expected);
         assert_eq!(none_left, !expected);
+    }
+}
+
+#[test]
+fn queue_flush_moves_the_tail_and_retains_repeat_state() {
+    let mut queue = CommandQueue::default();
+    cmdq_flush(&mut queue);
+    assert_eq!((queue.head, queue.tail), (0, 0));
+
+    queue.head = 2;
+    queue.tail = CMD_QUEUE_SIZE - 1;
+    queue.repeat_counts[CMD_QUEUE_SIZE - 2] = 4;
+    queue.repeat_counts[1] = 7;
+    queue.repeating = true;
+    queue.repeat_prev_allowed = true;
+    let repeat_counts = queue.repeat_counts;
+
+    cmdq_flush(&mut queue);
+    cmdq_flush(&mut queue);
+    assert_eq!((queue.head, queue.tail), (2, 2));
+    assert_eq!(queue.repeat_counts, repeat_counts);
+    assert!(queue.repeating);
+    assert!(queue.repeat_prev_allowed);
+
+    let mut player = crate::player::types::Player::default();
+    let mut state = crate::types::state::GameState::default();
+    cmd_cancel_repeat(&mut player, &mut queue, &mut state);
+    assert_eq!(queue.repeat_counts[1], 0);
+    assert_eq!(queue.repeat_counts[CMD_QUEUE_SIZE - 2], 4);
+}
+
+#[test]
+fn cancel_repeat_uses_the_wrapped_predecessor_and_preserves_other_redraw_bits() {
+    const EXISTING_REDRAW: u32 = 1;
+    let mut state = crate::types::state::GameState::default();
+    for (count, repeating, redraw) in [
+        (0, false, EXISTING_REDRAW),
+        (-3, false, EXISTING_REDRAW | PR_STATE),
+        (0, true, EXISTING_REDRAW | PR_STATE),
+        (3, true, EXISTING_REDRAW | PR_STATE),
+    ] {
+        let mut player = crate::player::types::Player::default();
+        player.upkeep.redraw = EXISTING_REDRAW;
+        let mut queue = CommandQueue {
+            head: 2,
+            repeating,
+            repeat_prev_allowed: true,
+            ..CommandQueue::default()
+        };
+        queue.repeat_counts[CMD_QUEUE_SIZE - 1] = count;
+        queue.repeat_counts[1] = 7;
+
+        cmd_cancel_repeat(&mut player, &mut queue, &mut state);
+
+        assert_eq!((queue.head, queue.tail), (2, 0));
+        assert_eq!(queue.repeat_counts[CMD_QUEUE_SIZE - 1], 0);
+        assert_eq!(queue.repeat_counts[1], 7);
+        assert!(!queue.repeating);
+        assert!(queue.repeat_prev_allowed);
+        assert_eq!(player.upkeep.redraw, redraw);
     }
 }
 
@@ -182,25 +275,11 @@ pub fn cmdq_execute(
 ) {
     todo!()
 }
-/// Remove all commands from the queue.
-/// Port of `src/cmd-core.c:cmdq_flush:468-471`.
-pub fn cmdq_flush(command_queue: &mut crate::types::state::CommandQueue) {
-    todo!()
-}
 /// Remove all commands from the queue and release any allocated resources.
 /// Port of `src/cmd-core.c:cmdq_release:476-487`.
 pub fn cmdq_release(
     command_queue: &mut crate::types::state::CommandQueue,
     game_state: &crate::types::state::GameState,
-) {
-    todo!()
-}
-/// Remove any pending repeats from the current command.
-/// Port of `src/cmd-core.c:cmd_cancel_repeat:497-509`.
-pub fn cmd_cancel_repeat(
-    player: &mut crate::player::types::Player,
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
 ) {
     todo!()
 }
