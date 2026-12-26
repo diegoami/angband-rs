@@ -78,9 +78,33 @@ static void carried_queries(void)
     report("empty-gear", object_number(objects, gear_last_item(&player)));
 }
 
+static void gear_labels(void)
+{
+    struct object objects[7] = { 0 };
+    struct equip_slot slots[8] = { 0 };
+    struct object *quiver[] = { &objects[1], NULL, &objects[2], &objects[4] };
+    struct object *inven[24] = {
+        [2] = &objects[1], [1] = &objects[2], [22] = &objects[3],
+        [7] = &objects[4], [23] = &objects[5],
+    };
+    struct player_upkeep upkeep = { .quiver = quiver, .inven = inven };
+    struct player player = { .body = { .count = 8, .slots = slots }, .upkeep = &upkeep };
+    static struct angband_constants constants = { .quiver_size = 3, .pack_size = 23 };
+    z_info = &constants;
+    slots[7].obj = &objects[1];
+
+    report("shortcut-equipment", gear_to_label(&player, &objects[1]));
+    report("shortcut-quiver", gear_to_label(&player, &objects[2]));
+    report("shortcut-pack-uppercase", gear_to_label(&player, &objects[3]));
+    report("shortcut-pack-past-quiver-limit", gear_to_label(&player, &objects[4]));
+    report("shortcut-past-pack-limit", gear_to_label(&player, &objects[5]));
+    report("shortcut-missing", gear_to_label(&player, &objects[6]));
+}
+
 int main(void)
 {
     equipment_queries();
     carried_queries();
+    gear_labels();
     return 0;
 }

@@ -111,6 +111,36 @@ pub fn gear_last_item(p: &Player) -> Option<ObjectId> {
     pile_last_item(&p.gear_slots, p.gear)
 }
 
+/// Convert an item to its equipment, quiver, or pack shortcut.
+/// Port of `src/obj-gear.c:gear_to_label:443-470`.
+pub fn gear_to_label(game_data: &GameData, p: &Player, obj: ObjectId) -> i8 {
+    // The letter shortcuts omit the lowercase cardinal movement keys.
+    let letters = b"abcdefgimnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let slot = object_slot(&game_data.bodies.slots, &p.body, obj);
+    if slot < i32::from(p.body.count) {
+        return letters.get(slot as usize).copied().unwrap_or_default() as i8;
+    }
+
+    if let Some(index) = p
+        .upkeep
+        .quiver
+        .iter()
+        .take(usize::from(game_data.constants.quiver_size))
+        .position(|&item| item == Some(obj))
+    {
+        return b'0'.wrapping_add(index as u8) as i8;
+    }
+
+    p.upkeep
+        .inven
+        .iter()
+        .take(usize::from(game_data.constants.pack_size))
+        .position(|&item| item == Some(obj))
+        .and_then(|index| letters.get(index))
+        .copied()
+        .unwrap_or_default() as i8
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Get the total number of objects in the pack or quiver that are like the
@@ -191,12 +221,6 @@ pub fn minus_ac(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) -> bool {
-    todo!()
-}
-/// Convert a gear object into a one character label.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:gear_to_label:443-470`.
-pub fn gear_to_label(game_data: &GameData, p: &Player, obj: ObjectId) -> i8 {
     todo!()
 }
 /// Rust ownership signature.
