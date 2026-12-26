@@ -185,3 +185,8 @@ harness = false
 name = "upstream_object_alloc"
 path = "tests/upstream/object_alloc.rs"
 harness = false
+
+[[test]]
+name = "upstream_artifact_name"
+path = "tests/upstream/artifact_name.rs"
+harness = false
