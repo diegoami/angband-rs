@@ -7,6 +7,7 @@
 
 use crate::base::quark::{quark_str, Quarks};
 use crate::game::cmd::core::cmd_disable_repeat;
+use crate::game::event::event_signal;
 use crate::game::message::msg;
 use crate::list::equip_slots::{
     EQUIP_AMULET, EQUIP_BODY_ARMOR, EQUIP_BOOTS, EQUIP_BOW, EQUIP_CLOAK, EQUIP_GLOVES, EQUIP_HAT,
@@ -16,17 +17,19 @@ use crate::list::options::OPT_ROGUE_LIKE_COMMANDS;
 use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
 use crate::obj::desc::{object_desc, ODESC_ALTNUM, ODESC_FULL, ODESC_PREFIX, ODESC_SINGULAR};
 use crate::obj::pile::{
-    object_similar, object_split, object_stackable, pile_contains, pile_excise, pile_insert_end,
-    pile_last_item,
+    object_absorb, object_absorb_partial, object_mergeable, object_similar, object_split,
+    object_stackable, pile_contains, pile_excise, pile_insert_end, pile_last_item, OSTACK_QUIVER,
+    OSTACK_STORE,
 };
 use crate::obj::tval::{
     tval_can_have_charges, tval_is_ammo, tval_is_body_armor, tval_is_head_armor, tval_is_light,
     tval_is_melee_weapon, tval_is_money, tval_is_ring, tval_is_rod,
 };
-use crate::obj::types::{DetachedObject, Object};
+use crate::obj::types::{DetachedObject, Object, ObjectLocation};
 use crate::obj::util::{lookup_kind, obj_is_throwing, object_weight_one};
 use crate::player::calcs::{calc_inventory, track_object, tracked_object_is};
 use crate::player::types::{EquipSlot, Player, PlayerBody, PlayerUpkeep};
+use crate::types::event::{EVENT_EQUIPMENT, EVENT_INVENTORY};
 use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
@@ -760,6 +763,186 @@ pub fn gear_object_for_use(
     usable
 }
 
+/// Test compatibility and the destination's space for a partial merge.
+/// `src/obj-gear.c:inven_can_stack_partial:1183-1236` (static).
+fn inven_can_stack_partial(
+    game_data: &GameData,
+    quarks: &Quarks,
+    p: &Player,
+    obj1: (&Object, Option<&Object>),
+    obj2: (&Object, Option<&Object>),
+    mode1: u32,
+    mode2: u32,
+) -> bool {
+    let mode = mode1 | mode2;
+    let (dest, dest_known) = obj1;
+    let (source, source_known) = obj2;
+    if !object_stackable(game_data, p, dest, dest_known, source, source_known, mode) {
+        return false;
+    }
+    if mode & OSTACK_STORE != 0 {
+        return true;
+    }
+
+    let constants = &game_data.constants;
+    if mode1 & OSTACK_QUIVER == 0 {
+        let kind = dest.kind.expect("a loaded destination kind");
+        let base = game_data.object_kinds.records[kind.0 as usize]
+            .base
+            .expect("a loaded destination base");
+        return i32::from(dest.number) != game_data.object_bases[base.0 as usize].max_stack;
+    }
+    let mult = if tval_is_ammo(Some(dest)) {
+        1
+    } else {
+        i32::from(constants.thrown_quiver_mult)
+    };
+    let limit = i32::from(constants.quiver_slot_size) / mult;
+    if i32::from(dest.number) == limit {
+        return false;
+    }
+    if mode2 & !OSTACK_QUIVER != 0 {
+        let mut free_pack_slots =
+            i32::from(constants.pack_size) - pack_slots_used(game_data, Some(p));
+        let mut into_quiver = 0;
+        quiver_absorb_num(
+            game_data,
+            quarks,
+            p,
+            source,
+            source_known,
+            &mut free_pack_slots,
+            &mut into_quiver,
+        );
+        return into_quiver > 0;
+    }
+    true
+}
+
+fn gear_stack_mode(game_data: &GameData, p: &Player, id: ObjectId) -> u32 {
+    if object_is_in_quiver(game_data, p, id) {
+        OSTACK_QUIVER
+    } else {
+        OSTACK_PACK
+    }
+}
+
+fn gear_stack_location(container: ObjectContainer, id: ObjectId) -> ObjectLocation<'static> {
+    ObjectLocation::Listed(ObjectRef { container, id })
+}
+
+/// Combine items in the pack, confirming no blank objects or gold
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:combine_pack:1242-1323`.
+pub fn combine_pack(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+) {
+    let mut combined = false;
+    let mut next = gear_last_item(p);
+    while let Some(source_id) = next {
+        let source = p.gear_object(source_id).expect("a listed source stack");
+        debug_assert!(source.kind.is_some() && !tval_is_money(Some(source)));
+        // A full merge frees this slot, so save its predecessor first.
+        next = source.prev;
+        let source_known = source
+            .known
+            .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+        let source_mode = gear_stack_mode(game_data, p, source_id);
+        let mut earlier = LinkCursor::new(p.gear);
+        while let Some(entry) = earlier.advance(|id| p.gear_object(id), |obj| obj.next) {
+            let (dest_id, dest) = entry.expect("a listed destination stack");
+            if dest_id == source_id {
+                break;
+            }
+            debug_assert!(dest.kind.is_some());
+            let dest_known = dest
+                .known
+                .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+            let dest_mode = gear_stack_mode(game_data, p, dest_id);
+            if object_mergeable(
+                game_data,
+                p,
+                dest,
+                dest_known,
+                source,
+                source_known,
+                dest_mode,
+            ) {
+                object_absorb(
+                    game_data,
+                    game_state,
+                    p,
+                    messages,
+                    event_bus,
+                    None,
+                    gear_stack_location(ObjectContainer::Gear, dest_id),
+                    gear_stack_location(ObjectContainer::Gear, source_id),
+                );
+                combined = true;
+                break;
+            }
+            if inven_can_stack_partial(
+                game_data,
+                &game_state.quarks,
+                p,
+                (dest, dest_known),
+                (source, source_known),
+                dest_mode,
+                source_mode,
+            ) {
+                let dest_known = dest.known.expect("a remembered destination");
+                let source_known = source.known.expect("a remembered source");
+                object_absorb_partial(
+                    game_data,
+                    game_state,
+                    p,
+                    messages,
+                    event_bus,
+                    gear_stack_location(ObjectContainer::KnownGear, dest_known),
+                    gear_stack_location(ObjectContainer::KnownGear, source_known),
+                    dest_mode,
+                    source_mode,
+                );
+                object_absorb_partial(
+                    game_data,
+                    game_state,
+                    p,
+                    messages,
+                    event_bus,
+                    gear_stack_location(ObjectContainer::Gear, dest_id),
+                    gear_stack_location(ObjectContainer::Gear, source_id),
+                    dest_mode,
+                    source_mode,
+                );
+                for id in [dest_id, source_id] {
+                    let (real, known) =
+                        p.gear_object_and_known_mut(id).expect("a listed gear pair");
+                    known.expect("a remembered gear stack").number = real.number;
+                }
+                break;
+            }
+        }
+    }
+
+    calc_inventory(game_data, game_state, messages, event_bus, p);
+    event_signal(event_bus, EVENT_INVENTORY);
+    event_signal(event_bus, EVENT_EQUIPMENT);
+    if combined {
+        msg(
+            messages,
+            event_bus,
+            Some(c"You combine some items in your pack."),
+            &[],
+        );
+        cmd_disable_repeat(command_queue);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a string mentioning how a given item is carried
@@ -886,19 +1069,6 @@ pub fn inven_drop(
     event_bus: &mut EventBus,
     obj: ObjectId,
     amt: i32,
-) {
-    todo!()
-}
-/// Combine items in the pack, confirming no blank objects or gold
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:combine_pack:1242-1323`.
-pub fn combine_pack(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    p: &mut Player,
 ) {
     todo!()
 }
