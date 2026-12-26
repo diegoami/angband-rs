@@ -27,8 +27,9 @@ use crate::obj::tval::{
     tval_is_potion,
 };
 use crate::obj::types::{
-    Artifact, ArtifactId, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MAX, ELEM_HIGH_MIN,
-    EL_INFO_IGNORE, EL_INFO_RANDOM, KF_SIZE, OFT_MAX, OFT_MISC, OFT_PROT, OFT_SUST, OF_SIZE,
+    Artifact, ArtifactId, EgoItemId, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MAX,
+    ELEM_HIGH_MIN, EL_INFO_IGNORE, EL_INFO_RANDOM, KF_SIZE, OFT_MAX, OFT_MISC, OFT_PROT, OFT_SUST,
+    OF_SIZE,
 };
 use crate::obj::util::lookup_kind;
 use crate::player::types::{ChunkId, Player};
@@ -52,6 +53,16 @@ pub struct KindAllocationWeights {
 pub struct KindAllocationRow {
     pub normal: KindAllocationWeights,
     pub good: KindAllocationWeights,
+}
+
+/// A loaded ego's base allocation entry (`src/alloc.h:alloc_entry:29-37`).
+pub struct EgoAllocationEntry {
+    pub ego: EgoItemId,
+    pub min_depth: i32,
+    /// Initial value of `prob1`, `prob2`, and `prob3` (`src/obj-make.c:166-171`).
+    /// Selection uses local scratch for `prob3`: this weight for eligible egos,
+    /// and zero for the others (`src/obj-make.c:ego_find_random:347-366`).
+    pub base_weight: i32,
 }
 
 // An empty template vector represents a null array in the pinned records.
