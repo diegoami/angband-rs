@@ -137,6 +137,7 @@ static void rune_matching(void)
     static struct angband_constants limits = {
         .brand_max = 3, .slay_max = 3, .curse_max = 2,
         .property_max = OF_MAX - 1 + OBJ_MOD_MAX,
+        .ordinary_kind_max = 2,
     };
     for (int i = 1; i < OF_MAX; ++i) {
         properties[i - 1].type = OBJ_PROPERTY_FLAG;
@@ -209,6 +210,75 @@ static void ego_knowledge(void)
     report("ego-curse-learned", player_knows_ego(&player, &ego, NULL));
 }
 
+static void project_knowledge(void)
+{
+    bool brands_here[3] = { false, true, true };
+    bool brands_learned[3] = { false, false, true };
+    bool slays_here[3] = { false, true, false };
+    bool slays_learned[3] = { false, false, false };
+    struct curse_data curse_here[2] = { { 0 }, { .power = 5 } };
+    struct curse_data curse_learned[2] = { { 0 }, { .power = 2 } };
+    struct object_kind kind = { .kidx = 1, .tval = TV_CHEST };
+    struct object learned = {
+        .dd = 1, .ac = 1, .to_h = 1, .to_d = 1, .brands = brands_learned,
+        .slays = slays_learned, .curses = curse_learned,
+    };
+    struct player player = { .obj_k = &learned };
+    struct object known = { .pval = 17, .notice = OBJ_NOTICE_ASSESSED, .modifiers = { 0, 3 } };
+    struct object actual = {
+        .kind = &kind, .known = &known, .tval = TV_CHEST, .number = 2,
+        .pval = 9, .dd = 4, .ds = 7, .ac = 6, .to_a = 5, .to_h = 2, .to_d = 3,
+        .modifiers = { 4, 7 }, .brands = brands_here, .slays = slays_here, .curses = curse_here,
+    };
+    player_know_object(&player, &actual);
+    report("projection-mismatched-kind", known.modifiers[1] == 3);
+
+    known.kind = &kind;
+    known.brands = mem_zalloc(3 * sizeof(bool));
+    known.slays = mem_zalloc(3 * sizeof(bool));
+    known.curses = mem_zalloc(2 * sizeof(struct curse_data));
+    known.brands[1] = known.slays[1] = true;
+    known.curses[1].timeout = 11;
+    learned.modifiers[0] = 1;
+    learned.el_info[ELEM_ACID].res_level = 1;
+    learned.el_info[ELEM_FIRE].res_level = -1;
+    actual.el_info[ELEM_ACID] = (struct element_info) { .res_level = -1, .flags = 4 };
+    actual.el_info[ELEM_FIRE].res_level = 2;
+    known.el_info[ELEM_FIRE].res_level = 5;
+    of_on(learned.flags, OF_FREE_ACT);
+    of_on(actual.flags, OF_FREE_ACT);
+    of_on(actual.flags, OF_REGEN);
+    of_on(known.flags, OF_REGEN);
+    player_know_object(&player, &actual);
+    report("projection-dice-armor", known.dd == 4 && known.ds == 0 && known.ac == 6);
+    report("projection-chest-value", known.pval == 17);
+    report("projection-combat", known.to_a == 0 && known.to_h == 2 && known.to_d == 3);
+    report("projection-modifiers", known.modifiers[0] == 4 && known.modifiers[1] == 0);
+    report("projection-resistance", known.el_info[ELEM_ACID].res_level == -1 &&
+        known.el_info[ELEM_ACID].flags == 4 && known.el_info[ELEM_FIRE].res_level == 0);
+    report("projection-flags", of_has(known.flags, OF_FREE_ACT) && !of_has(known.flags, OF_REGEN));
+    report("projection-brand", known.brands && !known.brands[1] && known.brands[2]);
+    report("projection-no-known-slay", known.slays == NULL);
+    report("projection-known-curse", known.curses && known.curses[1].power == 5 &&
+        known.curses[1].timeout == 11);
+
+    actual.curses = NULL;
+    player_know_object(&player, &actual);
+    report("projection-absent-curse", known.curses == NULL);
+
+    known.notice = 0;
+    known.modifiers[1] = 3;
+    player_know_object(&player, &actual);
+    report("projection-distant-base", known.number == 2 && known.modifiers[1] == 3);
+
+    actual.kind = known.kind = NULL;
+    actual.brands = NULL;
+    actual.to_d = 7;
+    player_know_object(&player, &actual);
+    report("projection-curse-template", known.to_d == 7 && known.brands[2]);
+    mem_free(known.brands);
+}
+
 int main(void)
 {
     static struct angband_constants limits = {
@@ -222,5 +292,6 @@ int main(void)
     flavor_knowledge();
     rune_matching();
     ego_knowledge();
+    project_knowledge();
     return 0;
 }

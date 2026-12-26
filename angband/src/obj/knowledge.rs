@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::{flag_has, flag_is_subset};
+use crate::base::bitflag::{flag_has, flag_inter, flag_is_subset};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::quark::quark_add;
 use crate::base::rand::{randcalc, randcalc_varies, MAX_RAND_DEPTH};
@@ -20,12 +20,13 @@ use crate::obj::pile::{object_new, pile_insert_end};
 use crate::obj::properties::lookup_obj_property;
 use crate::obj::slays::same_monsters_slain;
 use crate::obj::tval::{
-    tval_find_idx, tval_is_body_armor, tval_is_launcher, tval_is_money, tval_is_wearable,
+    tval_find_idx, tval_is_body_armor, tval_is_chest, tval_is_launcher, tval_is_money,
+    tval_is_wearable,
 };
 use crate::obj::types::{
-    EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX, ELEM_MAX, KF_SIZE,
-    OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_NONE, OFT_THROW,
-    OF_SIZE,
+    CurseData, EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX, ELEM_MAX,
+    KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_CURSE_ONLY, OFT_DIG,
+    OFT_LIGHT, OFT_NONE, OFT_THROW, OF_SIZE,
 };
 use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
@@ -498,6 +499,128 @@ pub fn object_set_base_known(game_data: &GameData, p: &Object, obj: &Object, kno
     if wearable && kind.effect.is_some() && kind.aware {
         known.effect = obj.effect;
     }
+}
+
+fn project_indexed_flags(actual: &[bool], learned: &[bool], known: &mut Vec<bool>, count: usize) {
+    if actual.is_empty() {
+        return;
+    }
+    let mut any_known = false;
+    for index in 1..count {
+        if actual.get(index) == Some(&true) && learned.get(index) == Some(&true) {
+            if known.len() < count {
+                known.resize(count, false);
+            }
+            known[index] = true;
+            any_known = true;
+        } else if let Some(value) = known.get_mut(index) {
+            *value = false;
+        }
+    }
+    if !any_known {
+        *known = Vec::new();
+    }
+}
+
+fn project_curses(
+    actual: &[CurseData],
+    learned: &[CurseData],
+    known: &mut Vec<CurseData>,
+    count: usize,
+) {
+    let mut any_known = false;
+    for index in 1..count {
+        let power = actual.get(index).map_or(0, |curse| curse.power);
+        if power != 0 && learned.get(index).is_some_and(|curse| curse.power != 0) {
+            if known.len() < count {
+                known.resize(count, CurseData::default());
+            }
+            known[index].power = power;
+            any_known = true;
+        } else if let Some(value) = known.get_mut(index) {
+            value.power = 0;
+        }
+    }
+    if !any_known {
+        *known = Vec::new();
+    }
+}
+
+/// Project learned properties into a remembered record.
+///
+/// Returns whether the record is for an assessed object with a concrete kind,
+/// which can proceed to ego and flavor updates.
+/// `src/obj-knowledge.c:player_know_object:1022-1152` (property projection).
+pub fn project_object_knowledge(
+    game_data: &GameData,
+    learned: &Object,
+    obj: &Object,
+    known: &mut Object,
+) -> bool {
+    if obj.kind != known.kind {
+        return false;
+    }
+    if obj.kind.is_some() && known.notice & OBJ_NOTICE_ASSESSED as u8 == 0 {
+        object_set_base_known(game_data, learned, obj, known);
+        return false;
+    }
+
+    known.dd = obj.dd.wrapping_mul(learned.dd);
+    known.ds = obj.ds.wrapping_mul(learned.ds);
+    known.ac = obj.ac.wrapping_mul(learned.ac);
+    if !tval_is_chest(Some(obj)) {
+        known.pval = obj.pval;
+    }
+    known.to_a = obj.to_a.wrapping_mul(learned.to_a);
+    if !object_has_standard_to_h(game_data, obj) {
+        known.to_h = obj.to_h.wrapping_mul(learned.to_h);
+    }
+    known.to_d = obj.to_d.wrapping_mul(learned.to_d);
+    for ((value, &actual), &learned) in known
+        .modifiers
+        .iter_mut()
+        .zip(&obj.modifiers)
+        .zip(&learned.modifiers)
+    {
+        *value = if learned != 0 { actual } else { 0 };
+    }
+    for ((value, &actual), learned) in known
+        .el_info
+        .iter_mut()
+        .zip(&obj.el_info)
+        .zip(&learned.el_info)
+    {
+        *value = if learned.res_level == 1 {
+            actual
+        } else {
+            Default::default()
+        };
+    }
+    known.flags = learned.flags;
+    flag_inter(&mut known.flags, &obj.flags, OF_SIZE);
+
+    if obj.kind.is_none() {
+        return false;
+    }
+    project_indexed_flags(
+        &obj.brands,
+        &learned.brands,
+        &mut known.brands,
+        game_data.brands.len(),
+    );
+    project_indexed_flags(
+        &obj.slays,
+        &learned.slays,
+        &mut known.slays,
+        game_data.slays.len(),
+    );
+    project_curses(
+        &obj.curses,
+        &learned.curses,
+        &mut known.curses,
+        game_data.curses.records.len(),
+    );
+    true
 }
 
 fn observation_pair<'a>(
