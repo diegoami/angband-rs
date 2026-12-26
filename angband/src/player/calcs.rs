@@ -41,7 +41,7 @@ use crate::player::util::modify_stat_value;
 use crate::player::{player_flags, player_flags_timed};
 use crate::types::misc::{ObjectId, ObjectRef};
 use crate::types::slots;
-use crate::types::state::{GameData, GameState};
+use crate::types::state::{EventBus, GameData, GameState, Messages};
 
 /// Write the five digging chances out of 1600 in terrain order.
 /// Port of `src/player-calcs.c:calc_digging_chances:1651-1665`.
@@ -823,13 +823,13 @@ pub fn tracked_object_is(upkeep: &PlayerUpkeep, obj: ObjectRef) -> bool {
 /// defaulting to the first if nothing separates them.
 ///
 /// \return whether to replace the original object with the new one
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:earlier_object:939-1003`.
 pub fn earlier_object(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    orig: Option<&mut crate::obj::types::Object>,
-    new: Option<&mut crate::obj::types::Object>,
+    game_data: &GameData,
+    player: &Player,
+    orig: Option<(&Object, Option<&Object>)>,
+    new: Option<(&Object, Option<&Object>)>,
     store: bool,
 ) -> bool {
     todo!()
@@ -841,16 +841,14 @@ pub fn equipped_item_slot(body: &PlayerBody, item: ObjectId) -> i32 {
 }
 /// Put the player's inventory and quiver into easily accessible arrays.  The
 /// pack may be overfull by one item
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:calc_inventory:1023-1238`.
 pub fn calc_inventory(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &GameData,
+    game_state: &GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
     todo!()
 }
