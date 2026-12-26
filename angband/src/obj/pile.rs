@@ -1321,6 +1321,7 @@ pub fn floor_carry(
     game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     c: ChunkId,
