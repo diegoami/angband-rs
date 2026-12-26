@@ -109,7 +109,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/obj/pile.rs` | `src/obj-pile.c` (T3.10, T5.9); `src/obj-pile.h` (T5.9) |
 | `angband/src/obj/power.rs` | `src/obj-power.c` (P5.8, T5.14); `src/obj-power.h` (P5.8, T5.14) |
 | `angband/src/obj/properties.rs` | `src/obj-properties.c` (T5.5); `src/obj-properties.h` (T5.5) |
-| `angband/src/obj/randart.rs` | `src/obj-randart.c` (P5.9, T5.19); `src/obj-randart.h` (P5.9, T5.19); `src/tests/artifact/name.c` (P5.9) |
+| `angband/src/obj/randart.rs` | `src/obj-randart.c` (P5.9, T5.19); `src/obj-randart.h` (P5.9, T5.19); `src/tests/artifact/name.c` (P5.9, T5.86) |
 | `angband/src/obj/slays.rs` | `src/obj-slays.c` (T5.6); `src/obj-slays.h` (T5.6) |
 | `angband/src/obj/source.rs` | `src/source.c` (T5.4); `src/source.h` (T5.4) |
 | `angband/src/obj/tval.rs` | `src/obj-tval.c` (T3.31, T5.5); `src/obj-tval.h` (T5.5) |
