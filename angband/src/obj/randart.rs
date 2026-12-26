@@ -9,6 +9,7 @@
 
 use crate::base::util::{mean, my_strcap, variance};
 use crate::data::randname::{randname_make, NameSections, RandnameGenerator, RandnameType};
+use crate::list::randart_properties::*;
 use crate::list::tvals::{
     TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DRAG_ARMOR, TV_GLOVES, TV_HAFTED, TV_HARD_ARMOR,
     TV_HELM, TV_NULL, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
@@ -206,6 +207,179 @@ fn store_base_power(
         total: artifacts.len() as i32,
         negative,
         categories,
+    }
+}
+
+const ARTIFACT_ABILITY_COUNT: usize = ART_IDX_TOTAL as usize;
+
+struct ArtifactFrequencies {
+    ability_weights: [i32; ARTIFACT_ABILITY_COUNT],
+    type_weights: [i32; TV_MAX],
+    cumulative_types: [i32; TV_MAX],
+}
+
+// src/obj-randart.c:rescale_freqs:1124-1204 (static).
+fn rescale_freqs(baseline: &ArtifactPowerBaseline, weights: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+    let categories = &baseline.categories;
+    let nonweapons = baseline.total - categories.melee - categories.bow;
+    let all_armor = categories.armor
+        + categories.boots
+        + categories.shield
+        + categories.headgear
+        + categories.cloak
+        + categories.gloves;
+
+    // Category membership and order follow src/obj-randart.c:52-124.
+    let groups: [(&[i32], i32); 11] = [
+        (
+            &[
+                ART_IDX_BOW_SHOTS,
+                ART_IDX_BOW_MIGHT,
+                ART_IDX_BOW_BRAND,
+                ART_IDX_BOW_SLAY,
+            ],
+            categories.bow,
+        ),
+        (
+            &[ART_IDX_WEAPON_HIT, ART_IDX_WEAPON_DAM, ART_IDX_WEAPON_AGGR],
+            categories.bow + categories.melee,
+        ),
+        (
+            &[
+                ART_IDX_NONWEAPON_HIT,
+                ART_IDX_NONWEAPON_DAM,
+                ART_IDX_NONWEAPON_HIT_DAM,
+                ART_IDX_NONWEAPON_AGGR,
+                ART_IDX_NONWEAPON_BRAND,
+                ART_IDX_NONWEAPON_SLAY,
+                ART_IDX_NONWEAPON_BLOWS,
+                ART_IDX_NONWEAPON_SHOTS,
+            ],
+            nonweapons,
+        ),
+        (
+            &[
+                ART_IDX_MELEE_BLESS,
+                ART_IDX_MELEE_SINV,
+                ART_IDX_MELEE_BRAND,
+                ART_IDX_MELEE_SLAY,
+                ART_IDX_MELEE_BLOWS,
+                ART_IDX_MELEE_AC,
+                ART_IDX_MELEE_DICE,
+                ART_IDX_MELEE_WEIGHT,
+                ART_IDX_MELEE_TUNN,
+            ],
+            categories.melee,
+        ),
+        (&[ART_IDX_ALLARMOR_WEIGHT], all_armor),
+        (
+            &[
+                ART_IDX_BOOT_AC,
+                ART_IDX_BOOT_FEATHER,
+                ART_IDX_BOOT_STEALTH,
+                ART_IDX_BOOT_TRAP_IMM,
+                ART_IDX_BOOT_SPEED,
+                ART_IDX_BOOT_MOVES,
+            ],
+            categories.boots,
+        ),
+        (
+            &[
+                ART_IDX_GLOVE_AC,
+                ART_IDX_GLOVE_HIT_DAM,
+                ART_IDX_GLOVE_FA,
+                ART_IDX_GLOVE_DEX,
+            ],
+            categories.gloves,
+        ),
+        (
+            &[
+                ART_IDX_HELM_AC,
+                ART_IDX_HELM_RBLIND,
+                ART_IDX_HELM_ESP,
+                ART_IDX_HELM_SINV,
+                ART_IDX_HELM_WIS,
+                ART_IDX_HELM_INT,
+            ],
+            categories.headgear,
+        ),
+        (&[ART_IDX_SHIELD_AC, ART_IDX_SHIELD_LRES], categories.shield),
+        (&[ART_IDX_CLOAK_AC, ART_IDX_CLOAK_STEALTH], categories.cloak),
+        (
+            &[
+                ART_IDX_ARMOR_AC,
+                ART_IDX_ARMOR_STEALTH,
+                ART_IDX_ARMOR_HLIFE,
+                ART_IDX_ARMOR_CON,
+                ART_IDX_ARMOR_LRES,
+                ART_IDX_ARMOR_ALLRES,
+                ART_IDX_ARMOR_HRES,
+            ],
+            categories.armor,
+        ),
+    ];
+    for (indices, denominator) in groups {
+        for &index in indices {
+            let weight = &mut weights[index as usize];
+            *weight = *weight * baseline.total / denominator;
+        }
+    }
+}
+
+// src/obj-randart.c:adjust_freqs:1214-1265 (static).
+fn adjust_freqs(weights: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+    for (index, minimum) in [
+        (ART_IDX_GEN_RFEAR, 5),
+        (ART_IDX_MELEE_DICE_SUPER, 5),
+        (ART_IDX_BOW_SHOTS_SUPER, 5),
+        (ART_IDX_BOW_MIGHT_SUPER, 5),
+        (ART_IDX_MELEE_BLOWS_SUPER, 5),
+        (ART_IDX_GEN_SPEED_SUPER, 5),
+        (ART_IDX_GEN_AC, 5),
+        (ART_IDX_GEN_TUNN, 5),
+        (ART_IDX_NONWEAPON_BRAND, 2),
+        (ART_IDX_NONWEAPON_SLAY, 1),
+        (ART_IDX_BOW_BRAND, 2),
+        (ART_IDX_BOW_SLAY, 2),
+        (ART_IDX_NONWEAPON_BLOWS, 1),
+        (ART_IDX_NONWEAPON_SHOTS, 1),
+        (ART_IDX_GEN_AC_SUPER, 5),
+        (ART_IDX_MELEE_AC, 5),
+        (ART_IDX_GEN_PSTUN, 3),
+    ] {
+        let weight = &mut weights[index as usize];
+        *weight = (*weight).max(minimum);
+    }
+
+    weights[ART_IDX_NONWEAPON_AGGR as usize] /= 2;
+    weights[ART_IDX_WEAPON_AGGR as usize] /= 2;
+}
+
+/// Normalize raw ability and base-type observations. As in C, each category
+/// used as a divisor must have at least one entry, and the arithmetic must
+/// fit in a signed 32-bit integer.
+// src/obj-randart.c:parse_frequencies:1286-1317 (numeric stages).
+fn normalize_artifact_frequencies(
+    baseline: &ArtifactPowerBaseline,
+    mut ability_weights: [i32; ARTIFACT_ABILITY_COUNT],
+    mut type_weights: [i32; TV_MAX],
+) -> ArtifactFrequencies {
+    for tval in [TV_POLEARM, TV_SWORD] {
+        let weight = &mut type_weights[tval as usize];
+        *weight = *weight * 2 / 3;
+    }
+    rescale_freqs(baseline, &mut ability_weights);
+    adjust_freqs(&mut ability_weights);
+
+    let mut total = 0;
+    let cumulative_types = type_weights.map(|weight| {
+        total += weight;
+        total
+    });
+    ArtifactFrequencies {
+        ability_weights,
+        type_weights,
+        cumulative_types,
     }
 }
 
@@ -485,6 +659,129 @@ mod baseline_tests {
             ),
             (0, 0, INHIBIT_POWER + 1, 0)
         );
+    }
+}
+
+#[cfg(test)]
+mod frequency_tests {
+    use super::{
+        adjust_freqs, normalize_artifact_frequencies, rescale_freqs, ArtifactCategories,
+        ArtifactFrequencies, ArtifactPowerBaseline, PowerSummary, ARTIFACT_ABILITY_COUNT,
+    };
+    use crate::list::randart_properties::*;
+    use crate::list::tvals::{TV_HAFTED, TV_POLEARM, TV_SWORD};
+    use crate::obj::types::TV_MAX;
+
+    fn baseline() -> ArtifactPowerBaseline {
+        ArtifactPowerBaseline {
+            entries: Vec::new(),
+            overall: PowerSummary::from_samples(&[]),
+            by_type: std::array::from_fn(|_| PowerSummary::from_samples(&[])),
+            variance: 0,
+            total: 73,
+            negative: 0,
+            categories: ArtifactCategories {
+                bow: 3,
+                melee: 10,
+                armor: 11,
+                shield: 7,
+                cloak: 5,
+                headgear: 6,
+                gloves: 4,
+                boots: 2,
+                other: 24,
+            },
+        }
+    }
+
+    fn print_abilities(label: &str, stage: &str, weights: &[i32; ARTIFACT_ABILITY_COUNT]) {
+        for (index, weight) in weights.iter().enumerate() {
+            println!("artifact-frequency {label}-{stage} {index} {weight}");
+        }
+    }
+
+    fn run_case(
+        label: &str,
+        raw_abilities: [i32; ARTIFACT_ABILITY_COUNT],
+        raw_types: [i32; TV_MAX],
+    ) -> ArtifactFrequencies {
+        let baseline = baseline();
+        let mut scaled = raw_abilities;
+        rescale_freqs(&baseline, &mut scaled);
+        print_abilities(label, "scaled", &scaled);
+
+        let mut adjusted = scaled;
+        adjust_freqs(&mut adjusted);
+        print_abilities(label, "adjusted", &adjusted);
+        let normalized = normalize_artifact_frequencies(&baseline, raw_abilities, raw_types);
+        assert_eq!(normalized.ability_weights, adjusted);
+
+        // The C fixture runs parse_frequencies with no additional observations.
+        let empty_collection =
+            normalize_artifact_frequencies(&baseline, [0; ARTIFACT_ABILITY_COUNT], raw_types);
+        print_abilities(label, "parsed", &empty_collection.ability_weights);
+        assert_eq!(normalized.type_weights, empty_collection.type_weights);
+        assert_eq!(
+            normalized.cumulative_types,
+            empty_collection.cumulative_types
+        );
+        for (index, (weight, cumulative)) in empty_collection
+            .type_weights
+            .iter()
+            .zip(empty_collection.cumulative_types)
+            .enumerate()
+        {
+            println!("artifact-frequency {label}-type {index} {weight} {cumulative}");
+        }
+        normalized
+    }
+
+    #[test]
+    fn synthetic_frequency_cases_match_the_pinned_fixture() {
+        let mut raw_abilities = std::array::from_fn(|index| (index as i32 * 13 + 5) % 31 - 15);
+        for (index, weight) in [
+            (ART_IDX_WEAPON_AGGR, 1),
+            (ART_IDX_NONWEAPON_AGGR, -3),
+            (ART_IDX_BOW_BRAND, 0),
+            (ART_IDX_NONWEAPON_BRAND, -1),
+            (ART_IDX_NONWEAPON_SLAY, 1),
+            (ART_IDX_GEN_RFEAR, 4),
+            (ART_IDX_GEN_SPEED_SUPER, 5),
+            (ART_IDX_GEN_PSTUN, 4),
+            (ART_IDX_MELEE_AC, 0),
+        ] {
+            raw_abilities[index as usize] = weight;
+        }
+        let mut raw_types = std::array::from_fn(|index| (index as i32 * 3) % 7 - 2);
+        raw_types[TV_SWORD as usize] = 5;
+        raw_types[TV_POLEARM as usize] = -5;
+        raw_types[TV_HAFTED as usize] = 7;
+
+        let mixed = run_case("mixed", raw_abilities, raw_types);
+        for (index, expected) in [
+            (ART_IDX_WEAPON_AGGR, 2),
+            (ART_IDX_NONWEAPON_AGGR, -1),
+            (ART_IDX_BOW_BRAND, 2),
+            (ART_IDX_NONWEAPON_BRAND, 2),
+            (ART_IDX_NONWEAPON_SLAY, 1),
+            (ART_IDX_GEN_RFEAR, 5),
+            (ART_IDX_GEN_SPEED_SUPER, 5),
+            (ART_IDX_GEN_PSTUN, 4),
+            (ART_IDX_MELEE_AC, 5),
+        ] {
+            assert_eq!(mixed.ability_weights[index as usize], expected);
+        }
+        assert_eq!(mixed.type_weights[TV_SWORD as usize], 3);
+        assert_eq!(mixed.type_weights[TV_POLEARM as usize], -3);
+        assert_eq!(mixed.type_weights[TV_HAFTED as usize], 7);
+
+        let mut zero_types = [0; TV_MAX];
+        zero_types[TV_SWORD as usize] = 1;
+        zero_types[TV_POLEARM as usize] = -1;
+        let zero = run_case("zero", [0; ARTIFACT_ABILITY_COUNT], zero_types);
+        assert_eq!(zero.type_weights, [0; TV_MAX]);
+        assert_eq!(zero.cumulative_types, [0; TV_MAX]);
+        assert_eq!(zero.ability_weights[ART_IDX_MELEE_AC_SUPER as usize], 0);
     }
 }
 
