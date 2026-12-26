@@ -370,6 +370,8 @@ pub fn gear_object_for_use(
 pub fn inven_carry_num(
     game_data: &GameData,
     quarks: &Quarks,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
     p: &Player,
     obj: &Object,
     known: Option<&Object>,
@@ -382,6 +384,8 @@ pub fn inven_carry_num(
 pub fn inven_carry_okay(
     game_data: &GameData,
     quarks: &Quarks,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
     player: &Player,
     obj: &Object,
     known: Option<&Object>,
