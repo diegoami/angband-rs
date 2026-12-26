@@ -8,20 +8,27 @@
 #![cfg_attr(test, allow(clippy::items_after_test_module))]
 
 use crate::base::file::AngFile;
+use crate::base::rand::{randcalc_max, randcalc_min};
 use crate::base::textblock::Textblock;
 use crate::base::util::{
     my_rational_construct, my_rational_product, my_rational_sum, my_rational_to_uint,
 };
 use crate::list::stats::{STAT_DEX, STAT_STR};
 use crate::obj::gear::{equipped_item_by_slot_name, slot_object};
+use crate::obj::knowledge::object_effect_is_known;
 use crate::obj::pile::object_copy;
 use crate::obj::slays::{
     append_brand, append_slay, copy_brands, copy_slays, player_has_temporary_brand,
     player_has_temporary_slay,
 };
-use crate::obj::tval::tval_is_melee_weapon;
+use crate::obj::tval::{
+    tval_is_edible, tval_is_melee_weapon, tval_is_potion, tval_is_rod, tval_is_scroll,
+    tval_is_useable, tval_is_wand,
+};
 use crate::obj::types::{DetachedObject, EgoItemId, Object, ObjectLocation};
-use crate::obj::util::{object_to_dam, object_to_hit, object_weight_one};
+use crate::obj::util::{
+    get_use_device_chance, object_effect, object_to_dam, object_to_hit, object_weight_one,
+};
 use crate::player::attack::{
     apply_deadliness, chance_of_melee_hit_base, chance_of_missile_hit_base,
 };
@@ -29,8 +36,10 @@ use crate::player::calcs::calc_bonuses;
 use crate::player::types::{
     Player, PlayerState, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW,
 };
+use crate::rules::effects::{effect_aim, EffectStore};
 use crate::types::misc::{
-    AngbandConstants, CriticalLevel, MyRational, OCriticalLevel, ObjectContainer, ObjectId,
+    AngbandConstants, CriticalLevel, EffectId, MyRational, OCriticalLevel, ObjectContainer,
+    ObjectId,
 };
 use crate::types::slots;
 use crate::types::state::{GameData, GameState, Rng};
@@ -1031,6 +1040,427 @@ pub fn o_obj_known_damage(
         + i32::from(remainder >= frac_dice.d.wrapping_add(1) / 2);
     *normal_damage = per_turn(normal / 1000, normal % 1000, 1);
     has_brand || has_slay
+}
+
+/// The effect information available to the item description.
+#[derive(Default)]
+struct KnownItemEffect<'a> {
+    effect: Option<(&'a EffectStore, EffectId)>,
+    aimed: bool,
+    min_recharge: i32,
+    max_recharge: i32,
+    failure_chance: i32,
+}
+
+/// Determine what the item reveals about its effect, recharge and failure rate.
+/// `in_store` indicates actual stock membership outside the player's home.
+/// `src/obj-info.c:obj_known_effect:2037-2079` (static).
+fn obj_known_effect<'a>(
+    game_data: &'a GameData,
+    effect_store: &'a EffectStore,
+    p: &Player,
+    obj: Option<&Object>,
+    known: Option<&Object>,
+    in_store: bool,
+) -> Option<KnownItemEffect<'a>> {
+    let item = obj?;
+    let effect = object_effect(game_data, effect_store, obj);
+    let store_consumable = in_store && tval_is_useable(obj);
+    if !(object_effect_is_known(item, known) || store_consumable) {
+        effect?;
+        return Some(KnownItemEffect {
+            aimed: tval_is_wand(obj) || tval_is_rod(obj),
+            ..KnownItemEffect::default()
+        });
+    }
+
+    let aimed = effect.is_some_and(|(owner, id)| effect_aim(owner, Some(id)));
+    let max = randcalc_max(item.time);
+    let (min_recharge, max_recharge) = if max > 0 {
+        (randcalc_min(item.time), max)
+    } else {
+        (0, 0)
+    };
+    let failure_chance = if tval_is_edible(obj) || tval_is_potion(obj) || tval_is_scroll(obj) {
+        0
+    } else {
+        get_use_device_chance(game_data, p, obj)
+    };
+    Some(KnownItemEffect {
+        effect,
+        aimed,
+        min_recharge,
+        max_recharge,
+        failure_chance,
+    })
+}
+
+#[cfg(test)]
+mod known_item_effect_tests {
+    use super::*;
+    use crate::list::effects::{EF_BOLT, EF_HEAL_HP};
+    use crate::list::tvals::{
+        TV_FOOD, TV_MAX, TV_POTION, TV_RING, TV_ROD, TV_SCROLL, TV_STAFF, TV_WAND,
+    };
+    use crate::obj::types::{Activation, ActivationId, Artifact, ArtifactId, Effect, ObjectKind};
+    use crate::player::types::SKILL_DEVICE;
+    use crate::types::misc::{ObjectKindId, RandomValue};
+
+    const AIMED: Option<EffectId> = Some(EffectId(0));
+    const PLAIN: Option<EffectId> = Some(EffectId(1));
+    const CHAIN: Option<EffectId> = Some(EffectId(2));
+    const ACTIVATION: Option<ActivationId> = Some(ActivationId(0));
+    const NULL_ACTIVATION: Option<ActivationId> = Some(ActivationId(1));
+
+    #[derive(Clone, Copy)]
+    struct Sample {
+        tval: i32,
+        effect: Option<EffectId>,
+        known: Option<EffectId>,
+        activation: Option<ActivationId>,
+        artifact: Option<ArtifactId>,
+        in_store: bool,
+        time: RandomValue,
+    }
+
+    const STANDARD: Sample = Sample {
+        tval: TV_WAND,
+        effect: AIMED,
+        known: AIMED,
+        activation: None,
+        artifact: None,
+        in_store: false,
+        time: RandomValue {
+            base: 5,
+            dice: 2,
+            sides: 4,
+            m_bonus: 3,
+        },
+    };
+
+    fn setup() -> (GameData, EffectStore, Player) {
+        let mut game_data = GameData::default();
+        game_data.object_kinds.records = (0..TV_MAX)
+            .map(|tval| ObjectKind {
+                kidx: tval as u32,
+                tval,
+                level: 22,
+                ..ObjectKind::default()
+            })
+            .collect();
+        game_data.artifacts.records.push(Artifact {
+            level: 55,
+            ..Artifact::default()
+        });
+        let mut usual = EffectStore::default();
+        for (index, next, expected) in [
+            (EF_BOLT, None, AIMED),
+            (EF_HEAL_HP, None, PLAIN),
+            (EF_HEAL_HP, AIMED, CHAIN),
+        ] {
+            assert_eq!(
+                usual.insert_effect(Effect {
+                    index: index as u16,
+                    next,
+                    ..Effect::default()
+                }),
+                expected
+            );
+        }
+        let activation_effect = game_data.activations.effects.insert_effect(Effect {
+            index: EF_HEAL_HP as u16,
+            ..Effect::default()
+        });
+        // The activation and the usual effect share a slot number in separate stores.
+        assert_eq!(activation_effect, AIMED);
+        game_data.activations.records = vec![
+            Activation {
+                level: 40,
+                effect: activation_effect,
+                ..Activation::default()
+            },
+            Activation {
+                level: 14,
+                ..Activation::default()
+            },
+        ];
+        let mut player = Player::default();
+        player.state.skills[SKILL_DEVICE] = 30;
+        (game_data, usual, player)
+    }
+
+    fn row(
+        result: Option<KnownItemEffect<'_>>,
+        usual: &EffectStore,
+        activation: &EffectStore,
+    ) -> [i32; 7] {
+        let Some(result) = result else { return [0; 7] };
+        let (owner, index) = result.effect.map_or((0, 0), |(store, id)| {
+            let owner = if std::ptr::eq(store, usual) {
+                1
+            } else {
+                assert!(std::ptr::eq(store, activation));
+                2
+            };
+            (owner, i32::from(store.effect(id).unwrap().index))
+        });
+        [
+            1,
+            owner,
+            index,
+            i32::from(result.aimed),
+            result.min_recharge,
+            result.max_recharge,
+            result.failure_chance,
+        ]
+    }
+
+    #[test]
+    fn effects_preserve_knowledge_ownership_device_rates_and_recharge_bounds() {
+        let (game_data, usual, player) = setup();
+        for (label, sample, expected) in [
+            ("known-aimed-wand", STANDARD, [1, 1, EF_BOLT, 1, 7, 16, 95]),
+            (
+                "known-plain-wand",
+                Sample {
+                    effect: PLAIN,
+                    known: PLAIN,
+                    ..STANDARD
+                },
+                [1, 1, EF_HEAL_HP, 0, 7, 16, 95],
+            ),
+            (
+                "unknown-wand",
+                Sample {
+                    effect: PLAIN,
+                    known: None,
+                    ..STANDARD
+                },
+                [1, 0, 0, 1, 0, 0, 0],
+            ),
+            (
+                "unknown-rod",
+                Sample {
+                    tval: TV_ROD,
+                    effect: PLAIN,
+                    known: None,
+                    ..STANDARD
+                },
+                [1, 0, 0, 1, 0, 0, 0],
+            ),
+            (
+                "unknown-staff",
+                Sample {
+                    tval: TV_STAFF,
+                    known: None,
+                    ..STANDARD
+                },
+                [1, 0, 0, 0, 0, 0, 0],
+            ),
+            (
+                "unknown-potion",
+                Sample {
+                    tval: TV_POTION,
+                    known: None,
+                    ..STANDARD
+                },
+                [1, 0, 0, 0, 0, 0, 0],
+            ),
+            (
+                "store-potion",
+                Sample {
+                    tval: TV_POTION,
+                    known: None,
+                    in_store: true,
+                    ..STANDARD
+                },
+                [1, 1, EF_BOLT, 1, 7, 16, 0],
+            ),
+            (
+                "home-potion",
+                Sample {
+                    tval: TV_POTION,
+                    known: None,
+                    ..STANDARD
+                },
+                [1, 0, 0, 0, 0, 0, 0],
+            ),
+            (
+                "store-wand",
+                Sample {
+                    effect: PLAIN,
+                    known: None,
+                    in_store: true,
+                    ..STANDARD
+                },
+                [1, 1, EF_HEAL_HP, 0, 7, 16, 95],
+            ),
+            (
+                "store-ring",
+                Sample {
+                    tval: TV_RING,
+                    known: None,
+                    activation: ACTIVATION,
+                    in_store: true,
+                    ..STANDARD
+                },
+                [1, 0, 0, 0, 0, 0, 0],
+            ),
+            (
+                "known-activation",
+                Sample {
+                    tval: TV_RING,
+                    activation: ACTIVATION,
+                    ..STANDARD
+                },
+                [1, 2, EF_HEAL_HP, 0, 7, 16, 672],
+            ),
+            (
+                "artifact-difficulty",
+                Sample {
+                    tval: TV_RING,
+                    activation: ACTIVATION,
+                    artifact: Some(ArtifactId(0)),
+                    ..STANDARD
+                },
+                [1, 2, EF_HEAL_HP, 0, 7, 16, 715],
+            ),
+            (
+                "unknown-null",
+                Sample {
+                    effect: None,
+                    ..STANDARD
+                },
+                [0; 7],
+            ),
+            (
+                "known-null",
+                Sample {
+                    effect: None,
+                    known: None,
+                    ..STANDARD
+                },
+                [1, 0, 0, 0, 7, 16, 95],
+            ),
+            (
+                "null-activation",
+                Sample {
+                    tval: TV_RING,
+                    activation: NULL_ACTIVATION,
+                    ..STANDARD
+                },
+                [1, 0, 0, 0, 7, 16, 59],
+            ),
+            (
+                "negative-minimum",
+                Sample {
+                    time: RandomValue {
+                        base: -3,
+                        dice: 2,
+                        sides: 4,
+                        m_bonus: 1,
+                    },
+                    ..STANDARD
+                },
+                [1, 1, EF_BOLT, 1, -1, 6, 95],
+            ),
+            (
+                "signed-bonus",
+                Sample {
+                    time: RandomValue {
+                        base: 3,
+                        dice: 2,
+                        sides: 4,
+                        m_bonus: 65_535,
+                    },
+                    ..STANDARD
+                },
+                [1, 1, EF_BOLT, 1, 5, 10, 95],
+            ),
+            (
+                "no-positive-recharge",
+                Sample {
+                    time: RandomValue {
+                        base: 2,
+                        dice: 1,
+                        sides: 1,
+                        m_bonus: 32_768,
+                    },
+                    ..STANDARD
+                },
+                [1, 1, EF_BOLT, 1, 0, 0, 95],
+            ),
+            (
+                "known-scroll",
+                Sample {
+                    tval: TV_SCROLL,
+                    ..STANDARD
+                },
+                [1, 1, EF_BOLT, 1, 7, 16, 0],
+            ),
+            (
+                "known-food",
+                Sample {
+                    tval: TV_FOOD,
+                    ..STANDARD
+                },
+                [1, 1, EF_BOLT, 1, 7, 16, 0],
+            ),
+            (
+                "known-chain",
+                Sample {
+                    effect: CHAIN,
+                    known: CHAIN,
+                    ..STANDARD
+                },
+                [1, 1, EF_HEAL_HP, 1, 7, 16, 95],
+            ),
+        ] {
+            let object = Object {
+                tval: sample.tval as u8,
+                kind: Some(ObjectKindId(sample.tval as u32)),
+                effect: sample.effect,
+                activation: sample.activation,
+                artifact: sample.artifact,
+                time: sample.time,
+                ..Object::default()
+            };
+            let known = Object {
+                effect: sample.known,
+                ..Object::default()
+            };
+            let result = obj_known_effect(
+                &game_data,
+                &usual,
+                &player,
+                Some(&object),
+                Some(&known),
+                sample.in_store,
+            );
+            let actual = row(result, &usual, &game_data.activations.effects);
+            println!("known-item-effect {label} {actual:?}");
+            assert_eq!(actual, expected, "{label}");
+        }
+
+        assert!(obj_known_effect(&game_data, &usual, &player, None, None, false).is_none());
+        let missing_known = Object {
+            tval: TV_WAND as u8,
+            effect: AIMED,
+            ..Object::default()
+        };
+        let result = obj_known_effect(
+            &game_data,
+            &usual,
+            &player,
+            Some(&missing_known),
+            None,
+            false,
+        );
+        assert_eq!(
+            row(result, &usual, &game_data.activations.effects),
+            [1, 0, 0, 1, 0, 0, 0]
+        );
+    }
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
