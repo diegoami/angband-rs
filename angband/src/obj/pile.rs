@@ -19,9 +19,20 @@ pub fn object_free(obj: crate::obj::types::Object) {
     drop(obj);
 }
 
+use crate::base::bitflag::flag_is_equal;
 use crate::base::rand::randcalc;
-use crate::obj::tval::{tval_can_have_charges, tval_can_have_timeout};
-use crate::obj::types::{DetachedObject, Object, ObjectLocation, OBJ_NOTICE_IMAGINED};
+use crate::obj::curse::curses_are_equal;
+use crate::obj::gear::slot_object;
+use crate::obj::knowledge::object_fully_known;
+use crate::obj::tval::{
+    tval_can_have_charges, tval_can_have_timeout, tval_has_variable_power, tval_is_ammo,
+    tval_is_chest, tval_is_edible, tval_is_light, tval_is_money, tval_is_potion, tval_is_rod,
+    tval_is_scroll,
+};
+use crate::obj::types::{
+    DetachedObject, Object, ObjectLocation, EL_INFO_HATES, EL_INFO_IGNORE, OBJ_NOTICE_IMAGINED,
+    OF_SIZE,
+};
 use crate::obj::util::distribute_charges;
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId, ObjectRef};
@@ -295,23 +306,14 @@ pub fn object_split(
     DetachedObject { real, known }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Store stacking (`obj-pile.h:object_stack_t:31`).
+pub const OSTACK_STORE: u32 = 0x01;
+/// Object-list stacking (`obj-pile.h:object_stack_t:33`).
+pub const OSTACK_LIST: u32 = 0x04;
+/// Quiver stacking (`obj-pile.h:object_stack_t:36`).
+pub const OSTACK_QUIVER: u32 = 0x20;
 
-/// Determine if, ignoring any inscriptions, one item like obj1 can be stacked
-/// with one item like obj2.
-///
-/// See "object_absorb()" for the actual "absorption" code.
-///
-/// If permitted, we allow weapons/armor to stack, if "known".
-///
-/// Missiles will combine if both stacks have the same "known" status.
-/// This is done to make unidentified stacks of missiles useful.
-///
-/// Food, potions, scrolls, and "easy know" items always stack.
-///
-/// Chests, and activatable items, except rods, never stack (for various
-/// reasons).
-/// Rust ownership signature.
+/// Determine whether the objects could stack based on their properties and knowledge.
 /// Port of `src/obj-pile.c:object_similar:394-493`.
 pub fn object_similar(
     game_data: &GameData,
@@ -322,11 +324,74 @@ pub fn object_similar(
     known2: Option<&Object>,
     mode: u32,
 ) -> bool {
-    todo!()
+    let in_list = mode & OSTACK_LIST != 0;
+    if std::ptr::eq(obj1, obj2)
+        || obj1.kind != obj2.kind
+        || obj1.mimicking_m_idx != 0
+        || obj2.mimicking_m_idx != 0
+        || obj1.artifact.is_some()
+        || obj2.artifact.is_some()
+        || (in_list
+            && (known1.is_none_or(|known| known.kind != obj1.kind)
+                || known2.is_none_or(|known| known.kind != obj2.kind)))
+    {
+        return false;
+    }
+
+    let mut equipment = (0..i32::from(player.body.count))
+        .filter_map(|index| slot_object(&game_data.bodies.slots, player, index))
+        .filter_map(|id| player.gear_object(id));
+    if equipment.any(|equipped| std::ptr::eq(equipped, obj1) || std::ptr::eq(equipped, obj2)) {
+        return false;
+    }
+
+    let element_mask = (EL_INFO_HATES | EL_INFO_IGNORE) as u8;
+    if !flag_is_equal(&obj1.flags, &obj2.flags, OF_SIZE)
+        || obj1
+            .el_info
+            .iter()
+            .zip(&obj2.el_info)
+            .any(|(first, second)| {
+                first.res_level != second.res_level
+                    || first.flags & element_mask != second.flags & element_mask
+            })
+    {
+        return false;
+    }
+
+    let first = Some(obj1);
+    if tval_is_chest(first) {
+        return false;
+    }
+    if tval_is_edible(first) || tval_is_potion(first) || tval_is_scroll(first) || tval_is_rod(first)
+    {
+        return true;
+    }
+    if tval_can_have_charges(first) || tval_is_money(first) {
+        // MAX_PVAL in src/obj-util.h is the largest signed 16-bit value.
+        return i32::from(obj1.pval) + i32::from(obj2.pval) <= i32::from(i16::MAX);
+    }
+    if !tval_has_variable_power(first) {
+        return true;
+    }
+
+    let same_timeout = if tval_is_light(first) {
+        obj1.timeout == obj2.timeout
+    } else {
+        obj1.timeout == 0 && obj2.timeout == 0
+    };
+    same_timeout
+        && (obj1.ac, obj1.dd, obj1.ds) == (obj2.ac, obj2.dd, obj2.ds)
+        && (obj1.to_h, obj1.to_d, obj1.to_a) == (obj2.to_h, obj2.to_d, obj2.to_a)
+        && obj1.modifiers == obj2.modifiers
+        && obj1.ego == obj2.ego
+        && curses_are_equal(game_data, first, Some(obj2))
+        && (!in_list
+            || object_fully_known(game_data, obj1, known1)
+                == object_fully_known(game_data, obj2, known2))
 }
-/// Determine if one item like obj1 can be stacked with one item like obj2
-/// (i.e. identical to object_similar() except for the inscription check).
-/// Rust ownership signature.
+
+/// Determine whether the objects are similar and have compatible inscriptions.
 /// Port of `src/obj-pile.c:object_stackable:499-507`.
 pub fn object_stackable(
     game_data: &GameData,
@@ -337,10 +402,11 @@ pub fn object_stackable(
     known2: Option<&Object>,
     mode: u32,
 ) -> bool {
-    todo!()
+    object_similar(game_data, player, obj1, known1, obj2, known2, mode)
+        && (obj1.note == 0 || obj2.note == 0 || obj1.note == obj2.note)
 }
-/// Return whether each stack of objects can be merged into one stack.
-/// Rust ownership signature.
+
+/// Determine whether the stacks can be joined within the destination's size limits.
 /// Port of `src/obj-pile.c:object_mergeable:512-538`.
 pub fn object_mergeable(
     game_data: &GameData,
@@ -351,8 +417,36 @@ pub fn object_mergeable(
     known2: Option<&Object>,
     mode: u32,
 ) -> bool {
-    todo!()
+    let total = i32::from(obj1.number) + i32::from(obj2.number);
+    if mode & OSTACK_STORE == 0 {
+        let base = obj1
+            .kind
+            .and_then(|kind| game_data.object_kinds.records.get(kind.0 as usize))
+            .and_then(|kind| kind.base)
+            .and_then(|base| game_data.object_bases.get(base.0 as usize));
+        if base.is_none_or(|base| total > base.max_stack) {
+            return false;
+        }
+        if mode & OSTACK_QUIVER != 0 {
+            let constants = &game_data.constants;
+            let limit = if tval_is_ammo(Some(obj1)) {
+                Some(constants.quiver_slot_size)
+            } else {
+                constants
+                    .quiver_slot_size
+                    .checked_div(constants.thrown_quiver_mult)
+            };
+            if limit.is_none_or(|limit| total > i32::from(limit)) {
+                return false;
+            }
+        }
+    }
+
+    object_stackable(game_data, player, obj1, known1, obj2, known2, mode)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Combine the origins of two objects
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_origin_combine:543-567`.
