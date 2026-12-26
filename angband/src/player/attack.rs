@@ -9,8 +9,12 @@ use crate::base::bitflag::flag_has;
 use crate::list::object_flags::OF_EXPLODE;
 use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
-use crate::obj::util::obj_is_throwing;
+use crate::obj::util::{obj_is_throwing, object_to_hit};
+use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
 use crate::types::state::GameData;
+
+// Scale each point of hit bonus into the base score (`src/player.h:90`).
+const BTH_PLUS_ADJ: i32 = 3;
 
 /// Return the percentage chance that a thrown or fired item breaks.
 ///
@@ -37,38 +41,45 @@ pub fn breakage_chance(game_data: &GameData, obj: &Object, hit_target: bool) -> 
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Calculate the player's base melee to-hit value without regard to a specific
-/// monster.
-/// See also: chance_of_missile_hit_base
-///
-/// \param p The player
-/// \param weapon The player's weapon
+/// Compute the base melee hit score with an optional weapon.
 /// Port of `src/player-attack.c:chance_of_melee_hit_base:88-94`.
 pub fn chance_of_melee_hit_base(
-    game_data: &crate::types::state::GameData,
-    p: Option<&crate::player::types::Player>,
-    weapon: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    p: Option<&Player>,
+    weapon: Option<&Object>,
 ) -> i32 {
-    todo!()
+    let p = p.expect("the melee hit score requires a player");
+    let blessing = if p.state.bless_wield { 2 } else { 0 };
+    let bonus = p.state.to_h + object_to_hit(game_data, weapon) + blessing;
+    p.state.skills[SKILL_TO_HIT_MELEE] + bonus * BTH_PLUS_ADJ
 }
-/// Calculate the player's base missile to-hit value without regard to a specific
-/// monster.
-/// See also: chance_of_melee_hit_base
-///
-/// \param p The player
-/// \param missile The missile to launch
-/// \param launcher The launcher to use (optional)
+
+/// Compute the base hit score for a fired or thrown item.
 /// Port of `src/player-attack.c:chance_of_missile_hit_base:121-145`.
 pub fn chance_of_missile_hit_base(
-    game_data: &crate::types::state::GameData,
-    p: Option<&crate::player::types::Player>,
-    missile: Option<&crate::obj::types::Object>,
-    launcher: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    p: Option<&Player>,
+    missile: Option<&Object>,
+    launcher: Option<&Object>,
 ) -> i32 {
-    todo!()
+    let p = p.expect("the missile hit score requires a player");
+    let missile = missile.expect("the missile hit score requires a missile");
+    let bonus = object_to_hit(game_data, Some(missile));
+    let (skill, bonus) = if let Some(launcher) = launcher {
+        (
+            p.state.skills[SKILL_TO_HIT_BOW],
+            bonus + (p.state.to_h + object_to_hit(game_data, Some(launcher))),
+        )
+    } else if obj_is_throwing(Some(missile)) {
+        (p.state.skills[SKILL_TO_HIT_THROW], bonus + p.state.to_h)
+    } else {
+        (3 * p.state.skills[SKILL_TO_HIT_THROW] / 2, bonus)
+    };
+    skill + bonus * BTH_PLUS_ADJ
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Determine if a hit roll is successful against the target AC.
 /// See also: hit_chance
 ///
