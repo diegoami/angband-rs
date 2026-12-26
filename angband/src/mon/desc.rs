@@ -64,10 +64,13 @@ pub fn get_mon_name(
 /// 0x88 --> Killing name ("a kobold")
 /// 0x22 --> Possessive, genderized if visable ("his") or "its"
 /// 0x23 --> Reflexive, genderized if visable ("himself") or "itself"
+///
+/// `races` is the catalogue indexed by monster race ID. `in_panel` says
+/// whether the caller's current panel contains the monster's grid.
 /// Port of `src/mon-desc.c:monster_desc:108-244`.
 pub fn monster_desc(
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
+    races: &[crate::mon::types::MonsterRace],
+    in_panel: bool,
     desc: &mut [u8],
     max: usize,
     mon: Option<&crate::mon::types::Monster>,
