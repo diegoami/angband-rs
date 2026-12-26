@@ -5,34 +5,68 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::obj::types::{Artifact, Object, ObjectKind};
+use crate::base::bitflag::{flag_has, flag_off, flag_union};
+use crate::base::rand::randcalc;
+use crate::list::object_flags::{OF_BURNS_OUT, OF_TAKES_FUEL};
+use crate::obj::curse::copy_curses;
+use crate::obj::slays::{copy_brands, copy_slays};
+use crate::obj::tval::{
+    tval_can_have_charges, tval_is_edible, tval_is_fuel, tval_is_launcher, tval_is_light,
+    tval_is_potion,
+};
+use crate::obj::types::{Artifact, ArtifactId, Object, ObjectKind, OF_SIZE};
+use crate::obj::util::lookup_kind;
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Aspect, Loc, ObjectKindId};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use std::ffi::CStr;
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Apply generation magic to an ego-item.
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:ego_apply_magic:391-458`.
-pub fn ego_apply_magic(game_data: &GameData, rng: &mut Rng, obj: &mut Object, level: i32) {
-    todo!()
+// An empty template vector represents a null array in the pinned records.
+fn present_entries<T>(entries: &[T]) -> Option<&[T]> {
+    (!entries.is_empty()).then_some(entries)
 }
-/// Copy artifact data to a normal object.
-/// Rust ownership signature.
+
+/// Overlay an artifact template on an object.
 /// Port of `src/obj-make.c:copy_artifact_data:520-565`.
 pub fn copy_artifact_data(game_data: &GameData, rng: &mut Rng, obj: &mut Object, art: &Artifact) {
-    todo!()
+    obj.modifiers = art.modifiers.map(|modifier| modifier as i16);
+    obj.ac = art.ac as i16;
+    obj.dd = art.dd as u8;
+    obj.ds = art.ds as u8;
+    obj.to_a = art.to_a as i16;
+    obj.to_h = art.to_h as i16;
+    obj.to_d = art.to_d as i16;
+    obj.weight = art.weight as i16;
+
+    let activation = art.activation.map(|id| (id, art.time)).or_else(|| {
+        game_data
+            .object_kinds
+            .records
+            .iter()
+            .find(|kind| kind.tval == art.tval && kind.sval == art.sval)
+            .and_then(|kind| kind.activation.map(|id| (id, kind.time)))
+    });
+    if let Some((id, time)) = activation {
+        obj.activation = Some(id);
+        obj.time = time;
+    }
+
+    flag_off(&mut obj.flags, OF_SIZE, OF_TAKES_FUEL);
+    flag_off(&mut obj.flags, OF_SIZE, OF_BURNS_OUT);
+    obj.timeout = 0;
+    flag_union(&mut obj.flags, &art.flags, OF_SIZE);
+    copy_slays(game_data, &mut obj.slays, present_entries(&art.slays));
+    copy_brands(game_data, &mut obj.brands, present_entries(&art.brands));
+    copy_curses(game_data, rng, Some(obj), present_entries(&art.curses));
+    for (element, overlay) in obj.el_info.iter_mut().zip(&art.el_info) {
+        if overlay.res_level != 0 {
+            element.res_level = overlay.res_level;
+        }
+        element.flags |= overlay.flags;
+    }
 }
-/// Create a fake artifact directly from a blank object
-///
-/// This function is used for describing artifacts, and for creating them for
-/// debugging.
-///
-/// Since this is now in no way marked as fake, we must make sure this function
-/// is never used to create an actual game object
-/// Rust ownership signature.
+
+/// Materialize an artifact for inspection.
 /// Port of `src/obj-make.c:make_fake_artifact:728-745`.
 pub fn make_fake_artifact(
     game_data: &GameData,
@@ -42,10 +76,25 @@ pub fn make_fake_artifact(
     obj: &mut Object,
     artifact: &Artifact,
 ) -> bool {
-    todo!()
+    if artifact.tval == 0 {
+        return false;
+    }
+    let Some(kind) = lookup_kind(
+        &game_data.object_kinds.records,
+        messages,
+        event_bus,
+        artifact.tval,
+        artifact.sval,
+    ) else {
+        return false;
+    };
+    object_prep(game_data, rng, obj, kind, 0, Aspect::MAXIMISE);
+    obj.artifact = Some(ArtifactId(artifact.aidx));
+    copy_artifact_data(game_data, rng, obj, artifact);
+    true
 }
-/// Wipe an object clean and make it a standard object of the specified kind.
-/// Rust ownership signature.
+
+/// Reset an object and materialize it from its kind template.
 /// Port of `src/obj-make.c:object_prep:817-881`.
 pub fn object_prep(
     game_data: &GameData,
@@ -55,6 +104,63 @@ pub fn object_prep(
     lev: i32,
     rand_aspect: Aspect,
 ) {
+    let base_id = k.base.expect("object kind has a base template");
+    let base = &game_data.object_bases[base_id.0 as usize];
+    *obj = Object {
+        kind: Some(ObjectKindId(k.kidx)),
+        tval: k.tval as u8,
+        sval: k.sval as u8,
+        ac: k.ac as i16,
+        dd: k.dd as u8,
+        ds: k.ds as u8,
+        weight: k.weight as i16,
+        effect: k.effect,
+        time: k.time,
+        number: 1,
+        // The kind's flag copy replaces the base flags at obj-make.c:840-841.
+        flags: k.flags,
+        ..Object::default()
+    };
+
+    for (modifier, template) in obj.modifiers.iter_mut().zip(k.modifiers) {
+        *modifier = randcalc(rng, template, lev, rand_aspect) as i16;
+    }
+    if tval_can_have_charges(Some(obj)) {
+        obj.pval = randcalc(rng, k.charge, lev, rand_aspect) as i16;
+    }
+    if tval_is_edible(Some(obj))
+        || tval_is_potion(Some(obj))
+        || tval_is_fuel(Some(obj))
+        || tval_is_launcher(Some(obj))
+    {
+        obj.pval = randcalc(rng, k.pval, lev, rand_aspect) as i16;
+    }
+    if tval_is_light(Some(obj)) {
+        if flag_has(&obj.flags, OF_SIZE, OF_BURNS_OUT) {
+            obj.timeout = game_data.constants.fuel_torch as i16;
+        } else if flag_has(&obj.flags, OF_SIZE, OF_TAKES_FUEL) {
+            obj.timeout = game_data.constants.default_lamp as i16;
+        }
+    }
+
+    obj.to_h = randcalc(rng, k.to_h, lev, rand_aspect) as i16;
+    obj.to_d = randcalc(rng, k.to_d, lev, rand_aspect) as i16;
+    obj.to_a = randcalc(rng, k.to_a, lev, rand_aspect) as i16;
+    copy_slays(game_data, &mut obj.slays, present_entries(&k.slays));
+    copy_brands(game_data, &mut obj.brands, present_entries(&k.brands));
+    copy_curses(game_data, rng, Some(obj), present_entries(&k.curses));
+    obj.el_info = k.el_info;
+    for (element, base_element) in obj.el_info.iter_mut().zip(&base.el_info) {
+        element.flags |= base_element.flags;
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Apply generation magic to an ego-item.
+/// Rust ownership signature.
+/// Port of `src/obj-make.c:ego_apply_magic:391-458`.
+pub fn ego_apply_magic(game_data: &GameData, rng: &mut Rng, obj: &mut Object, level: i32) {
     todo!()
 }
 /// Applying magic to an object, which includes creating ego-items, and applying
