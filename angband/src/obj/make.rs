@@ -8,13 +8,17 @@
 use crate::base::bitflag::{
     flag_diff, flag_has, flag_next, flag_off, flag_on, flag_union, FLAG_END, FLAG_START,
 };
-use crate::base::rand::randcalc;
+use crate::base::rand::{rand_div, randcalc};
 use crate::list::kind_flags::{
-    KF_RAND_BASE_RES, KF_RAND_HI_RES, KF_RAND_POWER, KF_RAND_RES_POWER, KF_RAND_SUSTAIN,
+    KF_GOOD, KF_RAND_BASE_RES, KF_RAND_HI_RES, KF_RAND_POWER, KF_RAND_RES_POWER, KF_RAND_SUSTAIN,
 };
 use crate::list::object_flags::{OF_BURNS_OUT, OF_TAKES_FUEL};
 use crate::list::options::OPT_BIRTH_NO_SELLING;
-use crate::list::tvals::{TV_GOLD, TV_MAX};
+use crate::list::tvals::{
+    TV_ARROW, TV_BOLT, TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES,
+    TV_GOLD, TV_HAFTED, TV_HARD_ARMOR, TV_HELM, TV_MAX, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR,
+    TV_SWORD,
+};
 use crate::obj::curse::copy_curses;
 use crate::obj::properties::create_obj_flag_mask;
 use crate::obj::slays::{copy_brands, copy_slays};
@@ -348,6 +352,118 @@ pub fn make_gold(
     object
 }
 
+/// Determine whether the kind qualifies for the good-item allocation table.
+/// Port of `src/obj-make.c:kind_is_good:1016-1062`.
+pub fn kind_is_good(kind: &ObjectKind) -> bool {
+    // The minimum calculation uses no random draws.
+    let minimum = |bonus| randcalc(&mut Rng::default(), bonus, 0, Aspect::MINIMISE);
+    match kind.tval {
+        TV_HARD_ARMOR | TV_SOFT_ARMOR | TV_DRAG_ARMOR | TV_SHIELD | TV_CLOAK | TV_BOOTS
+        | TV_GLOVES | TV_HELM | TV_CROWN => minimum(kind.to_a) >= 0,
+        TV_BOW | TV_SWORD | TV_HAFTED | TV_POLEARM | TV_DIGGING => {
+            minimum(kind.to_h) >= 0 && minimum(kind.to_d) >= 0
+        }
+        TV_ARROW | TV_BOLT => true,
+        _ => flag_has(&kind.kind_flags, KF_SIZE, KF_GOOD),
+    }
+}
+
+/// Build the normal and good-kind weights at every supported depth.
+/// `src/obj-make.c:alloc_init_objects:75-118` and `init_obj_make:206-210` (static).
+pub fn init_kind_allocations(game_data: &GameData, game_state: &mut GameState) {
+    let kinds = &game_data.object_kinds.records;
+    let weights = || KindAllocationWeights {
+        cumulative: vec![0; kinds.len() + 1],
+        tval_totals: [0; TV_MAX as usize],
+    };
+    let mut rows: Vec<_> = (0..=game_data.constants.max_obj_depth)
+        .map(|_| KindAllocationRow {
+            normal: weights(),
+            good: weights(),
+        })
+        .collect();
+    for (index, kind) in kinds.iter().enumerate() {
+        let tval = kind.tval as usize;
+        let good = kind_is_good(kind);
+        let depths = kind.alloc_min..=kind.alloc_max;
+        for (depth, row) in rows.iter_mut().enumerate() {
+            let weight = if depths.contains(&(depth as i32)) {
+                kind.alloc_prob as u32
+            } else {
+                0
+            };
+            let good_weight = if good { weight } else { 0 };
+            for (weights, weight) in [(&mut row.normal, weight), (&mut row.good, good_weight)] {
+                weights.cumulative[index + 1] = weights.cumulative[index] + weight;
+                weights.tval_totals[tval] += weight;
+            }
+        }
+    }
+    game_state.kind_allocations = rows;
+}
+
+/// Release the per-depth kind allocation tables (`src/obj-make.c:cleanup_obj_make:212-223`, static).
+pub fn cleanup_kind_allocations(game_state: &mut GameState) {
+    game_state.kind_allocations = Vec::new();
+}
+
+// src/obj-make.c:get_obj_num_by_kind:1068-1107 (static).
+fn get_obj_num_by_kind(
+    game_data: &GameData,
+    rng: &mut Rng,
+    weights: &KindAllocationWeights,
+    tval: i32,
+) -> Option<ObjectKindId> {
+    let total = *weights.tval_totals.get(tval as usize)?;
+    if total == 0 {
+        return None;
+    }
+    let mut value = rand_div(rng, total);
+    for (index, kind) in game_data.object_kinds.records.iter().enumerate() {
+        if kind.tval == tval {
+            let weight = weights.cumulative[index + 1] - weights.cumulative[index];
+            if value < weight {
+                return Some(ObjectKindId(index as u32));
+            }
+            value -= weight;
+        }
+    }
+    None
+}
+
+/// Select a kind at the requested depth, optionally filtered by quality and tval.
+/// Port of `src/obj-make.c:get_obj_num:1114-1146`.
+pub fn get_obj_num(
+    game_data: &GameData,
+    rng: &mut Rng,
+    game_state: &GameState,
+    level: i32,
+    good: bool,
+    tval: i32,
+) -> Option<ObjectKindId> {
+    let max_depth = i32::from(game_data.constants.max_obj_depth);
+    let mut level = i64::from(level);
+    if level > 0 && rng.one_in_(i32::from(game_data.constants.great_obj)) {
+        let denominator = i64::from(rng.randint1(max_depth));
+        level = 1 + level * i64::from(max_depth) / denominator;
+    }
+    let depth = level.clamp(0, i64::from(max_depth)) as usize;
+    let row = game_state.kind_allocations.get(depth)?;
+    let weights = if good { &row.good } else { &row.normal };
+    if tval != 0 {
+        return get_obj_num_by_kind(game_data, rng, weights, tval);
+    }
+
+    let total = *weights.cumulative.last()?;
+    if total == 0 {
+        return None;
+    }
+    let value = rand_div(rng, total);
+    // Upper-bound search skips zero-weight kinds (`src/obj-make.c:binary_search_probtable:315-334`, static).
+    let index = weights.cumulative.partition_point(|&sum| sum <= value) - 1;
+    Some(ObjectKindId(index as u32))
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Applying magic to an object, which includes creating ego-items, and applying
@@ -376,32 +492,6 @@ pub fn apply_magic(
     great: bool,
     extra_roll: bool,
 ) -> i32 {
-    todo!()
-}
-/// Determine if a template is "good".
-///
-/// Note that this test only applies to the object *kind*, so it is
-/// possible to choose a kind which is "good", and then later cause
-/// the actual object to be cursed.  We do explicitly forbid objects
-/// which are known to be boring or which start out somewhat damaged.
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:kind_is_good:1016-1062`.
-pub fn kind_is_good(kind: &ObjectKind) -> bool {
-    todo!()
-}
-/// Choose an object kind given a dungeon level to choose it for.
-/// If tval = 0, we can choose an object of any type.
-/// Otherwise we can only choose one of the given tval.
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:get_obj_num:1114-1146`.
-pub fn get_obj_num(
-    game_data: &GameData,
-    rng: &mut Rng,
-    game_state: &GameState,
-    level: i32,
-    good: bool,
-    tval: i32,
-) -> Option<ObjectKindId> {
     todo!()
 }
 /// Attempt to make an object

@@ -180,3 +180,8 @@ harness = false
 name = "upstream_object_pile"
 path = "tests/upstream/object_pile.rs"
 harness = false
+
+[[test]]
+name = "upstream_object_alloc"
+path = "tests/upstream/object_alloc.rs"
+harness = false
