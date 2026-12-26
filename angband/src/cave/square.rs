@@ -974,11 +974,13 @@ pub fn square_excise_pile(game_state: &mut GameState, player: &mut Player, c: Ch
 }
 
 /// Excise a single object and apply the requested square updates.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_delete_object:1087-1099`.
 pub fn square_delete_object(
     game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     c: ChunkId,
@@ -990,7 +992,7 @@ pub fn square_delete_object(
     excise_floor_objects(game_state, player, c, grid, Some(obj));
     if do_note {
         crate::cave::map::square_note_spot(
-            game_data, game_state, player, messages, event_bus, c, grid,
+            game_data, game_state, player, rng, messages, event_bus, c, grid,
         );
     }
     if do_light {
@@ -1151,11 +1153,13 @@ pub fn square_sense_pile(
 /// Update the player's knowledge of the objects on a grid in the current level
 ///
 /// If pred is not NULL, only modify an object, o, if (*pred)(o) is true.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_know_pile:1163-1186`.
 pub fn square_know_pile(
     game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     c: ChunkId,
@@ -1180,7 +1184,7 @@ pub fn square_know_pile(
     ) {
         let (_id, object) = object.expect("a listed pile object");
         if pred.is_none_or(|pred| pred(object)) {
-            // T5.10 uses the data, messages and events here for object_see
+            // T5.10 uses the data, RNG, messages and events here for object_see
             // and object_touch after ending the slot borrow.
             todo!("object_see and object_touch are P5.5's (cave-square.c:1178-1181)")
         }
@@ -1251,10 +1255,12 @@ pub fn square_num_walls_diagonal(
 ///
 /// This should be the only function that sets terrain, apart from the savefile
 /// loading code.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_set_feat:1235-1268`.
 pub fn square_set_feat(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1290,7 +1296,7 @@ pub fn square_set_feat(
         }
 
         crate::cave::map::square_note_spot(
-            game_data, game_state, player, messages, event_bus, c, grid,
+            game_data, game_state, player, rng, messages, event_bus, c, grid,
         );
         crate::cave::map::square_light_spot(game_state, player, event_bus, c, grid);
     } else {
@@ -1430,10 +1436,12 @@ pub fn square_add_web(
     );
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_add_door:1336-1338`.
 pub fn square_add_door(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1444,6 +1452,7 @@ pub fn square_add_door(
     square_set_feat(
         game_data,
         player,
+        rng,
         messages,
         event_bus,
         game_state,
@@ -1454,10 +1463,12 @@ pub fn square_add_door(
 }
 
 /// Feature modifiers
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_open_door:1340-1348`.
 pub fn square_open_door(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1472,14 +1483,16 @@ pub fn square_open_door(
     );
     square_remove_all_traps_of_type(game_state, player, event_bus, c, grid, lock.tidx);
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, FEAT_OPEN,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_OPEN,
     );
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_close_door:1350-1354`.
 pub fn square_close_door(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1490,6 +1503,7 @@ pub fn square_close_door(
     square_set_feat(
         game_data,
         player,
+        rng,
         messages,
         event_bus,
         game_state,
@@ -1499,10 +1513,12 @@ pub fn square_close_door(
     );
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_smash_door:1356-1364`.
 pub fn square_smash_door(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1516,6 +1532,7 @@ pub fn square_smash_door(
     square_set_feat(
         game_data,
         player,
+        rng,
         messages,
         event_bus,
         game_state,
@@ -1542,10 +1559,12 @@ pub fn square_unlock_door(
     );
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_destroy_door:1371-1378`.
 pub fn square_destroy_door(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1557,7 +1576,7 @@ pub fn square_destroy_door(
     assert!(square_isdoor(game_data, level(game_state, c), grid));
     square_remove_all_traps_of_type(game_state, player, event_bus, c, grid, lock.tidx);
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
     );
 }
 
@@ -1611,10 +1630,12 @@ pub fn square_destroy_decoy(
     }
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_tunnel_wall:1403-1406`.
 pub fn square_tunnel_wall(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1622,14 +1643,16 @@ pub fn square_tunnel_wall(
     grid: Loc,
 ) {
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
     );
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_destroy_wall:1408-1411`.
 pub fn square_destroy_wall(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1637,7 +1660,7 @@ pub fn square_destroy_wall(
     grid: Loc,
 ) {
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
     );
 }
 
@@ -1653,7 +1676,7 @@ pub fn square_smash_wall(
     grid: Loc,
 ) {
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
     );
 
     for step in crate::cave::DDGRID_DDD.iter().take(8) {
@@ -1690,7 +1713,7 @@ pub fn square_smash_wall(
 
         /* Remove it */
         square_set_feat(
-            game_data, player, messages, event_bus, game_state, c, adj_grid, FEAT_FLOOR,
+            game_data, player, rng, messages, event_bus, game_state, c, adj_grid, FEAT_FLOOR,
         );
     }
 }
@@ -1718,7 +1741,7 @@ pub fn square_destroy(
     }
 
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, feat,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, feat,
     );
 }
 
@@ -1737,7 +1760,7 @@ pub fn square_earthquake(
 
     if !square_ispassable(game_data, level(game_state, c), grid) {
         square_set_feat(
-            game_data, player, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
+            game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
         );
         return;
     }
@@ -1750,15 +1773,17 @@ pub fn square_earthquake(
         FEAT_MAGMA
     };
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, f,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, f,
     );
 }
 
 /// Add visible treasure to a mineral square.
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_upgrade_mineral:1483-1489`.
 pub fn square_upgrade_mineral(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1769,6 +1794,7 @@ pub fn square_upgrade_mineral(
         square_set_feat(
             game_data,
             player,
+            rng,
             messages,
             event_bus,
             game_state,
@@ -1781,6 +1807,7 @@ pub fn square_upgrade_mineral(
         square_set_feat(
             game_data,
             player,
+            rng,
             messages,
             event_bus,
             game_state,
@@ -1791,10 +1818,12 @@ pub fn square_upgrade_mineral(
     }
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_destroy_rubble:1491-1494`.
 pub fn square_destroy_rubble(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1803,14 +1832,16 @@ pub fn square_destroy_rubble(
 ) {
     assert!(square_isrubble(game_data, level(game_state, c), grid));
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
     );
 }
 
+/// Rust ownership signature.
 /// Port of `src/cave-square.c:square_force_floor:1496-1498`.
 pub fn square_force_floor(
     game_data: &mut GameData,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
@@ -1818,7 +1849,7 @@ pub fn square_force_floor(
     grid: Loc,
 ) {
     square_set_feat(
-        game_data, player, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, FEAT_FLOOR,
     );
 }
 
@@ -2115,6 +2146,7 @@ fn square_knowledge_forgets_matching_stale_records() {
 
     let mut data = GameData::default();
     let mut state = GameState::default();
+    let mut rng = Rng::default();
     let real = cave_new(&data, &mut state, 4, 4).unwrap();
     let known = cave_new(&data, &mut state, 4, 4).unwrap();
     let mut player = Player {
@@ -2161,6 +2193,7 @@ fn square_knowledge_forgets_matching_stale_records() {
         &mut data,
         &mut state,
         &mut player,
+        &mut rng,
         &mut Messages::default(),
         &mut EventBus::default(),
         real,
@@ -2201,6 +2234,7 @@ fn clearing_a_live_pile_keeps_its_remembered_objects() {
 
     let mut data = GameData::default();
     let mut state = GameState::default();
+    let mut rng = Rng::default();
     let real = cave_new(&data, &mut state, 3, 3).unwrap();
     let known = cave_new(&data, &mut state, 3, 3).unwrap();
     let inactive = cave_new(&data, &mut state, 3, 3).unwrap();
@@ -2250,6 +2284,7 @@ fn clearing_a_live_pile_keeps_its_remembered_objects() {
         &mut data,
         &mut state,
         &mut player,
+        &mut rng,
         &mut Messages::default(),
         &mut EventBus::default(),
         inactive,
@@ -2295,6 +2330,9 @@ fn removing_one_floor_object_preserves_neighbors_and_refreshes_an_empty_square()
     let known = cave_new(&data, &mut state, 3, 3).unwrap();
     let mut messages = Messages::default();
     let mut events = EventBus::default();
+    let mut rng = Rng::default();
+    rng.rand_value = 321;
+    let initial_rng = rng.clone();
     let mut player = Player {
         cave: Some(known),
         ..Player::default()
@@ -2333,6 +2371,7 @@ fn removing_one_floor_object_preserves_neighbors_and_refreshes_an_empty_square()
         &mut data,
         &mut state,
         &mut player,
+        &mut rng,
         &mut messages,
         &mut events,
         real,
@@ -2360,6 +2399,7 @@ fn removing_one_floor_object_preserves_neighbors_and_refreshes_an_empty_square()
         &mut data,
         &mut state,
         &mut player,
+        &mut rng,
         &mut messages,
         &mut events,
         real,
@@ -2376,4 +2416,5 @@ fn removing_one_floor_object_preserves_neighbors_and_refreshes_an_empty_square()
     assert!(actual.object(seen).is_none());
     assert!(remembered.object(seen).is_none());
     assert_ne!(player.upkeep.redraw, 0);
+    assert_eq!(rng, initial_rng);
 }

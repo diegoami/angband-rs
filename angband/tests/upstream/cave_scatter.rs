@@ -49,6 +49,7 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
         square_set_feat(
             &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -63,6 +64,7 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
         square_set_feat(
             &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -75,6 +77,7 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
             square_set_feat(
                 &mut f.data,
                 &mut f.player,
+                &mut f.rng,
                 &mut f.messages,
                 &mut f.events,
                 &mut f.state,
@@ -87,6 +90,7 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
         square_set_feat(
             &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -101,6 +105,7 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
         square_set_feat(
             &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -963,6 +968,7 @@ fn test_scatter_los(f: &mut Fixture, _: &RunOptions) -> TestResult {
         square_set_feat(
             &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -1035,6 +1041,7 @@ fn test_scatter_pred(f: &mut Fixture, _: &RunOptions) -> TestResult {
             square_set_feat(
                 &mut f.data,
                 &mut f.player,
+                &mut f.rng,
                 &mut f.messages,
                 &mut f.events,
                 &mut f.state,
@@ -1054,6 +1061,7 @@ fn test_scatter_pred(f: &mut Fixture, _: &RunOptions) -> TestResult {
     square_set_feat(
         &mut f.data,
         &mut f.player,
+        &mut f.rng,
         &mut f.messages,
         &mut f.events,
         &mut f.state,

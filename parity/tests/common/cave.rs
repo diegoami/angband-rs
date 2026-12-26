@@ -262,6 +262,7 @@ impl Fixture {
             data,
             state,
             player,
+            rng,
             messages,
             event_bus,
             ..
@@ -298,6 +299,7 @@ impl Fixture {
                 square_set_feat(
                     data,
                     player,
+                    rng,
                     messages,
                     event_bus,
                     state,
