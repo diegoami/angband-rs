@@ -5,6 +5,66 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::quark::{quark_add, quark_str};
+use crate::obj::types::ObjectKind;
+use crate::obj::util::objkind_byid;
+use crate::types::state::{GameData, GameState};
+use std::ffi::CStr;
+
+/// Return an object kind autoinscription.
+/// Port of `src/obj-ignore.c:get_autoinscription:229-237`.
+pub fn get_autoinscription<'a>(
+    game_state: &'a GameState,
+    kind: Option<&'a mut ObjectKind>,
+    aware: bool,
+) -> Option<&'a CStr> {
+    let kind = kind?;
+    let note = if aware {
+        kind.note_aware
+    } else {
+        kind.note_unaware
+    };
+    quark_str(&game_state.quarks, note)
+}
+
+/// Remove the autoinscription for the kind's current awareness.
+/// Port of `src/obj-ignore.c:remove_autoinscription:294-316`.
+pub fn remove_autoinscription(game_data: &mut GameData, kind: i16) -> i32 {
+    let Some(kind) = objkind_byid(game_data, i32::from(kind)) else {
+        return 0;
+    };
+    let note = if kind.aware {
+        &mut kind.note_aware
+    } else {
+        &mut kind.note_unaware
+    };
+    i32::from(std::mem::take(note) != 0)
+}
+
+/// Register an object kind autoinscription for the requested awareness.
+/// Port of `src/obj-ignore.c:add_autoinscription:322-334`.
+pub fn add_autoinscription(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    kind: i16,
+    inscription: Option<&CStr>,
+    aware: bool,
+) -> i32 {
+    let Some(inscription) = inscription else {
+        return remove_autoinscription(game_data, kind);
+    };
+    let Some(kind) = objkind_byid(game_data, i32::from(kind)) else {
+        return 0;
+    };
+    let note = quark_add(&mut game_state.quarks, inscription);
+    if aware {
+        kind.note_aware = note;
+    } else {
+        kind.note_unaware = note;
+    }
+    1
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Reset the player's ignore choices for a new game.
@@ -27,15 +87,6 @@ pub fn rune_autoinscribe(
 ) {
     todo!()
 }
-/// Return an object kind autoinscription
-/// Port of `src/obj-ignore.c:get_autoinscription:229-237`.
-pub fn get_autoinscription<'a>(
-    game_state: &'a crate::types::state::GameState,
-    kind: Option<&'a mut crate::obj::types::ObjectKind>,
-    aware: bool,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
 /// Put an autoinscription on an object
 /// Port of `src/obj-ignore.c:apply_autoinscription:242-288`.
 pub fn apply_autoinscription(
@@ -46,22 +97,6 @@ pub fn apply_autoinscription(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
     obj: Option<&mut crate::obj::types::Object>,
-) -> i32 {
-    todo!()
-}
-/// Deregister an object kind autoinscription
-/// Port of `src/obj-ignore.c:remove_autoinscription:294-316`.
-pub fn remove_autoinscription(game_data: &mut crate::types::state::GameData, kind: i16) -> i32 {
-    todo!()
-}
-/// Register an object kind autoinscription
-/// Port of `src/obj-ignore.c:add_autoinscription:322-334`.
-pub fn add_autoinscription(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    kind: i16,
-    inscription: Option<&std::ffi::CStr>,
-    aware: bool,
 ) -> i32 {
     todo!()
 }
