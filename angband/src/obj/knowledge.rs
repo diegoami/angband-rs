@@ -1265,12 +1265,9 @@ pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Opti
 /// Checks whether the object is in a store (not the home)
 ///
 /// \param obj is the object
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_is_in_store:563-577`.
-pub fn object_is_in_store(
-    game_data: &crate::types::state::GameData,
-    stores: &mut crate::types::state::Stores,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
+pub fn object_is_in_store(game_state: &GameState, obj: Option<&Object>) -> bool {
     todo!()
 }
 /// Gain knowledge based on being an the same square as an object
@@ -1279,6 +1276,7 @@ pub fn object_is_in_store(
 pub fn object_touch(
     game_data: &mut GameData,
     game_state: &mut GameState,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     p: &mut Player,
@@ -1292,6 +1290,7 @@ pub fn object_touch(
 pub fn object_grab(
     game_data: &mut GameData,
     game_state: &mut GameState,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     p: &mut Player,
