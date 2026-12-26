@@ -102,8 +102,9 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // T4.1 adds six cave vectors and their capture script. T5.1 adds six
     // object vectors, a spoiler digest vector, and their capture script. T5.31
     // adds the object-info statistical comparison tape. T5.119 adds damage
-    // inputs and T5.129 adds the complete query results.
-    assert_eq!(total, 911, "unexpected reference artifact inventory");
+    // inputs and T5.129 adds the complete query results. T6.1 adds four
+    // character and monster vectors, their capture script, and the fixture guide.
+    assert_eq!(total, 917, "unexpected reference artifact inventory");
 }
 
 #[test]

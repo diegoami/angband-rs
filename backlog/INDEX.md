@@ -358,7 +358,7 @@ Open: 3 items, about 9 lane-days.
 | T6.20 | task | 0 | process | 1d | T5.24, T5.10 | in progress | [#715](https://github.com/diegoami/angband-rs/issues/715) Distinguish M5 path claims from Rust implementations |
 | T6.21 | task | 0 | object | 1d | T5.24, T5.140 | in progress | [#716](https://github.com/diegoami/angband-rs/issues/716) Populate generated artifact description metadata |
 | T6.22 | task | 0 | object | 1d | T5.24, T5.18 | in progress | [#717](https://github.com/diegoami/angband-rs/issues/717) Correct object-info layout and strengthen synthetic export tests |
-| T6.1 | task | 1 | parity | 2d | T6.0, T4.6 | open | [#694](https://github.com/diegoami/angband-rs/issues/694) Capture numeric character and monster evidence |
+| T6.1 | task | 1 | parity | 2d | T6.0, T4.6 | in progress | [#694](https://github.com/diegoami/angband-rs/issues/694) Capture numeric character and monster evidence |
 | T6.23 | task | 1 | process | 1h | T6.21 | in progress | [#721](https://github.com/diegoami/angband-rs/issues/721) Record the randart description wording divergence |
 | T6.2 | task | 2 | process | 1d | T6.1 | open | [#695](https://github.com/diegoami/angband-rs/issues/695) Audit M6 call paths and Rust ownership |
 | T6.11 | task | 3 | player | 1d | T6.2 | open | [#696](https://github.com/diegoami/angband-rs/issues/696) Player races and classes |
