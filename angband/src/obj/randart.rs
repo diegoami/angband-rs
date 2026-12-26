@@ -653,6 +653,71 @@ struct ArtifactFrequencies {
     cumulative_types: [i32; TV_MAX],
 }
 
+// Item-specific ability index lists shared by scaling and selection.
+// src/obj-randart.c:52-124.
+const BOW_ABILITIES: &[i32] = &[
+    ART_IDX_BOW_SHOTS,
+    ART_IDX_BOW_MIGHT,
+    ART_IDX_BOW_BRAND,
+    ART_IDX_BOW_SLAY,
+];
+const WEAPON_ABILITIES: &[i32] = &[ART_IDX_WEAPON_HIT, ART_IDX_WEAPON_DAM, ART_IDX_WEAPON_AGGR];
+const NONWEAPON_ABILITIES: &[i32] = &[
+    ART_IDX_NONWEAPON_HIT,
+    ART_IDX_NONWEAPON_DAM,
+    ART_IDX_NONWEAPON_HIT_DAM,
+    ART_IDX_NONWEAPON_AGGR,
+    ART_IDX_NONWEAPON_BRAND,
+    ART_IDX_NONWEAPON_SLAY,
+    ART_IDX_NONWEAPON_BLOWS,
+    ART_IDX_NONWEAPON_SHOTS,
+];
+const MELEE_ABILITIES: &[i32] = &[
+    ART_IDX_MELEE_BLESS,
+    ART_IDX_MELEE_SINV,
+    ART_IDX_MELEE_BRAND,
+    ART_IDX_MELEE_SLAY,
+    ART_IDX_MELEE_BLOWS,
+    ART_IDX_MELEE_AC,
+    ART_IDX_MELEE_DICE,
+    ART_IDX_MELEE_WEIGHT,
+    ART_IDX_MELEE_TUNN,
+];
+const ALL_ARMOR_ABILITIES: &[i32] = &[ART_IDX_ALLARMOR_WEIGHT];
+const BOOT_ABILITIES: &[i32] = &[
+    ART_IDX_BOOT_AC,
+    ART_IDX_BOOT_FEATHER,
+    ART_IDX_BOOT_STEALTH,
+    ART_IDX_BOOT_TRAP_IMM,
+    ART_IDX_BOOT_SPEED,
+    ART_IDX_BOOT_MOVES,
+];
+const GLOVE_ABILITIES: &[i32] = &[
+    ART_IDX_GLOVE_AC,
+    ART_IDX_GLOVE_HIT_DAM,
+    ART_IDX_GLOVE_FA,
+    ART_IDX_GLOVE_DEX,
+];
+const HEADGEAR_ABILITIES: &[i32] = &[
+    ART_IDX_HELM_AC,
+    ART_IDX_HELM_RBLIND,
+    ART_IDX_HELM_ESP,
+    ART_IDX_HELM_SINV,
+    ART_IDX_HELM_WIS,
+    ART_IDX_HELM_INT,
+];
+const SHIELD_ABILITIES: &[i32] = &[ART_IDX_SHIELD_AC, ART_IDX_SHIELD_LRES];
+const CLOAK_ABILITIES: &[i32] = &[ART_IDX_CLOAK_AC, ART_IDX_CLOAK_STEALTH];
+const BODY_ARMOR_ABILITIES: &[i32] = &[
+    ART_IDX_ARMOR_AC,
+    ART_IDX_ARMOR_STEALTH,
+    ART_IDX_ARMOR_HLIFE,
+    ART_IDX_ARMOR_CON,
+    ART_IDX_ARMOR_LRES,
+    ART_IDX_ARMOR_ALLRES,
+    ART_IDX_ARMOR_HRES,
+];
+
 // src/obj-randart.c:rescale_freqs:1124-1204 (static).
 fn rescale_freqs(baseline: &ArtifactPowerBaseline, weights: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
     let categories = &baseline.categories;
@@ -664,94 +729,18 @@ fn rescale_freqs(baseline: &ArtifactPowerBaseline, weights: &mut [i32; ARTIFACT_
         + categories.cloak
         + categories.gloves;
 
-    // Category membership and order follow src/obj-randart.c:52-124.
-    let groups: [(&[i32], i32); 11] = [
-        (
-            &[
-                ART_IDX_BOW_SHOTS,
-                ART_IDX_BOW_MIGHT,
-                ART_IDX_BOW_BRAND,
-                ART_IDX_BOW_SLAY,
-            ],
-            categories.bow,
-        ),
-        (
-            &[ART_IDX_WEAPON_HIT, ART_IDX_WEAPON_DAM, ART_IDX_WEAPON_AGGR],
-            categories.bow + categories.melee,
-        ),
-        (
-            &[
-                ART_IDX_NONWEAPON_HIT,
-                ART_IDX_NONWEAPON_DAM,
-                ART_IDX_NONWEAPON_HIT_DAM,
-                ART_IDX_NONWEAPON_AGGR,
-                ART_IDX_NONWEAPON_BRAND,
-                ART_IDX_NONWEAPON_SLAY,
-                ART_IDX_NONWEAPON_BLOWS,
-                ART_IDX_NONWEAPON_SHOTS,
-            ],
-            nonweapons,
-        ),
-        (
-            &[
-                ART_IDX_MELEE_BLESS,
-                ART_IDX_MELEE_SINV,
-                ART_IDX_MELEE_BRAND,
-                ART_IDX_MELEE_SLAY,
-                ART_IDX_MELEE_BLOWS,
-                ART_IDX_MELEE_AC,
-                ART_IDX_MELEE_DICE,
-                ART_IDX_MELEE_WEIGHT,
-                ART_IDX_MELEE_TUNN,
-            ],
-            categories.melee,
-        ),
-        (&[ART_IDX_ALLARMOR_WEIGHT], all_armor),
-        (
-            &[
-                ART_IDX_BOOT_AC,
-                ART_IDX_BOOT_FEATHER,
-                ART_IDX_BOOT_STEALTH,
-                ART_IDX_BOOT_TRAP_IMM,
-                ART_IDX_BOOT_SPEED,
-                ART_IDX_BOOT_MOVES,
-            ],
-            categories.boots,
-        ),
-        (
-            &[
-                ART_IDX_GLOVE_AC,
-                ART_IDX_GLOVE_HIT_DAM,
-                ART_IDX_GLOVE_FA,
-                ART_IDX_GLOVE_DEX,
-            ],
-            categories.gloves,
-        ),
-        (
-            &[
-                ART_IDX_HELM_AC,
-                ART_IDX_HELM_RBLIND,
-                ART_IDX_HELM_ESP,
-                ART_IDX_HELM_SINV,
-                ART_IDX_HELM_WIS,
-                ART_IDX_HELM_INT,
-            ],
-            categories.headgear,
-        ),
-        (&[ART_IDX_SHIELD_AC, ART_IDX_SHIELD_LRES], categories.shield),
-        (&[ART_IDX_CLOAK_AC, ART_IDX_CLOAK_STEALTH], categories.cloak),
-        (
-            &[
-                ART_IDX_ARMOR_AC,
-                ART_IDX_ARMOR_STEALTH,
-                ART_IDX_ARMOR_HLIFE,
-                ART_IDX_ARMOR_CON,
-                ART_IDX_ARMOR_LRES,
-                ART_IDX_ARMOR_ALLRES,
-                ART_IDX_ARMOR_HRES,
-            ],
-            categories.armor,
-        ),
+    let groups = [
+        (BOW_ABILITIES, categories.bow),
+        (WEAPON_ABILITIES, categories.bow + categories.melee),
+        (NONWEAPON_ABILITIES, nonweapons),
+        (MELEE_ABILITIES, categories.melee),
+        (ALL_ARMOR_ABILITIES, all_armor),
+        (BOOT_ABILITIES, categories.boots),
+        (GLOVE_ABILITIES, categories.gloves),
+        (HEADGEAR_ABILITIES, categories.headgear),
+        (SHIELD_ABILITIES, categories.shield),
+        (CLOAK_ABILITIES, categories.cloak),
+        (BODY_ARMOR_ABILITIES, categories.armor),
     ];
     for (indices, denominator) in groups {
         for &index in indices {
@@ -831,6 +820,58 @@ fn parse_frequencies(
         observations.ability_counts,
         observations.type_counts,
     )
+}
+
+/// Build cumulative ability weights for this item type from the normalized table.
+/// Each signed prefix must fit an `i32`.
+/// `src/obj-randart.c:build_freq_table:1505-1620` (static).
+fn build_freq_table(
+    tval: i32,
+    data: &ArtifactFrequencies,
+) -> Option<[i32; ARTIFACT_ABILITY_COUNT]> {
+    let groups: [&[i32]; 3] = match tval {
+        TV_BOW => [WEAPON_ABILITIES, BOW_ABILITIES, &[]],
+        TV_DIGGING | TV_HAFTED | TV_POLEARM | TV_SWORD => [WEAPON_ABILITIES, MELEE_ABILITIES, &[]],
+        TV_BOOTS => [NONWEAPON_ABILITIES, ALL_ARMOR_ABILITIES, BOOT_ABILITIES],
+        TV_GLOVES => [NONWEAPON_ABILITIES, ALL_ARMOR_ABILITIES, GLOVE_ABILITIES],
+        TV_HELM | TV_CROWN => [NONWEAPON_ABILITIES, ALL_ARMOR_ABILITIES, HEADGEAR_ABILITIES],
+        TV_SHIELD => [NONWEAPON_ABILITIES, ALL_ARMOR_ABILITIES, SHIELD_ABILITIES],
+        TV_CLOAK => [NONWEAPON_ABILITIES, ALL_ARMOR_ABILITIES, CLOAK_ABILITIES],
+        TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR => [
+            NONWEAPON_ABILITIES,
+            ALL_ARMOR_ABILITIES,
+            BODY_ARMOR_ABILITIES,
+        ],
+        _ => [NONWEAPON_ABILITIES, &[], &[]],
+    };
+
+    let mut cumulative = [0; ARTIFACT_ABILITY_COUNT];
+    for &index in groups.into_iter().flatten() {
+        cumulative[index as usize] = data.ability_weights[index as usize];
+    }
+    // The pinned art_idx_gen list contains every index in this range.
+    let general = ART_IDX_GEN_STAT as usize..=ART_IDX_GEN_TRAP_IMM as usize;
+    cumulative[general.clone()].copy_from_slice(&data.ability_weights[general]);
+
+    let mut prefix = 0i32;
+    for weight in &mut cumulative {
+        prefix = prefix.checked_add(*weight)?;
+        *weight = prefix;
+    }
+    Some(cumulative)
+}
+
+/// Select the first qualifying prefix from the caller's RNG draw.
+/// `src/obj-randart.c:choose_ability:2121-2139` (static).
+fn choose_ability(rng: &mut Rng, freq_table: &[i32; ARTIFACT_ABILITY_COUNT]) -> Option<usize> {
+    let total = freq_table[ARTIFACT_ABILITY_COUNT - 1];
+    // Rand_div accepts bounds through 2^28. A zero bound returns zero without
+    // advancing the RNG, so randint1(0) can still match an earlier positive prefix.
+    if !(0..=0x1000_0000).contains(&total) {
+        return None;
+    }
+    let roll = rng.randint1(total);
+    freq_table.iter().position(|&prefix| prefix >= roll)
 }
 
 #[cfg(test)]
@@ -1115,11 +1156,13 @@ mod baseline_tests {
 #[cfg(test)]
 mod frequency_tests {
     use super::{
-        adjust_freqs, normalize_artifact_frequencies, rescale_freqs, ArtifactCategories,
-        ArtifactFrequencies, ArtifactPowerBaseline, PowerSummary, ARTIFACT_ABILITY_COUNT,
+        adjust_freqs, build_freq_table, choose_ability, normalize_artifact_frequencies,
+        rescale_freqs, ArtifactCategories, ArtifactFrequencies, ArtifactPowerBaseline,
+        PowerSummary, ARTIFACT_ABILITY_COUNT,
     };
+    use crate::base::rand::{rand_fix, rand_state_init, Rng};
     use crate::list::randart_properties::*;
-    use crate::list::tvals::{TV_HAFTED, TV_POLEARM, TV_SWORD};
+    use crate::list::tvals::{TV_HAFTED, TV_NULL, TV_POLEARM, TV_SWORD};
     use crate::obj::types::TV_MAX;
 
     fn baseline() -> ArtifactPowerBaseline {
@@ -1148,6 +1191,27 @@ mod frequency_tests {
         for (index, weight) in weights.iter().enumerate() {
             println!("artifact-frequency {label}-{stage} {index} {weight}");
         }
+    }
+
+    fn report_selection(
+        label: &str,
+        category: i32,
+        step: usize,
+        table: &[i32; ARTIFACT_ABILITY_COUNT],
+        rng: &mut Rng,
+    ) -> usize {
+        let selected = choose_ability(rng, table).expect("the sample table is selectable");
+        print!(
+            "artifact-ability-choice {label} {category} {step} {selected} {} {} {}",
+            u8::from(rng.rand_quick),
+            rng.rand_value,
+            rng.state_i,
+        );
+        for word in &rng.state {
+            print!(" {word}");
+        }
+        println!();
+        selected
     }
 
     fn run_case(
@@ -1232,6 +1296,91 @@ mod frequency_tests {
         assert_eq!(zero.type_weights, [0; TV_MAX]);
         assert_eq!(zero.cumulative_types, [0; TV_MAX]);
         assert_eq!(zero.ability_weights[ART_IDX_MELEE_AC_SUPER as usize], 0);
+    }
+
+    #[test]
+    fn synthetic_selection_matches_the_pinned_fixture() {
+        let mut raw = std::array::from_fn(|index| (index as i32 * 11 + 3) % 19 - 4);
+        raw[ART_IDX_WEAPON_HIT as usize] = -12;
+        let normalized = normalize_artifact_frequencies(&baseline(), raw, [0; TV_MAX]);
+        let mut rng = Rng::default();
+        rng.rand_quick = false;
+        rng.rand_value = 17;
+        rand_state_init(&mut rng, 23063);
+        for tval in 0..TV_MAX as i32 {
+            let table = build_freq_table(tval, &normalized).expect("a finite category table");
+            print!("artifact-ability-table normalized {tval}");
+            for weight in table {
+                print!(" {weight}");
+            }
+            println!();
+            for step in 0..2 {
+                report_selection("well", tval, step, &table, &mut rng);
+            }
+        }
+
+        let mut limits = [0; ARTIFACT_ABILITY_COUNT];
+        limits[ARTIFACT_ABILITY_COUNT - 1] = 0x1000_0000;
+        report_selection("maximum", -1, 0, &limits, &mut rng);
+        limits[ARTIFACT_ABILITY_COUNT - 1] = 0x0800_0001;
+        let mut rejected_a_draw = false;
+        for step in 0..5 {
+            let previous = rng.state_i;
+            report_selection("rejection", -1, step, &limits, &mut rng);
+            let steps = previous.wrapping_sub(rng.state_i) % rng.state.len() as u32;
+            rejected_a_draw |= steps > 1;
+        }
+        assert!(rejected_a_draw);
+
+        let checkpoint = rng.clone();
+        limits[ARTIFACT_ABILITY_COUNT - 1] = 1;
+        assert_eq!(
+            report_selection("unit", -1, 0, &limits, &mut rng),
+            ARTIFACT_ABILITY_COUNT - 1
+        );
+        limits[ARTIFACT_ABILITY_COUNT - 1] = 0;
+        limits[2] = 2;
+        assert_eq!(report_selection("zero", -1, 0, &limits, &mut rng), 2);
+        assert_eq!(rng, checkpoint);
+
+        let mut table = [3; ARTIFACT_ABILITY_COUNT];
+        let signed_prefix = [0, 1, 1, -1, 2, 2, 1, 3];
+        table[..signed_prefix.len()].copy_from_slice(&signed_prefix);
+        rng.rand_quick = true;
+        rng.rand_value = 99;
+        for step in 0..8 {
+            report_selection("quick", -1, step, &table, &mut rng);
+        }
+        for (step, expected) in [1, 4, 7].into_iter().enumerate() {
+            rand_fix(&mut rng, 50 * step as u32);
+            assert_eq!(
+                report_selection("exact", -1, step, &table, &mut rng),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn invalid_ability_tables_are_rejected_without_advancing_rng() {
+        let mut rng = Rng::default();
+        let checkpoint = rng.clone();
+        let mut table = [0; ARTIFACT_ABILITY_COUNT];
+        for invalid in [0, -1, 0x1000_0001] {
+            table[ARTIFACT_ABILITY_COUNT - 1] = invalid;
+            assert_eq!(choose_ability(&mut rng, &table), None);
+            assert_eq!(rng, checkpoint);
+        }
+
+        let mut frequencies = ArtifactFrequencies {
+            ability_weights: [0; ARTIFACT_ABILITY_COUNT],
+            type_weights: [0; TV_MAX],
+            cumulative_types: [0; TV_MAX],
+        };
+        for (prefix, increment) in [(i32::MAX, 1), (i32::MIN, -1)] {
+            frequencies.ability_weights[ART_IDX_GEN_STAT as usize] = prefix;
+            frequencies.ability_weights[ART_IDX_GEN_SUST as usize] = increment;
+            assert_eq!(build_freq_table(TV_NULL, &frequencies), None);
+        }
     }
 }
 
