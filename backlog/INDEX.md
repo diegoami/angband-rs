@@ -292,7 +292,7 @@ Open: 0 items, about 0 lane-days.
 | T5.103 | task | 23 | object | 2d | T5.75, T5.98 | in progress | [#608](https://github.com/diegoami/angband-rs/issues/608) Project alternate damage from known object properties |
 | T5.104 | task | 23 | object | 2d | T5.57, T5.65, T5.102 | in progress | [#613](https://github.com/diegoami/angband-rs/issues/613) Apply assessed object knowledge to remembered records |
 | T5.107 | task | 23 | object | 2d | T5.54, T5.96, T5.99, T5.101 | in progress | [#615](https://github.com/diegoami/angband-rs/issues/615) Scan floor and carried items in gameplay order |
-| T5.108 | task | 23 | types | 1d | T5.82, T5.101 | in progress | [#617](https://github.com/diegoami/angband-rs/issues/617) Define typed object list storage and observation context |
+| T5.108 | task | 23 | types | 1d | T5.82, T5.92, T5.101 | in progress | [#617](https://github.com/diegoami/angband-rs/issues/617) Define typed object list storage and observation context |
 | T5.10 | task | 24 | object | 3d | T5.6, T5.40, T5.41, T5.42, T5.43, T5.44, T5.45, T5.49, T5.55, T5.57, T5.69, T5.79, T5.93, T5.102, T5.104 | open | [#421](https://github.com/diegoami/angband-rs/issues/421) Port object knowledge and complete cave pile memory |
 | T5.11 | task | 25 | object | 2d | T5.10, T5.46, T5.50, T5.56, T5.66, T5.71, T5.73, T5.83, T5.93, T5.101, T5.108 | open | [#422](https://github.com/diegoami/angband-rs/issues/422) Port object ignoring and list data |
 | T5.9 | task | 26 | object | 3d | T5.3, T5.4, T5.8, T5.11, T5.16, T5.37, T5.39, T5.60, T5.64, T5.67, T5.70, T5.81, T5.85, T5.92, T5.96, T5.99, T5.107 | open | [#420](https://github.com/diegoami/angband-rs/issues/420) Port object piles and complete cave list operations |
