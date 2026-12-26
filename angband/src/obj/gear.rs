@@ -201,8 +201,10 @@ pub fn equip_describe<'a>(
 ///
 /// For items where multiple slots could work (e.g. rings), the function
 /// will try to return an open slot if possible.
+/// Rust ownership signature.
 /// Port of `src/obj-gear.c:wield_slot:341-367`.
 pub fn wield_slot(
+    game_data: &GameData,
     player: &crate::player::types::Player,
     obj: Option<&crate::obj::types::Object>,
 ) -> i32 {
