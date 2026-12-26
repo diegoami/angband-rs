@@ -6,7 +6,15 @@
 )]
 
 use crate::base::quark::Quarks;
+use crate::list::equip_slots::{
+    EQUIP_AMULET, EQUIP_BODY_ARMOR, EQUIP_BOOTS, EQUIP_BOW, EQUIP_CLOAK, EQUIP_GLOVES, EQUIP_HAT,
+    EQUIP_LIGHT, EQUIP_RING, EQUIP_SHIELD, EQUIP_WEAPON,
+};
+use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
 use crate::obj::pile::{pile_contains, pile_last_item};
+use crate::obj::tval::{
+    tval_is_body_armor, tval_is_head_armor, tval_is_light, tval_is_melee_weapon, tval_is_ring,
+};
 use crate::obj::types::{DetachedObject, Object};
 use crate::player::types::{EquipSlot, Player, PlayerBody};
 use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
@@ -27,6 +35,55 @@ pub fn slot_by_name(slots: &[EquipSlot], p: &Player, name: &CStr) -> i32 {
                 .position(|slot| slot.name.as_deref() == Some(name))
         })
         .expect("the named equipment slot exists") as i32
+}
+
+/// Pick a slot of the given type, preferring the requested occupancy.
+/// `src/obj-gear.c:slot_by_type:71-93` (static).
+fn slot_by_type(slots: &[EquipSlot], body: &PlayerBody, slot_type: i32, full: bool) -> i32 {
+    let count = i32::from(body.count);
+    let Some(slots) = body_slots(slots, body) else {
+        return count;
+    };
+    let mut fallback = count;
+    for (index, slot) in slots.iter().enumerate() {
+        if i32::from(slot.r#type) != slot_type {
+            continue;
+        }
+        let index = index as i32;
+        if slot.obj.is_some() == full {
+            return index;
+        }
+        fallback = fallback.min(index);
+    }
+    fallback
+}
+
+/// Find an equipment slot for the object, preferring an open matching slot.
+/// An unavailable category returns the body count. A non-equipment item returns -1.
+/// Port of `src/obj-gear.c:wield_slot:341-367`.
+pub fn wield_slot(
+    game_data: &GameData,
+    player: &crate::player::types::Player,
+    obj: Option<&crate::obj::types::Object>,
+) -> i32 {
+    let Some(tval) = obj.map(|item| i32::from(item.tval)) else {
+        return -1;
+    };
+    let slot_type = match tval {
+        TV_BOW => EQUIP_BOW,
+        TV_AMULET => EQUIP_AMULET,
+        TV_CLOAK => EQUIP_CLOAK,
+        TV_SHIELD => EQUIP_SHIELD,
+        TV_GLOVES => EQUIP_GLOVES,
+        TV_BOOTS => EQUIP_BOOTS,
+        _ if tval_is_melee_weapon(obj) => EQUIP_WEAPON,
+        _ if tval_is_ring(obj) => EQUIP_RING,
+        _ if tval_is_light(obj) => EQUIP_LIGHT,
+        _ if tval_is_body_armor(obj) => EQUIP_BODY_ARMOR,
+        _ if tval_is_head_armor(obj) => EQUIP_HAT,
+        _ => return -1,
+    };
+    slot_by_type(&game_data.bodies.slots, &player.body, slot_type, false)
 }
 
 /// Test a body-relative slot type, using the loaded default body if needed.
@@ -194,20 +251,6 @@ pub fn equip_describe<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     slot: i32,
 ) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Determine which equipment slot (if any) an item likes. The slot might (or
-/// might not) be open, but it is a slot which the object could be equipped in.
-///
-/// For items where multiple slots could work (e.g. rings), the function
-/// will try to return an open slot if possible.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:wield_slot:341-367`.
-pub fn wield_slot(
-    game_data: &GameData,
-    player: &crate::player::types::Player,
-    obj: Option<&crate::obj::types::Object>,
-) -> i32 {
     todo!()
 }
 /// Acid has hit the player, attempt to affect some armor.
