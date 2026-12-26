@@ -4,6 +4,7 @@
 #include "angband.h"
 #include "init.h"
 #include "obj-gear.h"
+#include "obj-tval.h"
 #include "object.h"
 
 static void report(const char *label, int value)
@@ -101,10 +102,84 @@ static void gear_labels(void)
     report("shortcut-missing", gear_to_label(&player, &objects[6]));
 }
 
+static void wield_slots(void)
+{
+    struct object rings[2] = { { .tval = TV_RING }, { .tval = TV_RING } };
+    struct equip_slot slots[] = {
+        { .type = EQUIP_BOW },
+        { .type = EQUIP_RING },
+        { .type = EQUIP_RING },
+        { .type = EQUIP_LIGHT },
+        { .type = EQUIP_RING },
+        { .type = EQUIP_WEAPON },
+        { .type = EQUIP_BOW },
+        { .type = EQUIP_AMULET },
+        { .type = EQUIP_CLOAK },
+        { .type = EQUIP_SHIELD },
+        { .type = EQUIP_GLOVES },
+        { .type = EQUIP_BOOTS },
+        { .type = EQUIP_BODY_ARMOR },
+        { .type = EQUIP_HAT },
+        { .type = EQUIP_RING },
+    };
+    struct player wearing = { .body = { .count = 12, .slots = &slots[2] } };
+    struct player_body default_body = { .count = 1, .slots = &slots[0] };
+    struct player *previous_player = player;
+    struct player_body *previous_bodies = bodies;
+    const struct {
+        const char *label;
+        int tval;
+    } cases[] = {
+        { "wield-first-open-ring", TV_RING },
+        { "wield-light", TV_LIGHT },
+        { "wield-digger", TV_DIGGING },
+        { "wield-hafted", TV_HAFTED },
+        { "wield-polearm", TV_POLEARM },
+        { "wield-sword", TV_SWORD },
+        { "wield-bow", TV_BOW },
+        { "wield-amulet", TV_AMULET },
+        { "wield-cloak", TV_CLOAK },
+        { "wield-shield", TV_SHIELD },
+        { "wield-gloves", TV_GLOVES },
+        { "wield-boots", TV_BOOTS },
+        { "wield-soft-armor", TV_SOFT_ARMOR },
+        { "wield-hard-armor", TV_HARD_ARMOR },
+        { "wield-dragon-armor", TV_DRAG_ARMOR },
+        { "wield-helm", TV_HELM },
+        { "wield-crown", TV_CROWN },
+        { "wield-ammo", TV_ARROW },
+        { "wield-potion", TV_POTION },
+        { "wield-typeless", TV_NULL },
+    };
+    const struct object ring = { .tval = TV_RING };
+    const struct object bow = { .tval = TV_BOW };
+
+    player = &wearing;
+    bodies = &default_body;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
+        const struct object obj = { .tval = cases[i].tval };
+        report(cases[i].label, wield_slot(&obj));
+    }
+    slots[2].obj = &rings[0];
+    report("wield-second-open-ring", wield_slot(&ring));
+    slots[4].obj = &rings[1];
+    report("wield-full-rings", wield_slot(&ring));
+
+    wearing.body.slots = &slots[3];
+    wearing.body.count = 2;
+    report("wield-alternate-body", wield_slot(&ring));
+    report("wield-no-compatible-slot", wield_slot(&bow));
+    wearing.body = (struct player_body) { 0 };
+    report("wield-empty-body", wield_slot(&bow));
+    player = previous_player;
+    bodies = previous_bodies;
+}
+
 int main(void)
 {
     equipment_queries();
     carried_queries();
     gear_labels();
+    wield_slots();
     return 0;
 }
