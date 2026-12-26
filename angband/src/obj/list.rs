@@ -5,15 +5,22 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::color::{COLOUR_L_RED, COLOUR_RED, COLOUR_SLATE, COLOUR_VIOLET, COLOUR_WHITE};
+use crate::base::form::strnfmt;
 use crate::cave::square::square;
+use crate::list::tvals::{TV_DRAG_ARMOR, TV_HARD_ARMOR, TV_SOFT_ARMOR};
+use crate::obj::desc::{object_desc, ODESC_ALTNUM, ODESC_FULL, ODESC_PREFIX};
 use crate::obj::ignore::ignore_known_item_ok;
+use crate::obj::knowledge::object_is_known_artifact;
 use crate::obj::pile::unseen_items_on_grid;
 use crate::obj::tval::tval_is_money;
-use crate::obj::util::compare_items;
+use crate::obj::types::Object;
+use crate::obj::util::{compare_items, lookup_sval};
 use crate::player::types::Player;
 use crate::rules::project::{projectable, PROJECT_NONE};
 use crate::types::misc::{Loc, ObjectId};
-use crate::types::state::{GameData, GameState, Rng};
+use crate::types::state::{GameData, GameState, Rng, VariadicArg};
+use std::ffi::CString;
 
 /// Object list sections (`src/obj-list.h:object_list_section_t:24-28`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,12 +324,20 @@ fn sort_list_entries(
     entries.copy_from_slice(scratch);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+fn entry_objects<'a>(
+    game_state: &'a GameState,
+    player: &Player,
+    entry: &ObjectListEntry,
+) -> Option<(&'a Object, &'a Object)> {
+    let remembered = game_state.chunk(player.cave?)?.object(entry.object?)?;
+    remembered.kind?;
+    let actual = game_state
+        .chunk(game_state.cave?)?
+        .object(ObjectId(remembered.oidx))?;
+    Some((remembered, actual))
+}
 
-/// Return an attribute to display a particular list entry with.
-///
-/// \param entry is the object list entry to display.
-/// \return a term attribute for the object entry.
+/// Observe the live square before choosing the display attribute.
 /// Rust ownership signature.
 /// Port of `src/obj-list.c:object_list_entry_line_attribute:323-350`.
 pub fn object_list_entry_line_attribute(
@@ -332,18 +347,46 @@ pub fn object_list_entry_line_attribute(
     rng: &mut Rng,
     entry: Option<&ObjectListEntry>,
 ) -> u8 {
-    todo!()
+    let Some((_, actual)) = entry.and_then(|entry| entry_objects(game_state, player, entry)) else {
+        return COLOUR_WHITE;
+    };
+    let grid = actual.grid;
+    if game_state
+        .cave
+        .and_then(|id| square(game_state.chunk(id)?, grid))
+        .is_none()
+        || player
+            .cave
+            .and_then(|id| square(game_state.chunk(id)?, grid))
+            .is_none()
+    {
+        return COLOUR_WHITE;
+    }
+    if unseen_items_on_grid(game_data, game_state, player, rng, grid) {
+        return COLOUR_RED;
+    }
+
+    let Some((_, actual)) = entry.and_then(|entry| entry_objects(game_state, player, entry)) else {
+        return COLOUR_WHITE;
+    };
+    let known = player
+        .cave
+        .and_then(|id| game_state.chunk(id))
+        .and_then(|chunk| chunk.object(actual.known?));
+    if object_is_known_artifact(actual, known) {
+        return COLOUR_VIOLET;
+    }
+    let kind = actual
+        .kind
+        .and_then(|id| game_data.object_kinds.records.get(id.0 as usize));
+    match kind {
+        Some(kind) if !kind.aware => COLOUR_L_RED,
+        Some(kind) if kind.cost == 0 => COLOUR_SLATE,
+        _ => COLOUR_WHITE,
+    }
 }
-/// Format the object name so that the prefix is right aligned to a common
-/// column.
-///
-/// This uses the default logic of object_desc() in order to handle flavors,
-/// artifacts, vowels and so on. It was easier to do this and then use strtok()
-/// to break it up than to do anything else.
-///
-/// \param entry is the object list entry that has a name to be formatted.
-/// \param line_buffer is the buffer to format into.
-/// \param size is the size of line_buffer.
+/// Format the object description with a right-aligned prefix and the
+/// count from the entry's section.
 /// Rust ownership signature.
 /// Port of `src/obj-list.c:object_list_format_name:364-439`.
 pub fn object_list_format_name(
@@ -354,6 +397,84 @@ pub fn object_list_format_name(
     line_buffer: &mut [u8],
     size: usize,
 ) {
-    todo!()
+    let size = size.min(line_buffer.len());
+    if size == 0 {
+        return;
+    }
+    let Some(entry) = entry else { return };
+    let Some((remembered, actual)) = entry_objects(game_state, player, entry) else {
+        return;
+    };
+    let kind = |object: &Object| game_data.object_kinds.records.get(object.kind?.0 as usize);
+    let (Some(remembered_kind), Some(actual_kind)) = (kind(remembered), kind(actual)) else {
+        return;
+    };
+    let known = player
+        .cave
+        .and_then(|id| game_state.chunk(id))
+        .and_then(|chunk| chunk.object(actual.known?));
+    let grid = remembered.grid;
+    let (Some(live), Some(known)) = (game_state.cave, known) else {
+        return;
+    };
+    let in_sight = projectable(
+        game_data,
+        game_state,
+        player,
+        live,
+        player.grid,
+        grid,
+        PROJECT_NONE,
+    ) || grid == player.grid;
+    let section = if in_sight {
+        ObjectListSection::Los
+    } else {
+        ObjectListSection::NoLos
+    };
+    let count = entry.count[section as usize];
+    let singular_prefix = remembered.kind != actual.kind
+        || object_is_known_artifact(actual, Some(known))
+        || match remembered_kind.tval {
+            TV_SOFT_ARMOR => {
+                actual_kind.sval
+                    == lookup_sval(
+                        &game_data.object_kinds.records,
+                        TV_SOFT_ARMOR,
+                        Some(c"Robe"),
+                    )
+            }
+            TV_HARD_ARMOR | TV_DRAG_ARMOR => false,
+            _ => true,
+        };
+
+    let mut name = [0; 80];
+    let name_size = name.len();
+    let mode = ODESC_PREFIX | ODESC_FULL | ODESC_ALTNUM | (u32::from(count) << 16);
+    let end = object_desc(
+        game_data,
+        game_state,
+        &mut name,
+        name_size,
+        Some(actual),
+        Some(known),
+        mode,
+        Some(player),
+    );
+    let bytes = &name[..end];
+    let (prefix, description) = if count == 1 && !singular_prefix {
+        (&b""[..], bytes)
+    } else {
+        let start = bytes
+            .iter()
+            .position(|&byte| byte != b' ')
+            .unwrap_or(bytes.len());
+        let token = &bytes[start..];
+        match token.iter().position(|&byte| byte == b' ') {
+            Some(end) => (&token[..end], &token[end + 1..]),
+            None => (token, &b""[..]),
+        }
+    };
+    let args = [prefix, description]
+        .map(|part| VariadicArg::Text(CString::new(part).expect("description bytes")));
+    strnfmt(line_buffer, size, Some(c"%3.3s %s"), &args);
 }
-// END GENERATED SIGNATURE STUBS

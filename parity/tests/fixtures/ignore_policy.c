@@ -1,6 +1,7 @@
 /* Compare ignore settings and category matching with the pinned C functions. */
 #include "init.h"
 #include "obj-ignore.h"
+#include "player.h"
 
 extern struct init_module ignore_module;
 
@@ -49,6 +50,8 @@ int main(void)
     struct poss_item robe = { .kidx = 0 };
     struct poss_item other = { .kidx = 5, .next = &robe };
     struct ego_item ego = { .poss_items = &other };
+    struct player_upkeep upkeep = { 0 };
+    struct player actor = { .upkeep = &upkeep };
     z_info = &limits;
     k_info = kinds;
 
@@ -66,6 +69,15 @@ int main(void)
     ignore_module.init();
     report("startup-quality-clear", clear_levels());
     report("startup-egos-clear", clear_egos());
+    player = &actor;
+    upkeep.notice = 1;
+    ego_ignore_toggle(1, ITYPE_ROBE);
+    report("ego-toggle-on", ego_is_ignored(1, ITYPE_ROBE));
+    upkeep.notice = 1;
+    ego_ignore_toggle(1, ITYPE_ROBE);
+    report("ego-toggle-off", ego_is_ignored(1, ITYPE_ROBE));
+    report("ego-toggle-notice", upkeep.notice);
+    player = NULL;
     for (int i = 0; i < limits.k_max; ++i) kinds[i].ignore = 0xff;
     for (size_t j = 0; j < ignore_size; ++j) {
         ignore_level[j] = IGNORE_ALL;
