@@ -1056,6 +1056,7 @@ PATH_SKIP_FILES = {
 
 # A static call from a fixture's function can belong to a branch that the
 # fixture never selects. Keep the exclusion on that edge and milestone.
+OBJECT_INFO_TEST = "src/tests/object/info.c"
 PATH_SKIP_EDGES = {
     "M5": {
         (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file")):
@@ -1068,6 +1069,37 @@ PATH_SKIP_EDGES = {
             "T5.31 replays the empirical sample; live shot sampling belongs to M8",
         (("src/tests/object/info.c", "collect_damage_results"), ("src/player-attack.c", "make_ranged_throw")):
             "T5.31 replays the empirical sample; live throw sampling belongs to M8",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/player-birth.c", "player_make_simple")):
+            "T5.124 restores the player snapshot; birth is P6.7 (M6), commands are P9.2 (M9)",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/tests/test-utils.c", "t_build_arena")):
+            "T5.31 supplies the sampled results; the test arena supports P8.6 live combat (M8)",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/player-util.c", "player_place")):
+            "T5.124 restores the player without placing it in the sampling arena; placement is P6.10 (M6)",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/mon-make.c", "place_new_monster")):
+            "T5.31 supplies the monster-dependent samples; monster placement is P6.6 (M6)",
+        ((OBJECT_INFO_TEST, "teardown_tests"), ("src/mon-make.c", "wipe_mon_list")):
+            "T5.124 replays without a monster list; monster teardown is P6.6 (M6)",
+        **{
+            ((OBJECT_INFO_TEST, caller), ("src/player-calcs.c", "update_stuff")):
+                "T5.124 restores installed equipment and player state; upkeep is P6.9 (M6)"
+            for caller in (
+                "collect_damage_results",
+                "test_melee_weapon_damage_info",
+                "test_launched_weapon_damage_info",
+                "test_thrown_weapon_damage_info",
+            )
+        },
+        **{
+            ((OBJECT_INFO_TEST, caller), ("src/player-timed.c", "player_set_timed")):
+                "T5.124 restores the timed counters for each query; timed transitions are P6.10 (M6)"
+            for caller in (
+                "add_random_effective_temporary_brand",
+                "add_random_ineffective_temporary_brand",
+                "add_random_effective_temporary_slay",
+                "add_random_ineffective_temporary_slay",
+                "remove_all_temporary_brands_and_slays",
+            )
+        },
     },
 }
 
