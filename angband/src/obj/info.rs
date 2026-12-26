@@ -22,13 +22,15 @@ use crate::obj::slays::{
 use crate::obj::tval::tval_is_melee_weapon;
 use crate::obj::types::{DetachedObject, EgoItemId, Object, ObjectLocation};
 use crate::obj::util::{object_to_dam, object_to_hit, object_weight_one};
-use crate::player::attack::{chance_of_melee_hit_base, chance_of_missile_hit_base};
+use crate::player::attack::{
+    apply_deadliness, chance_of_melee_hit_base, chance_of_missile_hit_base,
+};
 use crate::player::calcs::calc_bonuses;
 use crate::player::types::{
     Player, PlayerState, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW,
 };
 use crate::types::misc::{
-    AngbandConstants, CriticalLevel, MyRational, OCriticalLevel, ObjectContainer,
+    AngbandConstants, CriticalLevel, MyRational, OCriticalLevel, ObjectContainer, ObjectId,
 };
 use crate::types::slots;
 use crate::types::state::{GameData, GameState, Rng};
@@ -630,6 +632,151 @@ fn merge_damage_properties(
     );
 }
 
+fn damage_target_pair<'a>(
+    game_state: &'a GameState,
+    player: &Player,
+    obj: &'a ObjectLocation<'_>,
+    gear_snapshot: &'a mut Option<DetachedObject>,
+) -> Option<(&'a Object, &'a Object)> {
+    let pair = match obj {
+        ObjectLocation::Listed(target) => match target.container {
+            ObjectContainer::Gear => {
+                let real = player.gear_object(target.id)?;
+                // Bonus calculation borrows the player mutably while evaluating
+                // the weapon. Keep an independent copy of the listed pair.
+                let copy = |source| {
+                    let mut destination = Object::default();
+                    object_copy(&mut destination, source);
+                    destination
+                };
+                *gear_snapshot = Some(DetachedObject {
+                    real: copy(real),
+                    known: known_in_arena(&player.known_gear_slots, real).map(copy),
+                });
+                let snapshot = gear_snapshot.as_ref()?;
+                Some((&snapshot.real, snapshot.known.as_ref()))
+            }
+            ObjectContainer::Chunk => game_state.cave.and_then(|cave| {
+                let real = game_state.chunk(cave)?.object(target.id)?;
+                let known = real
+                    .known
+                    .and_then(|id| game_state.chunk(player.cave?)?.object(id));
+                Some((real, known))
+            }),
+            _ => None,
+        },
+        ObjectLocation::Stock { store, id } => game_state.stores.get(store.0).and_then(|store| {
+            let real = store.stock_object(*id)?;
+            Some((real, known_in_arena(&store.known_stock_slots, real)))
+        }),
+        ObjectLocation::Detached(detached) => detached
+            .as_ref()
+            .map(|detached| (&detached.real, detached.known.as_ref())),
+    };
+    let (real, known) = pair?;
+    Some((real, known?))
+}
+
+fn damage_state(
+    game_data: &GameData,
+    game_state: &GameState,
+    player: &mut Player,
+    real: &Object,
+    known: &Object,
+    throw: bool,
+) -> (PlayerState, bool, Option<ObjectId>) {
+    let slots = &game_data.bodies.slots;
+    let launcher = equipped_item_by_slot_name(slots, player, c"shooting").filter(|&id| {
+        player.state.ammo_tval == i32::from(real.tval) && !throw && player.gear_object(id).is_some()
+    });
+    let weapon = tval_is_melee_weapon(Some(real)) && !throw;
+
+    let mut state = player.state.clone();
+    state.stat_ind[STAT_STR as usize] = 0;
+    state.stat_ind[STAT_DEX as usize] = 0;
+    calc_bonuses(
+        game_data,
+        game_state,
+        weapon.then_some((real, Some(known))),
+        player,
+        &mut state,
+        true,
+        false,
+    );
+
+    (state, weapon, launcher)
+}
+
+fn damage_properties(
+    game_data: &GameData,
+    player: &Player,
+    known: &Object,
+    launcher: Option<&Object>,
+    weapon: bool,
+    nonweap_slay: &mut bool,
+) -> (Vec<bool>, Vec<bool>) {
+    let brand_count = usize::from(game_data.constants.brand_max);
+    let slay_count = usize::from(game_data.constants.slay_max);
+    let mut brands = vec![false; brand_count];
+    let mut slays = vec![false; slay_count];
+    merge_damage_properties(game_data, known, &mut brands, &mut slays);
+    if let Some(known) = launcher {
+        merge_damage_properties(game_data, known, &mut brands, &mut slays);
+    }
+
+    *nonweap_slay = false;
+    if weapon {
+        let slots = &game_data.bodies.slots;
+        for slot in 2..i32::from(player.body.count) {
+            let known = slot_object(slots, player, slot)
+                .and_then(|id| player.gear_object(id))
+                .and_then(|gear| known_in_arena(&player.known_gear_slots, gear));
+            if let Some(known) =
+                known.filter(|known| !known.brands.is_empty() || !known.slays.is_empty())
+            {
+                *nonweap_slay = true;
+                merge_damage_properties(game_data, known, &mut brands, &mut slays);
+            }
+        }
+        for index in 1..brand_count as i32 {
+            if player_has_temporary_brand(game_data, Some(player), index)
+                && append_brand(game_data, &mut brands, index)
+            {
+                *nonweap_slay = true;
+            }
+        }
+        for index in 1..slay_count as i32 {
+            if player_has_temporary_slay(game_data, Some(player), index)
+                && append_slay(game_data, &mut slays, index)
+            {
+                *nonweap_slay = true;
+            }
+        }
+    }
+
+    brands.truncate(brand_count);
+    slays.truncate(slay_count);
+    (brands, slays)
+}
+
+fn project_property_damage<T>(
+    selected: &[bool],
+    properties: &[T],
+    output: &mut [i32],
+    project: impl Fn(&T) -> i32,
+) -> bool {
+    let mut has_property = false;
+    for (index, (&active, property)) in selected.iter().zip(properties).enumerate().skip(1) {
+        if active {
+            has_property = true;
+            if let Some(damage) = output.get_mut(index) {
+                *damage = project(property);
+            }
+        }
+    }
+    has_property
+}
+
 /// Gets information about the average damage/turn that can be inflicted if
 /// the player uses the given weapon.  Uses the standard (not O) damage
 /// calculations.
@@ -669,66 +816,14 @@ pub fn obj_known_damage(
     nonweap_slay: &mut bool,
     throw: bool,
 ) -> bool {
-    let gear_snapshot;
-    let pair = match &obj {
-        ObjectLocation::Listed(target) => match target.container {
-            ObjectContainer::Gear => {
-                let Some(real) = player.gear_object(target.id) else {
-                    return false;
-                };
-                // Bonus calculation borrows the player mutably while evaluating
-                // the weapon. Keep an independent copy of the listed pair.
-                let copy = |source| {
-                    let mut destination = Object::default();
-                    object_copy(&mut destination, source);
-                    destination
-                };
-                gear_snapshot = DetachedObject {
-                    real: copy(real),
-                    known: known_in_arena(&player.known_gear_slots, real).map(copy),
-                };
-                Some((&gear_snapshot.real, gear_snapshot.known.as_ref()))
-            }
-            ObjectContainer::Chunk => game_state.cave.and_then(|cave| {
-                let real = game_state.chunk(cave)?.object(target.id)?;
-                let known = real
-                    .known
-                    .and_then(|id| game_state.chunk(player.cave?)?.object(id));
-                Some((real, known))
-            }),
-            _ => None,
-        },
-        ObjectLocation::Stock { store, id } => game_state.stores.get(store.0).and_then(|store| {
-            let real = store.stock_object(*id)?;
-            Some((real, known_in_arena(&store.known_stock_slots, real)))
-        }),
-        ObjectLocation::Detached(detached) => detached
-            .as_ref()
-            .map(|detached| (&detached.real, detached.known.as_ref())),
-    };
-    let Some((real, Some(known))) = pair else {
+    let mut gear_snapshot = None;
+    let Some((real, known)) = damage_target_pair(game_state, player, &obj, &mut gear_snapshot)
+    else {
         return false;
     };
-
-    let slots = &game_data.bodies.slots;
-    let launcher_id = equipped_item_by_slot_name(slots, player, c"shooting");
-    let weapon = tval_is_melee_weapon(Some(real)) && !throw;
-    let ammo = player.state.ammo_tval == i32::from(real.tval)
-        && launcher_id.and_then(|id| player.gear_object(id)).is_some()
-        && !throw;
-
-    let mut state = player.state.clone();
-    state.stat_ind[STAT_STR as usize] = 0;
-    state.stat_ind[STAT_DEX as usize] = 0;
-    calc_bonuses(
-        game_data,
-        game_state,
-        weapon.then_some((real, Some(known))),
-        player,
-        &mut state,
-        true,
-        false,
-    );
+    let (state, weapon, launcher_id) =
+        damage_state(game_data, game_state, player, real, known, throw);
+    let ammo = launcher_id.is_some();
 
     let (dice, sides) = (i32::from(known.dd), i32::from(known.ds));
     if dice == 0 || sides == 0 {
@@ -782,80 +877,23 @@ pub fn obj_known_damage(
         }
     };
 
-    let brand_count = usize::from(game_data.constants.brand_max);
-    let slay_count = usize::from(game_data.constants.slay_max);
-    let mut brands = vec![false; brand_count];
-    let mut slays = vec![false; slay_count];
-    merge_damage_properties(game_data, known, &mut brands, &mut slays);
-    if ammo {
-        if let Some(known) = launcher_known {
-            merge_damage_properties(game_data, known, &mut brands, &mut slays);
-        }
-    }
-
-    *nonweap_slay = false;
-    if weapon {
-        for slot in 2..i32::from(player.body.count) {
-            let known = slot_object(slots, player, slot)
-                .and_then(|id| player.gear_object(id))
-                .and_then(|gear| known_in_arena(&player.known_gear_slots, gear));
-            if let Some(known) =
-                known.filter(|known| !known.brands.is_empty() || !known.slays.is_empty())
-            {
-                *nonweap_slay = true;
-                merge_damage_properties(game_data, known, &mut brands, &mut slays);
-            }
-        }
-        for index in 1..brand_count as i32 {
-            if player_has_temporary_brand(game_data, Some(player), index)
-                && append_brand(game_data, &mut brands, index)
-            {
-                *nonweap_slay = true;
-            }
-        }
-        for index in 1..slay_count as i32 {
-            if player_has_temporary_slay(game_data, Some(player), index)
-                && append_slay(game_data, &mut slays, index)
-            {
-                *nonweap_slay = true;
-            }
-        }
-    }
-
-    let mut has_brands_or_slays = false;
-    for (index, (&active, brand)) in brands
-        .iter()
-        .zip(&game_data.brands)
-        .enumerate()
-        .take(brand_count)
-        .skip(1)
-    {
-        if active {
-            has_brands_or_slays = true;
-            if let Some(output) = brand_damage.get_mut(index) {
-                *output = project(multiplier + brand.multiplier - melee_adjustment, false);
-            }
-        }
-    }
-    for (index, (&active, slay)) in slays
-        .iter()
-        .zip(&game_data.slays)
-        .enumerate()
-        .take(slay_count)
-        .skip(1)
-    {
-        if active {
-            has_brands_or_slays = true;
-            if let Some(output) = slay_damage.get_mut(index) {
-                *output = project(multiplier + slay.multiplier - melee_adjustment, true);
-            }
-        }
-    }
+    let (brands, slays) = damage_properties(
+        game_data,
+        player,
+        known,
+        launcher_known,
+        weapon,
+        nonweap_slay,
+    );
+    let has_brand = project_property_damage(&brands, &game_data.brands, brand_damage, |brand| {
+        project(multiplier + brand.multiplier - melee_adjustment, false)
+    });
+    let has_slay = project_property_damage(&slays, &game_data.slays, slay_damage, |slay| {
+        project(multiplier + slay.multiplier - melee_adjustment, true)
+    });
     *normal_damage = project(multiplier, false);
-    has_brands_or_slays
+    has_brand || has_slay
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
 
 /// Gets information about the average damage/turn that can be inflicted if
 /// the player uses the given weapon.  Uses the OAngband damage calculations.
@@ -883,7 +921,6 @@ pub fn obj_known_damage(
 ///
 /// Note that the results are meaningless if called on a fake ego object as
 /// the actual ego may have different properties.
-/// Rust ownership signature.
 /// Port of `src/obj-info.c:o_obj_known_damage:1287-1537`.
 pub fn o_obj_known_damage(
     game_data: &GameData,
@@ -896,8 +933,108 @@ pub fn o_obj_known_damage(
     nonweap_slay: &mut bool,
     throw: bool,
 ) -> bool {
-    todo!()
+    let mut gear_snapshot = None;
+    let Some((real, known)) = damage_target_pair(game_state, player, &obj, &mut gear_snapshot)
+    else {
+        return false;
+    };
+    let (state, weapon, launcher_id) =
+        damage_state(game_data, game_state, player, real, known, throw);
+    let launcher = launcher_id.and_then(|id| player.gear_object(id));
+    let ammo = launcher.is_some();
+
+    let (mut dice, sides) = (100 * i32::from(known.dd), i32::from(known.ds));
+    if dice == 0 || sides == 0 {
+        return false;
+    }
+
+    let (added_dice, mut frac_dice) = if weapon {
+        o_calculate_melee_crits(game_data, player, Some(&state), real)
+    } else {
+        o_calculate_missile_crits(game_data, player, None, real, launcher)
+    };
+    dice += added_dice as i32;
+    if !weapon && !ammo {
+        let thrown_scale = (2 + i32::from(object_weight_one(game_data, Some(real))) / 12) as u32;
+        let mut remainder = 0;
+        dice = dice * thrown_scale as i32
+            + my_rational_to_uint(&frac_dice, thrown_scale, Some(&mut remainder)) as i32;
+        frac_dice = my_rational_construct(remainder, frac_dice.d);
+    }
+
+    let mut die_average = 5 * (sides + 1);
+    let launcher_known = launcher.and_then(|bow| known_in_arena(&player.known_gear_slots, bow));
+    let mut deadliness = object_to_dam(game_data, Some(known)) + state.to_d;
+    if ammo {
+        die_average *= player.state.ammo_mult;
+        deadliness += object_to_dam(game_data, launcher_known);
+    }
+    apply_deadliness(&mut die_average, deadliness);
+
+    // Per-property damage carries an extra decimal place compared with normal damage.
+    let per_turn = |whole, remainder, scale| {
+        let (damage, divisor) = if weapon {
+            let blows = state.num_blows;
+            (blows * whole + blows * remainder / 1000, 1000 * scale)
+        } else if ammo {
+            let shots = player.state.num_shots;
+            (shots * whole + shots * remainder / 1000, 100 * scale)
+        } else {
+            (whole, 10 * scale)
+        };
+        damage / divisor + i32::from(damage % divisor >= divisor / 2)
+    };
+
+    let project_property = |multiplier| {
+        let scaled_average = die_average * multiplier;
+        let average = scaled_average / 1000;
+        let dice_remainder = dice * (scaled_average % 1000);
+        let mut remainder = 0;
+        let whole = dice * average
+            + dice_remainder / 1000
+            + my_rational_to_uint(&frac_dice, average as u32, Some(&mut remainder)) as i32;
+        let fraction = my_rational_construct(remainder, frac_dice.d);
+        let partial = my_rational_to_uint(&fraction, 1000, Some(&mut remainder)) as i32;
+        let round = dice_remainder % 1000
+            + partial
+            + i32::from(remainder >= fraction.d.wrapping_add(1) / 2);
+
+        let add = multiplier - 10;
+        let flat_damage = if weapon {
+            add * state.num_blows / 10
+        } else if ammo {
+            add * player.state.num_shots
+        } else {
+            add * 10
+        };
+        per_turn(whole, round, 10) + flat_damage
+    };
+
+    let (brands, slays) = damage_properties(
+        game_data,
+        player,
+        known,
+        launcher_known,
+        weapon,
+        nonweap_slay,
+    );
+    let has_brand = project_property_damage(&brands, &game_data.brands, brand_damage, |brand| {
+        project_property(brand.o_multiplier)
+    });
+    let has_slay = project_property_damage(&slays, &game_data.slays, slay_damage, |slay| {
+        project_property(slay.o_multiplier)
+    });
+
+    let mut remainder = 0;
+    let normal = dice * die_average
+        + my_rational_to_uint(&frac_dice, die_average as u32, Some(&mut remainder)) as i32
+        + i32::from(remainder >= frac_dice.d.wrapping_add(1) / 2);
+    *normal_damage = per_turn(normal / 1000, normal % 1000, 1);
+    has_brand || has_slay
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Provide information on an item, including how it would affect the current
 /// player's state.
 ///

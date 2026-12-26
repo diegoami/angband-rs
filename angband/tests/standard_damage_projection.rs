@@ -1,4 +1,4 @@
-//! Synthetic checks for standard damage and the pinned C projection.
+//! Synthetic checks for the standard and alternate pinned C damage projections.
 
 use angband::base::bitflag::flag_on;
 use angband::cave::cave_new;
@@ -6,9 +6,11 @@ use angband::list::equip_slots::{EQUIP_BODY_ARMOR, EQUIP_BOW, EQUIP_RING, EQUIP_
 use angband::list::kind_flags::KF_SHOOTS_ARROWS;
 use angband::list::mon_race_flags::{RF_ANIMAL, RF_EVIL, RF_UNDEAD};
 use angband::list::object_modifiers::OBJ_MOD_BLOWS;
+use angband::list::options::OPT_BIRTH_PERCENT_DAMAGE;
 use angband::list::player_timed::{TMD_ATT_FIRE, TMD_COUNT};
+use angband::list::stats::STAT_STR;
 use angband::list::tvals::{TV_ARROW, TV_BOW, TV_RING, TV_SOFT_ARMOR, TV_SWORD};
-use angband::obj::info::obj_known_damage;
+use angband::obj::info::{o_obj_known_damage, obj_known_damage};
 use angband::obj::types::{
     Brand, DetachedObject, Object, ObjectKind, ObjectLocation, Slay, KF_SIZE,
 };
@@ -18,7 +20,8 @@ use angband::player::types::{
     SKILL_TO_HIT_THROW,
 };
 use angband::types::misc::{
-    AngbandConstants, CriticalLevel, ObjectContainer, ObjectId, ObjectKindId, ObjectRef,
+    AngbandConstants, CriticalLevel, MyRational, OCriticalLevel, ObjectContainer, ObjectId,
+    ObjectKindId, ObjectRef,
 };
 use angband::types::state::{GameData, GameState};
 use angband::types::store::{Store, StoreId};
@@ -76,8 +79,34 @@ fn constants() -> AngbandConstants {
             })),
             ..CriticalLevel::default()
         })),
+        o_m_crit_power_toh_scl_num: 2,
+        o_m_crit_power_toh_scl_den: 3,
+        o_m_crit_chance_power_scl_num: 1,
+        o_m_crit_chance_power_scl_den: 2,
+        o_m_crit_chance_add_den: 23,
+        o_m_crit_level_head: Some(alternate_levels(3, 1, 4)),
+        o_r_crit_power_launched_toh_scl_num: 3,
+        o_r_crit_power_launched_toh_scl_den: 5,
+        o_r_crit_power_thrown_toh_scl_num: 2,
+        o_r_crit_power_thrown_toh_scl_den: 7,
+        o_r_crit_chance_power_scl_num: 1,
+        o_r_crit_chance_power_scl_den: 1,
+        o_r_crit_chance_add_den: 43,
+        o_r_crit_level_head: Some(alternate_levels(2, 1, 6)),
         ..AngbandConstants::default()
     }
+}
+
+fn alternate_levels(chance: u32, first_dice: u32, last_dice: u32) -> Box<OCriticalLevel> {
+    Box::new(OCriticalLevel {
+        chance,
+        added_dice: first_dice,
+        next: Some(Box::new(OCriticalLevel {
+            added_dice: last_dice,
+            ..OCriticalLevel::default()
+        })),
+        ..OCriticalLevel::default()
+    })
 }
 
 fn fixture() -> (GameData, Player) {
@@ -101,18 +130,30 @@ fn fixture() -> (GameData, Player) {
     data.object_kinds.records.push(bow_kind);
 
     data.brands.push(Brand::default());
-    for (name, multiplier) in [(c"pair", 2), (c"pair", 4), (c"other", 3), (c"timed", 5)] {
+    for (name, multiplier, o_multiplier) in [
+        (c"pair", 2, 13),
+        (c"pair", 4, 17),
+        (c"other", 3, 15),
+        (c"timed", 5, 19),
+    ] {
         data.brands.push(Brand {
             name: Some(name.into()),
             multiplier,
+            o_multiplier,
             ..Brand::default()
         });
     }
     data.slays.push(Slay::default());
-    for (race_flag, multiplier) in [(RF_ANIMAL, 2), (RF_ANIMAL, 4), (RF_EVIL, 3), (RF_UNDEAD, 5)] {
+    for (race_flag, multiplier, o_multiplier) in [
+        (RF_ANIMAL, 2, 16),
+        (RF_ANIMAL, 4, 21),
+        (RF_EVIL, 3, 18),
+        (RF_UNDEAD, 5, 23),
+    ] {
         data.slays.push(Slay {
             race_flag,
             multiplier,
+            o_multiplier,
             ..Slay::default()
         });
     }
@@ -243,66 +284,118 @@ fn standard_projection_reports_effective_properties_and_rounding() {
         "round-above",
         "unknown-dice",
     ] {
-        let (mut data, mut player) = fixture();
-        let game = GameState::default();
-        let initial_state = player.state.clone();
-        let use_ammo = matches!(
-            case,
-            "launched" | "thrown" | "round-below" | "round-half" | "round-above"
-        );
-        let throw = use_ammo && case != "launched";
-        let real_tval = if use_ammo { TV_ARROW } else { TV_SWORD } as u8;
-        let mut real = Object {
-            tval: real_tval,
-            weight: if use_ammo { 25 } else { 40 },
-            to_h: 9,
-            to_d: 15,
-            ..Object::default()
-        };
-        if !use_ammo {
-            real.modifiers[OBJ_MOD_BLOWS as usize] = 1;
+        check_projection(case, false);
+    }
+}
+
+#[test]
+fn alternate_projection_reports_effective_properties_and_rounding() {
+    for case in [
+        "melee",
+        "melee-listed",
+        "presence-only",
+        "temporary-only",
+        "launched",
+        "thrown",
+        "round-below",
+        "round-half",
+        "round-above",
+        "unknown-dice",
+        "unknown-sides",
+        "deadliness-floor",
+        "deadliness-cap",
+        "no-critical-levels",
+    ] {
+        check_projection(case, true);
+    }
+}
+
+fn check_projection(case: &str, alternate: bool) {
+    let (mut data, mut player) = fixture();
+    player.opts.opt[OPT_BIRTH_PERCENT_DAMAGE as usize] = alternate;
+    let game = GameState::default();
+    let initial_state = player.state.clone();
+    let use_ammo = matches!(
+        case,
+        "launched"
+            | "thrown"
+            | "round-below"
+            | "round-half"
+            | "round-above"
+            | "deadliness-floor"
+            | "deadliness-cap"
+            | "no-critical-levels"
+    );
+    let throw = use_ammo && case != "launched";
+    let real_tval = if use_ammo { TV_ARROW } else { TV_SWORD } as u8;
+    let mut real = Object {
+        tval: real_tval,
+        weight: if use_ammo { 25 } else { 40 },
+        to_h: 9,
+        to_d: 15,
+        ..Object::default()
+    };
+    if !use_ammo {
+        real.modifiers[OBJ_MOD_BLOWS as usize] = 1;
+    }
+    let mut known = Object {
+        tval: real_tval,
+        dd: 3,
+        ds: 6,
+        to_h: 2,
+        to_d: 4,
+        brands: properties(&[1]),
+        slays: properties(&[1]),
+        ..Object::default()
+    };
+    if matches!(case, "melee" | "melee-listed") {
+        for (known_id, property_id) in [(1, 2), (0, 3)] {
+            let off_weapon = player.known_gear_slots[known_id].as_mut().unwrap();
+            off_weapon.brands = properties(&[property_id]);
+            off_weapon.slays = properties(&[property_id]);
         }
-        let mut known = Object {
-            tval: real_tval,
-            dd: 3,
-            ds: 6,
-            to_h: 2,
-            to_d: 4,
-            brands: properties(&[1]),
-            slays: properties(&[1]),
-            ..Object::default()
-        };
-        if matches!(case, "melee" | "melee-listed") {
-            for (known_id, property_id) in [(1, 2), (0, 3)] {
-                let off_weapon = player.known_gear_slots[known_id].as_mut().unwrap();
-                off_weapon.brands = properties(&[property_id]);
-                off_weapon.slays = properties(&[property_id]);
-            }
+        player.timed[TMD_ATT_FIRE as usize] = 1;
+    }
+    if matches!(case, "presence-only" | "temporary-only") {
+        known.brands.clear();
+        known.slays.clear();
+        if case == "presence-only" {
+            player.known_gear_slots[1].as_mut().unwrap().brands = properties(&[]);
+        } else {
             player.timed[TMD_ATT_FIRE as usize] = 1;
         }
-        if matches!(case, "presence-only" | "temporary-only") {
-            known.brands.clear();
-            known.slays.clear();
-            if case == "presence-only" {
-                player.known_gear_slots[1].as_mut().unwrap().brands = properties(&[]);
-            } else {
-                player.timed[TMD_ATT_FIRE as usize] = 1;
+    }
+    if case.starts_with("round-") {
+        real.weight = 5;
+        known.dd = 1;
+        known.ds = 4;
+        known.to_d = 0;
+        let offset = match case {
+            "round-below" => 49,
+            "round-half" => 50,
+            _ => 51,
+        };
+        if alternate {
+            // With two thrown d4s and neutral deadliness, 0.02 more dice
+            // puts the projected damage exactly halfway between 50 and 51.
+            player.stat_cur[STAT_STR as usize] = 10;
+            player.stat_max[STAT_STR as usize] = 10;
+            for id in [0, 1] {
+                player.known_gear_slots[id].as_mut().unwrap().to_d = 0;
             }
-        }
-        if case.starts_with("round-") {
-            real.weight = 5;
-            known.dd = 1;
-            known.ds = 4;
-            known.to_d = 0;
+            data.brands[1].o_multiplier = 10;
+            data.slays[1].o_multiplier = 10;
+            data.constants.o_r_crit_chance_add_den = 0;
+            data.constants.o_r_max_added = MyRational {
+                n: offset + 50,
+                d: 10_000,
+            };
+        } else {
             data.constants.r_crit_chance_weight_scl = 0;
             data.constants.r_crit_chance_toh_scl = 0;
             data.constants.r_crit_chance_level_scl = 0;
             data.constants.r_crit_chance_thrown_toh_skill_scl = 0;
-            data.constants.r_crit_chance_offset = match case {
-                "round-below" => 49,
-                "round-half" => 50,
-                _ => 51,
-            };
+            data.constants.r_crit_chance_offset = offset as i32;
             data.constants.r_crit_power_random = 1;
             data.constants.r_crit_level_head = Some(Box::new(CriticalLevel {
                 mult: 1,
@@ -310,80 +403,96 @@ fn standard_projection_reports_effective_properties_and_rounding() {
                 ..CriticalLevel::default()
             }));
         }
-        if case == "unknown-dice" {
-            known.dd = 0;
-        }
-        let mut detached;
-        let obj = if case == "melee-listed" {
-            real.known = Some(ObjectId(4));
-            player.gear_slots.push(Some(real));
-            player.known_gear_slots.push(Some(known));
-            ObjectLocation::Listed(ObjectRef {
-                container: ObjectContainer::Gear,
-                id: ObjectId(4),
-            })
-        } else {
-            detached = Some(DetachedObject {
-                real,
-                known: Some(known),
-            });
-            ObjectLocation::Detached(&mut detached)
-        };
-
-        let mut normal = UNTOUCHED;
-        let (mut brands, mut slays) = ([UNTOUCHED; PROPERTY_COUNT], [UNTOUCHED; PROPERTY_COUNT]);
-        let mut off_weapon = true;
-        let has = obj_known_damage(
-            &data,
-            &game,
-            &mut player,
-            obj,
-            &mut normal,
-            &mut brands,
-            &mut slays,
-            &mut off_weapon,
-            throw,
-        );
-        assert_eq!(player.state, initial_state, "{case}");
-        assert_eq!(data.bodies.slots[1].obj, Some(ObjectId(0)), "{case}");
-        assert_eq!(player.gear_object(ObjectId(0)).unwrap().to_d, 9, "{case}");
-        assert_eq!((player.msp, player.csp, player.csp_frac), (0, 0, 0));
-        assert_eq!((brands[0], slays[0]), (UNTOUCHED, UNTOUCHED));
-        match case {
-            "unknown-dice" => assert_eq!(
-                (has, off_weapon, normal, brands, slays),
-                (
-                    false,
-                    true,
-                    UNTOUCHED,
-                    [UNTOUCHED; PROPERTY_COUNT],
-                    [UNTOUCHED; PROPERTY_COUNT]
-                )
-            ),
-            "presence-only" => assert_eq!(
-                (has, off_weapon, brands, slays),
-                (
-                    false,
-                    true,
-                    [UNTOUCHED; PROPERTY_COUNT],
-                    [UNTOUCHED; PROPERTY_COUNT]
-                )
-            ),
-            "round-below" => assert_eq!((normal, brands[1], slays[1]), (50, 150, 150)),
-            "round-half" => assert_eq!((normal, brands[1], slays[1]), (50, 150, 151)),
-            "round-above" => assert_eq!((normal, brands[1], slays[1]), (51, 151, 151)),
-            _ => (),
-        }
-        print!(
-            "damage-case {case} {} {} {normal}",
-            u8::from(has),
-            u8::from(off_weapon)
-        );
-        for value in brands.into_iter().chain(slays) {
-            print!(" {value}");
-        }
-        println!(" {} {} {}", player.msp, player.csp, player.csp_frac);
     }
+    match case {
+        "unknown-dice" => known.dd = 0,
+        "unknown-sides" => known.ds = 0,
+        "deadliness-floor" => known.to_d = -200,
+        "deadliness-cap" => known.to_d = 200,
+        "no-critical-levels" => data.constants.o_r_crit_level_head = None,
+        _ => (),
+    }
+    let mut detached;
+    let obj = if case == "melee-listed" {
+        real.known = Some(ObjectId(4));
+        player.gear_slots.push(Some(real));
+        player.known_gear_slots.push(Some(known));
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id: ObjectId(4),
+        })
+    } else {
+        detached = Some(DetachedObject {
+            real,
+            known: Some(known),
+        });
+        ObjectLocation::Detached(&mut detached)
+    };
+
+    let mut normal = UNTOUCHED;
+    let (mut brands, mut slays) = ([UNTOUCHED; PROPERTY_COUNT], [UNTOUCHED; PROPERTY_COUNT]);
+    let mut off_weapon = true;
+    let project = if alternate {
+        o_obj_known_damage
+    } else {
+        obj_known_damage
+    };
+    let has = project(
+        &data,
+        &game,
+        &mut player,
+        obj,
+        &mut normal,
+        &mut brands,
+        &mut slays,
+        &mut off_weapon,
+        throw,
+    );
+    assert_eq!(player.state, initial_state, "{case}");
+    assert_eq!(data.bodies.slots[1].obj, Some(ObjectId(0)), "{case}");
+    assert_eq!(player.gear_object(ObjectId(0)).unwrap().to_d, 9, "{case}");
+    assert_eq!((player.msp, player.csp, player.csp_frac), (0, 0, 0));
+    assert_eq!((brands[0], slays[0]), (UNTOUCHED, UNTOUCHED));
+    match case {
+        "unknown-dice" | "unknown-sides" => assert_eq!(
+            (has, off_weapon, normal, brands, slays),
+            (
+                false,
+                true,
+                UNTOUCHED,
+                [UNTOUCHED; PROPERTY_COUNT],
+                [UNTOUCHED; PROPERTY_COUNT]
+            )
+        ),
+        "presence-only" => assert_eq!(
+            (has, off_weapon, brands, slays),
+            (
+                false,
+                true,
+                [UNTOUCHED; PROPERTY_COUNT],
+                [UNTOUCHED; PROPERTY_COUNT]
+            )
+        ),
+        "round-below" if alternate => assert_eq!((normal, brands[1], slays[1]), (50, 50, 50)),
+        "round-half" | "round-above" if alternate => {
+            assert_eq!((normal, brands[1], slays[1]), (51, 51, 51));
+        }
+        "round-below" => assert_eq!((normal, brands[1], slays[1]), (50, 150, 150)),
+        "round-half" => assert_eq!((normal, brands[1], slays[1]), (50, 150, 151)),
+        "round-above" => assert_eq!((normal, brands[1], slays[1]), (51, 151, 151)),
+        "deadliness-floor" => assert_eq!((normal, brands[1], slays[1]), (0, 30, 60)),
+        _ => (),
+    }
+    let prefix = if alternate { "o-" } else { "" };
+    print!(
+        "damage-case {prefix}{case} {} {} {normal}",
+        u8::from(has),
+        u8::from(off_weapon)
+    );
+    for value in brands.into_iter().chain(slays) {
+        print!(" {value}");
+    }
+    println!(" {} {} {}", player.msp, player.csp, player.csp_frac);
 }
 
 #[test]
