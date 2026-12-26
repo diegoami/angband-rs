@@ -19,8 +19,10 @@ pub fn object_free(obj: crate::obj::types::Object) {
     drop(obj);
 }
 
-use crate::base::bitflag::flag_is_equal;
+use crate::base::bitflag::{flag_has, flag_is_equal};
 use crate::base::rand::randcalc;
+use crate::list::mon_race_flags::RF_UNIQUE;
+use crate::list::origins::ORIGIN_MIXED;
 use crate::obj::curse::curses_are_equal;
 use crate::obj::gear::slot_object;
 use crate::obj::knowledge::object_fully_known;
@@ -35,7 +37,7 @@ use crate::obj::types::{
 };
 use crate::obj::util::distribute_charges;
 use crate::player::types::{ChunkId, Player};
-use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId, ObjectRef};
+use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId, ObjectRef, RF_SIZE};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 
@@ -445,14 +447,34 @@ pub fn object_mergeable(
     object_stackable(game_data, player, obj1, known1, obj2, known2, mode)
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Combine the origins of two objects
-/// Rust ownership signature.
+/// Combine stack origins, retaining the sole unique source on a conflict.
 /// Port of `src/obj-pile.c:object_origin_combine:543-567`.
 pub fn object_origin_combine(game_data: &GameData, obj1: &mut Object, obj2: &Object) {
-    todo!()
+    if obj1.origin_race == obj2.origin_race {
+        if obj1.origin != obj2.origin || obj1.origin_depth != obj2.origin_depth {
+            obj1.origin = ORIGIN_MIXED as u8;
+        }
+        return;
+    }
+
+    let is_unique = |obj: &Object| {
+        obj.origin_race
+            .and_then(|id| game_data.monsters.records.get(id.0 as usize))
+            .is_some_and(|race| flag_has(&race.flags, RF_SIZE, RF_UNIQUE))
+    };
+    match (is_unique(obj1), is_unique(obj2)) {
+        (true, false) => (),
+        (false, true) => {
+            obj1.origin = obj2.origin;
+            obj1.origin_depth = obj2.origin_depth;
+            obj1.origin_race = obj2.origin_race;
+        }
+        _ => obj1.origin = ORIGIN_MIXED as u8,
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Merge a smaller stack into a larger stack, leaving two uneven stacks.
 /// \param obj1 Is the first of the stacks to combine.  When the stacking
 /// limits (from mode1 and mode2) are the same, this stack will be larger
