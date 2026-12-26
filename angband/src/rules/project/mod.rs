@@ -65,11 +65,6 @@ fn projection_name_lookup_matches_the_pinned_list() {
     assert_eq!(proj_name_to_idx(Some(c"LIGHT_WEAKx")), -1);
 }
 
-pub mod feat;
-pub mod mon;
-pub mod obj;
-pub mod player;
-
 /// Determine the path taken by a projection.
 ///
 /// The projection will always start from the grid1, and will travel
@@ -239,6 +234,11 @@ pub fn projectable(
         .last()
         .is_some_and(|&end| square_ispassable(game_data, chunk, end) && end == grid2)
 }
+
+pub mod feat;
+pub mod mon;
+pub mod obj;
+pub mod player;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
