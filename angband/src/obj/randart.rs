@@ -29,13 +29,14 @@ pub fn finish_parse_randart(
     todo!()
 }
 /// Use W. Sheldon Simms' random name generator.
+/// Rust ownership signature.
 /// Port of `src/obj-randart.c:artifact_gen_name:2713-2726`.
-pub fn artifact_gen_name<'a>(
-    rng: &'a mut crate::types::state::Rng,
-    game_state: &'a mut crate::types::state::GameState,
-    a: Option<&'a mut crate::obj::types::Artifact>,
-    words: Option<&'a mut Option<&'a mut Option<&'a std::ffi::CStr>>>,
-) -> Option<&'a mut std::ffi::CStr> {
+pub fn artifact_gen_name(
+    rng: &mut crate::types::state::Rng,
+    generator: &mut crate::data::randname::RandnameGenerator,
+    a: Option<&crate::obj::types::Artifact>,
+    words: &crate::data::randname::NameSections,
+) -> std::ffi::CString {
     todo!()
 }
 /// Randomize the artifacts
