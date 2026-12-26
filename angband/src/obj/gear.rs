@@ -5,21 +5,25 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::quark::Quarks;
+use crate::base::quark::{quark_str, Quarks};
 use crate::list::equip_slots::{
     EQUIP_AMULET, EQUIP_BODY_ARMOR, EQUIP_BOOTS, EQUIP_BOW, EQUIP_CLOAK, EQUIP_GLOVES, EQUIP_HAT,
     EQUIP_LIGHT, EQUIP_RING, EQUIP_SHIELD, EQUIP_WEAPON,
 };
+use crate::list::options::OPT_ROGUE_LIKE_COMMANDS;
 use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
 use crate::obj::pile::{pile_contains, pile_last_item};
 use crate::obj::tval::{
-    tval_is_body_armor, tval_is_head_armor, tval_is_light, tval_is_melee_weapon, tval_is_ring,
+    tval_is_ammo, tval_is_body_armor, tval_is_head_armor, tval_is_light, tval_is_melee_weapon,
+    tval_is_ring,
 };
 use crate::obj::types::{DetachedObject, Object};
+use crate::obj::util::obj_is_throwing;
 use crate::player::types::{EquipSlot, Player, PlayerBody};
 use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
+use crate::types::slots::LinkCursor;
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng, Ui};
-use std::ffi::CStr;
+use std::ffi::{c_char, CStr};
 
 fn body_slots<'a>(slots: &'a [EquipSlot], body: &PlayerBody) -> Option<&'a [EquipSlot]> {
     slots.get(body.slots?.0..)?.get(..usize::from(body.count))
@@ -198,6 +202,84 @@ pub fn gear_to_label(game_data: &GameData, p: &Player, obj: ObjectId) -> i8 {
         .unwrap_or_default() as i8
 }
 
+/// Count carried pack stacks plus the combined capacity used by quivered items.
+/// Port of `src/obj-gear.c:pack_slots_used:257-296`.
+pub fn pack_slots_used(
+    game_data: &crate::types::state::GameData,
+    p: Option<&crate::player::types::Player>,
+) -> i32 {
+    let Some(p) = p else {
+        return 0;
+    };
+    let mut pack_slots = 0;
+    let mut quiver_units = 0;
+    let mut gear = LinkCursor::new(p.gear);
+    while let Some(entry) = gear.advance(|id| p.gear_object(id), |obj| obj.next) {
+        let (id, obj) = entry.expect("gear link must name an occupied slot");
+        if object_is_equipped(&game_data.bodies.slots, &p.body, id) {
+            continue;
+        }
+        let ammo = tval_is_ammo(Some(obj));
+        if (ammo || obj_is_throwing(Some(obj))) && object_is_in_quiver(game_data, p, id) {
+            let multiplier = if ammo {
+                1
+            } else {
+                i32::from(game_data.constants.thrown_quiver_mult)
+            };
+            quiver_units += i32::from(obj.number) * multiplier;
+        } else {
+            pack_slots += 1;
+        }
+    }
+    if quiver_units != 0 {
+        let capacity = i32::from(game_data.constants.quiver_slot_size);
+        pack_slots += quiver_units / capacity + i32::from(quiver_units % capacity != 0);
+    }
+    pack_slots
+}
+
+/// Check whether the player uses exactly the configured pack capacity.
+/// Port of `src/obj-gear.c:pack_is_full:1328-1331`.
+pub fn pack_is_full(
+    game_data: &crate::types::state::GameData,
+    player: &crate::player::types::Player,
+) -> bool {
+    pack_slots_used(game_data, Some(player)) == i32::from(game_data.constants.pack_size)
+}
+
+/// Check whether the player exceeds the configured pack capacity.
+/// Port of `src/obj-gear.c:pack_is_overfull:1337-1340`.
+pub fn pack_is_overfull(
+    game_data: &crate::types::state::GameData,
+    player: &crate::player::types::Player,
+) -> bool {
+    pack_slots_used(game_data, Some(player)) > i32::from(game_data.constants.pack_size)
+}
+
+/// Read the first fire or throw shortcut for ammunition or a throwing item.
+/// Port of `src/obj-gear.c:preferred_quiver_slot:1396-1427`.
+pub fn preferred_quiver_slot(player: &Player, quarks: &Quarks, obj: &Object) -> i32 {
+    if !tval_is_ammo(Some(obj)) && !obj_is_throwing(Some(obj)) {
+        return -1;
+    }
+    let Some(note) = quark_str(quarks, obj.note) else {
+        return -1;
+    };
+    let fire = if player.opts.opt[OPT_ROGUE_LIKE_COMMANDS as usize] {
+        b't'
+    } else {
+        b'f'
+    };
+
+    // The pinned query subtracts '0' from the next C char, even if it is NUL.
+    note.to_bytes_with_nul()
+        .windows(3)
+        .find(|window| window[0] == b'@' && (window[1] == fire || window[1] == b'v'))
+        .map_or(-1, |window| {
+            i32::from(window[2] as c_char) - i32::from(b'0')
+        })
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Get the total number of objects in the pack or quiver that are like the
@@ -221,17 +303,6 @@ pub fn object_pack_total(
     ignore_inscrip: bool,
     first: Option<&mut Option<ObjectId>>,
 ) -> u16 {
-    todo!()
-}
-/// Calculate the number of pack slots used by the current gear.
-///
-/// Note that this function does not check that there are adequate slots in the
-/// quiver, just the total quantity of missiles.
-/// Port of `src/obj-gear.c:pack_slots_used:257-296`.
-pub fn pack_slots_used(
-    game_data: &crate::types::state::GameData,
-    p: Option<&crate::player::types::Player>,
-) -> i32 {
     todo!()
 }
 /// Return a string mentioning how a given item is carried
@@ -423,23 +494,6 @@ pub fn combine_pack(
 ) {
     todo!()
 }
-/// Returns whether the pack is holding the maximum number of items.
-/// Port of `src/obj-gear.c:pack_is_full:1328-1331`.
-pub fn pack_is_full(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-) -> bool {
-    todo!()
-}
-/// Returns whether the pack is holding the more than the maximum number of
-/// items. If this is true, calling pack_overflow() will trigger a pack overflow.
-/// Port of `src/obj-gear.c:pack_is_overfull:1337-1340`.
-pub fn pack_is_overfull(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-) -> bool {
-    todo!()
-}
 /// Overflow an item from the pack, if it is overfull.
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:pack_overflow:1345-1389`.
@@ -454,14 +508,6 @@ pub fn pack_overflow(
     ui: &mut dyn Ui,
     obj: Option<ObjectId>,
 ) {
-    todo!()
-}
-/// Look at an item's inscription to determine where it wants to be placed in
-/// the quiver.  If the item is not appropriate for the quiver or is not
-/// appropriately inscribed, return -1.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:preferred_quiver_slot:1396-1427`.
-pub fn preferred_quiver_slot(player: &Player, quarks: &Quarks, obj: &Object) -> i32 {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
