@@ -5,21 +5,31 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::{flag_has, flag_off, flag_union};
+use crate::base::bitflag::{
+    flag_diff, flag_has, flag_next, flag_off, flag_on, flag_union, FLAG_END, FLAG_START,
+};
 use crate::base::rand::randcalc;
+use crate::list::kind_flags::{
+    KF_RAND_BASE_RES, KF_RAND_HI_RES, KF_RAND_POWER, KF_RAND_RES_POWER, KF_RAND_SUSTAIN,
+};
 use crate::list::object_flags::{OF_BURNS_OUT, OF_TAKES_FUEL};
 use crate::obj::curse::copy_curses;
+use crate::obj::properties::create_obj_flag_mask;
 use crate::obj::slays::{copy_brands, copy_slays};
 use crate::obj::tval::{
     tval_can_have_charges, tval_is_edible, tval_is_fuel, tval_is_launcher, tval_is_light,
     tval_is_potion,
 };
-use crate::obj::types::{Artifact, ArtifactId, Object, ObjectKind, OF_SIZE};
+use crate::obj::types::{
+    Artifact, ArtifactId, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MAX, ELEM_HIGH_MIN,
+    EL_INFO_IGNORE, EL_INFO_RANDOM, KF_SIZE, OFT_MAX, OFT_MISC, OFT_PROT, OFT_SUST, OF_SIZE,
+};
 use crate::obj::util::lookup_kind;
 use crate::player::types::{ChunkId, Player};
-use crate::types::misc::{Aspect, Loc, ObjectKindId};
+use crate::types::misc::{Aspect, Bitflag, Loc, ObjectKindId};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use std::ffi::CStr;
+use std::ops::Range;
 
 // An empty template vector represents a null array in the pinned records.
 fn present_entries<T>(entries: &[T]) -> Option<&[T]> {
@@ -155,14 +165,107 @@ pub fn object_prep(
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Choose among the missing flags in ascending flag order.
+/// `src/obj-make.c:get_new_attr:233-249` (static).
+fn get_new_attr(rng: &mut Rng, flags: &[Bitflag], candidates: &[Bitflag]) -> Option<i32> {
+    let mut selected = None;
+    let mut count = 0;
+    let mut flag = flag_next(candidates, OF_SIZE, FLAG_START);
+    while flag != FLAG_END {
+        if !flag_has(flags, OF_SIZE, flag) {
+            count += 1;
+            if rng.one_in_(count) {
+                selected = Some(flag);
+            }
+        }
+        flag = flag_next(candidates, OF_SIZE, flag + 1);
+    }
+    selected
+}
 
-/// Apply generation magic to an ego-item.
-/// Rust ownership signature.
+/// Choose a resistance that is absent from the object, in element order.
+/// `src/obj-make.c:random_base_resist:254-278` and
+/// `src/obj-make.c:random_high_resist:283-307` (static).
+fn random_resist(rng: &mut Rng, obj: &Object, elements: Range<i32>) -> Option<usize> {
+    let mut candidates = elements
+        .map(|index| index as usize)
+        .filter(|&index| obj.el_info[index].res_level == 0);
+    let count = candidates.clone().count();
+    if count == 0 {
+        return None;
+    }
+    candidates.nth(rng.randint0(count as i32) as usize)
+}
+
+/// Apply the selected ego template to an object.
 /// Port of `src/obj-make.c:ego_apply_magic:391-458`.
 pub fn ego_apply_magic(game_data: &GameData, rng: &mut Rng, obj: &mut Object, level: i32) {
-    todo!()
+    let id = obj.ego.expect("an object with a selected ego template");
+    let ego = &game_data.egos.records[id.0 as usize];
+    let has = |flag| flag_has(&ego.kind_flags, KF_SIZE, flag);
+    let pick = if has(KF_RAND_RES_POWER) {
+        rng.randint1(3)
+    } else {
+        0
+    };
+
+    let flag_types: &[i32] = if has(KF_RAND_SUSTAIN) {
+        &[OFT_SUST as i32, OFT_MAX as i32]
+    } else if has(KF_RAND_POWER) || pick == 1 {
+        &[OFT_PROT as i32, OFT_MISC as i32, OFT_MAX as i32]
+    } else {
+        &[]
+    };
+    if !flag_types.is_empty() {
+        let mut candidates = [0; OF_SIZE];
+        create_obj_flag_mask(game_data, &mut candidates, false, flag_types);
+        if let Some(flag) = get_new_attr(rng, &obj.flags, &candidates) {
+            flag_on(&mut obj.flags, OF_SIZE, flag);
+        }
+    } else {
+        let resist = if has(KF_RAND_BASE_RES) || pick > 1 {
+            random_resist(rng, obj, ELEM_BASE_MIN..ELEM_HIGH_MIN)
+        } else if has(KF_RAND_HI_RES) {
+            random_resist(rng, obj, ELEM_HIGH_MIN..ELEM_HIGH_MAX)
+        } else {
+            None
+        };
+        if let Some(index) = resist {
+            obj.el_info[index].res_level = 1;
+            obj.el_info[index].flags |= (EL_INFO_RANDOM | EL_INFO_IGNORE) as u8;
+        }
+    }
+
+    obj.to_h = obj
+        .to_h
+        .wrapping_add(randcalc(rng, ego.to_h, level, Aspect::RANDOMISE) as i16);
+    obj.to_d = obj
+        .to_d
+        .wrapping_add(randcalc(rng, ego.to_d, level, Aspect::RANDOMISE) as i16);
+    obj.to_a = obj
+        .to_a
+        .wrapping_add(randcalc(rng, ego.to_a, level, Aspect::RANDOMISE) as i16);
+    for (modifier, template) in obj.modifiers.iter_mut().zip(ego.modifiers) {
+        *modifier = modifier.wrapping_add(randcalc(rng, template, level, Aspect::RANDOMISE) as i16);
+    }
+
+    flag_union(&mut obj.flags, &ego.flags, OF_SIZE);
+    flag_diff(&mut obj.flags, &ego.flags_off, OF_SIZE);
+    copy_slays(game_data, &mut obj.slays, present_entries(&ego.slays));
+    copy_brands(game_data, &mut obj.brands, present_entries(&ego.brands));
+    copy_curses(game_data, rng, Some(obj), present_entries(&ego.curses));
+    for (element, overlay) in obj.el_info.iter_mut().zip(&ego.el_info) {
+        element.res_level = element.res_level.max(overlay.res_level);
+        element.flags |= overlay.flags;
+    }
+    if let Some(activation) = ego.activation {
+        obj.activation = Some(activation);
+        obj.time = ego.time;
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Applying magic to an object, which includes creating ego-items, and applying
 /// random bonuses,
 ///
