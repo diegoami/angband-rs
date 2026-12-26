@@ -1,0 +1,45 @@
+# C citation                                Owning task  Authorized path exception
+#
+# The first two columns assign implementation ownership independent of the
+# whole-file claims used for source coverage. A reachable stub fails the path
+# audit unless the third column explicitly exempts that milestone. The owner
+# authorized the eight M5 randart and spoiler file exceptions for #714.
+src/datafile.c:write_elements                T5.19         M5
+src/datafile.c:write_flags                   T5.19         M5
+src/datafile.c:write_mods                    T5.19         M5
+src/obj-curse.c:do_curse_effect              P9.4
+src/obj-curse.h:init_curse_knowledge         P9.4
+src/obj-gear.c:equip_describe                P9.3
+src/obj-gear.c:equip_mention                 P10.5
+src/obj-gear.c:inven_item_charges            P9.3
+src/obj-gear.c:minus_ac                      P8.5
+src/obj-ignore.c:ego_ignore                  P10.5
+src/obj-ignore.c:ego_ignore_clear            P10.5
+src/obj-ignore.c:ignore_drop                 T6.13
+src/obj-ignore.c:object_ignore_flavor_of      P10.5
+src/obj-ignore.c:rune_autoinscribe            P10.6
+src/obj-knowledge.c:equip_learn_after_time   P9.4
+src/obj-knowledge.c:equip_learn_element      T6.3
+src/obj-knowledge.c:equip_learn_flag         T6.3
+src/obj-knowledge.c:equip_learn_on_defend    P8.7
+src/obj-knowledge.c:equip_learn_on_melee_attack P8.6
+src/obj-knowledge.c:equip_learn_on_ranged_attack P8.6
+src/obj-knowledge.c:missile_learn_on_ranged_attack P8.6
+src/obj-knowledge.c:object_learn_on_use      T6.13
+src/obj-knowledge.c:player_learn_all_runes   T6.10
+src/obj-knowledge.c:player_learn_curse       P9.4
+src/obj-knowledge.c:player_learn_flag        P8.2
+src/obj-knowledge.c:player_learn_innate      T6.10
+src/obj-knowledge.c:rune_desc               P10.6
+src/obj-knowledge.c:shape_learn_on_assume    P8.2
+src/obj-pile.c:floor_item_charges            P9.3
+src/obj-pile.c:push_object                   T6.17
+src/obj-randart.c:do_randart                 T5.19         M5
+src/obj-slays.c:learn_brand_slay_from_launch P8.6
+src/obj-slays.c:learn_brand_slay_from_melee  P8.6
+src/obj-slays.c:learn_brand_slay_from_throw  P8.6
+src/obj-util.h:item_test                     P10.5
+src/ui-prefs.c:dump_features                 T5.20         M5
+src/ui-prefs.c:dump_flavors                  T5.20         M5
+src/wiz-spoil.c:spoil_artifact               T5.20         M5
+src/wiz-spoil.c:spoil_obj_desc               T5.20         M5

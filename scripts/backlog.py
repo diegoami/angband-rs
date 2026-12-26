@@ -63,7 +63,8 @@ VERIFIED = ["self-check", "owner", "upstream-test", "vector", "data-dump", "leve
 # angband/Cargo.toml is shared for one purpose (T2.39): each port that ports an upstream
 # suite appends its own `[[test]]` target (angband/tests/upstream/README.md).
 SHARED = ["docs/PROVENANCE.md", "backlog/INDEX.md", "docs/MODULES.md", "docs/DEFECTS.md",
-          "docs/DIVERGENCES.md", "backlog/not-ported.txt", "angband/Cargo.toml"]
+          "docs/DIVERGENCES.md", "backlog/not-ported.txt", "backlog/object-path-stubs.txt",
+          "angband/Cargo.toml"]
 # The lanes whose `ports` are ports. An oracle, parity, types, ci or process
 # task cites the C it reads or checks; that is not a port.
 PORT_LANES = {"base", "data", "world", "object", "monster", "player", "rules", "game", "save", "ui",
@@ -1355,6 +1356,109 @@ def call_graph(engine_root):
     return bodies, edges
 
 
+# Generated stubs carry one C citation immediately before the signature.
+# Include stand-alone placeholders outside the generated blocks as well.
+RUST_PATH_STUB = re.compile(
+    r"^/// Port of `(src/[^:`\n]+):(\w+):[^`\n]+`\.\n"
+    r"(?:#\[[^\n]*\n)*"
+    r"pub(?:\([^\n)]*\))? (?:const |unsafe |async )*fn (?:r#)?\w+[^{;]*"
+    r'\{\s*(?:todo|unimplemented)!\((?:[^(){}"\\]|"(?:\\.|[^"\\])*")*\)\s*;?\s*\}',
+    re.M,
+)
+
+
+def rust_path_stubs():
+    """Find C-cited Rust functions with a single placeholder body."""
+    stubs = {}
+    for directory, _, filenames in os.walk(os.path.join(ROOT, "angband", "src")):
+        for name in sorted(filenames):
+            if not name.endswith(".rs"):
+                continue
+            path = os.path.join(directory, name)
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            for match in RUST_PATH_STUB.finditer(text):
+                loc = "%s:%d" % (os.path.relpath(path, ROOT), text.count("\n", 0, match.start()) + 1)
+                stubs.setdefault(match.groups(), []).append(loc)
+    return stubs
+
+
+def path_stub_owners(items, stubs, errors):
+    """Load per-function ownership and any milestone-specific exception."""
+    path = os.path.join(ROOT, "backlog", "object-path-stubs.txt")
+    if not os.path.exists(path):
+        return {}
+    owners = {}
+    with open(path, encoding="utf-8") as fh:
+        for number, line in enumerate(fh, 1):
+            fields = line.partition("#")[0].split()
+            if not fields:
+                continue
+            citation, *disposition = fields
+            node = tuple(citation.split(":", 1))
+            source = "object-path-stubs.txt:%d" % number
+            if len(disposition) not in (1, 2):
+                errors.append(f"{source}: expected citation, owner and optional exception milestone")
+                continue
+            task_id, *exception = disposition
+            owner = items.get(task_id)
+            if not owner or not owner["issue"] or owner["status"] in {"broken", "merged", "dropped"}:
+                errors.append(f"{source}: {citation} needs a filed, open owner, found {task_id}")
+                continue
+            if exception and (exception[0] != "M5" or task_id not in {"T5.19", "T5.20"}):
+                errors.append(f"{source}: {citation} has an unapproved path exception")
+                continue
+            if node in owners:
+                errors.append(f"{source}: {citation} has more than one owner")
+                continue
+            if node not in stubs:
+                errors.append(f"{source}: {citation} is no longer a stub, remove its disposition")
+            owners[node] = (task_id, owner["issue"], exception[0] if exception else None)
+    return owners
+
+
+def audit_rust_path(items, milestone, seen, declared, verbose, errors):
+    """Audit placeholders separately from upstream source coverage."""
+    stubs = rust_path_stubs()
+    owners = path_stub_owners(items, stubs, errors)
+    m5_whole_files = {
+        claim for item in items.values()
+        if item["milestone"] == "M5" and item["status"] == "merged" and ports_count(item)
+        for claim in item["ports"] if ":" not in claim
+    }
+    reached, elsewhere = [], []
+    for (path, name), locations in sorted(stubs.items()):
+        node = (path, name)
+        owner = owners.get(node)
+        on_path = node in seen and node not in declared
+        in_m5_whole_file = path in m5_whole_files or any(
+            claim.endswith("/") and path.startswith(claim) for claim in m5_whole_files
+        )
+        if not (on_path or in_m5_whole_file or owner):
+            continue
+        label = f"{path}:{name} ({', '.join(locations)})"
+        if owner:
+            task, issue, exception = owner
+            label += f" -> {task} (#{issue})"
+        if on_path:
+            if owner and exception == milestone:
+                reached.append(f"  deferred Rust stub on path: {label}")
+            else:
+                reached.append(f"  missing Rust implementation on path: {label}")
+                errors.append(f"reachable Rust stub without a {milestone} exception: {path}:{name}")
+        else:
+            elsewhere.append(label)
+            if not owner:
+                errors.append(f"M5 whole-file claim has an unassigned Rust stub: {path}:{name}")
+    print(f"{milestone} Rust stub audit: {len(reached)} on the path, "
+          f"{len(elsewhere)} outside the path")
+    for line in reached:
+        print(line)
+    if verbose:
+        for label in elsewhere:
+            print(f"  Rust stub outside path: {label}")
+
+
 def cmd_path(args):
     """The path rule checked (RULES 28): every function reachable from the
     functions a milestone ports must be claimed by a task or package of that
@@ -1456,6 +1560,8 @@ def cmd_path(args):
         for (source, target), reason in sorted(skipped_edges.items()):
             if source in seen and target in edges.get(source, ()):
                 print("  skipped edge: %s:%s -> %s:%s (%s)" % (*source, *target, reason))
+    if through >= 5:
+        audit_rust_path(items, args.milestone, seen, set(declared), getattr(args, "verbose", False), errors)
     for error in errors:
         print("backlog: " + error)
     return 1 if (unclaimed or errors) else 0
