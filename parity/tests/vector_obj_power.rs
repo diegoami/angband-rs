@@ -1,124 +1,30 @@
-//! Compare static template power and prices with the pinned vec-power capture.
+//! Compare static and generated object power and prices with the pinned vec-power capture.
 
 mod common;
+#[path = "common/m5_object_vectors.rs"]
+mod m5_object_vectors;
 
-use angband::base::bitflag::{flag_next, FLAG_END, FLAG_START};
 use angband::base::file::{file_close, file_open, FileMode, FileType, StdHost};
-use angband::base::rand::{rand_state_init, Rng};
-use angband::data::gamedata::{GameData, GameSeeds, GameState};
+use angband::data::gamedata::GameData;
 use angband::list::tvals::{TV_RING, TV_WAND};
 use angband::obj::make::{ego_apply_magic, make_fake_artifact, object_prep};
 use angband::obj::power::{object_power, object_value, object_value_real};
-use angband::obj::types::{EgoItemId, Object, OF_SIZE};
-use angband::player::types::{Player, PlayerClassId};
+use angband::obj::types::{EgoItemId, Object};
+use angband::player::types::Player;
 use angband::types::misc::{Aspect, ObjectKindId};
-use angband::types::state::{EventBus, Paths};
+use angband::types::state::EventBus;
 use angband_parity::diff::json_difference_ordered_with;
 use angband_parity::json::JsonValue;
 use angband_parity::reference::{build_engine_pin, VectorFile};
 use common::cave_capture::{number, object, text};
 use common::{repository_root, TempDir};
+use m5_object_vectors::{
+    check_made_cases, fixture_player, fixture_rng, load_fixture, object_snapshot, FIXTURE_SEED,
+    FLAVOR_SEED, MADE_COUNT,
+};
 use std::ffi::CString;
 
-const FIXTURE_SEED: u32 = 23_063;
-const FLAVOR_SEED: u32 = 24_301;
 const TEMPLATE_COUNT: usize = 652;
-const MADE_COUNT: usize = 1024;
-
-fn numbers(values: impl IntoIterator<Item = i64>) -> JsonValue {
-    JsonValue::Array(values.into_iter().map(number).collect())
-}
-
-fn property_ids(entries: &[bool], size: u8) -> JsonValue {
-    numbers(
-        entries
-            .iter()
-            .take(usize::from(size))
-            .enumerate()
-            .skip(1)
-            .filter(|(_, present)| **present)
-            .map(|(index, _)| index as i64),
-    )
-}
-
-// engine/frontend/vec_obj.c:write_object:173-201.
-fn object_snapshot(data: &GameData, obj: &Object) -> JsonValue {
-    let kind = obj.kind.expect("materialized object kind");
-    let activation = obj
-        .activation
-        .map_or(0, |id| data.activations.records[id.0 as usize].index);
-    let effect = obj.effect.map_or(0, |id| {
-        data.object_kinds
-            .effects
-            .effect(id)
-            .expect("kind effect")
-            .index
-    });
-    let flags = std::iter::successors(Some(flag_next(&obj.flags, OF_SIZE, FLAG_START)), |&flag| {
-        (flag != FLAG_END).then(|| flag_next(&obj.flags, OF_SIZE, flag + 1))
-    })
-    .take_while(|&flag| flag != FLAG_END)
-    .map(i64::from);
-    let curses = obj
-        .curses
-        .iter()
-        .enumerate()
-        .take(usize::from(data.constants.curse_max))
-        .skip(1)
-        .filter(|(_, curse)| curse.power != 0)
-        .map(|(index, curse)| {
-            numbers([
-                index as i64,
-                i64::from(curse.power),
-                i64::from(curse.timeout),
-            ])
-        })
-        .collect();
-    let time = obj.time;
-    object(vec![
-        ("kind", number(i64::from(kind.0))),
-        ("ego", number(obj.ego.map_or(0, |id| i64::from(id.0)))),
-        (
-            "artifact",
-            number(obj.artifact.map_or(0, |id| i64::from(id.0))),
-        ),
-        ("tval", number(i64::from(obj.tval))),
-        ("sval", number(i64::from(obj.sval))),
-        ("count", number(i64::from(obj.number))),
-        ("pval", number(i64::from(obj.pval))),
-        ("weight", number(i64::from(obj.weight))),
-        ("dd", number(i64::from(obj.dd))),
-        ("ds", number(i64::from(obj.ds))),
-        ("ac", number(i64::from(obj.ac))),
-        ("to_a", number(i64::from(obj.to_a))),
-        ("to_h", number(i64::from(obj.to_h))),
-        ("to_d", number(i64::from(obj.to_d))),
-        ("timeout", number(i64::from(obj.timeout))),
-        ("activation", number(i64::from(activation))),
-        ("effect", number(i64::from(effect))),
-        (
-            "time",
-            numbers([time.base, time.dice, time.sides, time.m_bonus].map(i64::from)),
-        ),
-        ("modifiers", numbers(obj.modifiers.map(i64::from))),
-        (
-            "elements",
-            JsonValue::Array(
-                obj.el_info
-                    .iter()
-                    .map(|el| numbers([i64::from(el.res_level), i64::from(el.flags)]))
-                    .collect(),
-            ),
-        ),
-        ("flags", numbers(flags)),
-        (
-            "brands",
-            property_ids(&obj.brands, data.constants.brand_max),
-        ),
-        ("slays", property_ids(&obj.slays, data.constants.slay_max)),
-        ("curses", JsonValue::Array(curses)),
-    ])
-}
 
 // engine/frontend/vec_obj.c:unavailable_template:207-210 and template_power:297-308.
 fn push_case(
@@ -152,56 +58,13 @@ fn push_case(
     cases.push(object(fields));
 }
 
-fn paths(user: &TempDir) -> Paths {
-    let root = repository_root();
-    Paths {
-        gamedata: CString::new(
-            root.join("engine/angband/lib/gamedata")
-                .as_os_str()
-                .as_encoded_bytes(),
-        )
-        .unwrap(),
-        user: CString::new(user.path().as_os_str().as_encoded_bytes()).unwrap(),
-        ..Paths::default()
-    }
-}
-
-fn load_fixture(user: &TempDir) -> (GameData, GameState) {
-    GameData::load(
-        &paths(user),
-        GameSeeds {
-            flavor: FLAVOR_SEED,
-            randart: 0,
-        },
-    )
-    .expect("pinned game data")
-}
-
 // engine/frontend/vec_obj.c:templates:212-256 in recorded table order.
 fn candidate(class_name: &str) -> Vec<JsonValue> {
     let user = TempDir::new("object-power-vector");
     let (data, mut state) = load_fixture(&user);
-    let class_index = data
-        .classes
-        .records
-        .iter()
-        .position(|class| {
-            class
-                .name
-                .as_deref()
-                .is_some_and(|name| name.to_bytes() == class_name.as_bytes())
-        })
-        .expect("fixture class");
-    let player = Player {
-        // The vector runs before birth assigns the loaded body's slots.
-        r#class: Some(PlayerClassId(class_index as u32)),
-        ..Player::default()
-    };
+    let player = fixture_player(&data, class_name);
     let mut bus = EventBus::default();
-    let mut rng = Rng::default();
-    rng.rand_value = FIXTURE_SEED;
-    rand_state_init(&mut rng, FIXTURE_SEED);
-    rng.rand_quick = false;
+    let mut rng = fixture_rng();
 
     let mut cases = Vec::with_capacity(TEMPLATE_COUNT);
     for id in 1..usize::from(data.constants.k_max) {
@@ -296,6 +159,13 @@ fn template_properties_power_and_price_match_the_pinned_vector() {
     ) {
         panic!("vec-power static templates: {difference}");
     }
+}
+
+#[test]
+fn made_object_properties_power_and_price_match_the_pinned_vector() {
+    let path = repository_root().join("parity/reference/objects/vec-power.json.xz");
+    let reference = VectorFile::load(&path).expect("the pinned power vector");
+    check_made_cases(&reference, TEMPLATE_COUNT, true);
 }
 
 #[test]
