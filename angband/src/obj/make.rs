@@ -10,30 +10,35 @@
 use crate::base::bitflag::{
     flag_diff, flag_has, flag_next, flag_off, flag_on, flag_union, FLAG_END, FLAG_START,
 };
-use crate::base::rand::{rand_div, randcalc};
+use crate::base::rand::{m_bonus, rand_div, randcalc};
+use crate::data::ego_item::NO_MINIMUM;
 use crate::list::kind_flags::{
-    KF_GOOD, KF_RAND_BASE_RES, KF_RAND_HI_RES, KF_RAND_POWER, KF_RAND_RES_POWER, KF_RAND_SUSTAIN,
+    KF_GOOD, KF_INSTA_ART, KF_RAND_BASE_RES, KF_RAND_HI_RES, KF_RAND_POWER, KF_RAND_RES_POWER,
+    KF_RAND_SUSTAIN,
 };
-use crate::list::object_flags::{OF_BURNS_OUT, OF_TAKES_FUEL};
-use crate::list::options::OPT_BIRTH_NO_SELLING;
+use crate::list::object_flags::{OF_BLESSED, OF_BURNS_OUT, OF_TAKES_FUEL};
+use crate::list::object_modifiers::OBJ_MOD_SPEED;
+use crate::list::options::{OPT_BIRTH_NO_ARTIFACTS, OPT_BIRTH_NO_SELLING};
 use crate::list::tvals::{
     TV_ARROW, TV_BOLT, TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES,
     TV_GOLD, TV_HAFTED, TV_HARD_ARMOR, TV_HELM, TV_MAX, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR,
     TV_SWORD,
 };
-use crate::obj::curse::copy_curses;
+use crate::obj::chest::pick_chest_traps;
+use crate::obj::curse::{append_object_curse, copy_curses};
 use crate::obj::properties::create_obj_flag_mask;
 use crate::obj::slays::{copy_brands, copy_slays};
 use crate::obj::tval::{
-    tval_can_have_charges, tval_is_edible, tval_is_fuel, tval_is_launcher, tval_is_light,
-    tval_is_potion,
+    tval_can_have_charges, tval_is_ammo, tval_is_armor, tval_is_chest, tval_is_edible,
+    tval_is_fuel, tval_is_launcher, tval_is_light, tval_is_melee_weapon, tval_is_potion,
+    tval_is_ring, tval_is_weapon, tval_is_wearable,
 };
 use crate::obj::types::{
     Artifact, ArtifactId, EgoItemId, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MAX,
     ELEM_HIGH_MIN, EL_INFO_IGNORE, EL_INFO_RANDOM, KF_SIZE, OFT_MAX, OFT_MISC, OFT_PROT, OFT_SUST,
     OF_SIZE,
 };
-use crate::obj::util::lookup_kind;
+use crate::obj::util::{is_artifact_created, lookup_kind, lookup_sval, mark_artifact_created};
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Aspect, Bitflag, Loc, ObjectKindId};
 use crate::types::slots;
@@ -552,6 +557,260 @@ pub fn ego_find_random(
     None
 }
 
+// src/obj-make.c:make_ego_item:490-512 (static).
+fn make_ego_item(
+    game_data: &GameData,
+    rng: &mut Rng,
+    game_state: &GameState,
+    obj: &mut Object,
+    level: i32,
+) {
+    if obj.artifact.is_some() || obj.ego.is_some() {
+        return;
+    }
+    let mut level = level;
+    if level > 0 && rng.one_in_(i32::from(game_data.constants.great_ego)) {
+        let max_depth = i32::from(game_data.constants.max_depth);
+        let divisor = rng.randint1(max_depth);
+        let boosted = 1 + i64::from(level) * i64::from(max_depth) / i64::from(divisor);
+        level = boosted.min(i64::from(max_depth - 1)) as i32;
+    }
+    obj.ego = obj
+        .kind
+        .and_then(|kind| ego_find_random(game_data, rng, game_state, kind, level));
+    if obj.ego.is_some() {
+        ego_apply_magic(game_data, rng, obj, level);
+    }
+}
+
+// src/obj-make.c:make_artifact:655-716 (static).
+fn make_artifact(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    obj: &mut Object,
+) -> bool {
+    if player.opts.opt[OPT_BIRTH_NO_ARTIFACTS as usize] || player.depth == 0 || obj.number != 1 {
+        return false;
+    }
+    let kinds = &game_data.object_kinds.records;
+    if obj.artifact.is_none() {
+        for art in &game_data.artifacts.records {
+            // Look up the base even for unnamed candidates, as in the pinned scan.
+            let kind = lookup_kind(kinds, messages, event_bus, art.tval, art.sval);
+            let Some(kind) = kind.filter(|_| art.name.is_some()) else {
+                continue;
+            };
+            if flag_has(&kind.kind_flags, KF_SIZE, KF_INSTA_ART)
+                || is_artifact_created(&game_state.artifact_upkeep, Some(art))
+                || art.tval != i32::from(obj.tval)
+                || art.sval != i32::from(obj.sval)
+            {
+                continue;
+            }
+            let depth = i32::from(player.depth);
+            if art.alloc_min > depth && rng.randint0((art.alloc_min - depth) * 2) != 0 {
+                continue;
+            }
+            if art.alloc_max < depth || rng.randint1(100) > art.alloc_prob {
+                continue;
+            }
+            obj.artifact = Some(ArtifactId(art.aidx));
+            break;
+        }
+    }
+    let Some(art) = obj
+        .artifact
+        .and_then(|id| game_data.artifacts.records.get(id.0 as usize))
+    else {
+        return false;
+    };
+    // The pinned copy looks up its kind even for a preassigned artifact.
+    lookup_kind(kinds, messages, event_bus, art.tval, art.sval);
+    copy_artifact_data(game_data, rng, obj, art);
+    mark_artifact_created(&mut game_state.artifact_upkeep, Some(art), true);
+    true
+}
+
+// src/obj-make.c:apply_magic_weapon:753-797 (static).
+fn apply_magic_weapon(rng: &mut Rng, obj: &mut Object, level: i32, power: i32) {
+    if power <= 0 {
+        return;
+    }
+    let hit = rng.randint1(5) as i16;
+    obj.to_h = obj.to_h.wrapping_add(hit + m_bonus(rng, 5, level));
+    let damage = rng.randint1(5) as i16;
+    obj.to_d = obj.to_d.wrapping_add(damage + m_bonus(rng, 5, level));
+    if power <= 1 {
+        return;
+    }
+    obj.to_h = obj.to_h.wrapping_add(m_bonus(rng, 10, level));
+    obj.to_d = obj.to_d.wrapping_add(m_bonus(rng, 10, level));
+    if tval_is_melee_weapon(Some(obj)) {
+        while obj.dd != 0 && obj.ds != 0 && rng.one_in_(4 * i32::from(obj.dd) * i32::from(obj.ds)) {
+            let dice = i32::from(obj.dd);
+            let sides = i32::from(obj.ds);
+            if rng.randint0(dice + sides) < dice {
+                let mut rolls = rng.randint1(2 + dice / sides);
+                while (i32::from(obj.dd) + 1) * sides <= 40 && rolls != 0 {
+                    if !rng.one_in_(3) {
+                        obj.dd += 1;
+                    }
+                    rolls -= 1;
+                }
+            } else {
+                let mut rolls = rng.randint1(2 + sides / dice);
+                while dice * (i32::from(obj.ds) + 1) <= 40 && rolls != 0 {
+                    if !rng.one_in_(3) {
+                        obj.ds += 1;
+                    }
+                    rolls -= 1;
+                }
+            }
+        }
+    } else if tval_is_ammo(Some(obj)) && rng.one_in_(6) {
+        obj.ds = obj.ds.wrapping_add(1);
+        if rng.one_in_(10) {
+            obj.ds = obj.ds.wrapping_add(1);
+        }
+    }
+}
+
+// src/obj-make.c:apply_magic_armour:803-811 (static).
+fn apply_magic_armour(rng: &mut Rng, obj: &mut Object, level: i32, power: i32) {
+    if power <= 0 {
+        return;
+    }
+    let armor = rng.randint1(5) as i16;
+    obj.to_a = obj.to_a.wrapping_add(armor + m_bonus(rng, 5, level));
+    if power > 1 {
+        obj.to_a = obj.to_a.wrapping_add(m_bonus(rng, 10, level));
+    }
+}
+
+// src/obj-make.c:apply_curse:887-910 (static).
+fn apply_curse(game_data: &GameData, rng: &mut Rng, obj: &mut Object, lev: i32) -> i32 {
+    let max_curses = rng.randint1(4);
+    let base_power = rng.randint1(9);
+    let power = base_power + 10 * i32::from(m_bonus(rng, 9, lev));
+    let curses = &game_data.curses.records;
+    if flag_has(&obj.flags, OF_SIZE, OF_BLESSED) || curses.len() <= 1 {
+        return lev;
+    }
+
+    let mut new_lev = lev;
+    for _ in 0..max_curses {
+        for _ in 0..3 {
+            let pick = rng.randint1(curses.len() as i32 - 1);
+            if curses[pick as usize].poss.get(usize::from(obj.tval)) == Some(&true) {
+                if append_object_curse(game_data, rng, Some(obj), pick, power) {
+                    new_lev += rng.randint1(1 + power / 10);
+                }
+                break;
+            }
+        }
+    }
+    new_lev
+}
+
+/// Applying magic to an object, which includes creating ego-items, and applying
+/// random bonuses,
+///
+/// The `good` argument forces the item to be at least `good`, and the `great`
+/// argument does likewise.  Setting `allow_artifacts` to true allows artifacts
+/// to be created here.
+///
+/// If `good` or `great` are not set, then the `lev` argument controls the
+/// quality of item.
+///
+/// Returns 0 if a normal object, 1 if a good object, 2 if an ego item, 3 if an
+/// artifact.
+/// Port of `src/obj-make.c:apply_magic:926-1003`.
+pub fn apply_magic(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    obj: &mut Object,
+    lev: i32,
+    allow_artifacts: bool,
+    good: bool,
+    great: bool,
+    extra_roll: bool,
+) -> i32 {
+    let mut lev = lev;
+    let mut power = 0_i16;
+    if good || rng.randint0(100) < 33 + lev {
+        power = 1;
+        if great || rng.randint0(100) < 30 {
+            power = 2;
+        }
+    }
+    if allow_artifacts {
+        let rolls = if great { 2 } else { i32::from(power >= 2) } + if extra_roll { 2 } else { 0 };
+        for _ in 0..rolls {
+            if make_artifact(game_data, player, rng, messages, event_bus, game_state, obj) {
+                return 3;
+            }
+        }
+    }
+    if power == 2 {
+        make_ego_item(game_data, rng, game_state, obj, lev);
+    }
+    // The chance roll precedes the wearable test, even for an ineligible type.
+    if rng.one_in_(20) && tval_is_wearable(Some(obj)) {
+        lev = apply_curse(game_data, rng, obj, lev);
+    }
+
+    if tval_is_weapon(Some(obj)) {
+        apply_magic_weapon(rng, obj, lev, i32::from(power));
+    } else if tval_is_armor(Some(obj)) {
+        apply_magic_armour(rng, obj, lev, i32::from(power));
+    } else if tval_is_ring(Some(obj)) {
+        if i32::from(obj.sval)
+            == lookup_sval(
+                &game_data.object_kinds.records,
+                i32::from(obj.tval),
+                Some(c"Speed"),
+            )
+        {
+            let speed = &mut obj.modifiers[OBJ_MOD_SPEED as usize];
+            while rng.one_in_(2) {
+                *speed = speed.wrapping_add(1);
+            }
+        }
+    } else if tval_is_chest(Some(obj)) {
+        obj.pval = pick_chest_traps(game_data, rng, obj) as i16;
+    }
+
+    // src/obj-make.c:ego_apply_minima:463-483 (static).
+    if let Some(ego) = obj
+        .ego
+        .and_then(|id| game_data.egos.records.get(id.0 as usize))
+    {
+        for (bonus, minimum) in [
+            (&mut obj.to_h, ego.min_to_h),
+            (&mut obj.to_d, ego.min_to_d),
+            (&mut obj.to_a, ego.min_to_a),
+        ] {
+            if minimum != NO_MINIMUM && i32::from(*bonus) < minimum {
+                *bonus = minimum as i16;
+            }
+        }
+        for (modifier, minimum) in obj.modifiers.iter_mut().zip(ego.min_modifiers) {
+            if i32::from(*modifier) < minimum {
+                *modifier = minimum as i16;
+            }
+        }
+    }
+    i32::from(power)
+}
+
 #[cfg(test)]
 mod ego_allocation_tests {
     use super::{cleanup_ego_allocations, ego_find_random, init_ego_allocations};
@@ -711,36 +970,6 @@ mod ego_allocation_tests {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Applying magic to an object, which includes creating ego-items, and applying
-/// random bonuses,
-///
-/// The `good` argument forces the item to be at least `good`, and the `great`
-/// argument does likewise.  Setting `allow_artifacts` to true allows artifacts
-/// to be created here.
-///
-/// If `good` or `great` are not set, then the `lev` argument controls the
-/// quality of item.
-///
-/// Returns 0 if a normal object, 1 if a good object, 2 if an ego item, 3 if an
-/// artifact.
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:apply_magic:926-1003`.
-pub fn apply_magic(
-    game_data: &GameData,
-    player: &Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    obj: &mut Object,
-    lev: i32,
-    allow_artifacts: bool,
-    good: bool,
-    great: bool,
-    extra_roll: bool,
-) -> i32 {
-    todo!()
-}
 /// Attempt to make an object
 ///
 /// \param c is the current dungeon level.
