@@ -5,6 +5,7 @@ use std::ffi::CString;
 use super::misc::{
     Bitflag, ConnectorId, FeatureId, Loc, MonsterGroupId, MonsterId, ObjectId, ObjectKindId, Wchar,
 };
+use super::slots;
 use crate::list::square_flags::SQUARE_COUNT;
 use crate::list::terrain::FEAT_COUNT;
 use crate::list::terrain_flags::TF_COUNT;
@@ -141,4 +142,11 @@ pub struct Chunk<O = ObjectId, M = MonsterId> {
     pub num_repro: i32,
     pub monster_groups: Vec<Option<MonsterGroupId>>,
     pub join: Option<ConnectorId>,
+}
+
+impl<O, M> Chunk<O, M> {
+    /// Borrow the object in this chunk's slot. A missing slot returns `None`.
+    pub fn object(&self, id: ObjectId) -> Option<&O> {
+        slots::get(&self.objects, usize::from(id.0))
+    }
 }

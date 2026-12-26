@@ -305,6 +305,29 @@ changes: the function is still the C's, at the same lines.
   `&Chunk<Object, Monster>`, not the `Option<&mut ...>` the frame gives every
   pointer; a square's traps are an owning `Option<Box<Trap>>` list.
 
+**Object ownership (T5.2).** Pile operations take the head and the slots of
+its container as separate borrows. Level operations take a `ChunkId` and an
+`ObjectId` where they must resolve a live or remembered record through
+`GameState`. The two chunks can be borrowed together in ID order. Gear
+heads and equipment entries keep their existing IDs. `Player` owns the real
+and known gear slot tables, and an item can look up its known record through
+its link even when both C-visible `oidx` values are zero.
+
+A detached item owns its real and optional known records as a
+`DetachedObject`. Splits and removals can return that value. A fallible
+transfer takes the value from the caller's option after it succeeds. Functions that
+operate on both listed and detached items take an `ObjectLocation` and
+resolve or borrow it for the operation. Read-only predicates can take
+separate references to the real and known records. Tracking keeps the
+container and slot in its `ObjectRef`.
+
+The object-info signatures also take an explicit weapon override for
+hypothetical bonuses. Effect-chain queries use the table's `EffectStore` and
+an `EffectId`, while effect lookup returns the effect kind. Description
+builders return owned textblocks and property summaries retain their order
+in a vector. Cave pile traversal carries IDs across lookup steps so the later
+ports can end a borrow before modifying the arena.
+
 ## Running and reviewing
 
 **State parts and their homes (T2.37).** A generated signature takes the game's state

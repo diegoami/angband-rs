@@ -165,3 +165,38 @@ harness = false
 name = "upstream_cave_scatter"
 path = "tests/upstream/cave_scatter.rs"
 harness = false
+
+[[test]]
+name = "upstream_object_slays"
+path = "tests/upstream/object_slays.rs"
+harness = false
+
+[[test]]
+name = "upstream_object_util"
+path = "tests/upstream/object_util.rs"
+harness = false
+
+[[test]]
+name = "upstream_object_info"
+path = "tests/upstream/object_info.rs"
+harness = false
+
+[[test]]
+name = "upstream_object_pile"
+path = "tests/upstream/object_pile.rs"
+harness = false
+
+[[test]]
+name = "upstream_player_gear"
+path = "tests/upstream/player_gear.rs"
+harness = false
+
+[[test]]
+name = "upstream_object_alloc"
+path = "tests/upstream/object_alloc.rs"
+harness = false
+
+[[test]]
+name = "upstream_artifact_name"
+path = "tests/upstream/artifact_name.rs"
+harness = false

@@ -15,6 +15,13 @@ REFERENCES = ROOT / "harness" / "reference"
 PIN = dict(
     line.split("=", 1) for line in (ROOT / "engine" / "UPSTREAM").read_text().splitlines() if "=" in line
 )["commit"]
+GCC_PACKAGE_PREFIX = "ARG GCC_PACKAGE_VERSION="
+GCC_PACKAGE = next(
+    line.removeprefix(GCC_PACKAGE_PREFIX)
+    for line in (ROOT / "ci" / "Dockerfile").read_text().splitlines()
+    if line.startswith(GCC_PACKAGE_PREFIX)
+)
+GCC_COMPILER_SUFFIX = f"(Ubuntu {GCC_PACKAGE}) {GCC_PACKAGE.split('-', 1)[0]}"
 
 
 def sha(data):
@@ -80,7 +87,10 @@ class ReferenceIntegrityTest(unittest.TestCase):
             self.assertEqual(root_reference["suite_sha256"], sha((SUITES / suite).read_bytes()))
             self.assertEqual(root_reference["recorded_twice"], "true")
             self.assertEqual(build["arg_order"], "rtl")
-            self.assertIn("13.3.0", build["cc"])
+            self.assertTrue(
+                build["cc"].endswith(GCC_COMPILER_SUFFIX),
+                f"{root / 'BUILD_ID'}: expected {GCC_COMPILER_SUFFIX}, found {build['cc']}",
+            )
             for key in ("engine_upstream", "source_sha256", "binary_sha256", "cc"):
                 self.assertEqual(root_reference[key], build[key])
             self.assertEqual(

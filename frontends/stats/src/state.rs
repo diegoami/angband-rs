@@ -15,10 +15,10 @@ pub struct Stores;
 pub struct Lore;
 pub struct ArtifactUpkeep;
 pub use angband::base::rand::Rng;
-pub use angband::game::message::Messages;
-pub struct CommandQueue;
 pub use angband::data::gamedata::GameState;
+pub use angband::game::cmd::core::CommandQueue;
 pub use angband::game::event::EventBus;
+pub use angband::game::message::Messages;
 pub struct Terminals;
 pub struct VaList;
 
@@ -54,8 +54,6 @@ pub struct OpaqueGridCounterPred;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueGridCounts;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueIgnoreTypeT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueLevel;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueMonMessages;
@@ -68,17 +66,11 @@ pub struct OpaqueNeighborCounterPred;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueObjectFloorT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueObjectListEntryT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueObjectListT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueObjectStackT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueOinfoDetailT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaquePfdistances;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueRuneVariety;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueSavefileGetter;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

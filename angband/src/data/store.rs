@@ -290,7 +290,9 @@ pub fn init_parse_stores<'a>(
     parser_setpriv(
         &mut p,
         Some(StoreParse {
-            records: vec![Store::default(); usize::from(constants.store_max)],
+            records: std::iter::repeat_with(Store::default)
+                .take(usize::from(constants.store_max))
+                .collect(),
             shop: None,
             stock_size: constants.store_inven_max,
             lookups,

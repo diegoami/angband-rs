@@ -5,54 +5,108 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
+use crate::base::bitflag::flag_has;
+use crate::list::object_flags::OF_EXPLODE;
+use crate::obj::tval::tval_is_ammo;
+use crate::obj::types::{Object, OF_SIZE};
+use crate::obj::util::{obj_is_throwing, object_to_hit};
+use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
+use crate::types::state::GameData;
 
-/// Returns percent chance of an object breaking after throwing or shooting.
+// Scale each point of hit bonus into the base score (`src/player.h:90`).
+const BTH_PLUS_ADJ: i32 = 3;
+
+/// Return the percentage chance that a thrown or fired item breaks.
 ///
-/// Artifacts will never break.
-///
-/// Beyond that, each item kind has a percent chance to break (0-100). When the
-/// object hits its target this chance is used.
-///
-/// When an object misses it also has a chance to break. This is determined by
-/// squaring the normaly breakage probability. So an item that breaks 100% of
-/// the time on hit will also break 100% of the time on a miss, whereas a 50%
-/// hit-breakage chance gives a 25% miss-breakage chance, and a 10% hit breakage
-/// chance gives a 1% miss-breakage chance.
+/// A miss squares the hit probability. Artifacts have a zero chance.
 /// Port of `src/player-attack.c:breakage_chance:67-78`.
-pub fn breakage_chance(obj: Option<&crate::obj::types::Object>, hit_target: bool) -> i32 {
-    todo!()
+pub fn breakage_chance(game_data: &GameData, obj: &Object, hit_target: bool) -> i32 {
+    if obj.artifact.is_some() {
+        return 0;
+    }
+    let kind_id = obj.kind.expect("a projectile has an object kind");
+    let kind = &game_data.object_kinds.records[kind_id.0 as usize];
+    let base_id = kind.base.expect("a projectile kind has an object base");
+    let mut percent = game_data.object_bases[base_id.0 as usize].break_perc;
+    if obj_is_throwing(Some(obj))
+        && !flag_has(&obj.flags, OF_SIZE, OF_EXPLODE)
+        && !tval_is_ammo(Some(obj))
+    {
+        percent = 1;
+    }
+    if hit_target {
+        percent
+    } else {
+        percent * percent / 100
+    }
 }
-/// Calculate the player's base melee to-hit value without regard to a specific
-/// monster.
-/// See also: chance_of_missile_hit_base
-///
-/// \param p The player
-/// \param weapon The player's weapon
+
+/// Compute the base melee hit score with an optional weapon.
 /// Port of `src/player-attack.c:chance_of_melee_hit_base:88-94`.
 pub fn chance_of_melee_hit_base(
-    game_data: &crate::types::state::GameData,
-    p: Option<&crate::player::types::Player>,
-    weapon: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    p: Option<&Player>,
+    weapon: Option<&Object>,
 ) -> i32 {
-    todo!()
+    let p = p.expect("the melee hit score requires a player");
+    let blessing = if p.state.bless_wield { 2 } else { 0 };
+    let bonus = p.state.to_h + object_to_hit(game_data, weapon) + blessing;
+    p.state.skills[SKILL_TO_HIT_MELEE] + bonus * BTH_PLUS_ADJ
 }
-/// Calculate the player's base missile to-hit value without regard to a specific
-/// monster.
-/// See also: chance_of_melee_hit_base
-///
-/// \param p The player
-/// \param missile The missile to launch
-/// \param launcher The launcher to use (optional)
+
+/// Compute the base hit score for a fired or thrown item.
 /// Port of `src/player-attack.c:chance_of_missile_hit_base:121-145`.
 pub fn chance_of_missile_hit_base(
-    game_data: &crate::types::state::GameData,
-    p: Option<&crate::player::types::Player>,
-    missile: Option<&crate::obj::types::Object>,
-    launcher: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    p: Option<&Player>,
+    missile: Option<&Object>,
+    launcher: Option<&Object>,
 ) -> i32 {
-    todo!()
+    let p = p.expect("the missile hit score requires a player");
+    let missile = missile.expect("the missile hit score requires a missile");
+    let bonus = object_to_hit(game_data, Some(missile));
+    let (skill, bonus) = if let Some(launcher) = launcher {
+        (
+            p.state.skills[SKILL_TO_HIT_BOW],
+            bonus + (p.state.to_h + object_to_hit(game_data, Some(launcher))),
+        )
+    } else if obj_is_throwing(Some(missile)) {
+        (p.state.skills[SKILL_TO_HIT_THROW], bonus + p.state.to_h)
+    } else {
+        (3 * p.state.skills[SKILL_TO_HIT_THROW] / 2, bonus)
+    };
+    skill + bonus * BTH_PLUS_ADJ
 }
+
+// Deadliness bonus to percentage adjustment (`src/player-attack.c:231-249`).
+const DEADLINESS_CONVERSION: [u8; 151] = [
+    0, 5, 10, 14, 18, 22, 26, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 75, 78,
+    81, 84, 87, 90, 93, 96, 99, 102, 104, 107, 109, 112, 114, 117, 119, 122, 124, 127, 129, 132,
+    134, 137, 139, 142, 144, 147, 149, 152, 154, 157, 159, 162, 164, 167, 169, 172, 174, 176, 178,
+    180, 182, 184, 186, 188, 190, 192, 194, 196, 198, 200, 202, 204, 206, 208, 210, 212, 214, 216,
+    218, 220, 222, 224, 226, 228, 230, 232, 234, 236, 238, 240, 242, 244, 246, 248, 250, 251, 253,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+];
+
+/// Multiply a dice average by the integer damage percentage for a deadliness bonus.
+/// The result has an additional factor of 100 for the caller's averaging calculation.
+/// Port of `src/player-attack.c:apply_deadliness:261-287`.
+pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
+    let cap = DEADLINESS_CONVERSION.len() as i32 - 1;
+    let deadliness = deadliness.clamp(-cap, cap);
+    let adjustment = i32::from(DEADLINESS_CONVERSION[deadliness.unsigned_abs() as usize]);
+    let percent = if deadliness >= 0 {
+        100 + adjustment
+    } else {
+        (100 - adjustment).max(0)
+    };
+    *die_average *= percent;
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Determine if a hit roll is successful against the target AC.
 /// See also: hit_chance
 ///
@@ -77,22 +131,6 @@ pub fn test_hit(rng: &mut crate::types::state::Rng, to_hit: i32, ac: i32) -> boo
 /// \param ac The AC to roll against
 /// Port of `src/player-attack.c:hit_chance:196-220`.
 pub fn hit_chance(chance: Option<&mut crate::base::rand::RandomChance>, to_hit: i32, ac: i32) {
-    todo!()
-}
-/// Deadliness multiplies the damage done by a percentage, which varies
-/// from 0% (no damage done at all) to at most 355% (damage is multiplied
-/// by more than three and a half times!).
-///
-/// We use the table "deadliness_conversion" to translate internal plusses
-/// to deadliness to percentage values.
-///
-/// This function multiplies damage by 100.
-/// Port of `src/player-attack.c:apply_deadliness:261-287`.
-pub fn apply_deadliness(
-    game_state: &crate::types::state::GameState,
-    die_average: Option<&mut i32>,
-    deadliness: i32,
-) {
     todo!()
 }
 /// Attack the monster at the given location with a single blow.

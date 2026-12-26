@@ -47,8 +47,9 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
     for x in 0..width {
         grid.x = x;
         square_set_feat(
-            &f.data,
+            &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -61,8 +62,9 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
         grid.y = y;
         grid.x = 0;
         square_set_feat(
-            &f.data,
+            &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -73,8 +75,9 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
         for x in 1..width - 1 {
             grid.x = x;
             square_set_feat(
-                &f.data,
+                &mut f.data,
                 &mut f.player,
+                &mut f.rng,
                 &mut f.messages,
                 &mut f.events,
                 &mut f.state,
@@ -85,8 +88,9 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
         }
         grid.x = width - 1;
         square_set_feat(
-            &f.data,
+            &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -99,8 +103,9 @@ fn create_empty_cave(f: &mut Fixture, height: i32, width: i32) -> ChunkId {
     for x in 0..width {
         grid.x = x;
         square_set_feat(
-            &f.data,
+            &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -157,7 +162,7 @@ fn setup(_: &RunOptions) -> Result<Fixture, String> {
 
 // src/tests/cave/scatter.c:teardown_tests:49-53.
 fn teardown(f: &mut Fixture) -> Result<(), String> {
-    cave_free(&mut f.state, f.c);
+    cave_free(&mut f.state, Some(&mut f.player), f.c);
     cleanup_angband(&mut f.paths, &mut f.data, &mut f.events, &mut f.state);
     Ok(())
 }
@@ -961,8 +966,9 @@ fn test_scatter_los(f: &mut Fixture, _: &RunOptions) -> TestResult {
     for i in 1..height - 1 {
         let grid = Loc { x: ctr.x - 1, y: i };
         square_set_feat(
-            &f.data,
+            &mut f.data,
             &mut f.player,
+            &mut f.rng,
             &mut f.messages,
             &mut f.events,
             &mut f.state,
@@ -1033,8 +1039,9 @@ fn test_scatter_pred(f: &mut Fixture, _: &RunOptions) -> TestResult {
         for x in ctr.x - 2..=ctr.x + 2 {
             let grid = Loc { x, y };
             square_set_feat(
-                &f.data,
+                &mut f.data,
                 &mut f.player,
+                &mut f.rng,
                 &mut f.messages,
                 &mut f.events,
                 &mut f.state,
@@ -1052,8 +1059,9 @@ fn test_scatter_pred(f: &mut Fixture, _: &RunOptions) -> TestResult {
         _ => ctr.y,
     };
     square_set_feat(
-        &f.data,
+        &mut f.data,
         &mut f.player,
+        &mut f.rng,
         &mut f.messages,
         &mut f.events,
         &mut f.state,

@@ -75,9 +75,9 @@ const PR_MONLIST: u32 = 0x00800000;
 const PR_ITEMLIST: u32 = 0x01000000;
 
 // src/player-timed.h:39-46 and 54-58.
-const TMD_FAIL_FLAG_OBJECT: i32 = 1;
-const TMD_FAIL_FLAG_RESIST: i32 = 2;
-const TMD_FAIL_FLAG_VULN: i32 = 3;
+pub(crate) const TMD_FAIL_FLAG_OBJECT: i32 = 1;
+pub(crate) const TMD_FAIL_FLAG_RESIST: i32 = 2;
+pub(crate) const TMD_FAIL_FLAG_VULN: i32 = 3;
 const TMD_FAIL_FLAG_PLAYER: i32 = 4;
 const TMD_FAIL_FLAG_TIMED_EFFECT: i32 = 5;
 const TMD_FLAG_COMPLETE_REST: Bitflag = 0x01;

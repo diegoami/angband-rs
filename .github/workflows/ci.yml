@@ -63,6 +63,7 @@ jobs:
       - run: python3 scripts/backlog.py check --engine-root engine/angband
       - run: python3 scripts/backlog.py cnames --engine-root engine/angband
       - run: python3 scripts/backlog.py coverage --engine-root engine/angband
+      - run: python3 scripts/backlog.py path --milestone M5 --engine-root engine/angband
       - run: python3 scripts/backlog.py pins
       - name: The index and module map are current
         run: |

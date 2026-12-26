@@ -35,12 +35,17 @@ use super::world::WorldLevel;
 use crate::base::quark::Quarks;
 use crate::game::message::Messages;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
+use crate::obj::ignore::IgnorePolicy;
+use crate::obj::knowledge::Rune;
+use crate::obj::list::ObjectList;
+use crate::obj::make::{EgoAllocationEntry, KindAllocationRow};
 use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
 use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
 use crate::types::cave::{Chunk, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
-use crate::types::state::{OpaqueMonsterListT, OpaqueObjectListT};
+use crate::types::slots;
+use crate::types::state::OpaqueMonsterListT;
 use crate::types::store::Store;
 
 /// The tables read by the M3 initialization sequence.
@@ -92,9 +97,17 @@ pub struct GameData {
 #[derive(Default)]
 pub struct GameState {
     pub quarks: Quarks,
+    /// Rune records and their autoinscriptions (`obj-knowledge.c:64-65`).
+    pub runes: Vec<Rune>,
+    pub ignore_policy: IgnorePolicy,
     pub messages: Messages,
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,
+    /// Kind allocation rows indexed by dungeon depth. Empty before allocation setup.
+    pub kind_allocations: Vec<KindAllocationRow>,
+    /// Ego allocation rows ordered by minimum depth, then loaded ego index.
+    /// Empty before allocation setup (`src/obj-make.c:alloc_init_egos:127-180`).
+    pub ego_allocations: Vec<EgoAllocationEntry>,
     pub stores: Vec<Store>,
     /// Every chunk of the game, each in the slot its `ChunkId` names: the level
     /// in play, what the player knows of it (`Player::cave`) and the persisted
@@ -112,20 +125,29 @@ pub struct GameState {
     /// (`cave-square.c:1255`).
     pub character_dungeon: bool,
     pub monster_list_subwindow: Option<OpaqueMonsterListT>,
-    pub object_list_subwindow: Option<OpaqueObjectListT>,
+    pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,
     pub seed_randart: u32,
 }
 
 impl GameState {
-    /// The chunk a `ChunkId` names, or `None` once it was freed.
+    /// The chunk a `ChunkId` names, or `None` if the slot is missing.
     pub fn chunk(&self, c: ChunkId) -> Option<&Chunk<Object, Monster>> {
-        self.chunks.get(c.0).and_then(Option::as_ref)
+        slots::get(&self.chunks, c.0)
     }
 
-    /// The chunk a `ChunkId` names, for change, or `None` once it was freed.
+    /// A mutable borrow of the chunk a `ChunkId` names, or `None` if the slot is missing.
     pub fn chunk_mut(&mut self, c: ChunkId) -> Option<&mut Chunk<Object, Monster>> {
-        self.chunks.get_mut(c.0).and_then(Option::as_mut)
+        slots::get_mut(&mut self.chunks, c.0)
+    }
+
+    /// Borrow two distinct live chunks together, in the order of the IDs.
+    pub(crate) fn chunk_pair_mut(
+        &mut self,
+        first: ChunkId,
+        second: ChunkId,
+    ) -> Option<[&mut Chunk<Object, Monster>; 2]> {
+        slots::get_pair_mut(&mut self.chunks, first.0, second.0)
     }
 }
 

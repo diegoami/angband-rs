@@ -20,7 +20,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/base/types.rs` | `src/z-type.c` (T2.2); `src/z-type.h` (T2.2) |
 | `angband/src/base/util.rs` | `src/h-basic.h` (T2.2); `src/z-util.c` (T2.2); `src/z-util.h` (T2.2) |
 | `angband/src/cave/map.rs` | `src/cave-map.c` (T4.4, T5.11) |
-| `angband/src/cave/mod.rs` | `src/cave.c` (T3.10, T4.2, T5.9); `src/cave.h` (T4.2) |
+| `angband/src/cave/mod.rs` | `src/cave.c` (T3.10, T4.2, T5.37, T5.9); `src/cave.h` (T4.2) |
 | `angband/src/cave/square.rs` | `src/cave-square.c` (T4.3, T5.10) |
 | `angband/src/cave/trap.rs` | `src/trap.c` (T3.45, T7.7, P8.11); `src/trap.h` (T7.7) |
 | `angband/src/cave/view.rs` | `src/cave-view.c` (T4.4) |
@@ -79,24 +79,25 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/game/save/load.rs` | `src/load.c` (P9.8) |
 | `angband/src/game/wiz/spoil.rs` | `src/wiz-spoil.c` (T5.20) |
 | `angband/src/game/wiz/stats.rs` | `src/main-stats.c` (P9.6); `src/wiz-stats.c` (P9.6) |
-| `angband/src/game/world.rs` | `src/game-world.c` (T5.13, P6.6, T7.8, P8.8, P9.4); `src/game-world.h` (P9.4); `src/tests/game/basic.c` (P9.4) |
+| `angband/src/game/world.rs` | `src/game-world.c` (T5.13, P6.6, T6.9, T7.8, P8.8, P9.4); `src/game-world.h` (P9.4); `src/tests/game/basic.c` (P9.4) |
 | `angband/src/gen/cave.rs` | `src/gen-cave.c` (T7.5) |
 | `angband/src/gen/chunk.rs` | `src/gen-chunk.c` (T7.3) |
 | `angband/src/gen/generate.rs` | `src/generate.c` (T7.8); `src/generate.h` (T7.8) |
 | `angband/src/gen/monster.rs` | `src/gen-monster.c` (T7.6) |
 | `angband/src/gen/room.rs` | `src/gen-room.c` (T7.3, T7.4) |
-| `angband/src/gen/util.rs` | `src/gen-util.c` (P6.12, T7.2); `src/tests/cave/find.c` (T7.2) |
+| `angband/src/gen/util.rs` | `src/gen-util.c` (P6.12, T6.18, T7.2); `src/tests/cave/find.c` (T7.2) |
 | `angband/src/list/` | `src/list-dun-profiles.h` (T1.10); `src/list-effects.h` (T1.10); `src/list-elements.h` (T1.10); `src/list-equip-slots.h` (T1.10); `src/list-history-types.h` (T1.10); `src/list-ignore-types.h` (T1.10); `src/list-kind-flags.h` (T1.10); `src/list-message.h` (T1.10); `src/list-mon-message.h` (T1.10); `src/list-mon-race-flags.h` (T1.10); `src/list-mon-spells.h` (T1.10); `src/list-mon-temp-flags.h` (T1.10); `src/list-mon-timed.h` (T1.10); `src/list-object-flags.h` (T1.10); `src/list-object-modifiers.h` (T1.10); `src/list-options.h` (T1.10); `src/list-origins.h` (T1.10); `src/list-parser-errors.h` (T1.10); `src/list-player-flags.h` (T1.10); `src/list-player-timed.h` (T1.10); `src/list-projections.h` (T1.10); `src/list-randart-properties.h` (T1.10); `src/list-room-flags.h` (T1.10); `src/list-rooms.h` (T1.10); `src/list-square-flags.h` (T1.10); `src/list-stats.h` (T1.10); `src/list-terrain-flags.h` (T1.10); `src/list-terrain.h` (T1.10); `src/list-trap-flags.h` (T1.10); `src/list-tvals.h` (T1.10); `src/list-ui-entry-renderers.h` (T1.10) |
-| `angband/src/mon/list.rs` | `src/mon-list.c` (T3.10) |
-| `angband/src/mon/lore.rs` | `src/mon-lore.c` (T3.7, P6.4); `src/mon-lore.h` (P6.4) |
-| `angband/src/mon/make.rs` | `src/mon-make.c` (P6.6); `src/mon-make.h` (P6.6) |
+| `angband/src/mon/group.rs` | `src/mon-group.c` (T6.5); `src/mon-group.h` (T6.5) |
+| `angband/src/mon/list.rs` | `src/mon-list.c` (T3.10, T6.8); `src/mon-list.h` (T6.8) |
+| `angband/src/mon/lore.rs` | `src/mon-lore.c` (T3.7, P6.4, T6.6); `src/mon-lore.h` (P6.4, T6.6) |
+| `angband/src/mon/make.rs` | `src/mon-make.c` (P6.6, T6.9); `src/mon-make.h` (P6.6, T6.9) |
 | `angband/src/mon/move.rs` | `src/mon-move.c` (P8.8); `src/mon-move.h` (P8.8) |
-| `angband/src/mon/predicate.rs` | `src/mon-predicate.c` (P6.2); `src/mon-predicate.h` (P6.2) |
+| `angband/src/mon/predicate.rs` | `src/mon-predicate.c` (P6.2, T6.3); `src/mon-predicate.h` (P6.2, T6.3) |
 | `angband/src/mon/spell.rs` | `src/mon-spell.c` (T3.7) |
 | `angband/src/mon/summon.rs` | `src/mon-summon.c` (T3.21, T5.12) |
-| `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.18) |
+| `angband/src/mon/timed.rs` | `src/mon-timed.c` (T3.18, T6.7); `src/mon-timed.h` (T6.7) |
 | `angband/src/mon/types.rs` | `src/mon-blows.h` (T1.11); `src/mon-group.h` (T1.11); `src/mon-lore.h` (T1.11); `src/mon-summon.h` (T1.11); `src/monster.h` (T1.11) |
-| `angband/src/mon/util.rs` | `src/mon-util.c` (T3.35, T3.7, P6.2); `src/mon-util.h` (P6.2) |
+| `angband/src/mon/util.rs` | `src/mon-util.c` (T3.35, T3.7, P6.2, T6.3); `src/mon-util.h` (P6.2, T6.3) |
 | `angband/src/obj/chest.rs` | `src/obj-chest.c` (P5.13, T5.7, P8.11) |
 | `angband/src/obj/curse.rs` | `src/obj-curse.c` (P5.11, T5.8); `src/obj-curse.h` (P5.11, T5.8) |
 | `angband/src/obj/desc.rs` | `src/obj-desc.c` (T3.10, P5.4, T5.16); `src/obj-desc.h` (P5.4, T5.16) |
@@ -109,26 +110,28 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/obj/pile.rs` | `src/obj-pile.c` (T3.10, T5.9); `src/obj-pile.h` (T5.9) |
 | `angband/src/obj/power.rs` | `src/obj-power.c` (P5.8, T5.14); `src/obj-power.h` (P5.8, T5.14) |
 | `angband/src/obj/properties.rs` | `src/obj-properties.c` (T5.5); `src/obj-properties.h` (T5.5) |
-| `angband/src/obj/randart.rs` | `src/obj-randart.c` (P5.9, T5.19); `src/obj-randart.h` (P5.9, T5.19); `src/tests/artifact/name.c` (P5.9) |
+| `angband/src/obj/randart.rs` | `src/obj-randart.c` (P5.9, T5.19); `src/obj-randart.h` (P5.9, T5.19); `src/tests/artifact/name.c` (P5.9, T5.86) |
 | `angband/src/obj/slays.rs` | `src/obj-slays.c` (T5.6); `src/obj-slays.h` (T5.6) |
 | `angband/src/obj/source.rs` | `src/source.c` (T5.4); `src/source.h` (T5.4) |
 | `angband/src/obj/tval.rs` | `src/obj-tval.c` (T3.31, T5.5); `src/obj-tval.h` (T5.5) |
 | `angband/src/obj/types.rs` | `src/obj-properties.h` (T1.11); `src/object.h` (T1.11) |
 | `angband/src/obj/util.rs` | `src/obj-util.c` (T3.10, T5.3); `src/obj-util.h` (T5.3) |
 | `angband/src/player/attack.rs` | `src/player-attack.c` (T5.13, P8.6); `src/player-attack.h` (P8.6); `src/tests/object/attack.c` (P8.6) |
-| `angband/src/player/birth.rs` | `src/player-birth.c` (P6.7); `src/player-birth.h` (P6.7); `src/tests/player/birth.c` (P6.7) |
-| `angband/src/player/calcs.rs` | `src/player-calcs.c` (T5.13, P6.9); `src/player-calcs.h` (P6.9) |
+| `angband/src/player/birth.rs` | `src/player-birth.c` (P6.7, T6.10); `src/player-birth.h` (P6.7, T6.10); `src/tests/player/birth.c` (P6.7, T6.10) |
+| `angband/src/player/calcs.rs` | `src/player-calcs.c` (T5.13, P6.9, T6.13); `src/player-calcs.h` (P6.9, T6.13) |
+| `angband/src/player/history.rs` | `src/player-history.c` (T6.16); `src/player-history.h` (T6.16); `src/tests/player/history.c` (T6.16) |
 | `angband/src/player/mod.rs` | `src/player.c` (T3.10, T3.18, T5.13) |
-| `angband/src/player/path.rs` | `src/player-path.c` (P6.12); `src/player-path.h` (P6.12) |
-| `angband/src/player/spell.rs` | `src/player-spell.c` (T3.10, T5.13, P6.9) |
-| `angband/src/player/timed.rs` | `src/player-timed.c` (T3.21) |
+| `angband/src/player/path.rs` | `src/player-path.c` (P6.12, T6.18); `src/player-path.h` (P6.12, T6.18) |
+| `angband/src/player/quest.rs` | `src/player-quest.c` (T6.17) |
+| `angband/src/player/spell.rs` | `src/player-spell.c` (T3.10, T5.13, P6.9, T6.13) |
+| `angband/src/player/timed.rs` | `src/player-timed.c` (T3.21, T6.14); `src/tests/game/status.c` (T6.14); `src/tests/player/timed.c` (T6.14) |
 | `angband/src/player/types.rs` | `src/player-history.h` (T1.12); `src/player-path.h` (T1.12); `src/player-timed.h` (T1.12); `src/player.h` (T1.12) |
-| `angband/src/player/util.rs` | `src/player-util.c` (T3.21, T5.13) |
+| `angband/src/player/util.rs` | `src/player-util.c` (T3.21, T5.13, T6.15); `src/player-util.h` (T6.15); `src/tests/player/util.c` (T6.15) |
 | `angband/src/rules/effects.rs` | `src/effects.c` (T3.21, P5.11, T5.12, T5.8) |
 | `angband/src/rules/handler_attack.rs` | `src/effect-handler-attack.c` (P8.3) |
 | `angband/src/rules/handler_general.rs` | `src/effect-handler-general.c` (P8.2); `src/effect-handler.h` (P8.2); `src/tests/effects/destruction.c` (P8.2); `src/tests/effects/earthquake.c` (P8.2); `src/tests/game/mage.c` (P8.2) |
 | `angband/src/rules/info.rs` | `src/effects-info.c` (T5.12) |
-| `angband/src/rules/project/mod.rs` | `src/project.c` (T3.18, P6.2) |
+| `angband/src/rules/project/mod.rs` | `src/project.c` (T3.18, P6.2, T6.3) |
 | `angband/src/rules/store.rs` | `src/store.c` (P8.10) |
 | `angband/src/rules/target.rs` | `src/target.c` (T7.8, P8.12); `src/target.h` (P8.12) |
 | `angband/src/types/cave.rs` | `src/cave.h` (T1.10) |
@@ -163,6 +166,9 @@ Items with several modules and several C files but no `modules:` pairs (add them
 - P6.3: `src/mon-desc.c`, `src/mon-desc.h`, `src/mon-group.c`, `src/mon-group.h`, `src/mon-msg.c`, `src/mon-msg.h`, `src/tests/monster/desc.c`
 - P6.5: `src/mon-list.c`, `src/mon-list.h`, `src/mon-timed.c`, `src/mon-timed.h`
 - P6.8: `src/player-class.c`, `src/player-properties.c`, `src/player-properties.h`, `src/player-race.c`, `src/player.c`
+- T6.11: `src/player-class.c`, `src/player-race.c`
+- T6.12: `src/player-properties.c`, `src/player-properties.h`, `src/player.c`
+- T6.4: `src/mon-desc.c`, `src/mon-desc.h`, `src/mon-msg.c`, `src/mon-msg.h`, `src/tests/monster/desc.c`
 - P8.1: `src/effects-info.c`, `src/effects-info.h`, `src/effects.c`, `src/effects.h`, `src/tests/effects/chain.c`, `src/tests/effects/info.c`
 - P8.4: `src/project-feat.c`, `src/project-obj.c`, `src/project.c`, `src/project.h`
 - P8.5: `src/project-mon.c`, `src/project-player.c`

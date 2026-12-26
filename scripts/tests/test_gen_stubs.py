@@ -31,6 +31,11 @@ class GeneratorTest(unittest.TestCase):
         )
         self.assertIsNone(GEN.module_parent("frontends/headless/src/lib.rs"))
 
+    def test_scoped_generation_leaves_owned_test_support_modules_out(self):
+        source_modules = {"angband/src/cave/mod.rs", "frontends/headless/src/lib.rs"}
+        test_modules = {"angband/tests/common/mod.rs", "parity/tests/common/mod.rs"}
+        self.assertEqual(GEN.task_module_paths(source_modules | test_modules), source_modules)
+
     def test_parser_uses_the_actual_parse_file_name(self):
         path = "src/mon-init.c"
         source = (ROOT / "engine/angband" / path).read_text()
@@ -149,14 +154,14 @@ class GeneratedArrayFrameTest(unittest.TestCase):
             self.assertIn(name, {key[0] for key in self.inventory.arrays}, name)
 
     def test_no_stub_in_the_tree_types_an_array_as_one_element(self):
-        # Every C bitflag pointer, every writable char buffer and every named
-        # array is a slice or Vec in the generated Rust.
+        # Generated Rust uses slices or Vecs for C arrays and writable buffers.
+        # A reviewed read-only C string can use CStr for its NUL-terminated input.
         roots = [ROOT / "angband/src"] + sorted((ROOT / "frontends").glob("*/src"))
         texts = [path.read_text() for root in roots for path in root.rglob("*.rs")]
         stubs = "\n".join(texts)
         # A ported function (outside the generated block, T2.38) chooses its own
         # representation: `utf8_fskip`'s position is an index, `my_stristr`'s too (T2.2).
-        # Only the generated stubs must still be slices; a ported function is counted.
+        # A ported function is counted separately from the generated stubs.
         block = re.compile(re.escape(GEN.MARK_BEGIN) + r".*?" + re.escape(GEN.MARK_END), re.S)
         generated = "\n".join(match.group(0) for text in texts for match in block.finditer(text))
         matched = 0
@@ -164,6 +169,12 @@ class GeneratedArrayFrameTest(unittest.TestCase):
             pattern = re.compile(r"pub fn %s\b[^{]*?\b%s: ([^,]*?)(?=,|\s*\))" % (re.escape(GEN.snake(function)), re.escape(GEN.rust_identifier(parameter))), re.S)
             matched += len(pattern.findall(stubs))
             for match in pattern.finditer(generated):
+                if (function, parameter) == ("flag_message", "name"):
+                    # The C uses the name only as a %s input to its formatter.
+                    self.assertTrue(spec["buffer"])
+                    self.assertEqual(spec["extent"], "nul")
+                    self.assertEqual(match.group(1), "&std::ffi::CStr")
+                    continue
                 self.assertTrue(
                     "[" in match.group(1) or "Vec<" in match.group(1),
                     f"{function}({parameter}) is {match.group(1)}",
@@ -287,22 +298,14 @@ class PortedFunctionTest(unittest.TestCase):
         self.assertIn("pub fn loc(", text)
 
     def test_moving_a_stub_above_the_block_leaves_the_rest_current(self):
-        # a module no M2 task ports, so that no port landing in the tree can change this
-        # test: its first stub is moved above the block with a real body
+        # Keep a remaining stub in the fixture even after the real module is ported.
         path = "angband/src/cave/square.rs"
         real = ROOT / path
-        original = real.read_text()
-        block_start = original.index(GEN.MARK_BEGIN)
-        match = re.search(
-            r"(?:///[^\n]*\n)*/// Port of `[^`]+`\.\n(pub fn (\w+)\b.*?\n\}\n)",
-            original[block_start:], re.S,
-        )
-        stub_start, stub_end = block_start + match.start(), block_start + match.end()
-        name = match.group(2)
+        name = "square_in_bounds"
+        sibling = "square_in_bounds_fully"
         ported = f"/// Port of `src/cave-square.c:{name}:1-1`.\npub fn {name}() -> i32 {{\n    7\n}}\n\n"
-        edited = original[:stub_start] + original[stub_end:]
-        edited = edited.replace(GEN.MARK_BEGIN, ported + GEN.MARK_BEGIN, 1)
-        self.assertEqual(edited.count(f"pub fn {name}("), 1)
+        sibling_stub = f"pub fn {sibling}() -> bool {{\n    todo!()\n}}\n"
+        edited = ported + GEN.generated_block([sibling_stub])
         read = Path.read_text
 
         def patched(path_, *args, **kwargs):
@@ -316,6 +319,7 @@ class PortedFunctionTest(unittest.TestCase):
         head, block = output.split(GEN.MARK_BEGIN)
         self.assertIn(f"pub fn {name}(", head)
         self.assertNotIn(f"pub fn {name}(", block)
+        self.assertIn(f"pub fn {sibling}(", block)
         self.assertIn(name, inventory.ported[path])
         # a generated module reads back as the same set of ported names
         self.assertIn(name, GEN.ported_names(output))
@@ -337,11 +341,15 @@ class StateHomeTest(unittest.TestCase):
         self.assertIn("pub use crate::data::gamedata::GameData;", text)
         self.assertIn("pub use crate::data::gamedata::GameState;", text)
         self.assertNotIn("pub struct Rng;", text)
-        self.assertIn("pub struct CommandQueue;", text)
+        self.assertIn("pub use crate::game::cmd::core::CommandQueue;", text)
+        with mock.patch.dict(GEN.STATE_HOMES):
+            del GEN.STATE_HOMES["CommandQueue"]
+            self.assertIn("pub struct CommandQueue;", GEN.state_file(set()))
 
     def test_a_frontend_reexports_through_the_engine_crate(self):
         text = GEN.state_file(set(), frontend=True)
         self.assertIn("pub use angband::base::rand::Rng;", text)
+        self.assertIn("pub use angband::game::cmd::core::CommandQueue;", text)
         self.assertNotIn("crate::base", text)
 
     def test_every_state_part_is_declared_once(self):
@@ -439,12 +447,18 @@ class SmallerItemsTest(unittest.TestCase):
         cls.inventory = GEN.build_inventory()
         cls.scoped = GEN.build_inventory("T1.15")
 
-    def test_a_const_pointer_parameter_is_a_writable_object_in_the_tree(self):
-        # obj-pile.c:248 `struct object *const pile`: the pointer is const, not the object
+    def test_the_pile_last_item_override_preserves_the_c_object_qualifier(self):
+        function = next(fn for fn in self.inventory.functions if fn.name == "pile_last_item")
+        pile, = GEN.TypeResolver().parameters(function.parameters)
+        self.assertEqual(pile.rust_type, "Option<&mut crate::obj::types::Object>")
+
+        # The ownership override locates the last slot using a read-only arena borrow.
         text = (ROOT / "angband/src/obj/pile.rs").read_text()
-        match = re.search(r"pub fn pile_last_item<[^>]*>\((.*?)\) ->", text, re.S)
-        self.assertIsNotNone(match)
-        self.assertIn("pile: Option<&'a mut crate::obj::types::Object>", match.group(1))
+        self.assertRegex(
+            text,
+            r"pub fn pile_last_item\(\s*arena: &\[Option<Object>\],\s*"
+            r"pile: Option<ObjectId>,?\s*\) -> Option<ObjectId>",
+        )
 
     def test_a_static_function_of_the_same_name_in_another_file_is_not_a_stub(self):
         # cmd-obj.c:112 and player-spell.c:486 each define their own static beam_chance
@@ -469,4 +483,13 @@ class SmallerItemsTest(unittest.TestCase):
         # T1.15 does not own it; T1.14 does, and still regenerates it
         self.assertNotIn("angband/src/types/state.rs", self.scoped.outputs)
         self.assertTrue(self.scoped.outputs)
-        self.assertIn("angband/src/types/state.rs", GEN.build_inventory("T1.14").outputs)
+        # A review may also own a frontend state frame without owning that
+        # frontend's stubs, as when a Rust type replaces an opaque marker.
+        frontend_state = "frontends/gcu/src/state.rs"
+        items = GEN.backlog_items()
+        items["T1.14"]["owns"].append(frontend_state)
+        with mock.patch.object(GEN, "backlog_items", return_value=items):
+            refreshed = GEN.build_inventory("T1.14").outputs
+        self.assertIn("angband/src/types/state.rs", refreshed)
+        self.assertNotIn("frontends/gcu/src/lib.rs", refreshed)
+        self.assertEqual(refreshed[frontend_state], self.inventory.outputs[frontend_state])

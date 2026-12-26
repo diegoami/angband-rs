@@ -94,7 +94,8 @@ int Nested(const char *text, char brace) { return text[0] + brace; }
         args = SimpleNamespace(engine_root=str(self.root), milestone=milestone, entry=entry, verbose=verbose)
         items = {"T4.test": items} if "ports" in items else items
         out = io.StringIO()
-        with mock.patch.object(backlog, "load_all", return_value=(items, [])), \
+        with mock.patch.object(backlog, "ROOT", str(self.root)), \
+                mock.patch.object(backlog, "load_all", return_value=(items, [])), \
                 mock.patch.object(backlog, "not_ported", return_value=np), \
                 mock.patch.dict(backlog.PATH_ENTRIES, {milestone: patterns or ["declared_entry"]}), \
                 contextlib.redirect_stdout(out):
@@ -183,6 +184,72 @@ int Unrelated(void) { return 0; }
         self.assertEqual(result, 1)
         self.assertIn("entry pattern 'removed_pattern' names no function", text)
 
+
+    def setup_claimed_stubs(self):
+        write(self.root, "src/obj-info.c", """int declared_entry(void) { return pending(); }
+int pending(void) { return 1; }
+int later(void) { return 2; }
+""")
+        write(self.root, "angband/src/obj.rs", """/// Port of `src/obj-info.c:declared_entry:1-1`.
+pub fn declared_entry() -> i32 { pending() }
+/// Port of `src/obj-info.c:pending:2-2`.
+#[allow(dead_code)]
+pub fn pending() -> i32 {
+    todo!("later {work}")
+}
+/// Port of `src/obj-info.c:later:3-3`.
+pub fn later() -> i32 { unimplemented!(); }
+""")
+        port = item(["src/obj-info.c"])
+        port.update(id="T5.7", milestone="M5", status="merged", issue=416)
+        return {
+            "T5.7": port,
+            "T5.19": dict(port, id="T5.19", status="open", issue=428),
+            "T6.6": dict(port, id="T6.6", status="open", milestone="M6", issue=701),
+        }
+
+    def test_whole_file_claim_cannot_hide_a_reachable_stub(self):
+        result, text = self.run_path(self.setup_claimed_stubs(), milestone="M5")
+        self.assertEqual(result, 1)
+        self.assertIn("2 claimed by a task or package", text)
+        self.assertIn("M5 Rust stub audit: 1 on the path, 1 outside the path", text)
+        self.assertIn("missing Rust implementation on path: src/obj-info.c:pending", text)
+        self.assertIn("M5 whole-file claim has an unassigned Rust stub: src/obj-info.c:later", text)
+
+    def test_review_exception_is_reported_and_expires_after_m5(self):
+        items = self.setup_claimed_stubs()
+        write(self.root, "backlog/object-path-stubs.txt", """src/obj-info.c:pending T5.19 M5
+src/obj-info.c:later T6.6
+""")
+        result, text = self.run_path(items, milestone="M5", verbose=True)
+        self.assertEqual(result, 0, text)
+        self.assertIn("deferred Rust stub on path: src/obj-info.c:pending", text)
+        self.assertIn("-> T5.19 (#428)", text)
+        self.assertIn("Rust stub outside path: src/obj-info.c:later", text)
+
+        result, text = self.run_path(items, milestone="M6")
+        self.assertEqual(result, 1)
+        self.assertIn("reachable Rust stub without a M6 exception: src/obj-info.c:pending", text)
+
+    def test_file_ownership_does_not_exempt_a_newly_reachable_stub(self):
+        items = self.setup_claimed_stubs()
+        write(self.root, "backlog/object-path-stubs.txt", """src/obj-info.c:pending T5.19 M5
+src/obj-info.c:later T6.6
+""")
+        result, text = self.run_path(items, entry="later", milestone="M5")
+        self.assertEqual(result, 1)
+        self.assertIn("reachable Rust stub without a M5 exception: src/obj-info.c:later", text)
+
+    def test_disposition_requires_a_filed_open_owner_and_a_live_stub(self):
+        items = self.setup_claimed_stubs()
+        write(self.root, "backlog/object-path-stubs.txt", """src/obj-info.c:pending T5.19 M5
+src/obj-info.c:later T5.7
+src/obj-info.c:declared_entry T6.6
+""")
+        result, text = self.run_path(items, milestone="M5")
+        self.assertEqual(result, 1)
+        self.assertIn("src/obj-info.c:later needs a filed, open owner", text)
+        self.assertIn("src/obj-info.c:declared_entry is no longer a stub", text)
 
 if __name__ == "__main__":
     unittest.main()

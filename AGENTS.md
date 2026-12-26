@@ -45,7 +45,7 @@ git status --short
 git log --oneline -5
 gh issue list --label "in progress"        # who is working on what
 python3 scripts/backlog.py check           # the backlog is consistent
-python3 scripts/backlog.py waves -m M<n>   # the open tasks of the milestone, by wave
+python3 scripts/backlog.py waves -m M<n>   # the milestone's recorded waves
 bash scripts/setup.sh                      # tools check; vendor/ at the pins (from M1)
 cargo build --workspace && cargo test --workspace
 ```
@@ -72,6 +72,9 @@ keeps them apart (PLAN.md, *How the work is shared*):
    gh issue list --label task --label M<n> --state open
    python3 scripts/backlog.py waves -m M<n>
    ```
+   Use the GitHub list to determine which tasks are open. Use `waves` to
+   find their dependency order. Its counts reflect the task files at the
+   last status sync, so recently merged tasks can still appear there.
 2. Take the open task of the **lowest wave** whose *Needs* are all closed
    and that has no `in progress` label. Add the label `in progress` and
    comment with your branch name before you start.

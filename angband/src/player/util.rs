@@ -40,6 +40,27 @@ pub fn shape_name_to_idx(
     lookup_player_shape(shapes, messages, event_bus, name).map_or(-1, |shape| shape.sidx)
 }
 
+/// Apply stat steps, using ten points per increase from the 18 threshold.
+/// Port of `src/player-util.c:modify_stat_value:339-369`.
+pub fn modify_stat_value(value: i32, amount: i32) -> i16 {
+    let mut value = value;
+    for _ in 0..amount {
+        value += if value < 18 { 1 } else { 10 };
+    }
+    for _ in amount..0 {
+        if value >= 28 {
+            value -= 10;
+        } else if value > 18 {
+            value = 18;
+        } else if value > 3 {
+            value -= 1;
+        } else {
+            break;
+        }
+    }
+    value as i16
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Increment to the next or decrement to the preceeding level
@@ -159,17 +180,6 @@ pub fn energy_per_move(
     game_data: &crate::types::state::GameData,
     p: Option<&mut crate::player::types::Player>,
 ) -> i32 {
-    todo!()
-}
-/// Modify a stat value by a "modifier", return new value
-///
-/// Stats go up: 3,4,...,17,18,18/10,18/20,...,18/220
-/// Or even: 18/13, 18/23, 18/33, ..., 18/220
-///
-/// Stats go down: 18/220, 18/210,..., 18/10, 18, 17, ..., 3
-/// Or even: 18/13, 18/03, 18, 17, ..., 3
-/// Port of `src/player-util.c:modify_stat_value:339-369`.
-pub fn modify_stat_value(value: i32, amount: i32) -> i16 {
     todo!()
 }
 /// Swap player's stats at random, retaining information so they can be

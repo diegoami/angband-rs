@@ -426,8 +426,9 @@ pub fn place_player(fixture: &mut Fixture, grid: Loc) {
 /// `capture_cave` (`vec_cave.c:384-462`): `vec-cave`.
 pub fn capture_cave(fixture: &mut Fixture) -> JsonValue {
     update_view(
-        &fixture.data,
+        &mut fixture.data,
         &mut fixture.state,
+        &mut fixture.rng,
         &mut fixture.messages,
         &mut fixture.event_bus,
         fixture.actual,
@@ -633,8 +634,9 @@ pub fn capture_walk(fixture: &mut Fixture, map: bool) -> JsonValue {
         fixture.player.state.cur_light = light;
         fixture.player.opts.opt[OPT_VIEW_YELLOW_LIGHT as usize] = yellow;
         update_view(
-            &fixture.data,
+            &mut fixture.data,
             &mut fixture.state,
+            &mut fixture.rng,
             &mut fixture.messages,
             &mut fixture.event_bus,
             fixture.actual,

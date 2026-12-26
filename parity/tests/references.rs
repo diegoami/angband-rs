@@ -1,5 +1,7 @@
 mod common;
 
+use std::path::Path;
+
 use angband_parity::json::JsonValue;
 use angband_parity::reference::{
     json_lines_bytes, load_artifact, read_bytes, relative_files, DataFile, DataKind, KeyValues,
@@ -9,6 +11,14 @@ use angband_parity::save::SaveFile;
 use angband_parity::transcript::{sha256_hex, TranscriptCase};
 use angband_parity::{Check, CheckOutcome, Repository};
 use common::repository_root;
+
+fn assert_pinned_compiler(path: &Path, compiler: Option<&str>, pinned_compiler: &str) {
+    assert!(
+        compiler.is_some_and(|cc| cc.ends_with(pinned_compiler)),
+        "{}: expected pinned compiler {pinned_compiler}, found {compiler:?}",
+        path.display()
+    );
+}
 
 #[test]
 fn every_committed_artifact_loads_and_structured_values_round_trip() {
@@ -38,11 +48,7 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
                             .get("build")
                             .and_then(|build| build.get("cc"))
                             .and_then(JsonValue::as_str);
-                        assert!(
-                            compiler.is_some_and(|cc| cc.ends_with(&pinned_compiler)),
-                            "{}: expected pinned compiler {pinned_compiler}, found {compiler:?}",
-                            path.display()
-                        );
+                        assert_pinned_compiler(&path, compiler, &pinned_compiler);
                     }
                     let encoded = value.to_compact_string();
                     assert_eq!(
@@ -53,6 +59,17 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
                     );
                 }
                 ReferenceArtifact::JsonLines(records) => {
+                    if let Some(header) = records.first().filter(|_| base == "parity/reference") {
+                        let build = header.get("build");
+                        let is_data_dump = header.get("format").and_then(JsonValue::as_str)
+                            == Some("angband-rs/data-dump@1");
+                        if build.is_some() || is_data_dump {
+                            let compiler = build
+                                .and_then(|build| build.get("cc"))
+                                .and_then(JsonValue::as_str);
+                            assert_pinned_compiler(&path, compiler, &pinned_compiler);
+                        }
+                    }
                     let encoded = json_lines_bytes(&records);
                     let reparsed = angband_parity::reference::parse_json_lines(
                         std::str::from_utf8(&encoded).unwrap(),
@@ -61,6 +78,9 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
                     assert_eq!(reparsed, records, "{}", path.display());
                 }
                 ReferenceArtifact::KeyValues(values) => {
+                    if path.file_name().is_some_and(|name| name == "BUILD_ID") {
+                        assert_pinned_compiler(&path, values.get("cc"), &pinned_compiler);
+                    }
                     let encoded = values.to_bytes();
                     let reparsed =
                         KeyValues::parse(std::str::from_utf8(&encoded).unwrap()).unwrap();
@@ -79,8 +99,480 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // visits every remaining file, so neither an omission nor an extra passes.
     // T2.16 adds the 138 files of the eight smoke-trace cases and the suite's two
     // root files; T2.35 adds the post-textui data dump. T3.1 adds three data vectors.
-    // T4.1 adds six cave vectors and their capture script.
-    assert_eq!(total, 900, "unexpected reference artifact inventory");
+    // T4.1 adds six cave vectors and their capture script. T5.1 adds six
+    // object vectors, a spoiler digest vector, and their capture script. T5.31
+    // adds the object-info statistical comparison tape. T5.119 adds damage
+    // inputs and T5.129 adds the complete query results.
+    assert_eq!(total, 911, "unexpected reference artifact inventory");
+}
+
+#[test]
+fn object_info_samples_cover_every_pinned_statistical_comparison() {
+    let suite = include_str!("../../engine/angband/src/tests/object/info.c");
+    let pin = include_str!("../../engine/UPSTREAM")
+        .lines()
+        .find_map(|line| line.strip_prefix("commit="))
+        .unwrap();
+    let path = repository_root().join("parity/reference/objects/info/object-info.jsonl");
+    let ReferenceArtifact::JsonLines(records) = load_artifact(&path).unwrap() else {
+        panic!("expected an object-info JSONL tape");
+    };
+    let (header, cases) = records.split_first().unwrap();
+    assert_eq!(
+        header.get("format").and_then(JsonValue::as_str),
+        Some("angband-rs/object-info-samples@1")
+    );
+    assert_eq!(
+        header.get("suite").and_then(JsonValue::as_str),
+        Some("object/info")
+    );
+    let build = header.get("build").unwrap();
+    assert_eq!(
+        build.get("engine_upstream").and_then(JsonValue::as_str),
+        Some(pin)
+    );
+    assert_eq!(
+        build
+            .get("suite_sha256")
+            .and_then(JsonValue::as_str)
+            .unwrap(),
+        sha256_hex(suite.as_bytes())
+    );
+    assert_eq!(number(header.get("seed").unwrap()), 1);
+    assert_eq!(number(header.get("hits_per_sample").unwrap()), 10_000);
+    assert_eq!(number(header.get("cases").unwrap()), 142);
+    assert_eq!(cases.len(), 142);
+
+    let comparisons = suite.lines().enumerate().filter_map(|(line, text)| {
+        text.trim_start()
+            .starts_with("check_averages(\"")
+            .then_some(line + 1)
+    });
+    assert!(cases
+        .iter()
+        .map(|case| number(case.get("line").unwrap()) as usize)
+        .eq(comparisons));
+    let groups = [
+        ("test_melee_weapon_damage_info", 46),
+        ("test_launched_weapon_damage_info", 58),
+        ("test_thrown_weapon_damage_info", 38),
+    ];
+    let expected_groups = groups
+        .into_iter()
+        .flat_map(|(group, count)| std::iter::repeat_n(group, count));
+    assert!(cases
+        .iter()
+        .map(|case| case.get("group").unwrap().as_str().unwrap())
+        .eq(expected_groups));
+    for case in cases {
+        let statistic = |key| {
+            let hex = case.get(key).unwrap().as_str().unwrap();
+            assert_eq!(hex.len(), 16);
+            f64::from_bits(u64::from_str_radix(hex, 16).unwrap())
+        };
+        let mean = statistic("mean_bits");
+        let variance = statistic("variance_bits");
+        assert!(mean.is_finite() && mean >= 0.0);
+        assert!(variance.is_finite() && variance >= 0.0);
+        // The pinned suite's absolute tolerance and five-sigma bound, both
+        // applied to the recorded C prediction to validate the tape.
+        let prediction = number(case.get("prediction_tenths").unwrap()) as f64;
+        let dev = 0.1 * prediction - mean;
+        assert!(dev.abs() <= 0.05 || dev * dev <= 5.0 * 5.0 * variance);
+
+        let rng = case.get("rng_after_sample").unwrap();
+        assert_eq!(rng.get("quick"), Some(&JsonValue::Bool(false)));
+        assert!(u32::try_from(number(rng.get("value").unwrap())).is_ok());
+        let words = rng.get("words").and_then(JsonValue::as_array).unwrap();
+        assert_eq!(words.len(), 32);
+        assert!(number(rng.get("index").unwrap()) < 32);
+        assert!(words.iter().all(|word| u32::try_from(number(word)).is_ok()));
+    }
+}
+
+#[test]
+fn object_info_damage_inputs_follow_the_pinned_queries_and_sample_tape() {
+    use angband::list::player_timed::TMD_COUNT;
+    use angband::obj::types::{ELEM_MAX, OBJ_MOD_MAX};
+    use angband::player::types::{SKILL_MAX, STAT_MAX};
+    use angband::types::misc::{OF_SIZE, PF_SIZE};
+
+    let directory = repository_root().join("parity/reference/objects/info");
+    let ReferenceArtifact::JsonLines(samples) =
+        load_artifact(&directory.join("object-info.jsonl")).unwrap()
+    else {
+        panic!("expected an object-info JSONL tape");
+    };
+    let ReferenceArtifact::JsonLines(inputs) =
+        load_artifact(&directory.join("damage-inputs.jsonl")).unwrap()
+    else {
+        panic!("expected object-info damage input JSONL");
+    };
+    let (header, cases) = inputs.split_first().unwrap();
+    assert_eq!(
+        header.get("format").and_then(JsonValue::as_str),
+        Some("angband-rs/object-info-damage-inputs@2")
+    );
+    for key in ["build", "suite", "cases"] {
+        assert_eq!(header.get(key), samples[0].get(key), "{key}");
+    }
+    assert_eq!(cases.len(), 142);
+    assert_eq!(cases.len() + 1, samples.len());
+
+    let limits = header.get("limits").unwrap();
+    for (field, expected) in [
+        ("timed", TMD_COUNT),
+        ("stats", STAT_MAX),
+        ("skills", SKILL_MAX),
+        ("modifiers", OBJ_MOD_MAX),
+        ("elements", ELEM_MAX),
+        ("flag_bytes", OF_SIZE),
+        ("player_flag_bytes", PF_SIZE),
+    ] {
+        assert_eq!(
+            number(limits.get(field).unwrap()),
+            expected as u64,
+            "{field}"
+        );
+    }
+    let objects = header.get("objects").and_then(JsonValue::as_array).unwrap();
+    let players = header.get("players").and_then(JsonValue::as_array).unwrap();
+    assert!(!objects.is_empty() && !players.is_empty());
+    assert_numeric_snapshot(header.get("objects").unwrap());
+    assert_numeric_snapshot(header.get("players").unwrap());
+    for object in objects {
+        assert_eq!(
+            object.get("flags").unwrap().as_array().unwrap().len(),
+            OF_SIZE
+        );
+        assert_eq!(
+            object.get("modifiers").unwrap().as_array().unwrap().len(),
+            OBJ_MOD_MAX
+        );
+        for field in ["brands", "slays"] {
+            let selection = object.get(field).unwrap();
+            if selection != &JsonValue::Null {
+                let max = number(limits.get(field).unwrap());
+                let indices = selection.as_array().unwrap();
+                assert!(indices.iter().all(|index| number(index) < max));
+                assert!(indices
+                    .windows(2)
+                    .all(|pair| number(&pair[0]) < number(&pair[1])));
+            }
+        }
+    }
+
+    let source = include_str!("../../engine/angband/src/tests/object/info.c");
+    let source_lines: Vec<_> = source.lines().collect();
+    let queries: Vec<_> = source
+        .lines()
+        .zip(source.lines().skip(1))
+        .enumerate()
+        .filter_map(|(index, (line, arguments))| {
+            let (query, _) = line
+                .trim_start()
+                .strip_prefix("has_brand_slay = ")?
+                .split_once('(')?;
+            if !matches!(query, "obj_known_damage" | "o_obj_known_damage") {
+                return None;
+            }
+            let throw = arguments.ends_with(", true);");
+            assert!(throw || arguments.ends_with(", false);"));
+            Some((index + 1, query, throw))
+        })
+        .collect();
+    assert_eq!(queries.len(), cases.len());
+    let mut copies = 0;
+    let mut maxima = 0;
+    for (index, ((input, sample), (line, query, throw))) in
+        cases.iter().zip(&samples[1..]).zip(queries).enumerate()
+    {
+        assert_eq!(number(input.get("case").unwrap()), index as u64);
+        assert_eq!(input.get("group"), sample.get("group"));
+        assert_eq!(input.get("comparison_line"), sample.get("line"));
+        assert_eq!(number(input.get("query_line").unwrap()), line as u64);
+        assert_eq!(input.get("query").and_then(JsonValue::as_str), Some(query));
+        assert_eq!(input.get("throw"), Some(&JsonValue::Bool(throw)));
+
+        let comparison = number(sample.get("line").unwrap()) as usize;
+        let assertion = source_lines[comparison - 1..comparison + 3].concat();
+        let (_, arguments) = assertion.split_once("\",").unwrap();
+        let operand = arguments.split(',').next().unwrap().trim();
+        let selection = input.get("selection").unwrap();
+        let query_to_comparison = source_lines[line - 1..comparison - 1].join(" ");
+        match query_to_comparison.split_once("oi_avg = ") {
+            None => assert_damage_slot(selection, operand, limits),
+            Some((_, assignment)) => {
+                assert_eq!(operand, "oi_avg");
+                let expression = assignment.split_once(';').unwrap().0;
+                let recorded = selection.get("operands").unwrap().as_array().unwrap();
+                if let Some((condition, alternatives)) = expression.split_once('?') {
+                    let (left, right) = alternatives.split_once(':').unwrap();
+                    let (left, right) = (left.trim(), right.trim());
+                    assert_eq!(condition.trim(), format!("({left} > {right})"));
+                    assert_eq!(
+                        selection.get("kind").and_then(JsonValue::as_str),
+                        Some("max")
+                    );
+                    assert_eq!(recorded.len(), 2);
+                    assert_damage_slot(&recorded[0], left, limits);
+                    assert_damage_slot(&recorded[1], right, limits);
+                    maxima += 1;
+                } else {
+                    assert_eq!(
+                        selection.get("kind").and_then(JsonValue::as_str),
+                        Some("copy")
+                    );
+                    assert_eq!(recorded.len(), 1);
+                    assert_damage_slot(&recorded[0], expression.trim(), limits);
+                    copies += 1;
+                }
+            }
+        }
+
+        let player = &players[number(input.get("player").unwrap()) as usize];
+        assert_eq!(
+            player.get("birth_percent_damage"),
+            Some(&JsonValue::Bool(query == "o_obj_known_damage"))
+        );
+        assert!(number(player.get("learned").unwrap()) < objects.len() as u64);
+        let equipment = input.get("equipment").unwrap().as_array().unwrap();
+        let slot_types = player.get("slot_types").unwrap().as_array().unwrap();
+        assert_eq!(equipment.len(), slot_types.len());
+        for slot in ["weapon_slot", "shooting_slot"] {
+            assert!(number(player.get(slot).unwrap()) < equipment.len() as u64);
+        }
+        let target = input.get("target").unwrap();
+        assert_paired_damage_records(target, objects.len());
+        for item in equipment.iter().filter(|item| **item != JsonValue::Null) {
+            assert_paired_damage_records(item, objects.len());
+        }
+        let target_slot = input.get("target_slot").unwrap();
+        if target_slot != &JsonValue::Null {
+            assert_eq!(target, &equipment[number(target_slot) as usize]);
+        }
+    }
+    assert_eq!((copies, maxima), (4, 20));
+}
+
+#[test]
+fn object_info_damage_results_cover_each_query_and_output_slot() {
+    let directory = repository_root().join("parity/reference/objects/info");
+    let ReferenceArtifact::JsonLines(inputs) =
+        load_artifact(&directory.join("damage-inputs.jsonl")).unwrap()
+    else {
+        panic!("expected object-info damage input JSONL");
+    };
+    let ReferenceArtifact::JsonLines(results) =
+        load_artifact(&directory.join("damage-results.jsonl")).unwrap()
+    else {
+        panic!("expected object-info damage result JSONL");
+    };
+    let (header, results) = results.split_first().unwrap();
+    let (input_header, inputs) = inputs.split_first().unwrap();
+    assert_eq!(
+        header.get("format").and_then(JsonValue::as_str),
+        Some("angband-rs/object-info-damage-results@1")
+    );
+    for key in ["build", "suite", "cases"] {
+        assert_eq!(header.get(key), input_header.get(key), "{key}");
+    }
+    assert_eq!((results.len(), inputs.len()), (142, 142));
+    let limits = header.get("limits").unwrap();
+    let input_limits = input_header.get("limits").unwrap();
+    for field in ["brands", "slays"] {
+        assert_eq!(limits.get(field), input_limits.get(field), "{field}");
+    }
+    let mut slot_coverage = [[0; 2]; 2];
+    let mut off_weapon_counts = [0; 2];
+    for (case, (input, result)) in inputs.iter().zip(results).enumerate() {
+        for key in [
+            "case",
+            "group",
+            "query_line",
+            "query",
+            "throw",
+            "comparison_line",
+        ] {
+            assert_eq!(result.get(key), input.get(key), "case {case} {key}");
+        }
+        let is_written = |value: &JsonValue| match value {
+            JsonValue::Null => false,
+            JsonValue::Number(text) => {
+                assert!(text.parse::<i32>().is_ok_and(|value| value != i32::MIN));
+                true
+            }
+            _ => panic!("expected an integer or null damage slot in case {case}"),
+        };
+        let mut present = false;
+        for (field, coverage) in ["brands", "slays"].into_iter().zip(&mut slot_coverage) {
+            let slots = result.get(field).and_then(JsonValue::as_array).unwrap();
+            assert_eq!(
+                slots.len() as u64,
+                number(limits.get(field).unwrap()),
+                "{field}"
+            );
+            assert_eq!(slots[0], JsonValue::Null, "case {case} {field}[0]");
+            for slot in &slots[1..] {
+                let written = is_written(slot);
+                present |= written;
+                coverage[usize::from(written)] += 1;
+            }
+        }
+        assert_eq!(
+            result.get("present"),
+            Some(&JsonValue::Bool(present)),
+            "case {case}"
+        );
+        let normal_written = is_written(result.get("normal").unwrap());
+        match result.get("off_weapon").unwrap() {
+            JsonValue::Bool(off_weapon) => {
+                assert!(normal_written, "case {case}");
+                off_weapon_counts[usize::from(*off_weapon)] += 1;
+            }
+            JsonValue::Null => assert!(!normal_written && !present, "case {case}"),
+            _ => panic!("expected the off-weapon flag or null in case {case}"),
+        }
+    }
+    assert!(slot_coverage.into_iter().flatten().all(|count| count > 0));
+    assert!(off_weapon_counts.into_iter().all(|count| count > 0));
+}
+
+fn assert_damage_slot(record: &JsonValue, operand: &str, limits: &JsonValue) {
+    let (kind, limit) = if operand.starts_with("ts->oi_brands[") {
+        ("brand", Some("brands"))
+    } else if operand.starts_with("ts->oi_slays[") {
+        ("slay", Some("slays"))
+    } else {
+        assert_eq!(operand, "oi_avg");
+        ("normal", None)
+    };
+    assert_eq!(record.get("kind").and_then(JsonValue::as_str), Some(kind));
+    let index = record.get("index").unwrap();
+    if let Some(limit) = limit {
+        assert!((1..number(limits.get(limit).unwrap())).contains(&number(index)));
+    } else {
+        assert_eq!(index, &JsonValue::Null);
+    }
+}
+
+fn assert_paired_damage_records(pair: &JsonValue, count: usize) {
+    let pair = pair.as_array().unwrap();
+    assert_eq!(pair.len(), 2);
+    assert!(pair.iter().all(|record| number(record) < count as u64));
+}
+
+fn assert_numeric_snapshot(value: &JsonValue) {
+    match value {
+        JsonValue::Null | JsonValue::Bool(_) => (),
+        JsonValue::Number(text) => {
+            assert!(
+                text.parse::<i64>().is_ok(),
+                "non-integer snapshot value {text}"
+            );
+        }
+        JsonValue::String(_) => panic!("damage input snapshots must contain numeric values only"),
+        JsonValue::Array(items) => items.iter().for_each(assert_numeric_snapshot),
+        JsonValue::Object(fields) => fields
+            .iter()
+            .for_each(|(_, field)| assert_numeric_snapshot(field)),
+    }
+}
+
+#[test]
+fn object_captures_keep_the_complete_case_inventory() {
+    let root = repository_root().join("parity/reference");
+    for (name, count) in [
+        ("vec-make", 1_024),
+        ("vec-objdesc", 101_701),
+        ("vec-flags", 2_605),
+        ("vec-power", 1_676),
+        ("vec-randart", 278),
+        ("vec-curse", 756),
+    ] {
+        let vector = VectorFile::load(&root.join("objects").join(format!("{name}.json.xz")))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(vector.name, name);
+        assert_eq!(vector.case_count, count, "{name}");
+        let cases = vector.value.get("cases").unwrap().as_array().unwrap();
+        let mut digests = 0;
+        for (index, case) in cases.iter().enumerate() {
+            assert_eq!(
+                case.get("name").unwrap().as_str().unwrap(),
+                format!("case-{index}"),
+                "{name}"
+            );
+            if case.get("bytes").is_some() {
+                assert_object_digest(case);
+                digests += 1;
+            } else if name == "vec-objdesc" {
+                assert_eq!(case.get("available"), Some(&JsonValue::Bool(false)));
+            }
+        }
+        match name {
+            "vec-objdesc" => assert_eq!(digests, 101_700),
+            "vec-randart" => assert_eq!(digests, 2),
+            _ => assert_eq!(digests, 0),
+        }
+    }
+
+    let spoilers = VectorFile::load(&root.join("spoilers/vec-spoilers.json")).unwrap();
+    assert_eq!(spoilers.name, "vec-spoilers");
+    let cases = spoilers.value.get("cases").unwrap().as_array().unwrap();
+    let actual = cases.iter().map(|case| {
+        assert_object_digest(case);
+        case.get("output").unwrap().as_str().unwrap()
+    });
+    assert!(actual.eq([
+        "objects.txt",
+        "artifacts.txt",
+        "egos.txt",
+        "flavors.prf",
+        "terrain.prf"
+    ]));
+}
+
+fn assert_object_digest(case: &JsonValue) {
+    assert!(number(case.get("bytes").unwrap()) > 0);
+    let digest = case.get("sha256").unwrap().as_str().unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(digest
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
+}
+
+#[test]
+fn made_object_power_replays_the_same_attempts_as_make() {
+    let root = repository_root().join("parity/reference/objects");
+    let make = VectorFile::load(&root.join("vec-make.json.xz")).unwrap();
+    let power = VectorFile::load(&root.join("vec-power.json.xz")).unwrap();
+    let attempts = make.value.get("cases").unwrap().as_array().unwrap();
+    let made_power = power
+        .value
+        .get("cases")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case.get("source").and_then(JsonValue::as_str) == Some("made"));
+    let mut matched = 0;
+    for (attempt, sample) in attempts.iter().zip(made_power.clone()) {
+        let attempt_fields = attempt.as_object().unwrap();
+        let sample_fields = sample.as_object().unwrap();
+        assert!(attempt_fields
+            .iter()
+            .filter(|(key, _)| key != "name")
+            .eq(sample_fields
+                .iter()
+                .filter(|(key, _)| key != "name" && key != "power")));
+        assert_eq!(
+            sample.get("power").is_some(),
+            sample.get("object") != Some(&JsonValue::Null)
+        );
+        matched += 1;
+    }
+    assert_eq!(matched, attempts.len());
+    assert_eq!(matched, made_power.count());
 }
 
 #[test]

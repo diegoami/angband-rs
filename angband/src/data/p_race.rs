@@ -42,7 +42,7 @@ pub(super) const SKILL_TO_HIT_THROW: usize = 8;
 pub(super) const SKILL_DIGGING: usize = 9;
 
 // src/init.c:list_obj_flag_names:110-116.
-pub(super) const OBJECT_FLAG_NAMES: [Option<&CStr>; OF_COUNT + 2] = {
+pub(crate) const OBJECT_FLAG_NAMES: [Option<&CStr>; OF_COUNT + 2] = {
     let mut names = [None; OF_COUNT + 2];
     names[0] = Some(c"NONE");
     let mut index = 1;

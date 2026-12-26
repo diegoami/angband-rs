@@ -18,10 +18,12 @@ use std::ffi::CStr;
 use crate::base::types::{loc_eq, loc_is_zero, loc_sum};
 use crate::list::terrain::FEAT_COUNT;
 use crate::mon::types::Monster;
+use crate::obj::pile::{object_delete, object_pile_free};
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, Heatmap, Square, SQUARE_SIZE};
-use crate::types::misc::{Loc, ObjectId};
+use crate::types::misc::{Loc, ObjectContainer, ObjectId};
+use crate::types::slots;
 use crate::types::state::{GameData, GameState, Rng};
 
 const FEATURE_CODES: [&CStr; FEAT_COUNT] = {
@@ -105,6 +107,8 @@ pub fn lookup_feat(
 
 // Initial object slot table size, including slot zero (src/obj-pile.h:22).
 const OBJECT_LIST_SIZE: u16 = 128;
+/// Number of slots added when a cave object list fills (`src/obj-pile.h:23`).
+const OBJECT_LIST_INCR: u16 = 128;
 
 fn allocate_slots<T>(length: usize, initial: impl FnMut() -> T) -> Option<Vec<T>> {
     let mut slots = Vec::new();
@@ -186,17 +190,9 @@ pub fn cave_new(
         monster_groups: allocate_slots(monster_slots, || None)?,
         join: None,
     };
-    // The first empty slot, or a new one: a slot's id never moves (T4.25).
-    let slot = match game_state.chunks.iter().position(Option::is_none) {
-        Some(slot) => slot,
-        None => {
-            game_state.chunks.try_reserve(1).ok()?;
-            game_state.chunks.push(None);
-            game_state.chunks.len() - 1
-        }
-    };
-    game_state.chunks[slot] = Some(chunk);
-    Some(ChunkId(slot))
+    slots::try_insert(&mut game_state.chunks, chunk)
+        .ok()
+        .map(ChunkId)
 }
 
 /// Return the upper bound of the chunk's used monster slots.
@@ -302,6 +298,19 @@ fn a_freed_slot_is_reused_and_no_other_chunk_id_moves() {
     assert!(state.chunk(second).is_some());
     assert_eq!(cave_new(&data, &mut state, 1, 1), Some(ChunkId(0)));
     assert_eq!(state.chunks.len(), 2);
+}
+
+#[test]
+fn chunk_objects_are_borrowed_by_slot() {
+    let data = GameData::default();
+    let mut state = GameState::default();
+    let id = cave_new(&data, &mut state, 1, 1).unwrap();
+    let chunk = state.chunk_mut(id).unwrap();
+
+    chunk.objects[2] = Some(Object::default());
+    assert_eq!(chunk.object(ObjectId(2)).map(|object| object.oidx), Some(0));
+    assert!(chunk.object(ObjectId(1)).is_none());
+    assert!(chunk.object(ObjectId(u16::MAX)).is_none());
 }
 
 /// Global array for looping through the "keypad directions" (`cave.c:43-44`).
@@ -496,38 +505,185 @@ pub fn next_grid(grid: Loc, dir: i32) -> Loc {
     }
 }
 
-/// Free a chunk
-///
-/// The chunk leaves its slot, and its storage drops with it: the connector
-/// list (`cave.c:400`), the squares' flags, traps and piles (`cave.c:409-420`),
-/// the two heat maps, `feat_count`, the object and monster tables and the
-/// name (`cave.c:421-431`). The orphaned objects of `cave.c:402-407` are
-/// deleted through `object_delete` and the piles through `object_pile_free`,
-/// both P5.2's: those two passes wait for that package, and nothing reaches
-/// them while a chunk has no object.
+/// Release orphaned objects and floor piles before dropping the chunk's storage.
 /// Port of `src/cave.c:cave_free:396-432`.
-pub fn cave_free(game_state: &mut GameState, c: ChunkId) {
-    game_state.chunks[c.0] = None;
+pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: ChunkId) {
+    let Some(mut chunk) = game_state.chunks.get_mut(c.0).and_then(Option::take) else {
+        return;
+    };
+    let is_current = game_state.cave == Some(c);
+    let remembered = player.as_ref().and_then(|player| player.cave);
+    let is_remembered = remembered == Some(c);
+    let mut known = remembered
+        .filter(|&known| is_current && known != c)
+        .and_then(|known| game_state.chunk_mut(known))
+        .map(|known| known.objects.as_mut_slice());
+    let container = if is_remembered {
+        ObjectContainer::KnownChunk
+    } else {
+        ObjectContainer::Chunk
+    };
+    // These container tags name the current level's lists.
+    let mut untracked = None;
+    let tracked = player
+        .filter(|_| is_current || is_remembered)
+        .map_or(&mut untracked, |player| &mut player.upkeep.object);
+
+    for id in (1..chunk.obj_max).map(ObjectId) {
+        if chunk.object(id).is_some_and(|obj| loc_is_zero(obj.grid)) {
+            object_delete(
+                container,
+                tracked,
+                &mut chunk.objects,
+                known.as_deref_mut(),
+                &mut Some(id),
+            );
+        }
+    }
+    for head in chunk
+        .squares
+        .iter()
+        .flatten()
+        .filter_map(|square| square.obj)
+    {
+        object_pile_free(
+            container,
+            tracked,
+            &mut chunk.objects,
+            known.as_deref_mut(),
+            Some(head),
+        );
+    }
 }
 
-/// `pile_contains` (`src/obj-pile.c:268-279`) over the chunk's object list:
-/// whether `obj` is in the pile that starts at `top`. By id, since the list's
-/// objects live in `chunk.objects`; P5.2 ports `pile_contains` itself.
+/// Borrow the objects in a pile in link order, reporting a missing slot by ID.
+fn object_chain(
+    chunk: &Chunk<Object, Monster>,
+    head: Option<ObjectId>,
+) -> impl Iterator<Item = Result<&Object, ObjectId>> + '_ {
+    slots::follow_links(head, move |id| chunk.object(id), |object| object.next)
+}
+
+/// Borrow a chunk's object list and the player's corresponding list on the current level.
+fn object_list_chunks<'a>(
+    game_state: &'a mut GameState,
+    player: &Player,
+    c: ChunkId,
+) -> Option<(
+    &'a mut Chunk<Object, Monster>,
+    Option<&'a mut Chunk<Object, Monster>>,
+)> {
+    if game_state.cave == Some(c) {
+        if let Some(known) = player.cave {
+            let [actual, known] = game_state.chunk_pair_mut(c, known)?;
+            return Some((actual, Some(known)));
+        }
+    }
+    Some((game_state.chunk_mut(c)?, None))
+}
+
+/// Move an object into the first unoccupied, unreserved slot of a chunk.
+/// The caller keeps ownership if the lists cannot accommodate it.
+/// Port of `src/cave.c:list_object:439-480`.
+pub fn list_object(
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    obj: &mut Option<Object>,
+) -> Option<ObjectId> {
+    obj.as_ref()?;
+    let id = reserve_object_slot(game_state, player, c, None)?;
+    let mut obj = obj.take().unwrap();
+    obj.oidx = id.0;
+    game_state.chunk_mut(c).expect("the reserved chunk").objects[usize::from(id.0)] = Some(obj);
+    Some(id)
+}
+
+/// Find space for a new listed object, growing both arenas if necessary.
+/// A caller replacing an object must remove it before writing to the chosen slot.
+pub(crate) fn reserve_object_slot(
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    replacing: Option<ObjectId>,
+) -> Option<ObjectId> {
+    let (actual, known) = object_list_chunks(game_state, player, c)?;
+    let end = usize::from(actual.obj_max);
+    let vacancy = actual
+        .objects
+        .get(1..end)?
+        .iter()
+        .enumerate()
+        .find_map(|(offset, slot)| {
+            let index = offset + 1;
+            ((slot.is_none() || replacing == Some(ObjectId(index as u16)))
+                && known
+                    .as_ref()
+                    .is_none_or(|known| slots::get(&known.objects, index).is_none()))
+            .then_some(index)
+        });
+
+    let index = if let Some(index) = vacancy {
+        index
+    } else {
+        if actual.objects.get(end)?.is_some()
+            || known
+                .as_ref()
+                .is_some_and(|known| slots::get(&known.objects, end).is_some())
+        {
+            return None;
+        }
+        let new_max = actual.obj_max.checked_add(OBJECT_LIST_INCR)?;
+        let new_len = usize::from(new_max) + 1;
+        actual
+            .objects
+            .try_reserve_exact(new_len.checked_sub(actual.objects.len())?)
+            .ok()?;
+        if let Some(known) = known {
+            known
+                .objects
+                .try_reserve_exact(new_len.checked_sub(known.objects.len())?)
+                .ok()?;
+            known.objects.resize_with(new_len, || None);
+            known.obj_max = new_max;
+        }
+        actual.objects.resize_with(new_len, || None);
+        actual.obj_max = new_max;
+        end
+    };
+
+    Some(ObjectId(index as u16))
+}
+
+/// Remove and return an indexed object unless its known counterpart is still listed.
+/// Port of `src/cave.c:delist_object:486-496`.
+pub fn delist_object(
+    game_state: &mut GameState,
+    player: &Player,
+    c: ChunkId,
+    obj: ObjectId,
+) -> Option<Object> {
+    let (actual, known) = object_list_chunks(game_state, player, c)?;
+    let index = usize::from(obj.0);
+    if obj.0 == 0 || known.is_some_and(|known| slots::get(&known.objects, index).is_some()) {
+        return None;
+    }
+    let entry = actual.objects.get_mut(index)?;
+    if entry.as_ref()?.oidx != obj.0 {
+        return None;
+    }
+    let mut obj = entry.take().unwrap();
+    obj.oidx = 0;
+    Some(obj)
+}
+
+/// Whether `obj` is in the pile that starts at `top`.
 pub(crate) fn pile_holds(
     chunk: &Chunk<Object, Monster>,
     top: Option<ObjectId>,
     obj: ObjectId,
 ) -> bool {
-    let mut top = top;
-    while let Some(candidate) = top {
-        if candidate == obj {
-            return true;
-        }
-        top = chunk.objects[candidate.0 as usize]
-            .as_ref()
-            .and_then(|next| next.next);
-    }
-    false
+    crate::obj::pile::pile_contains(&chunk.objects, top, Some(obj))
 }
 
 /// Check consistency of an object list or a pair of object lists
@@ -1003,15 +1159,161 @@ fn cave_free_empties_the_slot_and_the_integrity_check_passes_on_empty_lists() {
     let mut state = GameState::default();
     let known = cave_new(&data, &mut state, 3, 3).unwrap();
     let actual = cave_new(&data, &mut state, 3, 3).unwrap();
-    let player = Player {
+    let mut player = Player {
         cave: Some(known),
         ..Player::default()
     };
     object_lists_check_integrity(&state, &player, actual, Some(known));
     object_lists_check_integrity(&state, &player, actual, None);
-    cave_free(&mut state, actual);
+    cave_free(&mut state, Some(&mut player), actual);
     assert!(state.chunk(actual).is_none());
     assert!(state.chunk(known).is_some());
+}
+
+#[cfg(test)]
+mod teardown_tests {
+    use super::*;
+    use crate::cave::square::{square_object, square_pile_mut};
+    use crate::obj::pile::pile_insert_end;
+    use crate::obj::types::OBJ_NOTICE_IMAGINED;
+    use crate::types::misc::ObjectRef;
+
+    const FLOOR: Loc = Loc { x: 1, y: 1 };
+
+    fn place(
+        state: &mut GameState,
+        chunk: ChunkId,
+        id: ObjectId,
+        grid: Loc,
+        known: Option<ObjectId>,
+    ) {
+        let chunk = state.chunk_mut(chunk).unwrap();
+        chunk.objects[usize::from(id.0)] = Some(Object {
+            oidx: id.0,
+            grid,
+            known,
+            ..Object::default()
+        });
+        if !loc_is_zero(grid) {
+            let (head, arena) = square_pile_mut(chunk, grid).unwrap();
+            pile_insert_end(arena, head, id);
+        }
+    }
+
+    #[test]
+    fn cave_free_marks_remembered_orphans_and_floor_piles_imagined() {
+        let data = GameData::default();
+        let orphan = ObjectId(1);
+        let tail = ObjectId(3);
+        let ids = [orphan, ObjectId(2), tail];
+        for tracked_id in [orphan, tail] {
+            let mut state = GameState::default();
+            let live = cave_new(&data, &mut state, 3, 3).unwrap();
+            let remembered = cave_new(&data, &mut state, 3, 3).unwrap();
+            state.cave = Some(live);
+            let mut player = Player {
+                cave: Some(remembered),
+                ..Player::default()
+            };
+            for id in ids {
+                let current_grid = if id == orphan { Loc::default() } else { FLOOR };
+                place(&mut state, live, id, current_grid, Some(id));
+                place(&mut state, remembered, id, FLOOR, None);
+            }
+            player.upkeep.object = Some(ObjectRef {
+                container: ObjectContainer::Chunk,
+                id: tracked_id,
+            });
+
+            cave_free(&mut state, Some(&mut player), live);
+
+            assert!(state.chunk(live).is_none());
+            assert!(player.upkeep.object.is_none());
+            let remembered = state.chunk(remembered).unwrap();
+            assert_eq!(square_object(remembered, FLOOR), Some(ids[0]));
+            for (position, id) in ids.into_iter().enumerate() {
+                let memory = remembered.object(id).unwrap();
+                assert_eq!(memory.grid, FLOOR);
+                assert_ne!(memory.notice & OBJ_NOTICE_IMAGINED as u8, 0);
+                assert_eq!(memory.next, ids.get(position + 1).copied());
+            }
+        }
+    }
+
+    #[test]
+    fn cave_free_remembered_chunk_clears_its_own_tracking() {
+        let data = GameData::default();
+        let mut state = GameState::default();
+        let live = cave_new(&data, &mut state, 3, 3).unwrap();
+        let remembered = cave_new(&data, &mut state, 3, 3).unwrap();
+        state.cave = Some(live);
+        let id = ObjectId(1);
+        place(&mut state, live, id, FLOOR, Some(id));
+        place(&mut state, remembered, id, FLOOR, None);
+        let mut player = Player {
+            cave: Some(remembered),
+            ..Player::default()
+        };
+        player.upkeep.object = Some(ObjectRef {
+            container: ObjectContainer::KnownChunk,
+            id,
+        });
+
+        cave_free(&mut state, Some(&mut player), remembered);
+
+        assert!(state.chunk(remembered).is_none());
+        assert!(player.upkeep.object.is_none());
+        let live = state.chunk(live).unwrap();
+        assert_eq!(square_object(live, FLOOR), Some(id));
+        assert_eq!(live.object(id).unwrap().known, Some(id));
+    }
+
+    #[test]
+    fn cave_free_inactive_chunk_keeps_current_tracking_and_memory() {
+        let data = GameData::default();
+        let mut state = GameState::default();
+        let live = cave_new(&data, &mut state, 3, 3).unwrap();
+        let remembered = cave_new(&data, &mut state, 3, 3).unwrap();
+        let inactive = cave_new(&data, &mut state, 3, 3).unwrap();
+        state.cave = Some(live);
+        let id = ObjectId(1);
+        place(&mut state, live, id, FLOOR, Some(id));
+        place(&mut state, remembered, id, FLOOR, None);
+        place(&mut state, inactive, id, FLOOR, None);
+        let mut player = Player {
+            cave: Some(remembered),
+            ..Player::default()
+        };
+        let tracked = Some(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id,
+        });
+        player.upkeep.object = tracked;
+
+        cave_free(&mut state, Some(&mut player), inactive);
+
+        assert!(state.chunk(inactive).is_none());
+        assert_eq!(player.upkeep.object, tracked);
+        assert!(state.chunk(live).unwrap().object(id).is_some());
+        assert_eq!(
+            state.chunk(remembered).unwrap().object(id).unwrap().notice,
+            0
+        );
+    }
+
+    #[test]
+    fn cave_free_can_release_objects_without_a_player() {
+        let data = GameData::default();
+        let mut state = GameState::default();
+        let live = cave_new(&data, &mut state, 3, 3).unwrap();
+        state.cave = Some(live);
+        place(&mut state, live, ObjectId(1), Loc::default(), None);
+        place(&mut state, live, ObjectId(2), FLOOR, None);
+
+        cave_free(&mut state, None, live);
+
+        assert!(state.chunk(live).is_none());
+    }
 }
 
 pub mod map;
@@ -1024,32 +1326,6 @@ pub mod view;
 /// Free a linked list of cave connections.
 /// Port of `src/cave.c:cave_connectors_free:382-391`.
 pub fn cave_connectors_free(join: Option<&mut crate::types::cave::Connector>) {
-    todo!()
-}
-/// Enter an object in the list of objects for the current level/chunk.  This
-/// function is robust against listing of duplicates or non-objects
-/// Port of `src/cave.c:list_object:439-480`.
-pub fn list_object(
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
-    todo!()
-}
-/// Remove an object from the list of objects for the current level/chunk.  This
-/// function is robust against delisting of unlisted objects.
-/// Port of `src/cave.c:delist_object:486-496`.
-pub fn delist_object(
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
     todo!()
 }
 /// Randomly select a staircase terrain appropriate for the given conditions.

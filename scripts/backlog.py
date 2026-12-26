@@ -63,7 +63,8 @@ VERIFIED = ["self-check", "owner", "upstream-test", "vector", "data-dump", "leve
 # angband/Cargo.toml is shared for one purpose (T2.39): each port that ports an upstream
 # suite appends its own `[[test]]` target (angband/tests/upstream/README.md).
 SHARED = ["docs/PROVENANCE.md", "backlog/INDEX.md", "docs/MODULES.md", "docs/DEFECTS.md",
-          "docs/DIVERGENCES.md", "backlog/not-ported.txt", "angband/Cargo.toml"]
+          "docs/DIVERGENCES.md", "backlog/not-ported.txt", "backlog/object-path-stubs.txt",
+          "angband/Cargo.toml"]
 # The lanes whose `ports` are ports. An oracle, parity, types, ci or process
 # task cites the C it reads or checks; that is not a port.
 PORT_LANES = {"base", "data", "world", "object", "monster", "player", "rules", "game", "save", "ui",
@@ -997,7 +998,13 @@ PATH_ENTRIES = {
            "feat_is.*", "cave_light", "cave_unlight", "cave_illuminate", "cave_known",
            "square_note_spot", "square_light_spot", "update_view", "map_info", "los",
            "distance", "calc_lighting"],
-    "M5": [r".*"],  # the objects: fixed when M5 is broken down (its capture task names the entries)
+    "M5": ["object_prep", "ego_apply_magic", "make_fake_artifact", "make_object",
+           "flavor_init", "flavor_set_all_aware", "object_desc", "object_flags(?:_known)?",
+           "object_power", "object_value_real", "do_randart", "lookup_curse", "copy_curses",
+           "curses_are_equal", "append_(?:object|artifact)_curse", "remove_object_curse",
+           "modify_weight_for_curse", "spoil_obj_desc", "spoil_artifact", "object_info_ego",
+           "dump_features", "dump_flavors", "textui_prefs_(?:init|free)",
+           "test_.*", "setup_tests", "teardown_tests"],
     "M6": [r".*"],
     "M7": ["prepare_next_level", "cave_generate", "cave_clear", "cave_store", "forget_cave", "choose_profile",
            "find_cave_profile", "get_join_info", "calc_mon_feeling", "calc_obj_feeling", "place_feeling",
@@ -1036,6 +1043,9 @@ PATH_ENTRIES = {
 PATH_ENTRY_FILES = {
     "M3": [r"src/(?:init|game-world|store|option|z-quark|message|generate)\.c$"],
     "M4": [r"src/(?:cave|cave-square|cave-view|cave-map|trap)\.c$"],
+    "M5": [r"src/(?:obj-[^/]+|wiz-spoil|ui-prefs)\.c$",
+           r"src/tests/(?:object/(?:pile|util|alloc|slays|info)|artifact/name)\.c$",
+           r"src/tests/player/(?:combine-pack|inven-carry-num|inven-wield)\.c$"],
     "M7": [r"src/(?:gen-[^/]+|generate|trap)\.c$"],
 }
 # Source files a milestone's check does not reach, with the last milestone up
@@ -1044,6 +1054,105 @@ PATH_ENTRY_FILES = {
 PATH_SKIP_FILES = {
     "M4": [(r"src/obj-.*\.c$", 4, "no object in a constructed chunk (T4.1)"),
            (r"src/mon-.*\.c$", 4, "no monster in a constructed chunk (T4.1)")],
+}
+
+# A static call from a fixture's function can belong to a branch that the
+# fixture never selects. Keep the exclusion on that edge and milestone.
+OBJECT_INFO_TEST = "src/tests/object/info.c"
+OBJECT_SLAYS_TEST = "src/tests/object/slays.c"
+COMBINE_PACK_TEST = "src/tests/player/combine-pack.c"
+INVEN_CARRY_NUM_TEST = "src/tests/player/inven-carry-num.c"
+INVEN_WIELD_TEST = "src/tests/player/inven-wield.c"
+PATH_SKIP_EDGES = {
+    "M5": {
+        (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file")):
+            "textui_prefs_init uses load_prefs=false; font preferences belong to M10",
+        (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file_named")):
+            "textui_prefs_init uses load_prefs=false; graphics preferences belong to M10",
+        (("src/tests/object/info.c", "collect_damage_results"), ("src/player-attack.c", "py_attack_real")):
+            "T5.31 replays the empirical sample; live melee sampling belongs to M8",
+        (("src/tests/object/info.c", "collect_damage_results"), ("src/player-attack.c", "make_ranged_shot")):
+            "T5.31 replays the empirical sample; live shot sampling belongs to M8",
+        (("src/tests/object/info.c", "collect_damage_results"), ("src/player-attack.c", "make_ranged_throw")):
+            "T5.31 replays the empirical sample; live throw sampling belongs to M8",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/player-birth.c", "player_make_simple")):
+            "T5.124 restores the player snapshot; birth is P6.7 (M6), commands are P9.2 (M9)",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/tests/test-utils.c", "t_build_arena")):
+            "T5.31 supplies the sampled results; the test arena supports P8.6 live combat (M8)",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/player-util.c", "player_place")):
+            "T5.124 restores the player without placing it in the sampling arena; placement is P6.10 (M6)",
+        ((OBJECT_INFO_TEST, "setup_tests"), ("src/mon-make.c", "place_new_monster")):
+            "T5.31 supplies the monster-dependent samples; monster placement is P6.6 (M6)",
+        ((OBJECT_INFO_TEST, "teardown_tests"), ("src/mon-make.c", "wipe_mon_list")):
+            "T5.124 replays without a monster list; monster teardown is P6.6 (M6)",
+        **{
+            ((OBJECT_INFO_TEST, caller), ("src/player-calcs.c", "update_stuff")):
+                "T5.124 restores installed equipment and player state; upkeep is P6.9 (M6)"
+            for caller in (
+                "collect_damage_results",
+                "test_melee_weapon_damage_info",
+                "test_launched_weapon_damage_info",
+                "test_thrown_weapon_damage_info",
+            )
+        },
+        **{
+            ((OBJECT_INFO_TEST, caller), ("src/player-timed.c", "player_set_timed")):
+                "T5.124 restores the timed counters for each query; timed transitions are P6.10 (M6)"
+            for caller in (
+                "add_random_effective_temporary_brand",
+                "add_random_ineffective_temporary_brand",
+                "add_random_effective_temporary_slay",
+                "add_random_ineffective_temporary_slay",
+                "remove_all_temporary_brands_and_slays",
+            )
+        },
+        ((OBJECT_SLAYS_TEST, "setup_tests"), ("src/player-birth.c", "player_make_simple")):
+            "T5.6 constructs the player fixture directly; birth is P6.7 (M6), commands are P9.2 (M9)",
+        **{
+            ((OBJECT_SLAYS_TEST, caller), ("src/player-timed.c", transition)):
+                "T5.6 writes the timed counters directly; timed transitions are P6.10 (M6)"
+            for caller, transition in (
+                ("set_temporary_brand", "player_set_timed"),
+                ("set_temporary_slay", "player_set_timed"),
+                ("clear_temporary_brand", "player_clear_timed"),
+                ("clear_temporary_slay", "player_clear_timed"),
+            )
+        },
+        **{
+            ((suite, "setup_tests"), ("src/player-birth.c", "player_make_simple")):
+                "T5.17 constructs the player fixture directly. Birth belongs to P6.7 and the command queue to P9.2."
+            for suite in (COMBINE_PACK_TEST, INVEN_CARRY_NUM_TEST, INVEN_WIELD_TEST)
+        },
+        **{
+            ((suite, "setup_tests"), callee):
+                "T5.17 constructs paired floor and remembered fixtures. Level generation belongs to T7.8 and transition to P9.4."
+            for suite in (COMBINE_PACK_TEST, INVEN_WIELD_TEST)
+            for callee in (
+                ("src/generate.c", "prepare_next_level"),
+                ("src/game-world.c", "on_new_level"),
+            )
+        },
+        **{
+            ((suite, "teardown_tests"), ("src/mon-make.c", "wipe_mon_list")):
+                "The T5.17 fixtures contain no monsters. Monster teardown belongs to P6.6."
+            for suite in (COMBINE_PACK_TEST, INVEN_WIELD_TEST)
+        },
+        ((INVEN_WIELD_TEST, "find_empty_spot"), ("src/effects.c", "effect_simple")):
+            "T5.17 places the player on an empty test grid. Effect dispatch belongs to P8.1.",
+        ((COMBINE_PACK_TEST, "populate_gear"), ("src/obj-knowledge.c", "object_learn_on_use")):
+            "T5.17 sets flavor awareness, supplies the known effect, and refreshes knowledge. Experience belongs to P6.8.",
+        **{
+            (("src/obj-gear.c", caller), ("src/player-calcs.c", "update_stuff")):
+                "T5.17 runs calc_inventory directly. The remaining update dispatcher belongs to P6.9."
+            for caller in ("inven_carry", "inven_wield", "inven_takeoff", "pack_overflow")
+        },
+        (("src/obj-gear.c", "pack_overflow"), ("src/player-calcs.c", "notice_stuff")):
+            "T5.17 runs combine_pack directly. All 62 C ignore checks skipped before command dispatch. The notice dispatcher belongs to P6.9.",
+        (("src/obj-gear.c", "pack_overflow"), ("src/player-calcs.c", "redraw_stuff")):
+            "T5.17 preserves pending redraw bits. The redraw dispatcher belongs to P6.9.",
+        (("src/obj-gear.c", "pack_overflow"), ("src/player-util.c", "disturb")):
+            "T5.17 exercises idle overflow and flushes input. The C running and resting branches had no coverage. Disturbance belongs to P6.10 and command dispatch to P9.2.",
+    },
 }
 
 
@@ -1247,6 +1356,109 @@ def call_graph(engine_root):
     return bodies, edges
 
 
+# Generated stubs carry one C citation immediately before the signature.
+# Include stand-alone placeholders outside the generated blocks as well.
+RUST_PATH_STUB = re.compile(
+    r"^/// Port of `(src/[^:`\n]+):(\w+):[^`\n]+`\.\n"
+    r"(?:#\[[^\n]*\n)*"
+    r"pub(?:\([^\n)]*\))? (?:const |unsafe |async )*fn (?:r#)?\w+[^{;]*"
+    r'\{\s*(?:todo|unimplemented)!\((?:[^(){}"\\]|"(?:\\.|[^"\\])*")*\)\s*;?\s*\}',
+    re.M,
+)
+
+
+def rust_path_stubs():
+    """Find C-cited Rust functions with a single placeholder body."""
+    stubs = {}
+    for directory, _, filenames in os.walk(os.path.join(ROOT, "angband", "src")):
+        for name in sorted(filenames):
+            if not name.endswith(".rs"):
+                continue
+            path = os.path.join(directory, name)
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            for match in RUST_PATH_STUB.finditer(text):
+                loc = "%s:%d" % (os.path.relpath(path, ROOT), text.count("\n", 0, match.start()) + 1)
+                stubs.setdefault(match.groups(), []).append(loc)
+    return stubs
+
+
+def path_stub_owners(items, stubs, errors):
+    """Load per-function ownership and any milestone-specific exception."""
+    path = os.path.join(ROOT, "backlog", "object-path-stubs.txt")
+    if not os.path.exists(path):
+        return {}
+    owners = {}
+    with open(path, encoding="utf-8") as fh:
+        for number, line in enumerate(fh, 1):
+            fields = line.partition("#")[0].split()
+            if not fields:
+                continue
+            citation, *disposition = fields
+            node = tuple(citation.split(":", 1))
+            source = "object-path-stubs.txt:%d" % number
+            if len(disposition) not in (1, 2):
+                errors.append(f"{source}: expected citation, owner and optional exception milestone")
+                continue
+            task_id, *exception = disposition
+            owner = items.get(task_id)
+            if not owner or not owner["issue"] or owner["status"] in {"broken", "merged", "dropped"}:
+                errors.append(f"{source}: {citation} needs a filed, open owner, found {task_id}")
+                continue
+            if exception and (exception[0] != "M5" or task_id not in {"T5.19", "T5.20"}):
+                errors.append(f"{source}: {citation} has an unapproved path exception")
+                continue
+            if node in owners:
+                errors.append(f"{source}: {citation} has more than one owner")
+                continue
+            if node not in stubs:
+                errors.append(f"{source}: {citation} is no longer a stub, remove its disposition")
+            owners[node] = (task_id, owner["issue"], exception[0] if exception else None)
+    return owners
+
+
+def audit_rust_path(items, milestone, seen, declared, verbose, errors):
+    """Audit placeholders separately from upstream source coverage."""
+    stubs = rust_path_stubs()
+    owners = path_stub_owners(items, stubs, errors)
+    m5_whole_files = {
+        claim for item in items.values()
+        if item["milestone"] == "M5" and item["status"] == "merged" and ports_count(item)
+        for claim in item["ports"] if ":" not in claim
+    }
+    reached, elsewhere = [], []
+    for (path, name), locations in sorted(stubs.items()):
+        node = (path, name)
+        owner = owners.get(node)
+        on_path = node in seen and node not in declared
+        in_m5_whole_file = path in m5_whole_files or any(
+            claim.endswith("/") and path.startswith(claim) for claim in m5_whole_files
+        )
+        if not (on_path or in_m5_whole_file or owner):
+            continue
+        label = f"{path}:{name} ({', '.join(locations)})"
+        if owner:
+            task, issue, exception = owner
+            label += f" -> {task} (#{issue})"
+        if on_path:
+            if owner and exception == milestone:
+                reached.append(f"  deferred Rust stub on path: {label}")
+            else:
+                reached.append(f"  missing Rust implementation on path: {label}")
+                errors.append(f"reachable Rust stub without a {milestone} exception: {path}:{name}")
+        else:
+            elsewhere.append(label)
+            if not owner:
+                errors.append(f"M5 whole-file claim has an unassigned Rust stub: {path}:{name}")
+    print(f"{milestone} Rust stub audit: {len(reached)} on the path, "
+          f"{len(elsewhere)} outside the path")
+    for line in reached:
+        print(line)
+    if verbose:
+        for label in elsewhere:
+            print(f"  Rust stub outside path: {label}")
+
+
 def cmd_path(args):
     """The path rule checked (RULES 28): every function reachable from the
     functions a milestone ports must be claimed by a task or package of that
@@ -1319,6 +1531,7 @@ def cmd_path(args):
             entries = {n for n in bodies if n[0] in entry_whole
                        or any(n[0].startswith(w) for w in entry_whole if w.endswith("/"))
                        or n[1] in funcs.get(n[0], ())}
+    skipped_edges = PATH_SKIP_EDGES.get(args.milestone, {})
     seen, stack = set(), list(entries)
     while stack:
         node = stack.pop()
@@ -1328,7 +1541,7 @@ def cmd_path(args):
                if through <= last):
             continue
         seen.add(node)
-        stack.extend(edges.get(node, ()))
+        stack.extend(target for target in edges.get(node, ()) if (node, target) not in skipped_edges)
     ported = sorted(n for n in seen if claimed(n))
     declared = sorted(n for n in seen if not claimed(n) and declared_not_ported(n))
     unclaimed = sorted(n for n in seen if not claimed(n) and not declared_not_ported(n))
@@ -1343,6 +1556,12 @@ def cmd_path(args):
     if declared and getattr(args, "verbose", False):
         for f, n in declared:
             print("  declared not ported: %s:%s" % (f, n))
+    if getattr(args, "verbose", False):
+        for (source, target), reason in sorted(skipped_edges.items()):
+            if source in seen and target in edges.get(source, ()):
+                print("  skipped edge: %s:%s -> %s:%s (%s)" % (*source, *target, reason))
+    if through >= 5:
+        audit_rust_path(items, args.milestone, seen, set(declared), getattr(args, "verbose", False), errors)
     for error in errors:
         print("backlog: " + error)
     return 1 if (unclaimed or errors) else 0

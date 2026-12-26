@@ -16,7 +16,7 @@ use crate::cave::square::{
     square_isseen, square_know_pile, square_memorize, square_monster, square_object, square_trap,
 };
 use crate::cave::trap::{square_memorize_traps, square_reveal_trap};
-use crate::cave::DDGRID_DDD;
+use crate::cave::{object_chain, DDGRID_DDD};
 use crate::game::event::event_signal_point;
 use crate::list::mon_timed::MON_TMD_SLEEP;
 use crate::list::options::OPT_VIEW_YELLOW_LIGHT;
@@ -28,6 +28,7 @@ use crate::list::terrain::FEAT_PERM;
 use crate::list::trap_flags::{TRF_GLYPH, TRF_TRAP, TRF_WEB};
 use crate::mon::predicate::{monster_is_smart, monster_is_stupid, monster_is_visible};
 use crate::mon::types::Monster;
+use crate::obj::ignore::ignore_known_item_ok;
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, GridData, GridLightLevel, SQUARE_SIZE};
@@ -240,23 +241,20 @@ pub fn map_info(
     }
 
     /* Objects */
-    let mut obj = square_object(known, grid);
-    while let Some(id) = obj {
-        let object = known.objects[id.0 as usize]
-            .as_ref()
-            .expect("a listed known object");
-        let next = object.next;
+    let cave = level(game_state, cave_id);
+    for object in object_chain(known, square_object(known, grid)) {
+        let object = object.expect("a listed known object");
         if object.kind == game_data.artifacts.unknown_gold_kind {
             g.unseen_money = true;
         } else if object.kind == game_data.artifacts.unknown_item_kind {
             g.unseen_object = true;
-        } else {
-            /* } else if (ignore_known_item_ok(player, obj)) { Item stays hidden }
-             * else if (!g->first_kind) { g->first_kind = obj->kind; }
-             * else { g->multiple_objects = true; break; } */
-            todo!("map_info asks ignore_known_item_ok (cave-map.c:166), P5.10's")
+        } else if !ignore_known_item_ok(game_data, cave, game_state, Some(player), Some(object)) {
+            if g.first_kind.is_some() {
+                g.multiple_objects = true;
+                break;
+            }
+            g.first_kind = object.kind;
         }
-        obj = next;
     }
 
     /* Rare random hallucination on non-outer walls */
@@ -311,10 +309,13 @@ pub fn map_info(
 ///
 /// This function is called primarily from the "update_view()" function, for
 /// each grid which becomes newly "see-able".
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:square_note_spot:222-242`.
 pub fn square_note_spot(
+    game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
     c: ChunkId,
@@ -329,7 +330,9 @@ pub fn square_note_spot(
     }
 
     /* Make the player know precisely what is on this grid */
-    square_know_pile(game_state, player, c, grid, None);
+    square_know_pile(
+        game_data, game_state, player, rng, messages, event_bus, c, grid, None,
+    );
 
     /* Notice traps, memorize those we can see */
     if square_issecrettrap(level(game_state, c), grid) {

@@ -6,8 +6,9 @@
 //! fixed C arrays keep their pinned lengths. No object behaviour is ported here.
 
 use crate::types::misc::{
-    Bitflag, EffectId, Loc, MonsterRaceId, ObjectId, ObjectKindId, RandomValue, Wchar,
+    Bitflag, EffectId, Loc, MonsterRaceId, ObjectId, ObjectKindId, ObjectRef, RandomValue, Wchar,
 };
+use crate::types::store::StoreId;
 use std::ffi::CString;
 
 /// `quark_t` is `size_t` (`z-quark.h:quark_t:27-30`).
@@ -458,6 +459,27 @@ pub struct EgoItem {
 pub struct CurseData {
     pub power: i32,
     pub timeout: i32,
+}
+
+/// An item and its optional known record while outside every object arena.
+/// A split or transfer owns both values until a container assigns their slots.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DetachedObject {
+    pub real: Object,
+    pub known: Option<Object>,
+}
+
+/// A target for operations that accept either a listed item or a detached one.
+/// Taking a detached item leaves its owner's option empty. A listed item is
+/// resolved through its container for the duration of the operation.
+pub enum ObjectLocation<'a> {
+    Listed(ObjectRef),
+    /// A real stock slot in a specific store.
+    Stock {
+        store: StoreId,
+        id: ObjectId,
+    },
+    Detached(&'a mut Option<DetachedObject>),
 }
 
 /// Object information for a specific object (`object.h:object:396-473`).

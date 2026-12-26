@@ -110,6 +110,10 @@ gh issue list --label task --label M3 --state open          # the open tasks of 
 python3 scripts/backlog.py waves -m M3                      # their waves
 ```
 
+Choose from the GitHub issue list. The wave command reads the statuses
+recorded in the backlog files, which may lag issue closures until the
+next `backlog.py sync --write`.
+
 Take the open task of the **lowest wave** whose *Needs* are all closed and
 that has no `in progress` label. Add the label and comment with your branch
 name before you start. Then, in a worktree of your own (RULES 5a):
@@ -239,7 +243,7 @@ backlog.py check [--engine-root DIR]   schema, ids, needs (existing, acyclic, no
                                        one exit task per milestone, a front matter that survives save(),
                                        and with the tree: every claim names a function of its file
 backlog.py list [-m M2] [--wave N]     the items
-backlog.py waves [-m M2]               the parallel groups with their lane-days
+backlog.py waves [-m M2]               the parallel groups and lane-days from the recorded task statuses
 backlog.py index [--write]             INDEX.md
 backlog.py modules [--write]           docs/MODULES.md: module -> C files -> owner
 backlog.py coverage --engine-root DIR [--through M3]

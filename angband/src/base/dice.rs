@@ -10,7 +10,7 @@
 //! bonus, each either a number or the index of a variable whose expression is
 //! evaluated when the dice are rolled.
 
-use crate::base::expression::{expression_copy, expression_evaluate, Expression};
+use crate::base::expression::{expression_copy, expression_evaluate_with, Expression};
 use crate::base::rand::{damroll, randcalc};
 use crate::base::util::my_stricmp;
 use crate::types::misc::{Aspect, RandomValue};
@@ -482,12 +482,17 @@ pub fn dice_parse_string(dice: Option<&mut Dice>, string: Option<&CStr>) -> bool
 /// One component of `dice_random_value`: the number, or the value of the bound
 /// expression (0 when none is bound). The C indexes the table with the stored value
 /// whatever it is; an index outside it is that undefined read, a panic here.
-fn component(dice: &Dice, expressed: bool, value: i32) -> i32 {
+fn component(
+    dice: &Dice,
+    expressed: bool,
+    value: i32,
+    resolve: &mut impl FnMut(&CStr) -> i32,
+) -> i32 {
     if expressed {
         match &dice.expressions {
             Some(expressions) => {
                 match &expressions[usize::try_from(value).expect("a variable index")].expression {
-                    Some(expression) => expression_evaluate(expression),
+                    Some(expression) => expression_evaluate_with(expression, resolve),
                     None => 0,
                 }
             }
@@ -508,10 +513,22 @@ pub fn dice_random_value(dice: &Dice, v: Option<&mut RandomValue>) {
         return;
     };
 
-    v.base = component(dice, dice.ex_b, dice.b);
-    v.dice = component(dice, dice.ex_x, dice.x);
-    v.sides = component(dice, dice.ex_y, dice.y);
-    v.m_bonus = component(dice, dice.ex_m, dice.m);
+    *v = dice_random_value_with(dice, |name| {
+        panic!("a resolver is required for named expression base {name:?}")
+    });
+}
+
+/// Resolve named components from the caller's context in dice-field order.
+pub(crate) fn dice_random_value_with(
+    dice: &Dice,
+    mut resolve: impl FnMut(&CStr) -> i32,
+) -> RandomValue {
+    RandomValue {
+        base: component(dice, dice.ex_b, dice.b, &mut resolve),
+        dice: component(dice, dice.ex_x, dice.x, &mut resolve),
+        sides: component(dice, dice.ex_y, dice.y, &mut resolve),
+        m_bonus: component(dice, dice.ex_m, dice.m, &mut resolve),
+    }
 }
 
 /// Fully evaluates the dice object, using randcalc(). The random_value used is
