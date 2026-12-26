@@ -1,8 +1,8 @@
 use angband::data::body::BodyTable;
 use angband::list::equip_slots::{EQUIP_BOW, EQUIP_LIGHT, EQUIP_RING, EQUIP_WEAPON};
 use angband::obj::gear::{
-    equipped_item_by_slot_name, gear_last_item, object_is_carried, object_is_equipped,
-    object_is_in_quiver, object_slot, slot_by_name, slot_object, slot_type_is,
+    equipped_item_by_slot_name, gear_last_item, gear_to_label, object_is_carried,
+    object_is_equipped, object_is_in_quiver, object_slot, slot_by_name, slot_object, slot_type_is,
 };
 use angband::obj::types::Object;
 use angband::player::types::{EquipSlot, EquipSlotId, Player, PlayerBody, PlayerBodyId};
@@ -248,4 +248,55 @@ fn gear_and_quiver_queries_follow_their_respective_links() {
     check("gear-tail", object_number(gear_last_item(&player)), 1);
     player.gear = None;
     check("empty-gear", object_number(gear_last_item(&player)), 0);
+}
+
+#[test]
+fn shortcuts_prioritize_equipment_then_quiver_then_pack() {
+    let mut slots = vec![EquipSlot::default(); 9];
+    slots[8].obj = Some(ObjectId(1));
+    let game_data = GameData {
+        bodies: BodyTable {
+            slots,
+            ..BodyTable::default()
+        },
+        constants: AngbandConstants {
+            quiver_size: 3,
+            pack_size: 23,
+            ..AngbandConstants::default()
+        },
+        ..GameData::default()
+    };
+    let mut player = Player {
+        body: PlayerBody {
+            count: 8,
+            slots: Some(EquipSlotId(1)),
+            ..PlayerBody::default()
+        },
+        ..Player::default()
+    };
+    player.upkeep.quiver = vec![
+        Some(ObjectId(1)),
+        None,
+        Some(ObjectId(2)),
+        Some(ObjectId(4)),
+    ];
+    player.upkeep.inven = vec![None; 24];
+    for (index, id) in [(2, 1), (1, 2), (22, 3), (7, 4), (23, 5)] {
+        player.upkeep.inven[index] = Some(ObjectId(id));
+    }
+
+    for (label, id, expected) in [
+        ("shortcut-equipment", 1, b'i'),
+        ("shortcut-quiver", 2, b'2'),
+        ("shortcut-pack-uppercase", 3, b'A'),
+        ("shortcut-pack-past-quiver-limit", 4, b'i'),
+        ("shortcut-past-pack-limit", 5, 0),
+        ("shortcut-missing", 6, 0),
+    ] {
+        check(
+            label,
+            i32::from(gear_to_label(&game_data, &player, ObjectId(id))),
+            i32::from(expected),
+        );
+    }
 }
