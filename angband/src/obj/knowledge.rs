@@ -8,7 +8,7 @@
 use crate::base::bitflag::{flag_has, flag_is_subset};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::quark::quark_add;
-use crate::base::rand::randcalc_varies;
+use crate::base::rand::{randcalc, randcalc_varies, MAX_RAND_DEPTH};
 use crate::base::types::loc_is_zero;
 use crate::cave::square::{square_excise_object, square_holds_object, square_pile_mut};
 use crate::list::kind_flags::KF_EASY_KNOW;
@@ -23,13 +23,14 @@ use crate::obj::tval::{
     tval_find_idx, tval_is_body_armor, tval_is_launcher, tval_is_money, tval_is_wearable,
 };
 use crate::obj::types::{
-    Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX, ELEM_MAX, KF_SIZE, OBJ_PROPERTY_FLAG,
-    OBJ_PROPERTY_MOD, OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_NONE, OFT_THROW, OF_SIZE,
+    EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX, ELEM_MAX, KF_SIZE,
+    OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_NONE, OFT_THROW,
+    OF_SIZE,
 };
 use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Loc, ObjectId};
+use crate::types::misc::{Aspect, Loc, ObjectId};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
 use std::ffi::{CStr, CString};
 
@@ -57,6 +58,11 @@ pub struct Rune {
     pub name: Option<CString>,
 }
 
+// `enum combat_runes` (obj-knowledge.h:34-39).
+const COMBAT_RUNE_TO_A: i32 = 0;
+const COMBAT_RUNE_TO_H: i32 = 1;
+const COMBAT_RUNE_TO_D: i32 = 2;
+
 /// Build rune records in table order from the loaded property data.
 /// `src/obj-knowledge.c:init_rune:75-193` (static).
 pub(crate) fn init_rune(game_data: &GameData) -> Vec<Rune> {
@@ -70,13 +76,12 @@ pub(crate) fn init_rune(game_data: &GameData) -> Vec<Rune> {
         });
     };
 
-    let combat = [
-        c"enchantment to armor",
-        c"enchantment to hit",
-        c"enchantment to damage",
-    ];
-    for (index, name) in combat.into_iter().enumerate() {
-        push(RuneVariety::Combat, index as i32, Some(name.to_owned()));
+    for (index, name) in [
+        (COMBAT_RUNE_TO_A, c"enchantment to armor"),
+        (COMBAT_RUNE_TO_H, c"enchantment to hit"),
+        (COMBAT_RUNE_TO_D, c"enchantment to damage"),
+    ] {
+        push(RuneVariety::Combat, index, Some(name.to_owned()));
     }
     for index in 0..OBJ_MOD_MAX {
         let property = lookup_obj_property(game_data, OBJ_PROPERTY_MOD as i32, index);
@@ -171,6 +176,160 @@ pub fn rune_note(game_state: &GameState, i: usize) -> Quark {
 pub fn rune_set_note(game_state: &mut GameState, i: usize, inscription: Option<&CStr>) {
     let rune = &mut game_state.runes[i];
     rune.note = inscription.map_or(0, |text| quark_add(&mut game_state.quarks, text));
+}
+
+fn record_has_rune(record: &Object, rune: &Rune) -> bool {
+    let index = rune.index as usize;
+    match rune.variety {
+        RuneVariety::Combat => match rune.index {
+            COMBAT_RUNE_TO_A => record.to_a != 0,
+            COMBAT_RUNE_TO_H => record.to_h != 0,
+            COMBAT_RUNE_TO_D => record.to_d != 0,
+            _ => false,
+        },
+        RuneVariety::Modifier => record.modifiers.get(index).is_some_and(|&value| value != 0),
+        RuneVariety::Resistance => record
+            .el_info
+            .get(index)
+            .is_some_and(|info| info.res_level != 0),
+        RuneVariety::Brand => record.brands.get(index) == Some(&true),
+        RuneVariety::Slay => record.slays.get(index) == Some(&true),
+        RuneVariety::Curse => record
+            .curses
+            .get(index)
+            .is_some_and(|curse| curse.power != 0),
+        RuneVariety::Flag => flag_has(&record.flags, OF_SIZE, rune.index),
+    }
+}
+
+/// Whether the player's learned record contains the rune's representative property.
+/// Port of `src/obj-knowledge.c:player_knows_rune:253-320`.
+pub fn player_knows_rune(
+    game_data: &GameData,
+    game_state: &GameState,
+    p: &Player,
+    i: usize,
+) -> bool {
+    let Some(rune) = game_state.runes.get(i) else {
+        return false;
+    };
+    debug_assert!(match rune.variety {
+        RuneVariety::Brand => (rune.index as usize) < game_data.brands.len(),
+        RuneVariety::Slay => (rune.index as usize) < game_data.slays.len(),
+        RuneVariety::Curse => (rune.index as usize) < game_data.curses.records.len(),
+        _ => true,
+    });
+    p.obj_k
+        .as_deref()
+        .is_some_and(|learned| record_has_rune(learned, rune))
+}
+
+/// Whether an object has any property represented by this rune.
+/// Port of `src/obj-knowledge.c:object_has_rune:603-671`.
+pub fn object_has_rune(
+    game_data: &GameData,
+    game_state: &GameState,
+    obj: &Object,
+    rune_no: i32,
+) -> bool {
+    let Some(rune) = game_state.runes.get(rune_no as usize) else {
+        return false;
+    };
+    match (rune.variety, rune.index) {
+        (RuneVariety::Combat, COMBAT_RUNE_TO_H) => !object_has_standard_to_h(game_data, obj),
+        (RuneVariety::Brand, _) => obj
+            .brands
+            .iter()
+            .zip(&game_data.brands)
+            .any(|(&present, brand)| present && brand.name == rune.name),
+        (RuneVariety::Slay, index) => obj
+            .slays
+            .iter()
+            .take(game_data.slays.len())
+            .enumerate()
+            .any(|(i, &present)| present && same_monsters_slain(game_data, index, i as i32)),
+        _ => record_has_rune(obj, rune),
+    }
+}
+
+/// Check if a brand is known to the player.
+/// Port of `src/obj-knowledge.c:player_knows_brand:436-439`.
+pub fn player_knows_brand(p: Option<&mut Player>, i: i32) -> bool {
+    p.and_then(|p| p.obj_k.as_deref())
+        .and_then(|known| known.brands.get(i as usize))
+        == Some(&true)
+}
+
+/// Check if a slay is known to the player.
+/// Port of `src/obj-knowledge.c:player_knows_slay:447-450`.
+pub fn player_knows_slay(p: Option<&mut Player>, i: i32) -> bool {
+    p.and_then(|p| p.obj_k.as_deref())
+        .and_then(|known| known.slays.get(i as usize))
+        == Some(&true)
+}
+
+fn learned_curse(known: &Object, index: usize) -> bool {
+    known
+        .curses
+        .get(index)
+        .is_some_and(|curse| curse.power == 1)
+}
+
+/// Check if a curse is known to the player.
+/// Port of `src/obj-knowledge.c:player_knows_curse:458-461`.
+pub fn player_knows_curse(p: Option<&mut Player>, index: i32) -> bool {
+    p.and_then(|p| p.obj_k.as_deref())
+        .is_some_and(|known| learned_curse(known, index as usize))
+}
+
+fn ego_indexed_flags_known(required: &[bool], learned: &[bool], count: usize) -> bool {
+    required
+        .iter()
+        .take(count)
+        .enumerate()
+        .skip(1)
+        .all(|(i, &needed)| !needed || learned.get(i) == Some(&true))
+}
+
+/// Whether the player knows an ego's properties, accounting for an optional actual roll.
+/// Port of `src/obj-knowledge.c:player_knows_ego:475-533`.
+pub fn player_knows_ego(
+    game_data: &GameData,
+    rng: &mut Rng,
+    p: Option<&mut Player>,
+    ego: Option<&mut EgoItem>,
+    obj: Option<&Object>,
+) -> bool {
+    let Some((ego, learned)) = ego.zip(p.and_then(|p| p.obj_k.as_deref())) else {
+        return false;
+    };
+    if !flag_is_subset(&learned.flags, &ego.flags, OF_SIZE) {
+        return false;
+    }
+    for (index, &modifier) in ego.modifiers.iter().enumerate() {
+        let max = randcalc(rng, modifier, MAX_RAND_DEPTH, Aspect::MAXIMISE);
+        let min = randcalc(rng, modifier, MAX_RAND_DEPTH, Aspect::MINIMISE);
+        if (max > 0 || min < 0)
+            && learned.modifiers[index] == 0
+            && (i64::from(max) * i64::from(min) > 0
+                || obj.is_none_or(|obj| obj.modifiers[index] != 0))
+        {
+            return false;
+        }
+    }
+    ego.el_info
+        .iter()
+        .zip(&learned.el_info)
+        .all(|(required, present)| required.res_level == 0 || present.res_level != 0)
+        && ego_indexed_flags_known(&ego.brands, &learned.brands, game_data.brands.len())
+        && ego_indexed_flags_known(&ego.slays, &learned.slays, game_data.slays.len())
+        && ego
+            .curses
+            .iter()
+            .take(game_data.curses.records.len())
+            .enumerate()
+            .skip(1)
+            .all(|(i, &power)| power == 0 || learned_curse(learned, i))
 }
 
 /// Whether the remembered record has the object's effect.
@@ -492,68 +651,10 @@ fn shared_runes_keep_the_first_property_index() {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Reports if the player knows a given rune
-///
-/// \param p is the player
-/// \param i is the rune's number in the rune list
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:player_knows_rune:253-320`.
-pub fn player_knows_rune(
-    game_data: &GameData,
-    game_state: &GameState,
-    p: &Player,
-    i: usize,
-) -> bool {
-    todo!()
-}
 /// The description of a rune
 /// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:rune_desc:346-401`.
 pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
-    todo!()
-}
-/// Check if a brand is known to the player
-///
-/// \param p is the player
-/// \param i is the index of the brand
-/// Port of `src/obj-knowledge.c:player_knows_brand:436-439`.
-pub fn player_knows_brand(p: Option<&mut crate::player::types::Player>, i: i32) -> bool {
-    todo!()
-}
-/// Check if a slay is known to the player
-///
-/// \param p is the player
-/// \param i is the index of the slay
-/// Port of `src/obj-knowledge.c:player_knows_slay:447-450`.
-pub fn player_knows_slay(p: Option<&mut crate::player::types::Player>, i: i32) -> bool {
-    todo!()
-}
-/// Check if a curse is known to the player
-///
-/// \param p is the player
-/// \param index is the index of the curse
-/// Port of `src/obj-knowledge.c:player_knows_curse:458-461`.
-pub fn player_knows_curse(p: Option<&mut crate::player::types::Player>, index: i32) -> bool {
-    todo!()
-}
-/// Check if an ego item type is known to the player
-///
-/// \param p is the player
-/// \param ego is the ego item type
-/// \param obj may be NULL to test whether the player knows the ego in general;
-/// if obj is not NULL, the test is for whether the ego is known for that
-/// specific object (allows for the ego to be known for the object in the
-/// case where an ego has range of at least two values, including zero, for
-/// a modifier, the player doesn't know that modifier, and the object has
-/// zero for that modifier)
-/// Port of `src/obj-knowledge.c:player_knows_ego:475-533`.
-pub fn player_knows_ego(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-    ego: Option<&mut crate::obj::types::EgoItem>,
-    obj: Option<&crate::obj::types::Object>,
-) -> bool {
     todo!()
 }
 /// Checks whether the object is in a store (not the home)
@@ -564,20 +665,6 @@ pub fn object_is_in_store(
     game_data: &crate::types::state::GameData,
     stores: &mut crate::types::state::Stores,
     obj: Option<&crate::obj::types::Object>,
-) -> bool {
-    todo!()
-}
-/// Check if an object has a rune
-///
-/// \param obj is the object
-/// \param rune_no is the rune's number in the rune list
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_has_rune:603-671`.
-pub fn object_has_rune(
-    game_data: &GameData,
-    game_state: &GameState,
-    obj: &Object,
-    rune_no: i32,
 ) -> bool {
     todo!()
 }
