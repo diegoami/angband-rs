@@ -277,7 +277,7 @@ fn selected_damage(selection: &JsonValue, normal: i32, brands: &[i32], slays: &[
 }
 
 #[test]
-fn all_pinned_object_damage_predictions_and_statistical_bounds_replay() {
+fn all_pinned_object_damage_outputs_and_statistical_bounds_replay() {
     let root = repository_root();
     let references = root.join("parity/reference/objects/info");
     let ReferenceArtifact::JsonLines(inputs) =
@@ -290,15 +290,27 @@ fn all_pinned_object_damage_predictions_and_statistical_bounds_replay() {
     else {
         panic!("expected damage sample JSONL");
     };
+    let ReferenceArtifact::JsonLines(results) =
+        load_artifact(&references.join("damage-results.jsonl")).unwrap()
+    else {
+        panic!("expected damage result JSONL");
+    };
     let (header, inputs) = inputs.split_first().unwrap();
     let (sample_header, samples) = samples.split_first().unwrap();
+    let (result_header, results) = results.split_first().unwrap();
     assert_eq!(
         field(header, "format").as_str(),
         Some("angband-rs/object-info-damage-inputs@2")
     );
     assert_eq!(inputs.len(), CASES);
     assert_eq!(samples.len(), CASES);
+    assert_eq!(results.len(), CASES);
+    assert_eq!(
+        field(result_header, "format").as_str(),
+        Some("angband-rs/object-info-damage-results@1")
+    );
     assert_eq!(field(header, "build"), field(sample_header, "build"));
+    assert_eq!(field(header, "build"), field(result_header, "build"));
     let players = array(field(header, "players"));
     let objects = array(field(header, "objects"));
 
@@ -325,10 +337,20 @@ fn all_pinned_object_damage_predictions_and_statistical_bounds_replay() {
     rand_state_init(&mut rng, seed);
     rng.rand_quick = false;
     let mut mismatches = Vec::new();
-    for (case, (input, sample)) in inputs.iter().zip(samples).enumerate() {
+    for (case, ((input, sample), result)) in inputs.iter().zip(samples).zip(results).enumerate() {
         assert_eq!(case, numeric(field(input, "case")));
         assert_eq!(field(input, "group"), field(sample, "group"));
         assert_eq!(field(input, "comparison_line"), field(sample, "line"));
+        for key in [
+            "case",
+            "group",
+            "query_line",
+            "query",
+            "throw",
+            "comparison_line",
+        ] {
+            assert_eq!(field(input, key), field(result, key), "case {case} {key}");
+        }
         let group = field(input, "group").as_str().unwrap();
         let query = field(input, "query").as_str().unwrap();
         let query_line: usize = numeric(field(input, "query_line"));
@@ -366,8 +388,13 @@ fn all_pinned_object_damage_predictions_and_statistical_bounds_replay() {
         let mut normal = UNWRITTEN;
         let mut brands = vec![UNWRITTEN; usize::from(data.constants.brand_max)];
         let mut slays = vec![UNWRITTEN; usize::from(data.constants.slay_max)];
-        let mut nonweap = false;
-        projection(
+        let captured_off_weapon = field(result, "off_weapon");
+        let expected_off_weapon =
+            (*captured_off_weapon != JsonValue::Null).then(|| boolean(captured_off_weapon));
+        // Start from the opposite of any expected flag to check that it is assigned.
+        let initial_off_weapon = expected_off_weapon == Some(false);
+        let mut nonweap = initial_off_weapon;
+        let present = projection(
             &data,
             &state,
             &mut player,
@@ -378,6 +405,45 @@ fn all_pinned_object_damage_predictions_and_statistical_bounds_replay() {
             &mut nonweap,
             boolean(field(input, "throw")),
         );
+        let mut differences = Vec::new();
+        let expected_present = boolean(field(result, "present"));
+        if present != expected_present {
+            differences.push(format!(
+                "present expected {expected_present}, got {present}"
+            ));
+        }
+        let off_weapon =
+            (expected_off_weapon.is_some() || nonweap != initial_off_weapon).then_some(nonweap);
+        if off_weapon != expected_off_weapon {
+            differences.push(format!(
+                "off-weapon expected {expected_off_weapon:?}, got {off_weapon:?}"
+            ));
+        }
+        let written = |value| (value != UNWRITTEN).then_some(value);
+        let expected_normal: Option<i32> = optional_number(field(result, "normal"));
+        if written(normal) != expected_normal {
+            differences.push(format!(
+                "normal expected {expected_normal:?}, got {:?}",
+                written(normal)
+            ));
+        }
+        for (name, actual) in [("brands", &brands), ("slays", &slays)] {
+            let expected = array(field(result, name));
+            assert_eq!(
+                actual.len(),
+                expected.len(),
+                "case {case} {name} dimensions"
+            );
+            for (index, (&actual, expected)) in actual.iter().zip(expected).enumerate() {
+                let expected: Option<i32> = optional_number(expected);
+                if written(actual) != expected {
+                    differences.push(format!(
+                        "{name}[{index}] expected {expected:?}, got {:?}",
+                        written(actual)
+                    ));
+                }
+            }
+        }
         let selection = field(input, "selection");
         let actual = selected_damage(selection, normal, &brands, &slays);
         let expected = numeric(field(sample, "prediction_tenths"));
@@ -391,11 +457,17 @@ fn all_pinned_object_damage_predictions_and_statistical_bounds_replay() {
         // `check_averages` in pinned `src/tests/object/info.c:51-66`.
         let within_tolerance = dev.abs() <= 0.05 || dev * dev <= 5.0 * 5.0 * variance;
         if actual != expected || !within_tolerance {
-            mismatches.push(format!(
-                "case {case} {group}, query {query} at info.c:{query_line}, comparison at \
-                 info.c:{line}, selection {}, expected {expected}, got {actual}, \
+            differences.push(format!(
+                "selection {}, expected {expected}, got {actual}, \
                  mean {mean}, variance {variance}, within tolerance {within_tolerance}",
                 selection.to_compact_string(),
+            ));
+        }
+        if !differences.is_empty() {
+            mismatches.push(format!(
+                "case {case} {group}, query {query} at info.c:{query_line}, comparison at \
+                 info.c:{line}: {}",
+                differences.join(", ")
             ));
         }
     }

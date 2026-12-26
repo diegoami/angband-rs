@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture and replay the pinned upstream object/info samples and damage inputs."""
+"""Capture and replay the pinned upstream object/info samples and damage queries."""
 
 import argparse
 import hashlib
@@ -128,16 +128,19 @@ def run_suite(probe, game_lib, output, mode, tape):
     # The upstream test can write birth data. Each run owns its data and home.
     shutil.copytree(game_lib, run / "lib")
     log = run / "suite.log"
+    inputs = run / "damage-inputs.raw.jsonl"
+    outputs = run / "damage-results.raw.jsonl"
     with log.open("wb") as stream:
         result = subprocess.run(
             [probe, "-v"], cwd=run, stdout=stream, stderr=subprocess.STDOUT, timeout=180,
             env={"HOME": str(run), "LC_ALL": "C", "TZ": "UTC",
                  "ANGBAND_OBJECT_INFO_TAPE": str(tape), "ANGBAND_OBJECT_INFO_TAPE_MODE": mode,
-                 "ANGBAND_OBJECT_INFO_DAMAGE_INPUTS": str(run / "damage-inputs.raw.jsonl")},
+                 "ANGBAND_OBJECT_INFO_DAMAGE_INPUTS": str(inputs),
+                 "ANGBAND_OBJECT_INFO_DAMAGE_RESULTS": str(outputs)},
         )
     if result.returncode or f"{SUITE} finished: 3/3 passed" not in log.read_text():
         raise ValueError(f"{mode} failed or did not run all three suites, see {log}")
-    return run / "damage-inputs.raw.jsonl"
+    return inputs, outputs
 
 
 def read_tape(tape):
@@ -206,6 +209,26 @@ def write_damage_inputs(path, captured, samples, identity):
     with path.open("x") as stream:
         for entry in [header, *rows]:
             print(json.dumps(entry, separators=(",", ":")), file=stream)
+    return limits, rows
+
+
+def write_damage_results(path, captured, inputs, limits, identity):
+    rows = [json.loads(line) for line in captured.read_text().splitlines()]
+    if len(rows) != len(inputs):
+        raise ValueError(f"expected {len(inputs)} damage results, found {len(rows)}")
+    dimensions = {name: limits[name] for name in ("brands", "slays")}
+    for index, (row, inputs_at_case) in enumerate(zip(rows, inputs, strict=True)):
+        for key in ("case", "group", "query_line", "query", "throw", "comparison_line"):
+            if row[key] != inputs_at_case[key]:
+                raise ValueError(f"damage result {index} does not match the input's {key}")
+        for name, count in dimensions.items():
+            if len(row[name]) != count:
+                raise ValueError(f"damage result {index} has the wrong number of {name} slots")
+    header = {"format": "angband-rs/object-info-damage-results@1", "build": identity,
+              "suite": SUITE, "cases": len(rows), "limits": dimensions}
+    with path.open("x") as stream:
+        for entry in [header, *rows]:
+            print(json.dumps(entry, separators=(",", ":")), file=stream)
 
 
 def main():
@@ -217,7 +240,7 @@ def main():
     output.mkdir()
     probe, identity = build_probe(build, output)
     tape = output / "samples.tape"
-    captured = run_suite(probe, build / "game/lib", output, "record", tape)
+    captured_inputs, captured_results = run_suite(probe, build / "game/lib", output, "record", tape)
     cases = read_tape(tape)
     reference = output / "object-info.jsonl"
     header = {"format": "angband-rs/object-info-samples@1", "build": identity,
@@ -231,13 +254,18 @@ def main():
     write_tape(replay_tape, [json.loads(row) for row in reference.read_text().splitlines()[1:]])
     if replay_tape.read_bytes() != tape.read_bytes():
         raise ValueError("JSON reference did not preserve the C tape")
-    replayed = run_suite(probe, build / "game/lib", output, "replay", replay_tape)
-    if replayed.read_bytes() != captured.read_bytes():
+    replayed_inputs, replayed_results = run_suite(probe, build / "game/lib", output, "replay", replay_tape)
+    if replayed_inputs.read_bytes() != captured_inputs.read_bytes():
         raise ValueError("capture and replay damage inputs differ")
+    if replayed_results.read_bytes() != captured_results.read_bytes():
+        raise ValueError("capture and replay damage results differ")
     damage_inputs = output / "damage-inputs.jsonl"
-    write_damage_inputs(damage_inputs, captured, cases, identity)
+    damage_results = output / "damage-results.jsonl"
+    limits, inputs = write_damage_inputs(damage_inputs, captured_inputs, cases, identity)
+    write_damage_results(damage_results, captured_results, inputs, limits, identity)
     print(f"{SUITE}: {len(cases)} captured comparisons verified in replay: {reference}")
     print(f"{SUITE}: {len(cases)} paired damage inputs verified in replay: {damage_inputs}")
+    print(f"{SUITE}: {len(cases)} complete damage results verified in replay: {damage_results}")
 
 
 if __name__ == "__main__":

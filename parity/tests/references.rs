@@ -101,8 +101,9 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // root files; T2.35 adds the post-textui data dump. T3.1 adds three data vectors.
     // T4.1 adds six cave vectors and their capture script. T5.1 adds six
     // object vectors, a spoiler digest vector, and their capture script. T5.31
-    // adds the object-info statistical comparison tape. T5.119 adds its damage inputs.
-    assert_eq!(total, 910, "unexpected reference artifact inventory");
+    // adds the object-info statistical comparison tape. T5.119 adds damage
+    // inputs and T5.129 adds the complete query results.
+    assert_eq!(total, 911, "unexpected reference artifact inventory");
 }
 
 #[test]
@@ -352,6 +353,89 @@ fn object_info_damage_inputs_follow_the_pinned_queries_and_sample_tape() {
         }
     }
     assert_eq!((copies, maxima), (4, 20));
+}
+
+#[test]
+fn object_info_damage_results_cover_each_query_and_output_slot() {
+    let directory = repository_root().join("parity/reference/objects/info");
+    let ReferenceArtifact::JsonLines(inputs) =
+        load_artifact(&directory.join("damage-inputs.jsonl")).unwrap()
+    else {
+        panic!("expected object-info damage input JSONL");
+    };
+    let ReferenceArtifact::JsonLines(results) =
+        load_artifact(&directory.join("damage-results.jsonl")).unwrap()
+    else {
+        panic!("expected object-info damage result JSONL");
+    };
+    let (header, results) = results.split_first().unwrap();
+    let (input_header, inputs) = inputs.split_first().unwrap();
+    assert_eq!(
+        header.get("format").and_then(JsonValue::as_str),
+        Some("angband-rs/object-info-damage-results@1")
+    );
+    for key in ["build", "suite", "cases"] {
+        assert_eq!(header.get(key), input_header.get(key), "{key}");
+    }
+    assert_eq!((results.len(), inputs.len()), (142, 142));
+    let limits = header.get("limits").unwrap();
+    let input_limits = input_header.get("limits").unwrap();
+    for field in ["brands", "slays"] {
+        assert_eq!(limits.get(field), input_limits.get(field), "{field}");
+    }
+    let mut slot_coverage = [[0; 2]; 2];
+    let mut off_weapon_counts = [0; 2];
+    for (case, (input, result)) in inputs.iter().zip(results).enumerate() {
+        for key in [
+            "case",
+            "group",
+            "query_line",
+            "query",
+            "throw",
+            "comparison_line",
+        ] {
+            assert_eq!(result.get(key), input.get(key), "case {case} {key}");
+        }
+        let is_written = |value: &JsonValue| match value {
+            JsonValue::Null => false,
+            JsonValue::Number(text) => {
+                assert!(text.parse::<i32>().is_ok_and(|value| value != i32::MIN));
+                true
+            }
+            _ => panic!("expected an integer or null damage slot in case {case}"),
+        };
+        let mut present = false;
+        for (field, coverage) in ["brands", "slays"].into_iter().zip(&mut slot_coverage) {
+            let slots = result.get(field).and_then(JsonValue::as_array).unwrap();
+            assert_eq!(
+                slots.len() as u64,
+                number(limits.get(field).unwrap()),
+                "{field}"
+            );
+            assert_eq!(slots[0], JsonValue::Null, "case {case} {field}[0]");
+            for slot in &slots[1..] {
+                let written = is_written(slot);
+                present |= written;
+                coverage[usize::from(written)] += 1;
+            }
+        }
+        assert_eq!(
+            result.get("present"),
+            Some(&JsonValue::Bool(present)),
+            "case {case}"
+        );
+        let normal_written = is_written(result.get("normal").unwrap());
+        match result.get("off_weapon").unwrap() {
+            JsonValue::Bool(off_weapon) => {
+                assert!(normal_written, "case {case}");
+                off_weapon_counts[usize::from(*off_weapon)] += 1;
+            }
+            JsonValue::Null => assert!(!normal_written && !present, "case {case}"),
+            _ => panic!("expected the off-weapon flag or null in case {case}"),
+        }
+    }
+    assert!(slot_coverage.into_iter().flatten().all(|count| count > 0));
+    assert!(off_weapon_counts.into_iter().all(|count| count > 0));
 }
 
 fn assert_damage_slot(record: &JsonValue, operand: &str, limits: &JsonValue) {
