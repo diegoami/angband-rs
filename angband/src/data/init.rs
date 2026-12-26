@@ -62,6 +62,7 @@ use crate::game::message::{messages_free, messages_init};
 use crate::gen::generate::{cleanup_template_parser, run_template_parser, TemplateTables};
 use crate::list::effects::EF_COUNT;
 use crate::mon::list::monster_list_init;
+use crate::obj::ignore::{cleanup_ignore, init_ignore};
 use crate::obj::knowledge::init_rune;
 use crate::obj::list::object_list_init;
 use crate::obj::types::Effect;
@@ -699,6 +700,7 @@ pub fn init_angband(
     loaded.room_templates = templates.rooms;
     loaded.vaults = templates.vaults;
     state.runes = init_rune(&loaded);
+    init_ignore(&loaded, &mut state);
     state.stores = store_init(
         &loaded.constants,
         StoreLookups {
@@ -753,6 +755,7 @@ pub fn cleanup_angband(
     });
     // The rune module releases its table (`obj-knowledge.c:cleanup_rune:214-217`).
     game_state.runes = Vec::new();
+    cleanup_ignore(game_state);
     game_state.stores.clear();
     clean_options(&mut game_data.option_pages);
     event_remove_all_handlers(event_bus);
