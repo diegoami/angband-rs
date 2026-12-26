@@ -160,6 +160,7 @@ pub fn weight_remaining(p: Option<&mut crate::player::types::Player>) -> i32 {
 /// Port of `src/player-calcs.c:calc_bonuses:1877-2331`.
 pub fn calc_bonuses(
     game_data: &GameData,
+    game_state: &crate::types::state::GameState,
     weapon_override: Option<(&Object, Option<&Object>)>,
     p: &mut Player,
     state: &mut PlayerState,
