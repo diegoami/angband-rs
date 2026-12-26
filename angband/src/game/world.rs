@@ -36,6 +36,16 @@ pub fn turn_energy(game_data: &crate::types::state::GameData, speed: i32) -> i32
     i32::from(EXTRACT_ENERGY[speed as usize]) * i32::from(game_data.constants.move_energy) / 100
 }
 
+/// Check the first half of the configured day against the game clock.
+/// Port of `src/game-world.c:is_daytime:125-131`.
+pub fn is_daytime(
+    game_data: &crate::types::state::GameData,
+    game_state: &crate::types::state::GameState,
+) -> bool {
+    let cycle = 10 * i64::from(game_data.constants.day_length);
+    cycle != 0 && i64::from(game_state.turn) % cycle < cycle / 2
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Find a level by its name
@@ -52,14 +62,6 @@ pub fn level_by_depth(
     game_state: &crate::types::state::GameState,
     depth: i32,
 ) -> Option<&mut crate::types::state::OpaqueLevel> {
-    todo!()
-}
-/// Say whether it's daytime or not
-/// Port of `src/game-world.c:is_daytime:125-131`.
-pub fn is_daytime(
-    game_data: &crate::types::state::GameData,
-    game_state: &crate::types::state::GameState,
-) -> bool {
     todo!()
 }
 /// Play an ambient sound dependent on dungeon level, and day or night in town
