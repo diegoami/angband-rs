@@ -13,6 +13,8 @@ use crate::list::kind_flags::{
     KF_RAND_BASE_RES, KF_RAND_HI_RES, KF_RAND_POWER, KF_RAND_RES_POWER, KF_RAND_SUSTAIN,
 };
 use crate::list::object_flags::{OF_BURNS_OUT, OF_TAKES_FUEL};
+use crate::list::options::OPT_BIRTH_NO_SELLING;
+use crate::list::tvals::TV_GOLD;
 use crate::obj::curse::copy_curses;
 use crate::obj::properties::create_obj_flag_mask;
 use crate::obj::slays::{copy_brands, copy_slays};
@@ -264,6 +266,71 @@ pub fn ego_apply_magic(game_data: &GameData, rng: &mut Rng, obj: &mut Object, le
     }
 }
 
+/// Select currency by exact name or by value in loaded subtype order.
+/// Port of `src/obj-make.c:money_kind:1264-1285`.
+pub fn money_kind(
+    game_data: &GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    name: Option<&CStr>,
+    value: i32,
+) -> ObjectKindId {
+    let kinds = &game_data.object_kinds.records;
+    // The pinned money table follows tval_sval_list's order (obj-make.c:185-204).
+    let mut currency = kinds.iter().filter(|kind| kind.tval == TV_GOLD);
+    let named = name.and_then(|name| {
+        currency
+            .clone()
+            .find(|kind| kind.name.as_deref() == Some(name))
+    });
+    let chosen = named.unwrap_or_else(|| {
+        let count = currency.clone().count() as i64;
+        assert!(count > 0, "at least one loaded currency kind");
+        let max_gold_drop = 3 * i64::from(game_data.constants.max_depth) + 30;
+        let percent = i64::from(value) * 100 / max_gold_drop;
+        let rank = usize::try_from((percent * count / 100).min(count - 1))
+            .expect("currency value yields a nonnegative rank");
+        currency.nth(rank).expect("a currency rank in range")
+    });
+    let kind = lookup_kind(kinds, messages, event_bus, TV_GOLD, chosen.sval)
+        .expect("a loaded currency subtype");
+    ObjectKindId(kind.kidx)
+}
+
+/// Materialize a currency stack for a depth and the player's options.
+/// Port of `src/obj-make.c:make_gold:1294-1322`.
+pub fn make_gold(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    lev: i32,
+    coin_type: Option<&CStr>,
+) -> Object {
+    let avg = (16 * lev) / 10 + 16;
+    let spread = lev + 10;
+    let mut value = rng.rand_spread(avg, spread);
+    let max_value = i32::from(i16::MAX);
+    while rng.one_in_(100) && value * 10 <= max_value {
+        value *= 10;
+    }
+
+    let id = money_kind(game_data, messages, event_bus, coin_type, value);
+    let kind = &game_data.object_kinds.records[id.0 as usize];
+    let mut object = Object::default();
+    object_prep(game_data, rng, &mut object, kind, lev, Aspect::RANDOMISE);
+
+    if player.opts.opt[OPT_BIRTH_NO_SELLING as usize] && player.depth != 0 {
+        value *= 5;
+    }
+    if value >= max_value {
+        value = max_value - rng.randint0(200);
+    }
+    object.pval = value as i16;
+    object
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Applying magic to an object, which includes creating ego-items, and applying
@@ -363,36 +430,6 @@ pub fn acquirement(
     num: i32,
     great: bool,
 ) {
-    todo!()
-}
-/// Get a money kind by name, or level-appropriate
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:money_kind:1264-1285`.
-pub fn money_kind(
-    game_data: &GameData,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    name: Option<&CStr>,
-    value: i32,
-) -> ObjectKindId {
-    todo!()
-}
-/// Make a money object
-///
-/// \param lev the dungeon level
-/// \param coin_type the name of the type of money object to make
-/// \return a pointer to the newly minted cash (cannot fail)
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:make_gold:1294-1322`.
-pub fn make_gold(
-    game_data: &GameData,
-    player: &Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    lev: i32,
-    coin_type: Option<&CStr>,
-) -> Object {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
