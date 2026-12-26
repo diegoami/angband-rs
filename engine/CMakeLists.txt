@@ -43,6 +43,9 @@ if(ORACLE_HARNESS)
         "${ENGINE}/frontend/vec_cave.c"
         "${ENGINE}/frontend/vec_data.c"
         "${ENGINE}/frontend/vec_obj.c"
+        "${ENGINE}/frontend/vec_character.c"
+        "${ENGINE}/frontend/vec_player.c"
+        "${ENGINE}/frontend/vec_mon.c"
         "${ENGINE}/frontend/vec_z.c"
         "${ENGINE}/frontend/dump_data.c")
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
