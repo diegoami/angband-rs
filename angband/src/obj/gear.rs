@@ -5,43 +5,59 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::flag_has;
 use crate::base::quark::{quark_str, Quarks};
+use crate::cave::square::square_holds_object;
 use crate::game::cmd::core::cmd_disable_repeat;
 use crate::game::event::event_signal;
-use crate::game::message::msg;
+use crate::game::message::{msg, msgt, sound};
 use crate::list::equip_slots::{
     EQUIP_AMULET, EQUIP_BODY_ARMOR, EQUIP_BOOTS, EQUIP_BOW, EQUIP_CLOAK, EQUIP_GLOVES, EQUIP_HAT,
     EQUIP_LIGHT, EQUIP_RING, EQUIP_SHIELD, EQUIP_WEAPON,
 };
+use crate::list::message::{MSG_CURSED, MSG_QUIVER, MSG_WIELD};
+use crate::list::object_flags::OF_STICKY;
 use crate::list::options::OPT_ROGUE_LIKE_COMMANDS;
+use crate::list::player_flags::{PF_KNOW_MUSHROOM, PF_KNOW_ZAPPER};
 use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
 use crate::obj::desc::{object_desc, ODESC_ALTNUM, ODESC_FULL, ODESC_PREFIX, ODESC_SINGULAR};
+use crate::obj::ignore::apply_autoinscription;
+use crate::obj::knowledge::{object_flavor_aware, object_flavor_is_aware, object_learn_on_wield};
 use crate::obj::pile::{
-    object_absorb, object_absorb_partial, object_mergeable, object_similar, object_split,
-    object_stackable, pile_contains, pile_excise, pile_insert_end, pile_last_item, OSTACK_QUIVER,
-    OSTACK_STORE,
+    drop_near, floor_object_for_use, object_absorb, object_absorb_partial, object_mergeable,
+    object_similar, object_split, object_stackable, pile_contains, pile_excise, pile_insert_end,
+    pile_last_item, OSTACK_QUIVER, OSTACK_STORE,
 };
 use crate::obj::tval::{
     tval_can_have_charges, tval_is_ammo, tval_is_body_armor, tval_is_head_armor, tval_is_light,
-    tval_is_melee_weapon, tval_is_money, tval_is_ring, tval_is_rod,
+    tval_is_melee_weapon, tval_is_money, tval_is_mushroom, tval_is_ring, tval_is_rod,
+    tval_is_zapper,
 };
-use crate::obj::types::{DetachedObject, Object, ObjectLocation};
+use crate::obj::types::{DetachedObject, Object, ObjectLocation, OF_SIZE};
 use crate::obj::util::{lookup_kind, obj_is_throwing, object_weight_one};
 use crate::player::calcs::{calc_inventory, equipped_item_slot, track_object, tracked_object_is};
 use crate::player::types::{EquipSlot, Player, PlayerBody, PlayerUpkeep};
-use crate::types::event::{EVENT_EQUIPMENT, EVENT_INVENTORY};
-use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
+use crate::types::event::{EVENT_EQUIPMENT, EVENT_INPUT_FLUSH, EVENT_INVENTORY};
+use crate::types::misc::{Loc, ObjectContainer, ObjectId, ObjectRef, PF_SIZE};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Messages, Rng, Ui, VariadicArg,
 };
-use std::ffi::{c_char, CStr};
+use std::ffi::{c_char, CStr, CString};
 
 /// Inventory and home stacking (`src/obj-pile.h:object_stack_t:32`).
 const OSTACK_PACK: u32 = 0x02;
 // Upkeep bits from `src/player-calcs.h:28-70`.
 const PN_COMBINE: u32 = 0x0000_0001;
+const PN_IGNORE: u32 = 0x0000_0002;
 const PU_BONUS: u32 = 0x0000_0001;
+const PU_UPDATE_VIEW: u32 = 0x0000_0020;
+const PU_INVEN: u32 = 0x0000_0200;
+const PR_STATS: u32 = 0x0000_0010;
+const PR_ARMOR: u32 = 0x0000_0020;
+const PR_HP: u32 = 0x0000_0040;
+const PR_MANA: u32 = 0x0000_0080;
+const PR_SPEED: u32 = 0x0000_0400;
 const PR_INVEN: u32 = 0x0004_0000;
 const PR_EQUIP: u32 = 0x0008_0000;
 
@@ -208,6 +224,14 @@ fn reserve_gear_slot(arena: &mut Vec<Option<Object>>) -> Option<ObjectId> {
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:gear_insert_end:512-516`.
 pub fn gear_insert_end(p: &mut Player, obj: &mut Option<DetachedObject>) -> Option<ObjectId> {
+    insert_gear_pair(p, obj, None)
+}
+
+fn insert_gear_pair(
+    p: &mut Player,
+    obj: &mut Option<DetachedObject>,
+    after: Option<ObjectId>,
+) -> Option<ObjectId> {
     let detached = obj.as_ref()?;
     let known = detached.known.as_ref()?;
     if [&detached.real, known]
@@ -217,22 +241,48 @@ pub fn gear_insert_end(p: &mut Player, obj: &mut Option<DetachedObject>) -> Opti
         return None;
     }
 
+    let known_after = if let Some(after) = after {
+        let link = p.gear_object(after)?.known?;
+        slots::get(&p.known_gear_slots, usize::from(link.0))?;
+        Some(link)
+    } else {
+        None
+    };
     // Both arena slots must be available before taking ownership of the pair.
     let real_id = reserve_gear_slot(&mut p.gear_slots)?;
     let known_id = reserve_gear_slot(&mut p.known_gear_slots)?;
     let DetachedObject { mut real, known } = obj.take().expect("a detached gear object");
     let known = known.expect("a detached remembered gear object");
     real.known = Some(known_id);
-    for (arena, head, id, object) in [
-        (&mut p.gear_slots, &mut p.gear, real_id, real),
-        (&mut p.known_gear_slots, &mut p.gear_k, known_id, known),
+    for (arena, head, id, object, after) in [
+        (&mut p.gear_slots, &mut p.gear, real_id, real, after),
+        (
+            &mut p.known_gear_slots,
+            &mut p.gear_k,
+            known_id,
+            known,
+            known_after,
+        ),
     ] {
         if let Some(slot) = arena.get_mut(usize::from(id.0)) {
             *slot = Some(object);
         } else {
             arena.push(Some(object));
         }
-        pile_insert_end(arena, head, id);
+        if let Some(after) = after {
+            let prev = slots::get_mut(arena, usize::from(after.0)).expect("the preceding item");
+            let next = prev.next.replace(id);
+            let object = slots::get_mut(arena, usize::from(id.0)).expect("the inserted item");
+            object.prev = Some(after);
+            object.next = next;
+            if let Some(next) = next {
+                slots::get_mut(arena, usize::from(next.0))
+                    .expect("the following item")
+                    .prev = Some(id);
+            }
+        } else {
+            pile_insert_end(arena, head, id);
+        }
     }
     Some(real_id)
 }
@@ -943,6 +993,712 @@ pub fn combine_pack(
     }
 }
 
+// Inventory is the first dispatch in src/player-calcs.c:update_stuff:2571-2574.
+// Other upkeep bits remain pending for the full dispatcher.
+fn rebuild_pending_inventory(
+    game_data: &GameData,
+    game_state: &GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+) {
+    if p.upkeep.update & PU_INVEN != 0 {
+        p.upkeep.update &= !PU_INVEN;
+        calc_inventory(game_data, game_state, messages, event_bus, p);
+    }
+}
+
+fn inventory_description(
+    game_data: &mut GameData,
+    game_state: &GameState,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
+    mode: u32,
+) -> CString {
+    let mut name = [0; 80];
+    let max = name.len();
+    object_desc(
+        game_data,
+        game_state,
+        &mut name,
+        max,
+        Some(obj),
+        known,
+        mode,
+        Some(p),
+    );
+    CStr::from_bytes_until_nul(&name)
+        .expect("a bounded object description")
+        .to_owned()
+}
+
+fn specific_stack_description(obj: &Object) -> bool {
+    tval_can_have_charges(Some(obj)) || tval_is_rod(Some(obj)) || obj.timeout > 0
+}
+
+/// Add an item to the players inventory.
+///
+/// If the new item can combine with an existing item in the inventory,
+/// it will do so, using object_mergeable() and object_absorb(), else,
+/// the item will be placed into the first available gear array index.
+///
+/// This function can be used to "over-fill" the player's pack, but only
+/// once, and such an action must trigger the "overflow" code immediately.
+/// Note that when the pack is being "over-filled", the new item must be
+/// placed into the "overflow" slot, and the "overflow" must take place
+/// before the pack is reordered, but (optionally) after the pack is
+/// combined.  This may be tricky.  See "dungeon.c" for info.
+///
+/// Note that this code removes any location information from the object once
+/// it is placed into the inventory, but takes no responsibility for removing
+/// the object from any other pile it was in.
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:inven_carry:821-925`.
+pub fn inven_carry(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: &mut Option<DetachedObject>,
+    absorb: bool,
+    message: bool,
+) -> Option<ObjectId> {
+    let incoming = obj.as_ref()?;
+    let weight = i32::from(incoming.real.number)
+        * i32::from(object_weight_one(game_data, Some(&incoming.real)));
+    let mut merge = None;
+    if absorb {
+        let mut gear = LinkCursor::new(p.gear);
+        while let Some(Ok((id, real))) = gear.advance(|id| p.gear_object(id), |real| real.next) {
+            if object_is_equipped(&game_data.bodies.slots, &p.body, id) {
+                continue;
+            }
+            let known = real
+                .known
+                .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+            if object_mergeable(
+                game_data,
+                p,
+                real,
+                known,
+                &incoming.real,
+                incoming.known.as_ref(),
+                gear_stack_mode(game_data, p, id),
+            ) {
+                merge = Some(id);
+                break;
+            }
+        }
+    }
+
+    let id = if let Some(id) = merge {
+        p.upkeep.total_weight += weight;
+        object_absorb(
+            game_data,
+            game_state,
+            p,
+            messages,
+            event_bus,
+            None,
+            gear_stack_location(ObjectContainer::Gear, id),
+            ObjectLocation::Detached(obj),
+        );
+        id
+    } else {
+        assert!(pack_slots_used(game_data, Some(p)) <= i32::from(game_data.constants.pack_size));
+        let id = gear_insert_end(p, obj)?;
+        apply_autoinscription(
+            game_data,
+            messages,
+            event_bus,
+            game_state,
+            p,
+            gear_stack_location(ObjectContainer::Gear, id),
+        );
+        let (real, known) = p
+            .gear_object_and_known_mut(id)
+            .expect("a newly inserted gear pair");
+        real.held_m_idx = 0;
+        real.grid = Loc::default();
+        known.expect("a new remembered gear object").grid = Loc::default();
+        p.upkeep.total_weight += weight;
+        p.upkeep.notice |= PN_COMBINE;
+
+        let real = p.gear_object(id).expect("a newly inserted gear item");
+        if !object_flavor_is_aware(game_data, real) {
+            let mushroom = flag_has(&p.state.pflags, PF_SIZE, PF_KNOW_MUSHROOM)
+                && tval_is_mushroom(Some(real));
+            let zapper =
+                flag_has(&p.state.pflags, PF_SIZE, PF_KNOW_ZAPPER) && tval_is_zapper(Some(real));
+            if mushroom || zapper {
+                object_flavor_aware(
+                    game_data,
+                    game_state,
+                    event_bus,
+                    p,
+                    gear_stack_location(ObjectContainer::Gear, id),
+                );
+                if mushroom {
+                    msg(
+                        messages,
+                        event_bus,
+                        Some(c"You identify the mushroom."),
+                        &[],
+                    );
+                }
+            }
+        }
+        id
+    };
+
+    p.upkeep.update |= PU_BONUS | PU_INVEN;
+    p.upkeep.redraw |= PR_INVEN;
+    rebuild_pending_inventory(game_data, game_state, messages, event_bus, p);
+    if message {
+        let real = p.gear_object(id).expect("the carried item");
+        let known = real
+            .known
+            .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+        let mut first = None;
+        let total = if specific_stack_description(real) {
+            first = Some(id);
+            u16::from(real.number)
+        } else {
+            object_pack_total(game_data, p, real, known, false, Some(&mut first))
+        };
+        let first = first.expect("the first matching carried item");
+        let first_number = u16::from(
+            p.gear_object(first)
+                .expect("the matching carried item")
+                .number,
+        );
+        assert!(total >= first_number);
+        let mode = ODESC_PREFIX | ODESC_FULL | ODESC_ALTNUM | (u32::from(total) << 16);
+        let name = inventory_description(game_data, game_state, p, real, known, mode);
+        let format = if total > first_number {
+            c"You have %s (1st %c)."
+        } else {
+            assert_eq!(first, id);
+            c"You have %s (%c)."
+        };
+        msg(
+            messages,
+            event_bus,
+            Some(format),
+            &[
+                VariadicArg::Text(name),
+                VariadicArg::Signed(i64::from(gear_to_label(game_data, p, first))),
+            ],
+        );
+    }
+    if object_is_in_quiver(game_data, p, id) {
+        sound(p, event_bus, MSG_QUIVER);
+    }
+    Some(id)
+}
+/// Wield or wear a single item from the pack or floor
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:inven_wield:931-1021`.
+pub fn inven_wield(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    ui: &mut dyn Ui,
+    obj: ObjectRef,
+    slot: i32,
+) {
+    let Some(slot_index) = player.body.slots.and_then(|start| {
+        let slot = usize::try_from(slot).ok()?;
+        (slot < usize::from(player.body.count)).then_some(start.0 + slot)
+    }) else {
+        return;
+    };
+    let old = game_data.bodies.slots[slot_index].obj;
+    let carried = object_is_carried(player, obj);
+    let source = if carried {
+        player.gear_object(obj.id)
+    } else if obj.container == ObjectContainer::Chunk {
+        game_state
+            .cave
+            .and_then(|c| game_state.chunk(c))
+            .and_then(|chunk| {
+                square_holds_object(chunk, player.grid, Some(obj.id))
+                    .then(|| chunk.object(obj.id))
+                    .flatten()
+            })
+    } else {
+        None
+    };
+    let Some(source) = source else {
+        return;
+    };
+    let split = source.number > 1;
+    if (!carried || split)
+        && (reserve_gear_slot(&mut player.gear_slots).is_none()
+            || reserve_gear_slot(&mut player.known_gear_slots).is_none())
+    {
+        return;
+    }
+    player.upkeep.equip_cnt += i32::from(old.is_none());
+    player.upkeep.energy_use = i32::from(game_data.constants.move_energy);
+    let mut none_left = false;
+    let wielded = if carried {
+        if split {
+            let single = gear_object_for_use(
+                game_data,
+                game_state,
+                command_queue,
+                messages,
+                event_bus,
+                player,
+                obj.id,
+                1,
+                false,
+                &mut none_left,
+            );
+            player.upkeep.total_weight +=
+                i32::from(object_weight_one(game_data, Some(&single.real)));
+            insert_gear_pair(player, &mut Some(single), Some(obj.id))
+                .expect("the reserved split slots")
+        } else {
+            obj.id
+        }
+    } else {
+        let single = floor_object_for_use(
+            game_data,
+            game_state,
+            command_queue,
+            messages,
+            event_bus,
+            player,
+            obj.id,
+            1,
+            false,
+            &mut none_left,
+        );
+        inven_carry(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            player,
+            &mut Some(single),
+            false,
+            false,
+        )
+        .expect("the reserved slots for a floor item")
+    };
+    game_data.bodies.slots[slot_index].obj = Some(wielded);
+    object_learn_on_wield(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        player,
+        gear_stack_location(ObjectContainer::Gear, wielded),
+    );
+    let real = player.gear_object(wielded).expect("the wielded item");
+    let known = real
+        .known
+        .and_then(|id| slots::get(&player.known_gear_slots, usize::from(id.0)));
+    let format = if tval_is_melee_weapon(Some(real)) {
+        c"You are wielding %s (%c)."
+    } else if i32::from(real.tval) == TV_BOW {
+        c"You are shooting with %s (%c)."
+    } else if tval_is_light(Some(real)) {
+        c"Your light source is %s (%c)."
+    } else {
+        c"You are wearing %s (%c)."
+    };
+    let name = inventory_description(
+        game_data,
+        game_state,
+        player,
+        real,
+        known,
+        ODESC_PREFIX | ODESC_FULL,
+    );
+    msgt(
+        player,
+        messages,
+        event_bus,
+        MSG_WIELD as u32,
+        Some(format),
+        &[
+            VariadicArg::Text(name),
+            VariadicArg::Signed(i64::from(gear_to_label(game_data, player, wielded))),
+        ],
+    );
+    if flag_has(&real.flags, OF_SIZE, OF_STICKY) {
+        msgt(
+            player,
+            messages,
+            event_bus,
+            MSG_CURSED as u32,
+            Some(c"The equipped item is stuck."),
+            &[],
+        );
+    }
+
+    combine_pack(
+        game_data,
+        game_state,
+        messages,
+        command_queue,
+        event_bus,
+        player,
+    );
+    pack_overflow(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        command_queue,
+        event_bus,
+        ui,
+        old,
+    );
+    player.upkeep.notice |= PN_IGNORE;
+    player.upkeep.update |= PU_BONUS | PU_INVEN | PU_UPDATE_VIEW;
+    player.upkeep.redraw |= PR_INVEN | PR_EQUIP | PR_ARMOR | PR_STATS | PR_HP | PR_MANA | PR_SPEED;
+    rebuild_pending_inventory(game_data, game_state, messages, event_bus, player);
+    cmd_disable_repeat(command_queue);
+}
+/// Take off a non-cursed equipment item
+///
+/// Note that taking off an item when "full" may cause that item
+/// to fall to the ground.
+///
+/// Note also that this function does not try to combine the taken off item
+/// with other inventory items - that must be done by the calling function.
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:inven_takeoff:1033-1068`.
+pub fn inven_takeoff(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj: ObjectId,
+) {
+    let slot = equipped_item_slot(&game_data.bodies.slots, &player.body, Some(obj));
+    if slot == i32::from(player.body.count) {
+        return;
+    }
+    let real = player.gear_object(obj).expect("an equipped item");
+    let known = real
+        .known
+        .and_then(|id| slots::get(&player.known_gear_slots, usize::from(id.0)));
+    let name = inventory_description(
+        game_data,
+        game_state,
+        player,
+        real,
+        known,
+        ODESC_PREFIX | ODESC_FULL,
+    );
+    let index = player.body.slots.expect("the equipped body slots").0 + slot as usize;
+    let entry = &mut game_data.bodies.slots[index];
+    let act = match i32::from(entry.r#type) {
+        EQUIP_WEAPON => c"You were wielding",
+        EQUIP_BOW | EQUIP_LIGHT => c"You were holding",
+        _ => c"You were wearing",
+    };
+    entry.obj = None;
+    player.upkeep.equip_cnt -= 1;
+    player.upkeep.update |= PU_BONUS | PU_INVEN | PU_UPDATE_VIEW;
+    player.upkeep.notice |= PN_IGNORE;
+    rebuild_pending_inventory(game_data, game_state, messages, event_bus, player);
+    msgt(
+        player,
+        messages,
+        event_bus,
+        MSG_WIELD as u32,
+        Some(c"%s %s (%c)."),
+        &[
+            VariadicArg::Text(act.to_owned()),
+            VariadicArg::Text(name),
+            VariadicArg::Signed(i64::from(gear_to_label(game_data, player, obj))),
+        ],
+    );
+}
+/// Drop (some of) a non-cursed inventory/equipment item "near" the current
+/// location
+///
+/// There are two cases here - a single object or entire stack is being dropped,
+/// or part of a stack is being split off and dropped
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:inven_drop:1078-1177`.
+pub fn inven_drop(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    obj: ObjectId,
+    amt: i32,
+) {
+    let Some(c) = game_state.cave else {
+        return;
+    };
+    if amt <= 0
+        || !object_is_carried(
+            player,
+            ObjectRef {
+                container: ObjectContainer::Gear,
+                id: obj,
+            },
+        )
+    {
+        return;
+    }
+    let label = gear_to_label(game_data, player, obj);
+    let quiver = object_is_in_quiver(game_data, player, obj);
+    let equipped = object_is_equipped(&game_data.bodies.slots, &player.body, obj);
+    if equipped {
+        inven_takeoff(game_data, game_state, player, rng, messages, event_bus, obj);
+    }
+    let mut none_left = false;
+    let dropped = gear_object_for_use(
+        game_data,
+        game_state,
+        command_queue,
+        messages,
+        event_bus,
+        player,
+        obj,
+        amt,
+        false,
+        &mut none_left,
+    );
+    let name = inventory_description(
+        game_data,
+        game_state,
+        player,
+        &dropped.real,
+        dropped.known.as_ref(),
+        ODESC_PREFIX | ODESC_FULL,
+    );
+    msg(
+        messages,
+        event_bus,
+        Some(c"You drop %s (%c)."),
+        &[
+            VariadicArg::Text(name),
+            VariadicArg::Signed(i64::from(label)),
+        ],
+    );
+
+    if dropped.real.artifact.is_some() {
+        let name = inventory_description(
+            game_data,
+            game_state,
+            player,
+            &dropped.real,
+            dropped.known.as_ref(),
+            ODESC_FULL | ODESC_SINGULAR,
+        );
+        msg(
+            messages,
+            event_bus,
+            Some(c"You no longer have the %s (%c)."),
+            &[
+                VariadicArg::Text(name),
+                VariadicArg::Signed(i64::from(label)),
+            ],
+        );
+    } else {
+        let (real, known) = if none_left {
+            (&dropped.real, dropped.known.as_ref())
+        } else {
+            let real = player.gear_object(obj).expect("the surviving stack");
+            let known = real
+                .known
+                .and_then(|id| slots::get(&player.known_gear_slots, usize::from(id.0)));
+            (real, known)
+        };
+        let mut first = None;
+        let total = if equipped || specific_stack_description(real) {
+            if none_left {
+                0
+            } else {
+                u16::from(real.number)
+            }
+        } else {
+            object_pack_total(game_data, player, real, known, false, Some(&mut first))
+        };
+        let (desc, desc_known) = if total == 0 {
+            (&dropped.real, dropped.known.as_ref())
+        } else {
+            (real, known)
+        };
+        let mode = ODESC_PREFIX | ODESC_FULL | ODESC_ALTNUM | (u32::from(total) << 16);
+        let name = inventory_description(game_data, game_state, player, desc, desc_known, mode);
+        let (format, label) = if let Some(first) = first {
+            let first_number =
+                u16::from(player.gear_object(first).expect("a remainder stack").number);
+            (
+                if total > first_number {
+                    c"You have %s (1st %c)."
+                } else {
+                    c"You have %s (%c)."
+                },
+                gear_to_label(game_data, player, first),
+            )
+        } else {
+            (c"You have %s (%c).", label)
+        };
+        msg(
+            messages,
+            event_bus,
+            Some(format),
+            &[
+                VariadicArg::Text(name),
+                VariadicArg::Signed(i64::from(label)),
+            ],
+        );
+    }
+
+    let grid = player.grid;
+    drop_near(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        &mut Some(dropped),
+        0,
+        grid,
+        false,
+        true,
+    );
+    if quiver {
+        sound(player, event_bus, MSG_QUIVER);
+    }
+    event_signal(event_bus, EVENT_INVENTORY);
+    event_signal(event_bus, EVENT_EQUIPMENT);
+}
+/// Overflow an item from the pack, if it is overfull.
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:pack_overflow:1345-1389`.
+pub fn pack_overflow(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    ui: &mut dyn Ui,
+    obj: Option<ObjectId>,
+) {
+    if !pack_is_overfull(game_data, player) {
+        return;
+    }
+    let Some(c) = game_state.cave else {
+        return;
+    };
+    // The full disturbance dispatcher owns active resting/running and the
+    // command queue. The idle overflow path flushes input.
+    event_signal(event_bus, EVENT_INPUT_FLUSH);
+    msg(messages, event_bus, Some(c"Your pack overflows!"), &[]);
+
+    let id = obj
+        .filter(|&id| player.gear_object(id).is_some())
+        .or_else(|| {
+            player
+                .upkeep
+                .inven
+                .iter()
+                .take(usize::from(game_data.constants.pack_size) + 1)
+                .take_while(|slot| slot.is_some())
+                .last()
+                .copied()
+                .flatten()
+        })
+        .expect("an inventory item to drop at overflow");
+    let real = player.gear_object(id).expect("the overflow item");
+    let known = real
+        .known
+        .and_then(|id| slots::get(&player.known_gear_slots, usize::from(id.0)));
+    let name = inventory_description(
+        game_data,
+        game_state,
+        player,
+        real,
+        known,
+        ODESC_PREFIX | ODESC_FULL,
+    );
+    msg(
+        messages,
+        event_bus,
+        Some(c"You drop %s."),
+        &[VariadicArg::Text(name.clone())],
+    );
+
+    let amt = i32::from(real.number);
+    let mut none_left = false;
+    let dropped = gear_object_for_use(
+        game_data,
+        game_state,
+        command_queue,
+        messages,
+        event_bus,
+        player,
+        id,
+        amt,
+        false,
+        &mut none_left,
+    );
+    let grid = player.grid;
+    drop_near(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        &mut Some(dropped),
+        0,
+        grid,
+        false,
+        true,
+    );
+    msg(
+        messages,
+        event_bus,
+        Some(c"You no longer have %s."),
+        &[VariadicArg::Text(name)],
+    );
+
+    // The pack-combine portion of notice_stuff (player-calcs.c:2548-2552).
+    if player.upkeep.notice & PN_COMBINE != 0 {
+        player.upkeep.notice &= !PN_COMBINE;
+        combine_pack(
+            game_data,
+            game_state,
+            messages,
+            command_queue,
+            event_bus,
+            player,
+        );
+    }
+    rebuild_pending_inventory(game_data, game_state, messages, event_bus, player);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a string mentioning how a given item is carried
@@ -983,109 +1739,6 @@ pub fn minus_ac(
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:inven_item_charges:793-801`.
 pub fn inven_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
-    todo!()
-}
-/// Add an item to the players inventory.
-///
-/// If the new item can combine with an existing item in the inventory,
-/// it will do so, using object_mergeable() and object_absorb(), else,
-/// the item will be placed into the first available gear array index.
-///
-/// This function can be used to "over-fill" the player's pack, but only
-/// once, and such an action must trigger the "overflow" code immediately.
-/// Note that when the pack is being "over-filled", the new item must be
-/// placed into the "overflow" slot, and the "overflow" must take place
-/// before the pack is reordered, but (optionally) after the pack is
-/// combined.  This may be tricky.  See "dungeon.c" for info.
-///
-/// Note that this code removes any location information from the object once
-/// it is placed into the inventory, but takes no responsibility for removing
-/// the object from any other pile it was in.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_carry:821-925`.
-pub fn inven_carry(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    obj: &mut Option<DetachedObject>,
-    absorb: bool,
-    message: bool,
-) -> Option<ObjectId> {
-    todo!()
-}
-/// Wield or wear a single item from the pack or floor
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_wield:931-1021`.
-pub fn inven_wield(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    ui: &mut dyn Ui,
-    obj: ObjectRef,
-    slot: i32,
-) {
-    todo!()
-}
-/// Take off a non-cursed equipment item
-///
-/// Note that taking off an item when "full" may cause that item
-/// to fall to the ground.
-///
-/// Note also that this function does not try to combine the taken off item
-/// with other inventory items - that must be done by the calling function.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_takeoff:1033-1068`.
-pub fn inven_takeoff(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    obj: ObjectId,
-) {
-    todo!()
-}
-/// Drop (some of) a non-cursed inventory/equipment item "near" the current
-/// location
-///
-/// There are two cases here - a single object or entire stack is being dropped,
-/// or part of a stack is being split off and dropped
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_drop:1078-1177`.
-pub fn inven_drop(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    obj: ObjectId,
-    amt: i32,
-) {
-    todo!()
-}
-/// Overflow an item from the pack, if it is overfull.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:pack_overflow:1345-1389`.
-pub fn pack_overflow(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    ui: &mut dyn Ui,
-    obj: Option<ObjectId>,
-) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
