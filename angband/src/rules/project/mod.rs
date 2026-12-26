@@ -101,13 +101,13 @@ pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
 ///
 /// This algorithm is similar to, but slightly different from, the one used
 /// by "update_view_los()", and very different from the one used by "los()".
+/// Rust ownership signature.
 /// Port of `src/project.c:project_path:123-353`.
 pub fn project_path(
     game_data: &crate::types::state::GameData,
+    game_state: &crate::types::state::GameState,
     player: &crate::player::types::Player,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     gp: &mut [crate::types::misc::Loc],
     range: i32,
     grid1: crate::types::misc::Loc,
@@ -124,13 +124,13 @@ pub fn project_path(
 ///
 /// This function is used to determine if the player can (easily) target
 /// a given grid, and if a monster can target the player.
+/// Rust ownership signature.
 /// Port of `src/project.c:projectable:366-391`.
 pub fn projectable(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    game_state: &crate::types::state::GameState,
+    player: &crate::player::types::Player,
+    c: crate::player::types::ChunkId,
     grid1: crate::types::misc::Loc,
     grid2: crate::types::misc::Loc,
     flg: i32,
