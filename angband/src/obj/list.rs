@@ -9,6 +9,7 @@ use crate::cave::square::square;
 use crate::obj::ignore::ignore_known_item_ok;
 use crate::obj::pile::unseen_items_on_grid;
 use crate::obj::tval::tval_is_money;
+use crate::obj::util::compare_items;
 use crate::player::types::Player;
 use crate::rules::project::{projectable, PROJECT_NONE};
 use crate::types::misc::{Loc, ObjectId};
@@ -212,8 +213,6 @@ pub fn object_list_collect(
     list.sorted = false;
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Standard comparison function for the object list. Uses compare_items().
 /// Rust ownership signature.
 /// Port of `src/obj-list.c:object_list_standard_compare:275-292`.
@@ -225,8 +224,46 @@ pub fn object_list_standard_compare(
     a: &ObjectListEntry,
     b: &ObjectListEntry,
 ) -> i32 {
-    todo!()
+    let (Some(live_id), Some(known_id)) = (game_state.cave, player.cave) else {
+        return 1;
+    };
+    let resolve = |entry: &ObjectListEntry| {
+        let live = game_state.chunk(live_id)?;
+        let known = game_state.chunk(known_id)?;
+        let id = ObjectId(known.object(entry.object?)?.oidx);
+        let grid = live.object(id)?.grid;
+        square(live, grid)?;
+        square(known, grid)?;
+        Some((id, grid))
+    };
+    let (Some((a_id, a_grid)), Some((b_id, b_grid))) = (resolve(a), resolve(b)) else {
+        return 1;
+    };
+
+    // compare_items observes both grids left to right before comparing the
+    // objects. These observations can update memory and advance the RNG.
+    let a_unseen = unseen_items_on_grid(game_data, game_state, player, rng, a_grid);
+    let b_unseen = unseen_items_on_grid(game_data, game_state, player, rng, b_grid);
+    let mut observations = [a_unseen, b_unseen].into_iter();
+    let live = game_state.chunk(live_id).expect("the observed chunk");
+    let known = game_state.chunk(known_id).expect("the remembered chunk");
+    let a_object = live.object(a_id);
+    let b_object = live.object(b_id);
+    let a_known = a_object.and_then(|object| known.object(object.known?));
+    let b_known = b_object.and_then(|object| known.object(object.known?));
+    let result = compare_items(game_data, a_object, b_object, a_known, b_known, &mut |_| {
+        observations.next().expect("an observation for each object")
+    });
+    if result != 0 {
+        return result;
+    }
+
+    // `src/obj-list.c:object_list_distance_compare:257-270` (static).
+    let distance =
+        |entry: &ObjectListEntry| i64::from(entry.dy).pow(2) + i64::from(entry.dx).pow(2);
+    distance(a).cmp(&distance(b)) as i32
 }
+
 /// Sort the object list with the given sort function.
 /// Rust ownership signature.
 /// Port of `src/obj-list.c:object_list_sort:297-315`.
@@ -234,8 +271,54 @@ pub fn object_list_sort(
     list: Option<&mut ObjectList>,
     compare: &mut dyn FnMut(&ObjectListEntry, &ObjectListEntry) -> i32,
 ) {
-    todo!()
+    let Some(list) = list else { return };
+    if list.sorted || list.distinct_entries <= 1 {
+        return;
+    }
+    let Some(entries) = list.entries.get_mut(..usize::from(list.distinct_entries)) else {
+        return;
+    };
+    let mut scratch = vec![ObjectListEntry::default(); entries.len()];
+    sort_list_entries(entries, &mut scratch, compare);
+    list.sorted = true;
 }
+
+// Match the pinned glibc qsort traversal through `src/z-util.c:sort:2040-2044`
+// for C object-list records. The comparator can have observable side effects.
+fn sort_list_entries(
+    entries: &mut [ObjectListEntry],
+    scratch: &mut [ObjectListEntry],
+    compare: &mut dyn FnMut(&ObjectListEntry, &ObjectListEntry) -> i32,
+) {
+    if entries.len() <= 1 {
+        return;
+    }
+    let middle = entries.len() / 2;
+    let (left, right) = entries.split_at_mut(middle);
+    let (left_scratch, right_scratch) = scratch.split_at_mut(middle);
+    sort_list_entries(left, left_scratch, compare);
+    sort_list_entries(right, right_scratch, compare);
+
+    let (mut front_left, mut front_right) = (0, 0);
+    while front_left < left.len() && front_right < right.len() {
+        let output = &mut scratch[front_left + front_right];
+        if compare(&left[front_left], &right[front_right]) <= 0 {
+            *output = left[front_left];
+            front_left += 1;
+        } else {
+            *output = right[front_right];
+            front_right += 1;
+        }
+    }
+    let (left_tail, right_tail) =
+        scratch[front_left + front_right..].split_at_mut(left.len() - front_left);
+    left_tail.copy_from_slice(&left[front_left..]);
+    right_tail.copy_from_slice(&right[front_right..]);
+    entries.copy_from_slice(scratch);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Return an attribute to display a particular list entry with.
 ///
 /// \param entry is the object list entry to display.
