@@ -5,6 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::util::my_strcpy;
+use crate::obj::types::Object;
+use crate::player::types::Player;
+use crate::types::state::{GameData, GameState};
+
 /// Formats 'fmt' into 'buf', with the following formatting characters:
 ///
 /// '~' at the end of a word (e.g. "fridge~") will pluralise
@@ -14,6 +19,7 @@
 ///
 /// '#' will be replaced with 'modstr' (which may contain the pluralising
 /// formats given above).
+/// With space available, the returned offset points to the terminating NUL.
 /// Port of `src/obj-desc.c:obj_desc_name_format:231-293`.
 pub fn obj_desc_name_format(
     buf: &mut [u8],
@@ -26,10 +32,15 @@ pub fn obj_desc_name_format(
     use crate::base::form::strnfcat;
     use crate::types::state::VariadicArg;
     use std::ffi::CString;
-    let bytes = fmt.expect("object description format").to_bytes();
-    let mut end = end;
+    let max = max.min(buf.len());
+    if max == 0 {
+        return 0;
+    }
+    let bytes = fmt.unwrap_or_default().to_bytes();
+    let limit = max - 1;
+    let mut end = end.min(limit);
     let mut index = 0;
-    while index < bytes.len() {
+    while end < limit && index < bytes.len() {
         match bytes[index] {
             b'&' => {
                 while bytes.get(index).is_some_and(|b| matches!(b, b' ' | b'&')) {
@@ -50,11 +61,11 @@ pub fn obj_desc_name_format(
             b'|' => {
                 let rest = &bytes[index + 1..];
                 let Some(split) = rest.iter().position(|&b| b == b'|') else {
-                    return end;
+                    break;
                 };
                 let plural = &rest[split + 1..];
                 let Some(stop) = plural.iter().position(|&b| b == b'|') else {
-                    return end;
+                    break;
                 };
                 let selected = if pluralise {
                     &plural[..stop]
@@ -104,24 +115,19 @@ fn object_name_format_keeps_regular_irregular_and_modifier_order() {
     }
 }
 
-use crate::obj::types::Object;
-use crate::player::types::Player;
-use crate::types::state::{GameData, GameState};
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Puts the object base kind's name into buf.
-/// Rust ownership signature.
+/// Format the loaded base's singular or plural name into `buf`.
 /// Port of `src/obj-desc.c:object_base_name:31-38`.
 pub fn object_base_name(game_data: &GameData, buf: &mut [u8], max: usize, tval: i32, plural: bool) {
-    todo!()
+    let name = game_data
+        .object_bases
+        .get(tval as usize)
+        .and_then(|base| base.name.as_deref());
+    if let Some(name) = name.filter(|name| !name.to_bytes().is_empty()) {
+        obj_desc_name_format(buf, max, 0, Some(name), None, plural);
+    }
 }
-/// Puts a very stripped-down version of an object's name into buf.
-/// If easy_know is true, then the IDed names are used, otherwise
-/// flavours, scroll names, etc will be used.
-///
-/// Just truncates if the buffer isn't big enough.
-/// Rust ownership signature.
+
+/// Write a kind's short name, using its flavor until it is known.
 /// Port of `src/obj-desc.c:object_kind_name:48-58`.
 pub fn object_kind_name(
     game_data: &GameData,
@@ -130,8 +136,27 @@ pub fn object_kind_name(
     kind: Option<&crate::obj::types::ObjectKind>,
     easy_know: bool,
 ) {
-    todo!()
+    let Some(kind) = kind else {
+        return;
+    };
+    if !easy_know && !kind.aware {
+        let flavor_text = kind
+            .flavor
+            .and_then(|id| game_data.flavors.records.get(id.0 as usize))
+            .and_then(|flavor| flavor.text.as_deref());
+        if let Some(text) = flavor_text {
+            my_strcpy(buf, text, max.min(buf.len()));
+            return;
+        }
+    }
+
+    if let Some(name) = kind.name.as_deref() {
+        obj_desc_name_format(buf, max, 0, Some(name), None, false);
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Describes item `obj` into buffer `buf` of size `max`.
 ///
 /// \param buf is the buffer for the description.  Must have space for at least
