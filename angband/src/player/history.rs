@@ -9,9 +9,10 @@
 use crate::base::bitflag::{flag_copy, flag_off, flag_on};
 use crate::base::util::my_strcpy;
 use crate::list::history_types::{HIST_ARTIFACT_KNOWN, HIST_ARTIFACT_UNKNOWN};
-use crate::obj::types::Artifact;
+use crate::obj::types::{Artifact, ArtifactId};
 use crate::player::types::{HistoryInfo, Player, PlayerHistory, HIST_SIZE};
 use crate::types::misc::Bitflag;
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use std::ffi::CStr;
 
 // Ledger allocation increments (`src/player-history.c:30-31`).
@@ -260,15 +261,16 @@ pub fn history_is_artifact_known(
 ///
 /// Call this to add an artifact to the history list or make the history
 /// entry visible.
+/// Rust ownership signature.
 /// Port of `src/player-history.c:history_find_artifact:223-241`.
 pub fn history_find_artifact(
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    artifact: Option<&crate::obj::types::Artifact>,
+    game_data: &mut GameData,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &GameState,
+    p: &mut Player,
+    artifact: ArtifactId,
 ) {
     todo!()
 }
