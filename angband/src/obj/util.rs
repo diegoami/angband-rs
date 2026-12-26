@@ -697,7 +697,8 @@ pub fn distribute_charges(
         return;
     };
     let count = i32::from(source.number);
-    if amt <= 0 || count == 0 {
+    // Existing stacks can exchange charges in either direction.
+    if count == 0 || (dest_new && amt <= 0) {
         return;
     }
     if tval_can_have_charges(Some(source)) {
@@ -708,7 +709,7 @@ pub fn distribute_charges(
             dest.pval.wrapping_add(change)
         };
         if amt < count {
-            source.pval -= change;
+            source.pval = source.pval.wrapping_sub(change);
         }
     }
     if tval_can_have_timeout(Some(source)) {
@@ -717,7 +718,7 @@ pub fn distribute_charges(
         if dest_new {
             dest.timeout = from_source as i16;
             if amt < count {
-                source.timeout -= dest.timeout;
+                source.timeout = source.timeout.wrapping_sub(dest.timeout);
             }
         } else {
             let room = charge_time * (i32::from(dest.number) + amt) - i32::from(dest.timeout);
@@ -725,7 +726,7 @@ pub fn distribute_charges(
                 let change = room.min(from_source) as i16;
                 dest.timeout = dest.timeout.wrapping_add(change);
                 if amt < count {
-                    source.timeout -= change;
+                    source.timeout = source.timeout.wrapping_sub(change);
                 }
             }
         }
