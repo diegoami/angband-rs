@@ -263,9 +263,9 @@ Open: 0 items, about 0 lane-days.
 | T5.69 | task | 20 | parity | 1d | T5.53, T5.57, T5.64 | in progress | [#536](https://github.com/diegoami/angband-rs/issues/536) Verify the recorded object flags vector |
 | T5.9 | task | 20 | object | 3d | T5.3, T5.4, T5.8, T5.16, T5.37, T5.39, T5.60, T5.64, T5.67, T5.70 | open | [#420](https://github.com/diegoami/angband-rs/issues/420) Port object piles and complete cave list operations |
 | T5.10 | task | 21 | object | 3d | T5.6, T5.40, T5.41, T5.42, T5.43, T5.44, T5.45, T5.49, T5.55, T5.57, T5.69 | open | [#421](https://github.com/diegoami/angband-rs/issues/421) Port object knowledge and complete cave pile memory |
+| T5.14 | task | 21 | object | 3d | T5.8, T5.69, T5.72, T5.77 | in progress | [#424](https://github.com/diegoami/angband-rs/issues/424) Port object value and power |
 | T5.11 | task | 22 | object | 2d | T5.10, T5.46, T5.50, T5.56, T5.66, T5.71, T5.73 | open | [#422](https://github.com/diegoami/angband-rs/issues/422) Port object ignoring and list data |
 | T5.13 | task | 22 | player | 4d | T5.10, T5.47, T5.52, T5.59, T5.68, T5.75 | open | [#423](https://github.com/diegoami/angband-rs/issues/423) Cover player queries reached by object info |
-| T5.14 | task | 22 | object | 3d | T5.8, T5.9, T5.10, T5.72, T5.77 | open | [#424](https://github.com/diegoami/angband-rs/issues/424) Port object value and power |
 | T5.15 | task | 23 | object | 4d | T3.12, T5.7, T5.9, T5.11, T5.14, T5.48, T5.53, T5.61, T5.74, T5.78 | open | [#425](https://github.com/diegoami/angband-rs/issues/425) Port object allocation and making |
 | T5.17 | task | 23 | object | 4d | T5.9, T5.11, T5.13, T5.16, T5.39, T5.54, T5.65, T5.72, T5.77 | open | [#427](https://github.com/diegoami/angband-rs/issues/427) Port inventory, equipment and quiver |
 | T5.18 | task | 24 | object | 3d | T5.12, T5.13, T5.15, T5.16, T5.17, T5.31 | open | [#429](https://github.com/diegoami/angband-rs/issues/429) Port object information text |
