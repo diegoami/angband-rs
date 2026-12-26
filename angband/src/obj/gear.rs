@@ -27,7 +27,7 @@ use crate::obj::tval::{
 };
 use crate::obj::types::{DetachedObject, Object, ObjectLocation};
 use crate::obj::util::{lookup_kind, obj_is_throwing, object_weight_one};
-use crate::player::calcs::{calc_inventory, track_object, tracked_object_is};
+use crate::player::calcs::{calc_inventory, equipped_item_slot, track_object, tracked_object_is};
 use crate::player::types::{EquipSlot, Player, PlayerBody, PlayerUpkeep};
 use crate::types::event::{EVENT_EQUIPMENT, EVENT_INVENTORY};
 use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
@@ -242,7 +242,7 @@ pub fn gear_insert_end(p: &mut Player, obj: &mut Option<DetachedObject>) -> Opti
 pub fn gear_to_label(game_data: &GameData, p: &Player, obj: ObjectId) -> i8 {
     // The letter shortcuts omit the lowercase cardinal movement keys.
     let letters = b"abcdefgimnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    let slot = object_slot(&game_data.bodies.slots, &p.body, obj);
+    let slot = equipped_item_slot(&game_data.bodies.slots, &p.body, Some(obj));
     if slot < i32::from(p.body.count) {
         return letters.get(slot as usize).copied().unwrap_or_default() as i8;
     }

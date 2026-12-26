@@ -14,6 +14,7 @@ use angband::obj::gear::{
     wield_slot,
 };
 use angband::obj::types::Object;
+use angband::player::calcs::equipped_item_slot;
 use angband::player::types::{EquipSlot, EquipSlotId, Player, PlayerBody, PlayerBodyId};
 use angband::types::misc::{AngbandConstants, ObjectContainer, ObjectId, ObjectRef};
 use angband::types::state::GameData;
@@ -39,7 +40,7 @@ fn slot(r#type: i32, name: &CStr, obj: Option<ObjectId>) -> EquipSlot {
 
 #[test]
 fn equipment_queries_use_body_relative_indices() {
-    let slots = [
+    let mut slots = [
         slot(EQUIP_BOW, c"grip", Some(ObjectId(5))),
         slot(EQUIP_RING, c"wrist", None),
         slot(EQUIP_WEAPON, c"grip", Some(ObjectId(3))),
@@ -180,6 +181,37 @@ fn equipment_queries_use_body_relative_indices() {
         4,
         EQUIP_LIGHT
     ));
+
+    for (case, item, expected) in [
+        ("equipped-slot-missing", None, 4),
+        ("equipped-slot-worn", Some(ObjectId(3)), 1),
+        ("equipped-slot-outside-body", Some(ObjectId(5)), 4),
+    ] {
+        check(
+            case,
+            equipped_item_slot(&slots, &player.body, item),
+            expected,
+        );
+    }
+    check(
+        "equipped-slot-empty-body",
+        equipped_item_slot(&slots, &PlayerBody::default(), Some(ObjectId(3))),
+        0,
+    );
+    slots[4].obj = Some(ObjectId(3));
+    check(
+        "equipped-slot-first-match",
+        equipped_item_slot(&slots, &player.body, Some(ObjectId(3))),
+        1,
+    );
+    let missing_layout = PlayerBody {
+        count: player.body.count,
+        ..PlayerBody::default()
+    };
+    assert_eq!(
+        equipped_item_slot(&slots, &missing_layout, Some(ObjectId(3))),
+        4
+    );
 }
 
 #[test]
@@ -262,6 +294,7 @@ fn gear_and_quiver_queries_follow_their_respective_links() {
 #[test]
 fn shortcuts_prioritize_equipment_then_quiver_then_pack() {
     let mut slots = vec![EquipSlot::default(); 9];
+    slots[0].obj = Some(ObjectId(2));
     slots[8].obj = Some(ObjectId(1));
     let game_data = GameData {
         bodies: BodyTable {
