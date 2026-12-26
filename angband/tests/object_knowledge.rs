@@ -1,19 +1,20 @@
 //! Synthetic record cases mirrored in the pinned C knowledge fixture.
 
-use angband::base::bitflag::flag_on;
-use angband::list::elements::ELEM_FIRE;
+use angband::base::bitflag::{flag_has, flag_on};
+use angband::list::elements::{ELEM_ACID, ELEM_FIRE};
 use angband::list::kind_flags::KF_EASY_KNOW;
 use angband::list::object_flags::{OF_FREE_ACT, OF_REGEN};
-use angband::list::tvals::TV_SOFT_ARMOR;
+use angband::list::tvals::{TV_CHEST, TV_SOFT_ARMOR};
 use angband::obj::knowledge::{
     easy_know, object_effect_is_known, object_element_is_known, object_flag_is_known,
     object_flavor_is_aware, object_flavor_was_tried, object_fully_known, object_has_rune,
     object_is_known_artifact, object_runes_known, player_knows_brand, player_knows_curse,
-    player_knows_ego, player_knows_rune, player_knows_slay, Rune, RuneVariety,
+    player_knows_ego, player_knows_rune, player_knows_slay, project_object_knowledge, Rune,
+    RuneVariety,
 };
 use angband::obj::types::{
-    ArtifactId, Brand, Curse, CurseData, EgoItem, Object, ObjectKind, Slay, ELEM_MAX, KF_SIZE,
-    OF_SIZE,
+    ArtifactId, Brand, Curse, CurseData, EgoItem, ElementInfo, Object, ObjectKind, Slay, ELEM_MAX,
+    KF_SIZE, OBJ_NOTICE_ASSESSED, OF_SIZE,
 };
 use angband::player::types::Player;
 use angband::types::misc::{EffectId, ObjectKindId, RandomValue};
@@ -466,4 +467,165 @@ fn flavor_knowledge_uses_the_loaded_kind() {
     data.object_kinds.records[0].aware = true;
     check("flavor-aware", object_flavor_is_aware(&data, &actual), true);
     check("easy-kind-aware", easy_know(&data, &actual), true);
+}
+
+#[test]
+fn projected_fields_follow_current_knowledge_and_preserve_unlearned_chest_values() {
+    let mut data = GameData {
+        brands: vec![Brand::default(); 3],
+        slays: vec![Slay::default(); 3],
+        ..GameData::default()
+    };
+    data.curses.records.resize(2, Curse::default());
+    data.object_kinds
+        .records
+        .resize_with(2, ObjectKind::default);
+    data.object_kinds.records[1].tval = TV_CHEST;
+    let mut learned = Object {
+        dd: 1,
+        ac: 1,
+        to_h: 1,
+        to_d: 1,
+        brands: vec![false, false, true],
+        slays: vec![false; 3],
+        curses: vec![
+            CurseData::default(),
+            CurseData {
+                power: 2,
+                timeout: 0,
+            },
+        ],
+        ..Object::default()
+    };
+    let mut actual = Object {
+        kind: Some(ObjectKindId(1)),
+        tval: TV_CHEST as u8,
+        number: 2,
+        pval: 9,
+        dd: 4,
+        ds: 7,
+        ac: 6,
+        to_a: 5,
+        to_h: 2,
+        to_d: 3,
+        brands: vec![false, true, true],
+        slays: vec![false, true, false],
+        curses: vec![
+            CurseData::default(),
+            CurseData {
+                power: 5,
+                timeout: 0,
+            },
+        ],
+        ..Object::default()
+    };
+    let mut known = Object {
+        pval: 17,
+        notice: OBJ_NOTICE_ASSESSED as u8,
+        ..Object::default()
+    };
+    actual.modifiers[0] = 4;
+    actual.modifiers[1] = 7;
+    known.modifiers[1] = 3;
+    assert!(!project_object_knowledge(
+        &data, &learned, &actual, &mut known
+    ));
+    check("projection-mismatched-kind", known.modifiers[1] == 3, true);
+
+    known.kind = actual.kind;
+    known.brands = vec![false, true, false];
+    known.slays = vec![false, true, false];
+    known.curses = vec![
+        CurseData::default(),
+        CurseData {
+            power: 0,
+            timeout: 11,
+        },
+    ];
+    learned.modifiers[0] = 1;
+    let acid = ELEM_ACID as usize;
+    let fire = ELEM_FIRE as usize;
+    learned.el_info[acid].res_level = 1;
+    learned.el_info[fire].res_level = -1;
+    actual.el_info[acid] = ElementInfo {
+        res_level: -1,
+        flags: 4,
+    };
+    actual.el_info[fire].res_level = 2;
+    known.el_info[fire].res_level = 5;
+    flag_on(&mut learned.flags, OF_SIZE, OF_FREE_ACT);
+    flag_on(&mut actual.flags, OF_SIZE, OF_FREE_ACT);
+    flag_on(&mut actual.flags, OF_SIZE, OF_REGEN);
+    flag_on(&mut known.flags, OF_SIZE, OF_REGEN);
+    assert!(project_object_knowledge(
+        &data, &learned, &actual, &mut known
+    ));
+    check(
+        "projection-dice-armor",
+        (known.dd, known.ds, known.ac) == (4, 0, 6),
+        true,
+    );
+    check("projection-chest-value", known.pval == 17, true);
+    check(
+        "projection-combat",
+        (known.to_a, known.to_h, known.to_d) == (0, 2, 3),
+        true,
+    );
+    check("projection-modifiers", known.modifiers[..2] == [4, 0], true);
+    check(
+        "projection-resistance",
+        known.el_info[acid] == actual.el_info[acid]
+            && known.el_info[fire] == ElementInfo::default(),
+        true,
+    );
+    check(
+        "projection-flags",
+        flag_has(&known.flags, OF_SIZE, OF_FREE_ACT) && !flag_has(&known.flags, OF_SIZE, OF_REGEN),
+        true,
+    );
+    check(
+        "projection-brand",
+        known.brands == [false, false, true],
+        true,
+    );
+    check("projection-no-known-slay", known.slays.is_empty(), true);
+    check(
+        "projection-known-curse",
+        known.curses.get(1)
+            == Some(&CurseData {
+                power: 5,
+                timeout: 11,
+            }),
+        true,
+    );
+
+    actual.curses.clear();
+    assert!(project_object_knowledge(
+        &data, &learned, &actual, &mut known
+    ));
+    check("projection-absent-curse", known.curses.is_empty(), true);
+
+    known.notice = 0;
+    known.modifiers[1] = 3;
+    assert!(!project_object_knowledge(
+        &data, &learned, &actual, &mut known
+    ));
+    check(
+        "projection-distant-base",
+        known.number == 2 && known.modifiers[1] == 3,
+        true,
+    );
+
+    actual.kind = None;
+    known.kind = None;
+    actual.brands.clear();
+    actual.to_d = 7;
+    assert!(!project_object_knowledge(
+        &data, &learned, &actual, &mut known
+    ));
+    check(
+        "projection-curse-template",
+        known.to_d == 7 && known.brands[2],
+        true,
+    );
 }
