@@ -6,29 +6,41 @@
 )]
 
 use crate::base::quark::{quark_str, Quarks};
+use crate::game::cmd::core::cmd_disable_repeat;
+use crate::game::message::msg;
 use crate::list::equip_slots::{
     EQUIP_AMULET, EQUIP_BODY_ARMOR, EQUIP_BOOTS, EQUIP_BOW, EQUIP_CLOAK, EQUIP_GLOVES, EQUIP_HAT,
     EQUIP_LIGHT, EQUIP_RING, EQUIP_SHIELD, EQUIP_WEAPON,
 };
 use crate::list::options::OPT_ROGUE_LIKE_COMMANDS;
 use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
+use crate::obj::desc::{object_desc, ODESC_ALTNUM, ODESC_FULL, ODESC_PREFIX, ODESC_SINGULAR};
 use crate::obj::pile::{
-    object_similar, object_stackable, pile_contains, pile_insert_end, pile_last_item,
+    object_similar, object_split, object_stackable, pile_contains, pile_excise, pile_insert_end,
+    pile_last_item,
 };
 use crate::obj::tval::{
-    tval_is_ammo, tval_is_body_armor, tval_is_head_armor, tval_is_light, tval_is_melee_weapon,
-    tval_is_money, tval_is_ring,
+    tval_can_have_charges, tval_is_ammo, tval_is_body_armor, tval_is_head_armor, tval_is_light,
+    tval_is_melee_weapon, tval_is_money, tval_is_ring, tval_is_rod,
 };
 use crate::obj::types::{DetachedObject, Object};
-use crate::obj::util::{lookup_kind, obj_is_throwing};
-use crate::player::types::{EquipSlot, Player, PlayerBody};
+use crate::obj::util::{lookup_kind, obj_is_throwing, object_weight_one};
+use crate::player::calcs::{calc_inventory, track_object, tracked_object_is};
+use crate::player::types::{EquipSlot, Player, PlayerBody, PlayerUpkeep};
 use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng, Ui};
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Messages, Rng, Ui, VariadicArg,
+};
 use std::ffi::{c_char, CStr};
 
 /// Inventory and home stacking (`src/obj-pile.h:object_stack_t:32`).
 const OSTACK_PACK: u32 = 0x02;
+// Upkeep bits from `src/player-calcs.h:28-70`.
+const PN_COMBINE: u32 = 0x0000_0001;
+const PU_BONUS: u32 = 0x0000_0001;
+const PR_INVEN: u32 = 0x0004_0000;
+const PR_EQUIP: u32 = 0x0008_0000;
 
 fn body_slots<'a>(slots: &'a [EquipSlot], body: &PlayerBody) -> Option<&'a [EquipSlot]> {
     slots.get(body.slots?.0..)?.get(..usize::from(body.count))
@@ -573,6 +585,181 @@ pub fn inven_carry_okay(
     inven_carry_num(game_data, quarks, messages, event_bus, player, obj, known) > 0
 }
 
+fn mark_gear_changed(upkeep: &mut PlayerUpkeep) {
+    upkeep.update |= PU_BONUS;
+    upkeep.notice |= PN_COMBINE;
+    upkeep.redraw |= PR_INVEN | PR_EQUIP;
+}
+
+/// Unlink a gear pair, then rebuild the inventory around the remaining gear.
+/// `src/obj-gear.c:gear_excise_object:478-505` (static).
+fn gear_excise_object(
+    game_data: &mut GameData,
+    game_state: &GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectId,
+) -> DetachedObject {
+    let real = p.gear_object(obj).expect("a listed gear object");
+    let known_id = real.known.expect("a remembered gear link");
+    let weight = i32::from(real.number) * i32::from(object_weight_one(game_data, Some(real)));
+    pile_excise(&mut p.known_gear_slots, &mut p.gear_k, known_id);
+    pile_excise(&mut p.gear_slots, &mut p.gear, obj);
+    p.upkeep.total_weight -= weight;
+
+    let body_count = usize::from(p.body.count);
+    let body = p.body.slots.and_then(|id| {
+        game_data
+            .bodies
+            .slots
+            .get_mut(id.0..)?
+            .get_mut(..body_count)
+    });
+    if let Some(body) = body {
+        for slot in body {
+            if slot.obj == Some(obj) {
+                slot.obj = None;
+                p.upkeep.equip_cnt -= 1;
+            }
+        }
+    }
+    // Keep the unlinked IDs reserved through inventory rebuild: it can split
+    // other stacks while the old inventory and tracking still refer to these IDs.
+    calc_inventory(game_data, game_state, messages, event_bus, p);
+    mark_gear_changed(&mut p.upkeep);
+
+    let mut real = p.gear_slots[usize::from(obj.0)]
+        .take()
+        .expect("the real gear object");
+    let known = p.known_gear_slots[usize::from(known_id.0)]
+        .take()
+        .expect("the remembered gear object");
+    real.known = None;
+    DetachedObject {
+        real,
+        known: Some(known),
+    }
+}
+
+/// Remove an amount of an object from the inventory or quiver, returning
+/// a detached object which can be used.
+///
+/// Optionally describe what remains.
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:gear_object_for_use:524-634`.
+pub fn gear_object_for_use(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    command_queue: &mut CommandQueue,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectId,
+    num: i32,
+    message: bool,
+    none_left: &mut bool,
+) -> DetachedObject {
+    let label = gear_to_label(game_data, p, obj);
+    let (real, known) = p
+        .gear_object_and_known_mut(obj)
+        .expect("a listed gear pair");
+    let known = known.expect("a remembered gear object");
+    let known_id = real.known.expect("a remembered gear link");
+    let artifact = known.artifact.is_some();
+    let count = i32::from(real.number);
+    let num = num.min(count);
+    let whole = num == count;
+    let split = if whole {
+        None
+    } else {
+        let weight = i32::from(object_weight_one(game_data, Some(real)));
+        let split = object_split(game_data, real, Some(known), num);
+        p.upkeep.total_weight -= num * weight;
+        Some(split)
+    };
+
+    let mut name = [0; 80];
+    let mut first_remainder = None;
+    if message {
+        let real = p.gear_object(obj).expect("a listed gear object");
+        let known = slots::get(&p.known_gear_slots, usize::from(known_id.0));
+        let mode = if whole && artifact {
+            ODESC_FULL | ODESC_SINGULAR
+        } else {
+            let mut total = if object_is_equipped(&game_data.bodies.slots, &p.body, obj)
+                || tval_can_have_charges(Some(real))
+                || tval_is_rod(Some(real))
+                || real.timeout > 0
+            {
+                u16::from(real.number)
+            } else {
+                object_pack_total(game_data, p, real, known, false, Some(&mut first_remainder))
+            };
+            if whole {
+                total -= num as u16;
+            }
+            // After a split, the aggregate still includes the first stack.
+            first_remainder = first_remainder.filter(|&id| {
+                total > u16::from(p.gear_object(id).expect("a matching gear stack").number)
+            });
+            ODESC_PREFIX | ODESC_FULL | ODESC_ALTNUM | (u32::from(total) << 16)
+        };
+        let max = name.len();
+        object_desc(
+            game_data,
+            game_state,
+            &mut name,
+            max,
+            Some(real),
+            known,
+            mode,
+            Some(p),
+        );
+    }
+
+    let usable = if let Some(split) = split {
+        split
+    } else {
+        let usable = gear_excise_object(game_data, game_state, messages, event_bus, p, obj);
+        *none_left = true;
+        if tracked_object_is(
+            &p.upkeep,
+            ObjectRef {
+                container: ObjectContainer::Gear,
+                id: obj,
+            },
+        ) {
+            track_object(&mut p.upkeep, None);
+        }
+        cmd_disable_repeat(command_queue);
+        usable
+    };
+
+    mark_gear_changed(&mut p.upkeep);
+
+    if message {
+        let (format, label) = if artifact {
+            (c"You no longer have the %s (%c).", label)
+        } else if let Some(first) = first_remainder {
+            (c"You have %s (1st %c).", gear_to_label(game_data, p, first))
+        } else {
+            (c"You have %s (%c).", label)
+        };
+        let name = CStr::from_bytes_until_nul(&name).expect("a terminated object description");
+        msg(
+            messages,
+            event_bus,
+            Some(format),
+            &[
+                VariadicArg::Text(name.to_owned()),
+                VariadicArg::Signed(i64::from(label)),
+            ],
+        );
+    }
+    usable
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a string mentioning how a given item is carried
@@ -607,26 +794,6 @@ pub fn minus_ac(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) -> bool {
-    todo!()
-}
-/// Remove an amount of an object from the inventory or quiver, returning
-/// a detached object which can be used.
-///
-/// Optionally describe what remains.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:gear_object_for_use:524-634`.
-pub fn gear_object_for_use(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    command_queue: &mut CommandQueue,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    obj: ObjectId,
-    num: i32,
-    message: bool,
-    none_left: &mut bool,
-) -> DetachedObject {
     todo!()
 }
 /// Describe the charges on an item in the inventory.
