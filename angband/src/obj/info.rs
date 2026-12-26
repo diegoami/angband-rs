@@ -4,12 +4,596 @@
     clippy::type_complexity,
     clippy::doc_lazy_continuation
 )]
+// The generator places its stub block after the hand-written items.
+#![cfg_attr(test, allow(clippy::items_after_test_module))]
 
 use crate::base::file::AngFile;
 use crate::base::textblock::Textblock;
-use crate::obj::types::{EgoItemId, ObjectLocation};
-use crate::player::types::Player;
+use crate::base::util::{
+    my_rational_construct, my_rational_product, my_rational_sum, my_rational_to_uint,
+};
+use crate::obj::types::{EgoItemId, Object, ObjectLocation};
+use crate::player::attack::{chance_of_melee_hit_base, chance_of_missile_hit_base};
+use crate::player::types::{
+    Player, PlayerState, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW,
+};
+use crate::types::misc::{AngbandConstants, CriticalLevel, MyRational, OCriticalLevel};
 use crate::types::state::{GameData, GameState, Rng};
+
+/// The affine critical expectation and its unrounded remainder terms.
+#[derive(Debug, PartialEq, Eq)]
+struct CriticalExpectation {
+    mult: i32,
+    add: i32,
+    div: i32,
+    mult_round: i32,
+    add_round: i32,
+    scl_round: i32,
+}
+
+/// Expected dice conditional on an alternate critical occurring.
+/// `src/obj-info.c:sum_o_criticals:435-459` (static).
+fn sum_o_criticals(mut level: Option<&OCriticalLevel>) -> MyRational {
+    let mut remaining = my_rational_construct(1, 1);
+    let mut dice = my_rational_construct(0, 1);
+    while let Some(current) = level {
+        level = current.next.as_deref();
+        let chance = if level.is_some() { current.chance } else { 1 };
+        let level_dice = my_rational_construct(current.added_dice, chance);
+        dice = my_rational_sum(&dice, &my_rational_product(&level_dice, &remaining));
+        if level.is_some() {
+            let missed = my_rational_construct(chance - 1, chance);
+            remaining = my_rational_product(&remaining, &missed);
+        }
+    }
+    dice
+}
+
+fn standard_critical_expectation(
+    chance: i32,
+    chance_range: i32,
+    weight: i32,
+    power_weight_scale: i32,
+    random_power: i32,
+    levels: Option<&CriticalLevel>,
+) -> CriticalExpectation {
+    let chance = chance.max(0).min(chance_range);
+    const DIV: i32 = 100;
+    let mut result = CriticalExpectation {
+        mult: DIV,
+        add: 0,
+        div: DIV,
+        mult_round: 0,
+        add_round: 0,
+        scl_round: 1,
+    };
+    let Some(first) = levels.filter(|_| chance > 0) else {
+        return result;
+    };
+
+    // A cutoff belongs to the next band. The final band takes the rest of
+    // the power interval regardless of its recorded cutoff.
+    let mut start = power_weight_scale * weight + 1;
+    let stop = start + random_power;
+    let mut mult_sum = 0;
+    let mut add_sum = 0;
+    for level in std::iter::successors(Some(first), |level| level.next.as_deref()) {
+        let level_stop = if level.next.is_some() {
+            stop.min(level.cutoff)
+        } else {
+            stop
+        };
+        if level_stop > start {
+            let weight = level_stop - start;
+            mult_sum += weight * (level.mult - 1);
+            add_sum += weight * level.add;
+            start = level_stop;
+        }
+        if start >= stop {
+            break;
+        }
+    }
+
+    let scale = (chance_range / DIV) * random_power;
+    let mult = chance * mult_sum;
+    let add = chance * add_sum;
+    result.mult += mult / scale;
+    result.add = add / scale;
+    result.mult_round = mult % scale;
+    result.add_round = add % scale;
+    result.scl_round = scale;
+    result
+}
+
+/// Estimate the affine contribution of standard melee criticals.
+/// `src/obj-info.c:calculate_melee_crits:468-554` (static).
+fn calculate_melee_crits(
+    config: &AngbandConstants,
+    p: &Player,
+    state: Option<&PlayerState>,
+    weight: i32,
+    plus: i32,
+) -> CriticalExpectation {
+    let state = state.unwrap_or(&p.state);
+    let chance = config.m_crit_chance_weight_scl * weight
+        + config.m_crit_chance_toh_scl * (state.to_h + plus)
+        + config.m_crit_chance_level_scl * i32::from(p.lev)
+        + config.m_crit_chance_toh_skill_scl * state.skills[SKILL_TO_HIT_MELEE]
+        + config.m_crit_chance_offset;
+    standard_critical_expectation(
+        chance,
+        config.m_crit_chance_range,
+        weight,
+        config.m_crit_power_weight_scl,
+        config.m_crit_power_random,
+        config.m_crit_level_head.as_deref(),
+    )
+}
+
+/// Estimate the affine contribution of standard launched or thrown criticals.
+/// `src/obj-info.c:calculate_missile_crits:635-727` (static).
+fn calculate_missile_crits(
+    config: &AngbandConstants,
+    p: &Player,
+    state: Option<&PlayerState>,
+    weight: i32,
+    plus: i32,
+    launched: bool,
+) -> CriticalExpectation {
+    let state = state.unwrap_or(&p.state);
+    let skill = if launched {
+        config.r_crit_chance_launched_toh_skill_scl * state.skills[SKILL_TO_HIT_BOW]
+    } else {
+        config.r_crit_chance_thrown_toh_skill_scl * state.skills[SKILL_TO_HIT_THROW]
+    };
+    let chance = config.r_crit_chance_weight_scl * weight
+        + config.r_crit_chance_toh_scl * (state.to_h + plus)
+        + config.r_crit_chance_level_scl * i32::from(p.lev)
+        + config.r_crit_chance_offset
+        + skill;
+    standard_critical_expectation(
+        chance,
+        config.r_crit_chance_range,
+        weight,
+        config.r_crit_power_weight_scl,
+        config.r_crit_power_random,
+        config.r_crit_level_head.as_deref(),
+    )
+}
+
+// The base hit queries only read PlayerState. A temporary projection keeps
+// the same query rules when evaluating a hypothetical state.
+fn critical_hit_score(
+    p: &Player,
+    state: Option<&PlayerState>,
+    hit: impl FnOnce(&Player) -> i32,
+) -> i32 {
+    match state {
+        Some(state) => hit(&Player {
+            state: state.clone(),
+            ..Player::default()
+        }),
+        None => hit(p),
+    }
+}
+
+fn alternate_critical_dice(
+    numerator: i32,
+    denominator: i32,
+    levels: &OCriticalLevel,
+    cached: MyRational,
+) -> (u32, MyRational) {
+    if numerator <= 0 || denominator <= 0 {
+        return (0, my_rational_construct(0, 1));
+    }
+    let maximum = if cached.n == 0 {
+        sum_o_criticals(Some(levels))
+    } else {
+        cached
+    };
+    let expected = if numerator < denominator {
+        let chance = my_rational_construct(numerator as u32, denominator as u32);
+        my_rational_product(&chance, &maximum)
+    } else {
+        maximum
+    };
+    let mut remainder = 0;
+    let dice = my_rational_to_uint(&expected, 100, Some(&mut remainder));
+    (dice, my_rational_construct(remainder, expected.d))
+}
+
+/// Return the scaled alternate melee dice contribution and its exact fraction.
+/// `src/obj-info.c:o_calculate_melee_crits:568-630` (static).
+fn o_calculate_melee_crits(
+    data: &GameData,
+    p: &Player,
+    state: Option<&PlayerState>,
+    obj: &Object,
+) -> (u32, MyRational) {
+    let config = &data.constants;
+    let Some(levels) = config.o_m_crit_level_head.as_deref() else {
+        return (0, my_rational_construct(0, 1));
+    };
+    let hit = critical_hit_score(p, state, |p| {
+        chance_of_melee_hit_base(data, Some(p), Some(obj))
+    });
+    let power = hit * config.o_m_crit_power_toh_scl_num / config.o_m_crit_power_toh_scl_den;
+    alternate_critical_dice(
+        power * config.o_m_crit_chance_power_scl_num,
+        power * config.o_m_crit_chance_power_scl_den + config.o_m_crit_chance_add_den,
+        levels,
+        config.o_m_max_added,
+    )
+}
+
+/// Return the scaled alternate missile dice contribution and its exact fraction.
+/// `src/obj-info.c:o_calculate_missile_crits:741-812` (static).
+fn o_calculate_missile_crits(
+    data: &GameData,
+    p: &Player,
+    state: Option<&PlayerState>,
+    obj: &Object,
+    launcher: Option<&Object>,
+) -> (u32, MyRational) {
+    let config = &data.constants;
+    let Some(levels) = config.o_r_crit_level_head.as_deref() else {
+        return (0, my_rational_construct(0, 1));
+    };
+    let hit = critical_hit_score(p, state, |p| {
+        chance_of_missile_hit_base(data, Some(p), Some(obj), launcher)
+    });
+    let power = if launcher.is_some() {
+        hit * config.o_r_crit_power_launched_toh_scl_num
+            / config.o_r_crit_power_launched_toh_scl_den
+    } else {
+        hit * config.o_r_crit_power_thrown_toh_scl_num / config.o_r_crit_power_thrown_toh_scl_den
+    };
+    alternate_critical_dice(
+        power * config.o_r_crit_chance_power_scl_num,
+        power * config.o_r_crit_chance_power_scl_den + config.o_r_crit_chance_add_den,
+        levels,
+        config.o_r_max_added,
+    )
+}
+
+#[cfg(test)]
+mod critical_tests {
+    use super::*;
+    use crate::base::bitflag::flag_on;
+    use crate::list::object_flags::OF_THROWING;
+    use crate::obj::types::OF_SIZE;
+
+    fn levels(values: &[(i32, i32, i32)]) -> Option<Box<CriticalLevel>> {
+        values
+            .iter()
+            .rev()
+            .fold(None, |next, &(cutoff, mult, add)| {
+                Some(Box::new(CriticalLevel {
+                    next,
+                    cutoff,
+                    mult,
+                    add,
+                    msgt: 0,
+                }))
+            })
+    }
+
+    fn o_levels(values: &[(u32, u32)]) -> Option<Box<OCriticalLevel>> {
+        values
+            .iter()
+            .rev()
+            .fold(None, |next, &(chance, added_dice)| {
+                Some(Box::new(OCriticalLevel {
+                    next,
+                    chance,
+                    added_dice,
+                    msgt: 0,
+                }))
+            })
+    }
+
+    fn config() -> AngbandConstants {
+        AngbandConstants {
+            m_crit_chance_weight_scl: 2,
+            m_crit_chance_toh_scl: 3,
+            m_crit_chance_level_scl: 5,
+            m_crit_chance_toh_skill_scl: 7,
+            m_crit_chance_offset: -10,
+            m_crit_chance_range: 350,
+            m_crit_power_weight_scl: 1,
+            m_crit_power_random: 8,
+            m_crit_level_head: levels(&[(10, 2, 3), (15, 4, 8), (0, 5, 11)]),
+            r_crit_chance_weight_scl: 1,
+            r_crit_chance_toh_scl: 2,
+            r_crit_chance_level_scl: 3,
+            r_crit_chance_launched_toh_skill_scl: 4,
+            r_crit_chance_thrown_toh_skill_scl: 7,
+            r_crit_chance_offset: -30,
+            r_crit_chance_range: 510,
+            r_crit_power_weight_scl: 2,
+            r_crit_power_random: 5,
+            r_crit_level_head: levels(&[(7, 2, -2), (12, 3, 5), (0, 6, 17)]),
+            o_m_crit_power_toh_scl_num: 2,
+            o_m_crit_power_toh_scl_den: 3,
+            o_m_crit_chance_power_scl_num: 3,
+            o_m_crit_chance_power_scl_den: 2,
+            o_m_crit_chance_add_den: 23,
+            o_m_crit_level_head: o_levels(&[(3, 1), (5, 2), (0, 4)]),
+            o_r_crit_power_launched_toh_scl_num: 3,
+            o_r_crit_power_launched_toh_scl_den: 5,
+            o_r_crit_power_thrown_toh_scl_num: 2,
+            o_r_crit_power_thrown_toh_scl_den: 7,
+            o_r_crit_chance_power_scl_num: 2,
+            o_r_crit_chance_power_scl_den: 1,
+            o_r_crit_chance_add_den: 43,
+            o_r_crit_level_head: o_levels(&[(2, 1), (4, 4), (0, 6)]),
+            ..AngbandConstants::default()
+        }
+    }
+
+    fn player_state(to_h: i32, melee: i32, bow: i32, throw: i32, bless_wield: bool) -> PlayerState {
+        let mut state = PlayerState {
+            to_h,
+            bless_wield,
+            ..PlayerState::default()
+        };
+        state.skills[SKILL_TO_HIT_MELEE] = melee;
+        state.skills[SKILL_TO_HIT_BOW] = bow;
+        state.skills[SKILL_TO_HIT_THROW] = throw;
+        state
+    }
+
+    fn fixture_player() -> Player {
+        Player {
+            state: player_state(2, 9, 11, 5, false),
+            lev: 6,
+            ..Player::default()
+        }
+    }
+
+    fn print_standard(label: &str, result: CriticalExpectation) {
+        println!(
+            "critical-case {label} {} {} {} {} {} {}",
+            result.mult,
+            result.add,
+            result.div,
+            result.mult_round,
+            result.add_round,
+            result.scl_round
+        );
+    }
+
+    fn print_alternate(label: &str, result: (u32, MyRational)) {
+        println!(
+            "critical-case {label} {} {} {}",
+            result.0, result.1.n, result.1.d
+        );
+    }
+
+    #[test]
+    fn conditional_dice_include_the_final_level_and_stop_after_certain_levels() {
+        let config = config();
+        let certain = o_levels(&[(1, 7), (0, 9)]);
+        for (label, levels, expected) in [
+            ("sum-none", None, MyRational { n: 0, d: 1 }),
+            (
+                "sum-melee",
+                config.o_m_crit_level_head.as_deref(),
+                MyRational { n: 41, d: 15 },
+            ),
+            (
+                "sum-missile",
+                config.o_r_crit_level_head.as_deref(),
+                MyRational { n: 13, d: 4 },
+            ),
+            ("sum-certain", certain.as_deref(), MyRational { n: 7, d: 1 }),
+        ] {
+            let actual = sum_o_criticals(levels);
+            assert_eq!(actual, expected);
+            println!("critical-case {label} {} {}", actual.n, actual.d);
+        }
+    }
+
+    #[test]
+    fn standard_critical_projections_cover_cutoffs_rounding_and_state_overrides() {
+        let mut config = config();
+        let player = fixture_player();
+        let state = player_state(-1, 3, 1, 8, true);
+        assert_eq!(
+            calculate_melee_crits(&config, &player, None, 8, 4),
+            CriticalExpectation {
+                mult: 217,
+                add: 316,
+                div: 100,
+                mult_round: 0,
+                add_round: 21,
+                scl_round: 24
+            },
+        );
+        assert_eq!(
+            calculate_missile_crits(&config, &player, None, 0, 0, true),
+            CriticalExpectation {
+                mult: 107,
+                add: -14,
+                div: 100,
+                mult_round: 5,
+                add_round: -10,
+                scl_round: 25
+            },
+        );
+        for (label, weight, plus, use_override) in [
+            ("melee-zero", 3, -50, false),
+            ("melee-below", 0, 0, false),
+            ("melee-crossings", 8, 4, false),
+            ("melee-cutoff", 9, 4, false),
+            ("melee-cap", 20, 90, false),
+            ("melee-override", 8, 4, true),
+        ] {
+            print_standard(
+                label,
+                calculate_melee_crits(
+                    &config,
+                    &player,
+                    use_override.then_some(&state),
+                    weight,
+                    plus,
+                ),
+            );
+        }
+        for (label, weight, plus, launched, use_override) in [
+            ("missile-zero", 3, -200, false, false),
+            ("missile-negative-add", 0, 0, true, false),
+            ("missile-launched", 4, 3, true, false),
+            ("missile-thrown", 4, 3, false, false),
+            ("missile-cutoff", 3, 3, true, false),
+            ("missile-cap", 6, 400, true, false),
+            ("missile-override", 4, 3, false, true),
+        ] {
+            print_standard(
+                label,
+                calculate_missile_crits(
+                    &config,
+                    &player,
+                    use_override.then_some(&state),
+                    weight,
+                    plus,
+                    launched,
+                ),
+            );
+        }
+
+        config.m_crit_level_head = None;
+        config.r_crit_level_head = None;
+        for (label, actual) in [
+            (
+                "melee-no-levels",
+                calculate_melee_crits(&config, &player, None, 8, 4),
+            ),
+            (
+                "missile-no-levels",
+                calculate_missile_crits(&config, &player, None, 4, 3, true),
+            ),
+        ] {
+            assert_eq!(
+                actual,
+                CriticalExpectation {
+                    mult: 100,
+                    add: 0,
+                    div: 100,
+                    mult_round: 0,
+                    add_round: 0,
+                    scl_round: 1
+                }
+            );
+            print_standard(label, actual);
+        }
+    }
+
+    #[test]
+    fn alternate_critical_projections_use_read_only_state_and_nonzero_caches() {
+        let mut data = GameData {
+            constants: config(),
+            ..GameData::default()
+        };
+        let player = fixture_player();
+        let before = player.state.clone();
+        let state = player_state(-1, 3, 1, 8, true);
+        let weapon = Object {
+            to_h: 3,
+            ..Object::default()
+        };
+        assert_eq!(
+            o_calculate_melee_crits(&data, &player, None, &weapon),
+            (238, MyRational { n: 6, d: 11 })
+        );
+        assert_eq!(
+            o_calculate_melee_crits(&data, &player, Some(&state), &weapon),
+            (190, MyRational { n: 30, d: 43 })
+        );
+        for (label, hit, use_override, cached) in [
+            ("o-melee-zero", -5, false, false),
+            ("o-melee-partial", 3, false, false),
+            ("o-melee-override", 3, true, false),
+            ("o-melee-cap", 30, false, false),
+            ("o-melee-cached", 3, false, true),
+        ] {
+            let cache = if cached {
+                my_rational_construct(5, 7)
+            } else {
+                MyRational::default()
+            };
+            data.constants.o_m_max_added = cache;
+            let obj = Object {
+                to_h: hit,
+                ..Object::default()
+            };
+            print_alternate(
+                label,
+                o_calculate_melee_crits(&data, &player, use_override.then_some(&state), &obj),
+            );
+            assert_eq!(data.constants.o_m_max_added, cache);
+        }
+        for (label, hit, launch_hit, throwing, use_override, cached) in [
+            ("o-missile-zero", -40, None, true, false, false),
+            ("o-missile-launched", 5, Some(4), false, false, false),
+            ("o-missile-thrown", 5, None, true, false, false),
+            ("o-missile-unflagged", 5, None, false, false, false),
+            ("o-missile-override", 5, None, true, true, false),
+            ("o-missile-cap", 5, Some(60), false, false, false),
+            ("o-missile-cached", 5, Some(60), false, false, true),
+        ] {
+            let cache = if cached {
+                my_rational_construct(9, 7)
+            } else {
+                MyRational::default()
+            };
+            data.constants.o_r_max_added = cache;
+            let mut obj = Object {
+                to_h: hit,
+                ..Object::default()
+            };
+            if throwing {
+                flag_on(&mut obj.flags, OF_SIZE, OF_THROWING);
+            }
+            let launcher = launch_hit.map(|to_h| Object {
+                to_h,
+                ..Object::default()
+            });
+            print_alternate(
+                label,
+                o_calculate_missile_crits(
+                    &data,
+                    &player,
+                    use_override.then_some(&state),
+                    &obj,
+                    launcher.as_ref(),
+                ),
+            );
+            assert_eq!(data.constants.o_r_max_added, cache);
+        }
+        assert_eq!(player.state, before);
+
+        data.constants.o_m_crit_level_head = None;
+        data.constants.o_r_crit_level_head = None;
+        let obj = Object {
+            to_h: 6,
+            ..Object::default()
+        };
+        for (label, actual) in [
+            (
+                "o-melee-no-levels",
+                o_calculate_melee_crits(&data, &player, None, &obj),
+            ),
+            (
+                "o-missile-no-levels",
+                o_calculate_missile_crits(&data, &player, None, &obj, None),
+            ),
+        ] {
+            assert_eq!(actual, (0, MyRational { n: 0, d: 1 }));
+            print_alternate(label, actual);
+        }
+    }
+}
 
 // BEGIN GENERATED SIGNATURE STUBS
 
