@@ -28,6 +28,7 @@ use crate::list::terrain::FEAT_PERM;
 use crate::list::trap_flags::{TRF_GLYPH, TRF_TRAP, TRF_WEB};
 use crate::mon::predicate::{monster_is_smart, monster_is_stupid, monster_is_visible};
 use crate::mon::types::Monster;
+use crate::obj::ignore::ignore_known_item_ok;
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, GridData, GridLightLevel, SQUARE_SIZE};
@@ -240,17 +241,19 @@ pub fn map_info(
     }
 
     /* Objects */
+    let cave = level(game_state, cave_id);
     for object in object_chain(known, square_object(known, grid)) {
         let object = object.expect("a listed known object");
         if object.kind == game_data.artifacts.unknown_gold_kind {
             g.unseen_money = true;
         } else if object.kind == game_data.artifacts.unknown_item_kind {
             g.unseen_object = true;
-        } else {
-            /* } else if (ignore_known_item_ok(player, obj)) { Item stays hidden }
-             * else if (!g->first_kind) { g->first_kind = obj->kind; }
-             * else { g->multiple_objects = true; break; } */
-            todo!("map_info asks ignore_known_item_ok (cave-map.c:166), P5.10's")
+        } else if !ignore_known_item_ok(game_data, cave, game_state, Some(player), Some(object)) {
+            if g.first_kind.is_some() {
+                g.multiple_objects = true;
+                break;
+            }
+            g.first_kind = object.kind;
         }
     }
 
