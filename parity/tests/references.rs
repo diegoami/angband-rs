@@ -524,7 +524,9 @@ fn character_captures_keep_ordered_numeric_evidence() {
                     .flat_map(|race| (0..9).map(move |class| (race, class)))
                     .collect();
                 assert_eq!(sorted, expected);
-                for (seed, group) in SEEDS.into_iter().zip(cases.chunks_exact(99)) {
+                let (groups, remainder) = cases.as_chunks::<99>();
+                assert!(remainder.is_empty());
+                for (seed, group) in SEEDS.into_iter().zip(groups) {
                     assert!(group.iter().map(profile).eq(profiles.iter().copied()));
                     for case in group {
                         assert_eq!(number(case.get("seed").unwrap()), seed);
@@ -581,7 +583,9 @@ fn character_captures_keep_ordered_numeric_evidence() {
                 }
             }
             "vec-mondesc" => {
-                for (group, visible) in cases.chunks_exact(10).zip([false, true]) {
+                let (groups, remainder) = cases.as_chunks::<10>();
+                assert!(remainder.is_empty());
+                for (group, visible) in groups.iter().zip([false, true]) {
                     for case in group {
                         assert_eq!(case.get("visible"), Some(&JsonValue::Bool(visible)));
                         assert_eq!(
