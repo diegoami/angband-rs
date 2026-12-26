@@ -26,19 +26,22 @@ use crate::list::tvals::{
 };
 use crate::obj::chest::pick_chest_traps;
 use crate::obj::curse::{append_object_curse, copy_curses};
+use crate::obj::power::object_value_real;
 use crate::obj::properties::create_obj_flag_mask;
 use crate::obj::slays::{copy_brands, copy_slays};
 use crate::obj::tval::{
-    tval_can_have_charges, tval_is_ammo, tval_is_armor, tval_is_chest, tval_is_edible,
-    tval_is_fuel, tval_is_launcher, tval_is_light, tval_is_melee_weapon, tval_is_potion,
-    tval_is_ring, tval_is_weapon, tval_is_wearable,
+    tval_can_have_charges, tval_is_ammo, tval_is_armor, tval_is_book_k, tval_is_chest,
+    tval_is_edible, tval_is_fuel, tval_is_launcher, tval_is_light, tval_is_melee_weapon,
+    tval_is_potion, tval_is_ring, tval_is_weapon, tval_is_wearable,
 };
 use crate::obj::types::{
     Artifact, ArtifactId, EgoItemId, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MAX,
     ELEM_HIGH_MIN, EL_INFO_IGNORE, EL_INFO_RANDOM, KF_SIZE, OFT_MAX, OFT_MISC, OFT_PROT, OFT_SUST,
     OF_SIZE,
 };
-use crate::obj::util::{is_artifact_created, lookup_kind, lookup_sval, mark_artifact_created};
+use crate::obj::util::{
+    is_artifact_created, lookup_kind, lookup_sval, mark_artifact_created, obj_kind_can_browse,
+};
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Aspect, Bitflag, Loc, ObjectKindId};
 use crate::types::slots;
@@ -811,6 +814,141 @@ pub fn apply_magic(
     i32::from(power)
 }
 
+// src/obj-make.c:make_artifact_special:578-643 (static).
+fn make_artifact_special(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    level: i32,
+    tval: i32,
+) -> Option<Object> {
+    if player.opts.opt[OPT_BIRTH_NO_ARTIFACTS as usize] || player.depth == 0 {
+        return None;
+    }
+    let depth = i32::from(player.depth);
+    for art in &game_data.artifacts.records {
+        let kind = lookup_kind(
+            &game_data.object_kinds.records,
+            messages,
+            event_bus,
+            art.tval,
+            art.sval,
+        );
+        let Some(kind) = kind.filter(|_| art.name.is_some()) else {
+            continue;
+        };
+        if (tval != 0 && tval != art.tval)
+            || !flag_has(&kind.kind_flags, KF_SIZE, KF_INSTA_ART)
+            || is_artifact_created(&game_state.artifact_upkeep, Some(art))
+        {
+            continue;
+        }
+        if art.alloc_min > depth && rng.randint0((art.alloc_min - depth) * 2) != 0 {
+            continue;
+        }
+        if art.alloc_max < depth || rng.randint1(100) > art.alloc_prob {
+            continue;
+        }
+        let mut obj = Object::default();
+        object_prep(
+            game_data,
+            rng,
+            &mut obj,
+            kind,
+            art.alloc_min,
+            Aspect::RANDOMISE,
+        );
+        obj.artifact = Some(ArtifactId(art.aidx));
+        copy_artifact_data(game_data, rng, &mut obj, art);
+        mark_artifact_created(&mut game_state.artifact_upkeep, Some(art), true);
+        return Some(obj);
+    }
+    None
+}
+
+/// Attempt to make an object
+///
+/// \param c is the current dungeon level.
+/// \param lev is the creation level of the object (not necessarily == depth).
+/// \param good is whether the object is to be good
+/// \param great is whether the object is to be great
+/// \param extra_roll is whether we get an extra roll in apply_magic()
+/// \param value is the value to be returned to the calling function
+/// \param tval is the desired tval, or 0 if we allow any tval
+///
+/// \return a pointer to the newly allocated object, or NULL on failure.
+/// Port of `src/obj-make.c:make_object:1162-1234`.
+pub fn make_object(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    c: Option<ChunkId>,
+    lev: i32,
+    good: bool,
+    great: bool,
+    extra_roll: bool,
+    value: Option<&mut i32>,
+    tval: i32,
+) -> Option<Object> {
+    let mut good = good;
+    if rng.one_in_(if good { 10 } else { 1000 }) {
+        if let Some(obj) = make_artifact_special(
+            game_data, player, rng, messages, event_bus, game_state, lev, tval,
+        ) {
+            if let Some(value) = value {
+                *value = object_value_real(game_data, player, &obj, 1);
+            }
+            return Some(obj);
+        }
+        good = true;
+    }
+    let base = if good { lev + 10 } else { lev };
+    let mut selected = None;
+    for _ in 0..3 {
+        let id = get_obj_num(game_data, rng, game_state, base, good || great, tval)?;
+        let kind = &game_data.object_kinds.records[id.0 as usize];
+        if !tval_is_book_k(Some(kind))
+            || obj_kind_can_browse(game_data, player, Some(kind))
+            || rng.one_in_(5)
+        {
+            selected = Some(kind);
+            break;
+        }
+    }
+    let kind = selected?;
+
+    let mut obj = Object::default();
+    object_prep(game_data, rng, &mut obj, kind, lev, Aspect::RANDOMISE);
+    apply_magic(
+        game_data, player, rng, messages, event_bus, game_state, &mut obj, lev, true, good, great,
+        extra_roll,
+    );
+    if obj.artifact.is_none() && kind.gen_mult_prob >= rng.randint1(100) {
+        obj.number = randcalc(rng, kind.stack_size, lev, Aspect::RANDOMISE) as u8;
+    }
+    let max_stack = game_data.object_bases[kind.base.expect("object base").0 as usize].max_stack;
+    if i32::from(obj.number) > max_stack {
+        obj.number = max_stack as u8;
+    }
+    if let Some(value) = value {
+        *value = object_value_real(game_data, player, &obj, i32::from(obj.number));
+        if let Some(chunk) = c.and_then(|id| game_state.chunk(id)) {
+            if obj.curses.is_empty() && kind.alloc_min > chunk.depth {
+                let ood = kind.alloc_min.saturating_sub(chunk.depth);
+                let adjustment = ood.saturating_mul((*value).max(0) / 5);
+                *value = value.saturating_add(adjustment);
+            }
+        }
+    }
+    Some(obj)
+}
+
 #[cfg(test)]
 mod ego_allocation_tests {
     use super::{cleanup_ego_allocations, ego_find_random, init_ego_allocations};
@@ -970,36 +1108,6 @@ mod ego_allocation_tests {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Attempt to make an object
-///
-/// \param c is the current dungeon level.
-/// \param lev is the creation level of the object (not necessarily == depth).
-/// \param good is whether the object is to be good
-/// \param great is whether the object is to be great
-/// \param extra_roll is whether we get an extra roll in apply_magic()
-/// \param value is the value to be returned to the calling function
-/// \param tval is the desired tval, or 0 if we allow any tval
-///
-/// \return a pointer to the newly allocated object, or NULL on failure.
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:make_object:1162-1234`.
-pub fn make_object(
-    game_data: &GameData,
-    player: &Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    c: Option<ChunkId>,
-    lev: i32,
-    good: bool,
-    great: bool,
-    extra_roll: bool,
-    value: Option<&mut i32>,
-    tval: i32,
-) -> Option<Object> {
-    todo!()
-}
 /// Scatter some objects near the player
 /// Rust ownership signature.
 /// Port of `src/obj-make.c:acquirement:1240-1256`.
