@@ -445,7 +445,7 @@ M5 exit evidence still covers all six upstream suites.
 | `object/pile` | T5.9 runs the pile assertions and checks arena lifetimes. |
 | `object/util` | T5.3 runs the utility assertions. |
 | `object/alloc` | T5.15 runs the fixed-seed frequency checks with the original acceptance bound. |
-| `object/slays` | T5.6 runs the brand and slay assertions. Its player fixture still needs reconciliation with M6 birth (P6.7). |
+| `object/slays` | T5.6 runs the brand and slay assertions using a constructed player and explicit timed counters. T5.138 reconciles those fixture calls in the path audit. |
 | `object/info` | T5.124 replays all 142 damage comparisons against the T5.31 tape, and T5.129 checks every output. T5.18 owns the remaining assertions and object-info output for the spoiler comparison. |
 | `artifact/name` | T5.19 runs the artifact name assertions. |
 
@@ -471,9 +471,22 @@ The three `object/info` test roots still reach both damage queries and
 their `calc_bonuses` calls, and all their existing assertion edges remain
 in the audit. The suite's remaining unclaimed path reaches
 `equipped_item_slot` (P6.9) through `object_touch`, `player_know_object`,
-and `gear_to_label`. The 52 M5 roots now reach 1,562 functions, down from 1,615.
-The audit still reports 142 unclaimed functions, down from 164. The
-`object/slays` setup still reaches birth and its command dispatch, and its
-temporary-property cases still reach the timed setters. That dispatch's
-static gameplay branches also remain visible. T5.24 runs the combined path
-audit at M5 exit.
+and `gear_to_label`. After T5.132, the 52 M5 roots reached 1,562 functions,
+down from 1,615, with 142 unclaimed functions, down from 164.
+
+T5.138 reconciles five calls in `src/tests/object/slays.c`. The T5.6 Rust
+suite constructs its player and synthetic timed-property records and
+writes the active counters directly to exercise the same queries. The
+original C suite still runs its setup, timed transitions, and assertions.
+
+| Fixture call | Pinned C lines | Live coverage owner |
+| --- | ---: | --- |
+| `setup_tests` → `player_make_simple` | 35 | Birth P6.7 (M6) and command dispatch P9.2 (M9). |
+| `set_temporary_brand` and `set_temporary_slay` → `player_set_timed` | 283, 312 | Timed transitions P6.10 (M6). |
+| `clear_temporary_brand` and `clear_temporary_slay` → `player_clear_timed` | 292, 321 | Timed transitions P6.10 (M6). |
+
+All six `object/slays` test roots still reach their production brand and
+slay queries and assertion paths. The 52 M5 roots now reach 1,301 functions
+and report one unclaimed function, the `object/info` path to
+`equipped_item_slot` tracked by T5.137. T5.24 runs the combined path audit
+at M5 exit.

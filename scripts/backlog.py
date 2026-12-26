@@ -1057,6 +1057,7 @@ PATH_SKIP_FILES = {
 # A static call from a fixture's function can belong to a branch that the
 # fixture never selects. Keep the exclusion on that edge and milestone.
 OBJECT_INFO_TEST = "src/tests/object/info.c"
+OBJECT_SLAYS_TEST = "src/tests/object/slays.c"
 PATH_SKIP_EDGES = {
     "M5": {
         (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file")):
@@ -1098,6 +1099,18 @@ PATH_SKIP_EDGES = {
                 "add_random_effective_temporary_slay",
                 "add_random_ineffective_temporary_slay",
                 "remove_all_temporary_brands_and_slays",
+            )
+        },
+        ((OBJECT_SLAYS_TEST, "setup_tests"), ("src/player-birth.c", "player_make_simple")):
+            "T5.6 constructs the player fixture directly; birth is P6.7 (M6), commands are P9.2 (M9)",
+        **{
+            ((OBJECT_SLAYS_TEST, caller), ("src/player-timed.c", transition)):
+                "T5.6 writes the timed counters directly; timed transitions are P6.10 (M6)"
+            for caller, transition in (
+                ("set_temporary_brand", "player_set_timed"),
+                ("set_temporary_slay", "player_set_timed"),
+                ("clear_temporary_brand", "player_clear_timed"),
+                ("clear_temporary_slay", "player_clear_timed"),
             )
         },
     },
