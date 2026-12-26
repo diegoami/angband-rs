@@ -14,6 +14,14 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::{flag_copy, flag_has, flag_on, flag_union};
+use crate::list::object_flags::{OF_NONE, OF_PROT_FEAR};
+use crate::list::player_flags::PF_BRAVERY_30;
+use crate::list::player_timed::TMD_TRAPSAFE;
+use crate::types::misc::{Bitflag, OF_SIZE, PF_SIZE};
+use crate::types::state::GameData;
+use types::{Player, TMD_MAX};
+
 /// Port of `src/player.c:stat_name_to_idx:111-120`.
 pub fn stat_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
     use crate::list::stats::STAT_COUNT;
@@ -109,6 +117,37 @@ fn realm_lookup_preserves_first_match_and_failure_message() {
     );
 }
 
+/// Replace the output with the player's intrinsic object flags.
+/// Port of `src/player.c:player_flags:303-313`.
+pub fn player_flags(game_data: &GameData, p: &Player, f: &mut [Bitflag]) {
+    let race_id = p.race.expect("intrinsic flags require a player race");
+    let class_id = p.r#class.expect("intrinsic flags require a player class");
+    let race = &game_data.player_races[race_id.0 as usize];
+    let class = &game_data.classes.records[class_id.0 as usize];
+    flag_copy(f, &race.flags, OF_SIZE);
+    flag_union(f, &class.flags, OF_SIZE);
+    if p.lev >= 30 && flag_has(&p.state.pflags, PF_SIZE, PF_BRAVERY_30) {
+        flag_on(f, OF_SIZE, OF_PROT_FEAR);
+    }
+}
+
+/// Add duplicated object flags from active timed effects.
+/// Port of `src/player.c:player_flags_timed:323-333`.
+pub fn player_flags_timed(game_data: &GameData, p: &Player, f: &mut [Bitflag]) {
+    for (index, (&duration, effect)) in p
+        .timed
+        .iter()
+        .zip(&game_data.timed_effects.records)
+        .take(TMD_MAX)
+        .enumerate()
+    {
+        // The trap-safe effect must not appear as a known trap immunity flag.
+        if duration != 0 && effect.oflag_dup != OF_NONE && index != TMD_TRAPSAFE as usize {
+            flag_on(f, OF_SIZE, effect.oflag_dup);
+        }
+    }
+}
+
 pub mod attack;
 pub mod birth;
 pub mod calcs;
@@ -181,30 +220,6 @@ pub fn player_exp_lose(
     p: Option<&mut crate::player::types::Player>,
     amount: i32,
     permanent: bool,
-) {
-    todo!()
-}
-/// Obtain object flags for the player
-/// Rust ownership signature.
-/// Port of `src/player.c:player_flags:303-313`.
-pub fn player_flags(
-    game_data: &crate::types::state::GameData,
-    p: &crate::player::types::Player,
-    f: &mut [crate::types::misc::Bitflag],
-) {
-    todo!()
-}
-/// Combine any flags due to timed effects on the player into those in f.
-///
-/// Hack:  TMD_TRAPSAFE is excluded so a player's flags can be tested for
-/// OF_TRAP_IMMUNE and know that did not come from a timed effect; that is
-/// used for learning the trap immune rune when working with traps
-/// Rust ownership signature.
-/// Port of `src/player.c:player_flags_timed:323-333`.
-pub fn player_flags_timed(
-    game_data: &crate::types::state::GameData,
-    p: &crate::player::types::Player,
-    f: &mut [crate::types::misc::Bitflag],
 ) {
     todo!()
 }

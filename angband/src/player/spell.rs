@@ -6,6 +6,9 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::player::types::{MagicRealmId, PlayerClass};
+use crate::types::state::GameData;
+
 /// Get the spellbook structure from any object which is a book
 /// Port of `src/player-spell.c:object_kind_to_book:216-231`.
 pub fn object_kind_to_book<'a>(
@@ -23,6 +26,39 @@ pub fn object_kind_to_book<'a>(
     })
 }
 
+/// Return the unique realms of the class's spellbooks in list order.
+/// Port of `src/player-spell.c:class_magic_realms:167-210`.
+pub fn class_magic_realms(
+    game_data: &GameData,
+    c: &PlayerClass,
+    count: Option<&mut i32>,
+) -> Vec<MagicRealmId> {
+    let mut realms: Vec<MagicRealmId> = Vec::new();
+    if c.magic.total_spells != 0 {
+        for id in c
+            .magic
+            .books
+            .iter()
+            .take(c.magic.num_books.max(0) as usize)
+            .filter_map(|book| book.realm)
+        {
+            let name = &game_data.realms[id.0].name;
+            if !realms
+                .iter()
+                .any(|known| game_data.realms[known.0].name == *name)
+            {
+                realms.push(id);
+            }
+        }
+        // The C list prepends each first occurrence.
+        realms.reverse();
+    }
+    if let Some(count) = count {
+        *count = realms.len() as i32;
+    }
+    realms
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Initialise player spells
@@ -33,16 +69,6 @@ pub fn player_spells_init(p: Option<&mut crate::player::types::Player>) {
 /// Free player spells
 /// Port of `src/player-spell.c:player_spells_free:158-162`.
 pub fn player_spells_free(p: Option<&mut crate::player::types::Player>) {
-    todo!()
-}
-/// Make a list of the spell realms the player's class has books from
-/// Rust ownership signature.
-/// Port of `src/player-spell.c:class_magic_realms:167-210`.
-pub fn class_magic_realms(
-    game_data: &crate::types::state::GameData,
-    c: &crate::player::types::PlayerClass,
-    count: Option<&mut i32>,
-) -> Vec<crate::player::types::MagicRealmId> {
     todo!()
 }
 /// Get the spellbook structure from an object which is a book the player can
