@@ -8,6 +8,7 @@
 use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterRaceId, ObjectId, ObjectKindId, ObjectRef, RandomValue, Wchar,
 };
+use crate::types::store::StoreId;
 use std::ffi::CString;
 
 /// `quark_t` is `size_t` (`z-quark.h:quark_t:27-30`).
@@ -473,6 +474,11 @@ pub struct DetachedObject {
 /// resolved through its container for the duration of the operation.
 pub enum ObjectLocation<'a> {
     Listed(ObjectRef),
+    /// A real stock slot in a specific store.
+    Stock {
+        store: StoreId,
+        id: ObjectId,
+    },
     Detached(&'a mut Option<DetachedObject>),
 }
 
