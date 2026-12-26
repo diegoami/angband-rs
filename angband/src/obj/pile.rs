@@ -450,7 +450,7 @@ pub fn object_mergeable(
 /// Combine the origins of two objects
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_origin_combine:543-567`.
-pub fn object_origin_combine(obj1: &mut Object, obj2: &Object) {
+pub fn object_origin_combine(game_data: &GameData, obj1: &mut Object, obj2: &Object) {
     todo!()
 }
 /// Merge a smaller stack into a larger stack, leaving two uneven stacks.
@@ -467,9 +467,13 @@ pub fn object_origin_combine(obj1: &mut Object, obj2: &Object) {
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_absorb_partial:624-671`.
 pub fn object_absorb_partial(
-    game_data: &GameData,
-    obj1: &mut Object,
-    obj2: &mut Object,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj1: ObjectLocation<'_>,
+    obj2: ObjectLocation<'_>,
     mode1: u32,
     mode2: u32,
 ) {
@@ -482,6 +486,8 @@ pub fn object_absorb(
     game_data: &mut GameData,
     game_state: &mut GameState,
     player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
     obj1: ObjectRef,
     obj2: ObjectLocation<'_>,
 ) {
