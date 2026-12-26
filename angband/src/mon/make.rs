@@ -5,17 +5,28 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::{Monster, MonsterGroupInfo, MonsterRace};
+use crate::obj::types::Object;
+use crate::player::types::{ChunkId, Player};
+use crate::types::cave::Chunk;
+use crate::types::misc::{Loc, MonsterId, MonsterRaceId};
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui,
+};
+use crate::types::target::Target;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Apply a monster restriction function to the monster allocation table.
 /// This way, we can use get_mon_num() to get a level-appropriate monster that
 /// satisfies certain conditions (such as belonging to a particular monster
 /// family).
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:get_mon_num_prep:150-168`.
 pub fn get_mon_num_prep(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    get_mon_num_hook: Option<&dyn Fn(Option<&mut crate::mon::types::MonsterRace>) -> bool>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    get_mon_num_hook: Option<&dyn Fn(&MonsterRace) -> bool>,
 ) {
     todo!()
 }
@@ -43,82 +54,74 @@ pub fn get_mon_num_prep(
 ///
 /// Note that if no monsters are appropriate, then this function will
 /// fail, and return zero, but this should *almost* never happen.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:get_mon_num:221-303`.
-pub fn get_mon_num<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    rng: &'a mut crate::types::state::Rng,
-    game_state: &'a crate::types::state::GameState,
+pub fn get_mon_num(
+    game_data: &GameData,
+    rng: &mut Rng,
+    game_state: &mut GameState,
     generated_level: i32,
     current_level: i32,
-) -> Option<&'a mut crate::mon::types::MonsterRace> {
+    seasonal_allowed: bool,
+) -> Option<MonsterRaceId> {
     todo!()
 }
 /// Deletes a monster by index.
 ///
 /// When a monster is deleted, all of its objects are deleted.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:delete_monster_idx:314-397`.
 pub fn delete_monster_idx(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    m_idx: i32,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    target: &mut Target,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
     todo!()
 }
 /// Deletes the monster, if any, at the given location.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:delete_monster:403-410`.
 pub fn delete_monster(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    target: &mut Target,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    grid: Loc,
 ) {
     todo!()
 }
 /// Move a monster from index i1 to index i2 in the monster list.
 ///
 /// This should only be called when there is an actual monster at i1
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:monster_index_move:418-465`.
 pub fn monster_index_move(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    i1: i32,
-    i2: i32,
+    game_data: &GameData,
+    player: &mut Player,
+    target: &mut Target,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    old: MonsterId,
+    new: MonsterId,
 ) {
     todo!()
 }
@@ -134,25 +137,21 @@ pub fn monster_index_move(
 /// deleted enough monsters, we relax our bounds a little to accept
 /// monsters of a slightly higher level, and monsters slightly closer to
 /// the player.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:compact_monsters:482-550`.
 pub fn compact_monsters(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    target: &mut Target,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
     num_to_compact: i32,
 ) {
     todo!()
@@ -164,16 +163,14 @@ pub fn compact_monsters(
 ///
 /// Note that we must delete the objects the monsters are carrying, but we
 /// do nothing with mimicked objects.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:wipe_mon_list:562-631`.
 pub fn wipe_mon_list(
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    target: &mut crate::types::target::Target,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    target: &mut Target,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+    player: Option<&mut Player>,
 ) {
     todo!()
 }
@@ -181,16 +178,15 @@ pub fn wipe_mon_list(
 ///
 /// This routine should almost never fail, but it *can* happen.
 /// The calling code must check for and handle a 0 return.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:mon_pop:646-684`.
 pub fn mon_pop(
-    game_data: &crate::types::state::GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-) -> i16 {
+    game_data: &GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+) -> Option<MonsterId> {
     todo!()
 }
 /// Return the number of things dropped by a monster.
@@ -214,23 +210,19 @@ pub fn mon_create_drop_count(
     todo!()
 }
 /// Creates the onbject a mimic is imitating.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:mon_create_mimicked_object:899-946`.
 pub fn mon_create_mimicked_object(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    mon: Option<&mut crate::mon::types::Monster>,
-    index: i32,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
     todo!()
 }
@@ -261,27 +253,23 @@ pub fn mon_hp(
 /// which prevents the monster's drops from being generated again.
 ///
 /// Returns the m_idx of the newly copied monster, or 0 if the placement fails.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:place_monster:999-1055`.
 pub fn place_monster(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    mon: Option<&mut crate::mon::types::Monster>,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    grid: Loc,
+    monster: Monster,
     origin: u8,
-) -> i16 {
+) -> Option<MonsterId> {
     todo!()
 }
 /// Attempts to place a monster of the given race at the given location.
@@ -295,29 +283,26 @@ pub fn place_monster(
 ///
 /// `origin` is the item origin to use for any monster drops (e.g. ORIGIN_DROP,
 /// ORIGIN_DROP_PIT, etc.)
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:place_new_monster:1360-1438`.
 pub fn place_new_monster(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    race: Option<&mut crate::mon::types::MonsterRace>,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    grid: Loc,
+    race: MonsterRaceId,
     sleep: bool,
     group_ok: bool,
-    group_info: crate::mon::types::MonsterGroupInfo,
+    group_info: MonsterGroupInfo,
     origin: u8,
+    seasonal_allowed: bool,
 ) -> bool {
     todo!()
 }
@@ -335,28 +320,25 @@ pub fn place_new_monster(
 /// ORIGIN_DROP_PIT, etc.)
 ///
 /// Returns true if we successfully place a monster.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:pick_and_place_monster:1457-1470`.
 pub fn pick_and_place_monster(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    grid: Loc,
     depth: i32,
     sleep: bool,
     group_okay: bool,
     origin: u8,
+    seasonal_allowed: bool,
 ) -> bool {
     todo!()
 }
@@ -368,27 +350,24 @@ pub fn pick_and_place_monster(
 /// which is given in monster.txt.
 ///
 /// Returns true if we successfully place a monster.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:pick_and_place_distant_monster:1483-1520`.
 pub fn pick_and_place_distant_monster(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    to_avoid: crate::types::misc::Loc,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    to_avoid: Loc,
     dis: i32,
     sleep: bool,
     depth: i32,
+    seasonal_allowed: bool,
 ) -> bool {
     todo!()
 }
@@ -396,13 +375,9 @@ pub fn pick_and_place_distant_monster(
 ///
 /// \param c is the chunk to manipulate
 /// \param part is the amount to add to the rating.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:add_to_monster_rating:1528-1534`.
-pub fn add_to_monster_rating(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    part: u32,
-) {
+pub fn add_to_monster_rating(chunk: &mut Chunk<Object, Monster>, part: u32) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
