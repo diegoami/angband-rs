@@ -8,9 +8,11 @@
 use crate::base::quark::{quark_add, quark_str};
 use crate::list::ignore_types::*;
 use crate::list::tvals::*;
-use crate::obj::types::{EgoItem, Object, ObjectKind};
+use crate::mon::types::Monster;
+use crate::obj::types::{EgoItem, EgoItemId, Object, ObjectKind};
 use crate::obj::util::objkind_byid;
 use crate::player::types::Player;
+use crate::types::cave::Chunk;
 use crate::types::slots;
 use crate::types::state::{GameData, GameState};
 use std::ffi::CStr;
@@ -358,12 +360,9 @@ pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
 ///
 /// The main point is when the value is undetermined given current info,
 /// return the maximum possible value.
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ignore_level_of:464-514`.
-pub fn ignore_level_of(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    obj: Option<&crate::obj::types::Object>,
-) -> u8 {
+pub fn ignore_level_of(game_data: &GameData, obj: Option<&Object>, known: Option<&Object>) -> u8 {
     todo!()
 }
 /// Port of `src/obj-ignore.c:ego_ignore:525-530`.
@@ -391,28 +390,31 @@ pub fn ego_ignore_toggle(
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ego_is_ignored:545-548`.
-pub fn ego_is_ignored(game_state: &crate::types::state::GameState, e_idx: i32, itype: i32) -> bool {
+pub fn ego_is_ignored(game_state: &GameState, e_idx: EgoItemId, itype: IgnoreType) -> bool {
     todo!()
 }
 /// Determines if an object is already ignored.
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:object_is_ignored:576-617`.
 pub fn object_is_ignored(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    game_state: &GameState,
+    obj: Option<&Object>,
+    known: Option<&Object>,
 ) -> bool {
     todo!()
 }
 /// Determines if an object is eligible for ignoring.
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ignore_item_ok:622-628`.
 pub fn ignore_item_ok(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&crate::player::types::Player>,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    game_state: &GameState,
+    p: Option<&Player>,
+    obj: Option<&Object>,
+    known: Option<&Object>,
 ) -> bool {
     todo!()
 }
@@ -420,14 +422,14 @@ pub fn ignore_item_ok(
 ///
 /// This function should only be called on known version of items which have a
 /// (real or imaginary) listed base item in the current level
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ignore_known_item_ok:636-646`.
 pub fn ignore_known_item_ok(
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&crate::player::types::Player>,
-    obj: Option<&crate::obj::types::Object>,
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    game_state: &GameState,
+    p: Option<&Player>,
+    obj: Option<&Object>,
 ) -> bool {
     todo!()
 }
