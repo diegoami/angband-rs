@@ -1,10 +1,12 @@
 /* Included in a scratch copy of the upstream object/info test after its headers. */
 #include <inttypes.h>
+#include <limits.h>
 #include "game-world.h"
 #include "z-rand.h"
 
 static FILE *tape;
 static FILE *damage_inputs;
+static FILE *damage_results;
 static bool replay_samples;
 static unsigned int damage_case;
 static const char *pending_query;
@@ -32,7 +34,7 @@ static void close_tape(void)
 	if (pending_query) {
 		tape_failure("damage query has no final sample assertion");
 	}
-	if (fclose(damage_inputs) != 0 || fclose(tape) != 0) {
+	if (fclose(damage_results) != 0 || fclose(damage_inputs) != 0 || fclose(tape) != 0) {
 		tape_failure("cannot close capture files");
 	}
 }
@@ -42,13 +44,15 @@ static void open_tape(void)
 	const char *mode = getenv("ANGBAND_OBJECT_INFO_TAPE_MODE");
 	const char *path = getenv("ANGBAND_OBJECT_INFO_TAPE");
 	const char *inputs = getenv("ANGBAND_OBJECT_INFO_DAMAGE_INPUTS");
-	if (!mode || !path || !inputs || (strcmp(mode, "record") && strcmp(mode, "replay"))) {
-		tape_failure("expected tape and damage input paths and record or replay mode");
+	const char *results = getenv("ANGBAND_OBJECT_INFO_DAMAGE_RESULTS");
+	if (!mode || !path || !inputs || !results || (strcmp(mode, "record") && strcmp(mode, "replay"))) {
+		tape_failure("expected tape, damage input, and damage result paths and record or replay mode");
 	}
 	replay_samples = !strcmp(mode, "replay");
 	tape = fopen(path, replay_samples ? "r" : "wx");
 	damage_inputs = fopen(inputs, "wx");
-	if (!tape || !damage_inputs || atexit(close_tape)) {
+	damage_results = fopen(results, "wx");
+	if (!tape || !damage_inputs || !damage_results || atexit(close_tape)) {
 		tape_failure("cannot open capture files");
 	}
 	if (sizeof(double) != sizeof(uint64_t)) {
@@ -284,11 +288,40 @@ static void write_damage_player(const struct player *p)
 	fputs("]}", damage_inputs);
 }
 
+static void forward_damage_slot(int value, int *output)
+{
+	if (value == INT_MIN) {
+		fputs("null", damage_results);
+	} else {
+		*output = value;
+		fprintf(damage_results, "%d", value);
+	}
+}
+
+static void forward_damage_slots(const int *values, int *outputs, int count)
+{
+	int i;
+	fputc('[', damage_results);
+	for (i = 0; i < count; ++i) {
+		if (i) {
+			fputc(',', damage_results);
+		}
+		forward_damage_slot(values[i], &outputs[i]);
+	}
+	fputc(']', damage_results);
+}
+
 static bool capture_damage(const char *function, int line, bool alternate,
 		const struct object *obj, int *normal, int *brands, int *slays,
 		bool *nonweapon, bool thr)
 {
 	int i, target_slot = -1;
+	int captured_normal = INT_MIN;
+	int captured_brands[z_info->brand_max];
+	int captured_slays[z_info->slay_max];
+	bool captured_nonweapon = false;
+	bool present;
+	const char *query = alternate ? "o_obj_known_damage" : "obj_known_damage";
 	if (pending_query) {
 		tape_failure("damage query has no following sample assertion");
 	}
@@ -319,7 +352,7 @@ static bool capture_damage(const char *function, int line, bool alternate,
 	fprintf(damage_inputs,
 		"{\"case\":%u,\"group\":\"%s\",\"query_line\":%d,\"query\":\"%s\","
 		"\"throw\":%s,\"target_slot\":",
-		damage_case++, function, line, alternate ? "o_obj_known_damage" : "obj_known_damage",
+		damage_case, function, line, query,
 		thr ? "true" : "false");
 	damage_write_id(target_slot >= 0, (unsigned int)target_slot);
 	fputs(",\"target\":", damage_inputs);
@@ -337,10 +370,37 @@ static bool capture_damage(const char *function, int line, bool alternate,
 	if (ferror(damage_inputs)) {
 		tape_failure("cannot write damage input");
 	}
-	if (alternate) {
-		return o_obj_known_damage(obj, normal, brands, slays, nonweapon, thr);
+	/* The suite's mem_alloc arrays may still contain unwritten slots. Run
+	 * once with initialized outputs and forward each write to the suite. */
+	for (i = 0; i < z_info->brand_max; ++i) {
+		captured_brands[i] = INT_MIN;
 	}
-	return obj_known_damage(obj, normal, brands, slays, nonweapon, thr);
+	for (i = 0; i < z_info->slay_max; ++i) {
+		captured_slays[i] = INT_MIN;
+	}
+	present = alternate
+		? o_obj_known_damage(obj, &captured_normal, captured_brands, captured_slays,
+			&captured_nonweapon, thr)
+		: obj_known_damage(obj, &captured_normal, captured_brands, captured_slays,
+			&captured_nonweapon, thr);
+	fprintf(damage_results,
+		"{\"case\":%u,\"group\":\"%s\",\"query_line\":%d,\"query\":\"%s\","
+		"\"throw\":%s,\"present\":%s,\"normal\":",
+		damage_case++, function, line, query, thr ? "true" : "false", present ? "true" : "false");
+	forward_damage_slot(captured_normal, normal);
+	fputs(",\"brands\":", damage_results);
+	forward_damage_slots(captured_brands, brands, z_info->brand_max);
+	fputs(",\"slays\":", damage_results);
+	forward_damage_slots(captured_slays, slays, z_info->slay_max);
+	fputs(",\"off_weapon\":", damage_results);
+	/* Both pinned queries write off-weapon and normal after the unknown-dice exit. */
+	if (captured_normal == INT_MIN) {
+		fputs("null", damage_results);
+	} else {
+		*nonweapon = captured_nonweapon;
+		fputs(captured_nonweapon ? "true" : "false", damage_results);
+	}
+	return present;
 }
 
 static int damage_selection_index(const int *slots, int count, const int *selected)
@@ -410,6 +470,9 @@ static void check_prediction(const char *function, int line, int prediction, con
 	}
 	if (fputs("}\n", damage_inputs) == EOF) {
 		tape_failure("cannot finish damage input");
+	}
+	if (fprintf(damage_results, ",\"comparison_line\":%d}\n", line) < 0 || ferror(damage_results)) {
+		tape_failure("cannot finish damage result");
 	}
 	pending_query = NULL;
 	pending_first_operand = NULL;

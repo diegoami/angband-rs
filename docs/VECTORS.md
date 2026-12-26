@@ -401,9 +401,18 @@ next sample assertion. It also checks that any captured assignment
 reproduces the value used by the C assertion. The script compares the full
 numeric inputs from live sampling and replay before pooling records.
 Static definitions for the numeric IDs come from the pinned loaded tables.
-T5.124 reconstructs the query inputs in Rust. The pinned assertions
-remain the source for output buffer initialization and the other checks
-around each damage comparison.
+T5.124 reconstructs the query inputs in Rust.
+
+`parity/reference/objects/info/damage-results.jsonl` captures each query's
+complete outputs (T5.129). Rows use the same case, group, function and
+source lines as the input fixture. They carry the normal damage, every brand
+and slay slot in table order, the return flag for property presence, and the
+off-weapon flag. An untouched output is `null`, including index zero in the
+brand and slay arrays. The C wrapper calls the projection once with initialized
+scratch outputs and forwards the writes to the original suite arguments. The
+normal output identifies the path that also writes the off-weapon flag. The
+script compares the full outputs from live sampling and replay alongside the
+existing inputs and statistical tape.
 
 ```sh
 flock /tmp/angband-validation.lock ci/run.sh bash -ec '
@@ -417,16 +426,17 @@ flock /tmp/angband-validation.lock ci/run.sh bash -ec '
   cmp build/info-capture-a/object-info.jsonl parity/reference/objects/info/object-info.jsonl
   cmp build/info-capture-a/damage-inputs.jsonl build/info-capture-b/damage-inputs.jsonl
   cmp build/info-capture-a/damage-inputs.jsonl parity/reference/objects/info/damage-inputs.jsonl
+  cmp build/info-capture-a/damage-results.jsonl build/info-capture-b/damage-results.jsonl
+  cmp build/info-capture-a/damage-results.jsonl parity/reference/objects/info/damage-results.jsonl
 '
 ```
 
-T5.124 independently computes every damage prediction with
-`cargo test -p angband-parity --test object_damage_replay`, restores the
-RNG checkpoint where each sample returned, and checks the recorded C
-prediction and the original statistical bound. T5.18 owns the remaining
-original brand, slay, and equipment assertions. M8's attack port
-(P8.6) owns the live melee, shot, and throw sampler paths. The original C
-suite continues to exercise those paths in upstream-test CI.
+`cargo test -p angband-parity --test object_damage_replay` restores the RNG
+checkpoint where each sample returned, computes every damage output in Rust,
+and checks the recorded C outputs, the selected prediction, and the original
+statistical bound. The original C suite still checks setup, cleanup and the
+other assertions around the projections in upstream-test CI. M8's attack
+port (P8.6) owns the live melee, shot, and throw sampler paths.
 
 M5 exit evidence still covers all six upstream suites.
 
@@ -436,7 +446,7 @@ M5 exit evidence still covers all six upstream suites.
 | `object/util` | T5.3 runs the utility assertions. |
 | `object/alloc` | T5.15 runs the fixed-seed frequency checks with the original acceptance bound. |
 | `object/slays` | T5.6 runs the brand and slay assertions. Its player fixture still needs reconciliation with M6 birth (P6.7). |
-| `object/info` | T5.124 replays all 142 damage comparisons against the T5.31 tape. T5.18 owns the remaining assertions and object-info output for the spoiler comparison. |
+| `object/info` | T5.124 replays all 142 damage comparisons against the T5.31 tape, and T5.129 checks every output. T5.18 owns the remaining assertions and object-info output for the spoiler comparison. |
 | `artifact/name` | T5.19 runs the artifact name assertions. |
 
 The M5 path audit skips three direct edges from `collect_damage_results` to
