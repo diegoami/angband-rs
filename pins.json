@@ -20,9 +20,9 @@
     },
     "borg-rs": {
       "repository": "diegoami/borg-rs",
-      "commit": "cc84c5e30743aded113675f20d03d1b2280a5659",
+      "commit": "11d08cdacc069d4228d54fe4764c0dbe79bb1185",
       "role": "The first Rust Borg: borg-core's source and the ancestor of the parity method (SOURCES S3).",
-      "read_on": "2026-12-24",
+      "read_on": "2026-12-26",
       "issues": true,
       "recordings": [
         {
@@ -37,28 +37,28 @@
     },
     "neo-angband-tracker": {
       "repository": "diegoami/neo-angband-tracker",
-      "commit": "443121e40467d4865d7d77b6d862205992168a9f",
+      "commit": "199d521c58ecd609a6fc0b82e844ddae00d427b1",
       "role": "The owner's fork of Neo Angband: the decomposition and the parity notes we read (SOURCES S4).",
-      "read_on": "2026-12-24"
+      "read_on": "2026-12-26"
     },
     "neo-angband": {
       "repository": "neostryder/neo-angband",
       "commit": "71993e2873c29eb3babf429d386c097edd93166a",
       "role": "The TypeScript port of Angband 4.2.6: inspiration, not method (SOURCES S4).",
-      "read_on": "2026-12-24"
+      "read_on": "2026-12-26"
     },
     "borg-zoo": {
       "repository": "diegoami/borg-zoo",
-      "commit": "13e63aa88d771145f074a6d235e163249917ad93",
+      "commit": "781df2852e83c374be17f14497c59e246003c82e",
       "role": "The measurement: the adapter of M11 makes this engine a specimen (SOURCES S5).",
-      "read_on": "2026-12-24",
+      "read_on": "2026-12-26",
       "issues": true
     },
     "borg-cemetery": {
       "repository": "diegoami/borg-cemetery",
       "commit": "90a7f3685a169d1c3b6067632b3bc002494ddfb7",
       "role": "Recorded games with their key streams and saves: transcripts for M9 (SOURCES S5).",
-      "read_on": "2026-12-24",
+      "read_on": "2026-12-26",
       "recordings": [
         {
           "path": "deaths",
@@ -72,13 +72,13 @@
       "repository": "diegoami/angband-recorder",
       "commit": "0f4cb72b467818b3c4ac7741729bc464d2d6965d",
       "role": "Recorded frames, keys and saves: the frames of M10's check (SOURCES S5).",
-      "read_on": "2026-12-24"
+      "read_on": "2026-12-26"
     },
     "patched-borg-c": {
       "repository": "diegoami/patched-borg-c",
-      "commit": "220eeb19ba0e14754de6d025e289d5b8104a0a83",
+      "commit": "c06ea80861862434fbd4383876d0538cb3686bae",
       "role": "The C Borg with verified fixes: a control of the zoo (SOURCES S5).",
-      "read_on": "2026-12-24",
+      "read_on": "2026-12-26",
       "issues": true,
       "recordings": [
         {
@@ -91,7 +91,7 @@
       "repository": "diegoami/borg-runner",
       "commit": "15932c2085a051bd65c861cfda310715ffd20e19",
       "role": "Model agents' recorded games of upstream 4.2.6 and their game knowledge (SOURCES S5).",
-      "read_on": "2026-12-24",
+      "read_on": "2026-12-26",
       "issues": true,
       "recordings": [
         {
