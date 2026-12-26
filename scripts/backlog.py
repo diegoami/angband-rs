@@ -1043,7 +1043,8 @@ PATH_ENTRY_FILES = {
     "M3": [r"src/(?:init|game-world|store|option|z-quark|message|generate)\.c$"],
     "M4": [r"src/(?:cave|cave-square|cave-view|cave-map|trap)\.c$"],
     "M5": [r"src/(?:obj-[^/]+|wiz-spoil|ui-prefs)\.c$",
-           r"src/tests/(?:object/(?:pile|util|alloc|slays|info)|artifact/name)\.c$"],
+           r"src/tests/(?:object/(?:pile|util|alloc|slays|info)|artifact/name)\.c$",
+           r"src/tests/player/(?:combine-pack|inven-carry-num|inven-wield)\.c$"],
     "M7": [r"src/(?:gen-[^/]+|generate|trap)\.c$"],
 }
 # Source files a milestone's check does not reach, with the last milestone up
@@ -1058,6 +1059,9 @@ PATH_SKIP_FILES = {
 # fixture never selects. Keep the exclusion on that edge and milestone.
 OBJECT_INFO_TEST = "src/tests/object/info.c"
 OBJECT_SLAYS_TEST = "src/tests/object/slays.c"
+COMBINE_PACK_TEST = "src/tests/player/combine-pack.c"
+INVEN_CARRY_NUM_TEST = "src/tests/player/inven-carry-num.c"
+INVEN_WIELD_TEST = "src/tests/player/inven-wield.c"
 PATH_SKIP_EDGES = {
     "M5": {
         (("src/ui-prefs.c", "reset_visuals"), ("src/ui-prefs.c", "process_pref_file")):
@@ -1113,6 +1117,40 @@ PATH_SKIP_EDGES = {
                 ("clear_temporary_slay", "player_clear_timed"),
             )
         },
+        **{
+            ((suite, "setup_tests"), ("src/player-birth.c", "player_make_simple")):
+                "T5.17 constructs the player fixture directly. Birth belongs to P6.7 and the command queue to P9.2."
+            for suite in (COMBINE_PACK_TEST, INVEN_CARRY_NUM_TEST, INVEN_WIELD_TEST)
+        },
+        **{
+            ((suite, "setup_tests"), callee):
+                "T5.17 constructs paired floor and remembered fixtures. Level generation belongs to T7.8 and transition to P9.4."
+            for suite in (COMBINE_PACK_TEST, INVEN_WIELD_TEST)
+            for callee in (
+                ("src/generate.c", "prepare_next_level"),
+                ("src/game-world.c", "on_new_level"),
+            )
+        },
+        **{
+            ((suite, "teardown_tests"), ("src/mon-make.c", "wipe_mon_list")):
+                "The T5.17 fixtures contain no monsters. Monster teardown belongs to P6.6."
+            for suite in (COMBINE_PACK_TEST, INVEN_WIELD_TEST)
+        },
+        ((INVEN_WIELD_TEST, "find_empty_spot"), ("src/effects.c", "effect_simple")):
+            "T5.17 places the player on an empty test grid. Effect dispatch belongs to P8.1.",
+        ((COMBINE_PACK_TEST, "populate_gear"), ("src/obj-knowledge.c", "object_learn_on_use")):
+            "T5.17 sets flavor awareness, supplies the known effect, and refreshes knowledge. Experience belongs to P6.8.",
+        **{
+            (("src/obj-gear.c", caller), ("src/player-calcs.c", "update_stuff")):
+                "T5.17 runs calc_inventory directly. The remaining update dispatcher belongs to P6.9."
+            for caller in ("inven_carry", "inven_wield", "inven_takeoff", "pack_overflow")
+        },
+        (("src/obj-gear.c", "pack_overflow"), ("src/player-calcs.c", "notice_stuff")):
+            "T5.17 runs combine_pack directly. All 62 C ignore checks skipped before command dispatch. The notice dispatcher belongs to P6.9.",
+        (("src/obj-gear.c", "pack_overflow"), ("src/player-calcs.c", "redraw_stuff")):
+            "T5.17 preserves pending redraw bits. The redraw dispatcher belongs to P6.9.",
+        (("src/obj-gear.c", "pack_overflow"), ("src/player-util.c", "disturb")):
+            "T5.17 exercises idle overflow and flushes input. The C running and resting branches had no coverage. Disturbance belongs to P6.10 and command dispatch to P9.2.",
     },
 }
 
