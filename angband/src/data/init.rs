@@ -65,7 +65,9 @@ use crate::mon::list::monster_list_init;
 use crate::obj::ignore::{cleanup_ignore, init_ignore};
 use crate::obj::knowledge::init_rune;
 use crate::obj::list::object_list_init;
-use crate::obj::make::{cleanup_kind_allocations, init_kind_allocations};
+use crate::obj::make::{
+    cleanup_ego_allocations, cleanup_kind_allocations, init_ego_allocations, init_kind_allocations,
+};
 use crate::obj::types::Effect;
 use crate::rules::effects::{effect_subtype, EffectLookupContext};
 use crate::rules::store::store_init;
@@ -702,6 +704,7 @@ pub fn init_angband(
     loaded.vaults = templates.vaults;
     state.runes = init_rune(&loaded);
     init_kind_allocations(&loaded, &mut state);
+    init_ego_allocations(&loaded, &mut state);
     init_ignore(&loaded, &mut state);
     state.stores = store_init(
         &loaded.constants,
@@ -757,6 +760,7 @@ pub fn cleanup_angband(
     });
     // The rune module releases its table (`obj-knowledge.c:cleanup_rune:214-217`).
     game_state.runes = Vec::new();
+    cleanup_ego_allocations(game_state);
     cleanup_kind_allocations(game_state);
     cleanup_ignore(game_state);
     game_state.stores.clear();

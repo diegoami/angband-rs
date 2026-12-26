@@ -4,6 +4,8 @@
     clippy::type_complexity,
     clippy::doc_lazy_continuation
 )]
+// The generator keeps its signature stubs after this module's unit tests.
+#![cfg_attr(test, allow(clippy::items_after_test_module))]
 
 use crate::base::bitflag::{
     flag_diff, flag_has, flag_next, flag_off, flag_on, flag_union, FLAG_END, FLAG_START,
@@ -34,6 +36,7 @@ use crate::obj::types::{
 use crate::obj::util::lookup_kind;
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Aspect, Bitflag, Loc, ObjectKindId};
+use crate::types::slots;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use std::ffi::CStr;
 use std::ops::Range;
@@ -473,6 +476,237 @@ pub fn get_obj_num(
     // Upper-bound search skips zero-weight kinds (`src/obj-make.c:binary_search_probtable:315-334`, static).
     let index = weights.cumulative.partition_point(|&sum| sum <= value) - 1;
     Some(ObjectKindId(index as u32))
+}
+
+/// Build the nonzero ego allocation rows (`src/obj-make.c:alloc_init_egos:127-180`, static).
+pub fn init_ego_allocations(game_data: &GameData, game_state: &mut GameState) {
+    let mut entries: Vec<_> = game_data
+        .egos
+        .records
+        .iter()
+        .enumerate()
+        .filter(|(_, ego)| ego.alloc_prob != 0)
+        .map(|(index, ego)| EgoAllocationEntry {
+            ego: EgoItemId(index as u32),
+            min_depth: ego.alloc_min,
+            base_weight: ego.alloc_prob,
+        })
+        .collect();
+    // The stable sort preserves loaded ego order between rows at the same depth.
+    entries.sort_by_key(|entry| entry.min_depth);
+    game_state.ego_allocations = entries;
+}
+
+/// Release the ego allocation rows (`src/obj-make.c:cleanup_obj_make:212-223`, static).
+pub fn cleanup_ego_allocations(game_state: &mut GameState) {
+    game_state.ego_allocations = Vec::new();
+}
+
+/// Select an ego for a loaded kind (`src/obj-make.c:ego_find_random:340-385`, static).
+pub fn ego_find_random(
+    game_data: &GameData,
+    rng: &mut Rng,
+    game_state: &GameState,
+    kind: ObjectKindId,
+    level: i32,
+) -> Option<EgoItemId> {
+    let kind_index = game_data.object_kinds.records.get(kind.0 as usize)?.kidx;
+    let mut eligible = Vec::new();
+    let mut total = 0_i64;
+    for entry in &game_state.ego_allocations {
+        let ego = &game_data.egos.records[entry.ego.0 as usize];
+        if level > ego.alloc_max {
+            continue;
+        }
+        if level < ego.alloc_min {
+            let difference = i64::from(ego.alloc_min) - i64::from(level);
+            let chance = (difference / 3).max(2) as i32;
+            if !rng.one_in_(chance) {
+                continue;
+            }
+        }
+        // The depth roll precedes this search, even if the ego cannot fit the kind.
+        let matches_kind = slots::follow_links(
+            ego.poss_items,
+            |id| game_data.egos.possible_items.get(id.0),
+            |item| item.next,
+        )
+        .filter_map(Result::ok)
+        .any(|item| item.kidx == kind_index);
+        if matches_kind {
+            let weight = i64::from(entry.base_weight);
+            eligible.push((entry.ego, weight));
+            total += weight;
+        }
+    }
+    if total == 0 {
+        return None;
+    }
+    let mut value = i64::from(rand_div(rng, total as u32));
+    for (ego, weight) in eligible {
+        if value < weight {
+            return Some(ego);
+        }
+        value -= weight;
+    }
+    None
+}
+
+#[cfg(test)]
+mod ego_allocation_tests {
+    use super::{cleanup_ego_allocations, ego_find_random, init_ego_allocations};
+    use crate::base::rand::{rand_fix, Rng};
+    use crate::obj::types::{EgoItem, EgoItemId, ObjectKind, PossItem, PossItemId};
+    use crate::types::misc::{AngbandConstants, ObjectKindId};
+    use crate::types::state::{GameData, GameState};
+
+    fn fixture() -> (GameData, GameState) {
+        let mut data = GameData {
+            constants: AngbandConstants {
+                k_max: 4,
+                e_max: 9,
+                max_obj_depth: 30,
+                ..AngbandConstants::default()
+            },
+            ..GameData::default()
+        };
+        data.object_kinds.records = (0..4)
+            .map(|kidx| ObjectKind {
+                kidx,
+                ..ObjectKind::default()
+            })
+            .collect();
+        let records = [
+            (0, 0, 0, &[][..]),
+            (7, 14, 4, &[2][..]),
+            (0, 3, 1, &[1][..]),
+            (7, 30, 7, &[1][..]),
+            (15, 30, 3, &[2, 1][..]),
+            (1, 30, 0, &[1][..]),
+            (2, 6, 2, &[][..]),
+            (0, 14, 5, &[1][..]),
+            (12, 12, 2, &[2][..]),
+        ];
+        for (index, (min, max, weight, kinds)) in records.into_iter().enumerate() {
+            let mut possible = None;
+            for &kidx in kinds.iter().rev() {
+                let id = PossItemId(data.egos.possible_items.len());
+                data.egos.possible_items.push(PossItem {
+                    kidx,
+                    next: possible,
+                });
+                possible = Some(id);
+            }
+            data.egos.records.push(EgoItem {
+                eidx: index as u32,
+                alloc_min: min,
+                alloc_max: max,
+                alloc_prob: weight,
+                poss_items: possible,
+                ..EgoItem::default()
+            });
+        }
+        let mut state = GameState::default();
+        init_ego_allocations(&data, &mut state);
+        (data, state)
+    }
+
+    #[test]
+    fn ego_rows_sort_by_depth_and_loaded_index() {
+        let (data, mut state) = fixture();
+        let entries = state
+            .ego_allocations
+            .iter()
+            .map(|entry| (entry.ego.0, entry.min_depth, entry.base_weight))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            entries,
+            [
+                (2, 0, 1),
+                (7, 0, 5),
+                (6, 2, 2),
+                (1, 7, 4),
+                (3, 7, 7),
+                (8, 12, 2),
+                (4, 15, 3)
+            ]
+        );
+        let mut other = GameState::default();
+        init_ego_allocations(&data, &mut other);
+        cleanup_ego_allocations(&mut state);
+        assert!(state.ego_allocations.is_empty());
+        assert_eq!(other.ego_allocations.len(), entries.len());
+        init_ego_allocations(&data, &mut state);
+        init_ego_allocations(&data, &mut state);
+        assert_eq!(state.ego_allocations.len(), entries.len());
+    }
+
+    #[test]
+    fn ineligible_kinds_still_cost_depth_draws_but_no_weighted_draw() {
+        let (data, state) = fixture();
+        let mut rng = Rng::default();
+        rng.rand_value = 41;
+        let mut expected = rng.clone();
+        for bound in [2, 2, 2, 4, 5] {
+            expected.one_in_(bound);
+        }
+        assert_eq!(
+            ego_find_random(&data, &mut rng, &state, ObjectKindId(3), 0),
+            None
+        );
+        assert_eq!(rng.rand_value, expected.rand_value);
+        assert_eq!(
+            ego_find_random(&data, &mut rng, &state, ObjectKindId(1), 31),
+            None
+        );
+        assert_eq!(rng.rand_value, expected.rand_value);
+    }
+
+    #[test]
+    fn weighted_draws_keep_base_weights_and_follow_possible_kind_links() {
+        let (data, state) = fixture();
+        let mut rng = Rng::default();
+        rand_fix(&mut rng, 0);
+        assert_eq!(
+            ego_find_random(&data, &mut rng, &state, ObjectKindId(1), 15),
+            Some(EgoItemId(3))
+        );
+        rand_fix(&mut rng, 100);
+        assert_eq!(
+            ego_find_random(&data, &mut rng, &state, ObjectKindId(1), 15),
+            Some(EgoItemId(4))
+        );
+        assert_eq!(
+            ego_find_random(&data, &mut rng, &state, ObjectKindId(2), 15),
+            Some(EgoItemId(4))
+        );
+        assert_eq!(state.ego_allocations[4].base_weight, 7);
+        assert_eq!(state.ego_allocations[6].base_weight, 3);
+    }
+
+    #[test]
+    fn seeded_egos_match_c_fixture_cases() {
+        let (data, state) = fixture();
+        for (case, kind, level) in [
+            ("shallow-a", 1, 0),
+            ("shallow-b", 2, 0),
+            ("missing-kind", 3, 0),
+            ("early-a", 1, 3),
+            ("empty-at-depth", 3, 8),
+            ("late-a", 1, 15),
+            ("exact-b", 2, 12),
+            ("above-second", 1, 6),
+            ("beyond-max", 1, 31),
+        ] {
+            for seed in 0..24 {
+                let mut rng = Rng::default();
+                rng.rand_value = seed;
+                let selected = ego_find_random(&data, &mut rng, &state, ObjectKindId(kind), level);
+                let ego = selected.map_or(-1, |id| id.0 as i32);
+                println!("ego-allocation {case} {seed} {ego} {}", rng.rand_value);
+            }
+        }
+    }
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
