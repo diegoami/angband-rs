@@ -1458,6 +1458,236 @@ fn player_learn_rune(
     update_player_object_knowledge(game_data, game_state, messages, event_bus, p);
 }
 
+/// Learn a slay.
+/// Port of `src/obj-knowledge.c:player_learn_slay:1388-1406`.
+pub fn player_learn_slay(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    index: i32,
+) {
+    let Some(p) = p else {
+        return;
+    };
+    if player_knows_slay(Some(p), index) {
+        return;
+    }
+    let Some(representative) = (1..game_data.slays.len())
+        .find(|&candidate| same_monsters_slain(game_data, candidate as i32, index))
+    else {
+        return;
+    };
+    learn_combat_property(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        p,
+        RuneVariety::Slay,
+        representative,
+    );
+}
+/// Learn a brand.
+/// Port of `src/obj-knowledge.c:player_learn_brand:1411-1429`.
+pub fn player_learn_brand(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    index: i32,
+) {
+    let Some(p) = p else {
+        return;
+    };
+    if player_knows_brand(Some(p), index) {
+        return;
+    }
+    let Some(name) = game_data
+        .brands
+        .get(index as usize)
+        .and_then(|brand| brand.name.as_deref())
+    else {
+        return;
+    };
+    let Some(representative) = (1..game_data.brands.len())
+        .find(|&candidate| game_data.brands[candidate].name.as_deref() == Some(name))
+    else {
+        return;
+    };
+    learn_combat_property(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        p,
+        RuneVariety::Brand,
+        representative,
+    );
+}
+fn learn_combat_property(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    variety: RuneVariety,
+    representative: usize,
+) {
+    if p.obj_k.is_none() {
+        return;
+    }
+    if let Some(i) = game_state
+        .runes
+        .iter()
+        .position(|rune| rune.variety == variety && rune.index as usize == representative)
+    {
+        player_learn_rune(game_data, game_state, messages, event_bus, p, i, true);
+    }
+    // The pinned entry points refresh a second time after attempting to learn.
+    update_player_object_knowledge(game_data, game_state, messages, event_bus, p);
+}
+
+#[cfg(test)]
+#[test]
+fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, message_type, messages_init, messages_num};
+    use crate::obj::types::{Brand, Slay};
+    use crate::types::misc::ObjectKindId;
+    use crate::types::state::Stores;
+
+    let brand = Brand {
+        name: Some(c"sample trait".to_owned()),
+        ..Brand::default()
+    };
+    let slay = Slay {
+        name: Some(c"first group".to_owned()),
+        race_flag: 1,
+        ..Slay::default()
+    };
+    let mut data = GameData {
+        brands: vec![
+            Brand::default(),
+            brand.clone(),
+            brand,
+            Brand {
+                name: Some(c"unrelated trait".to_owned()),
+                ..Brand::default()
+            },
+        ],
+        slays: vec![
+            Slay::default(),
+            slay.clone(),
+            Slay {
+                name: Some(c"alias".to_owned()),
+                ..slay.clone()
+            },
+            Slay {
+                race_flag: 2,
+                ..slay
+            },
+        ],
+        ..GameData::default()
+    };
+    data.object_kinds.records.push(ObjectKind::default());
+    let mut state = GameState {
+        runes: init_rune(&data),
+        ..GameState::default()
+    };
+    let chunk_id = cave_new(&data, &mut state, 1, 1).unwrap();
+    let chunk = state.chunks[chunk_id.0].take().unwrap();
+    let real_slot = ObjectId(0);
+    let known_slot = ObjectId(0);
+    let kind = Some(ObjectKindId(0));
+    let mut player = Player {
+        obj_k: Some(Box::new(Object::default())),
+        gear: Some(real_slot),
+        gear_k: Some(known_slot),
+        gear_slots: vec![Some(Object {
+            kind,
+            known: Some(known_slot),
+            brands: vec![false, false, true, true],
+            slays: vec![false, false, true, true],
+            ..Object::default()
+        })],
+        known_gear_slots: vec![Some(Object {
+            kind,
+            notice: OBJ_NOTICE_ASSESSED as u8,
+            ..Object::default()
+        })],
+        ..Player::default()
+    };
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut events = EventBus::default();
+    let mut stores = Stores;
+    let mut rng = Rng::default();
+
+    for index in [2, 1, -1, 4] {
+        player_learn_brand(
+            &mut data,
+            &chunk,
+            &mut stores,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            &mut state,
+            Some(&mut player),
+            index,
+        );
+        player_learn_slay(
+            &mut data,
+            &chunk,
+            &mut stores,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            &mut state,
+            Some(&mut player),
+            index,
+        );
+    }
+
+    let learned = player.obj_k.as_deref().unwrap();
+    assert_eq!(learned.brands, [false, true, true, false]);
+    assert_eq!(learned.slays, [false, true, true, false]);
+    let known = player.known_gear_slots[0].as_ref().unwrap();
+    assert_eq!(known.brands, [false, false, true, false]);
+    assert_eq!(known.slays, [false, false, true, false]);
+    assert_eq!(messages_num(&messages), 2);
+    assert_eq!(message_type(&messages, 0), MSG_RUNE as u16);
+    assert_eq!(message_type(&messages, 1), MSG_RUNE as u16);
+    let displayed_sl_rune = state
+        .runes
+        .iter()
+        .position(|rune| rune.variety == RuneVariety::Slay && rune.index == 1)
+        .unwrap();
+    let displayed_brand_rune = state
+        .runes
+        .iter()
+        .position(|rune| rune.variety == RuneVariety::Brand && rune.index == 1)
+        .unwrap();
+    for (age, rune) in [displayed_sl_rune, displayed_brand_rune]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(message_str(&messages, age as u16)
+            .to_bytes()
+            .strip_suffix(b".")
+            .unwrap()
+            .ends_with(rune_name(&state, rune).unwrap().to_bytes()));
+    }
+}
+
 /// Choose among the unlearned runes present on an item, in rune-table order.
 /// `src/obj-knowledge.c:object_find_unknown_rune:1770-1790` (static).
 fn object_find_unknown_rune(
@@ -1903,36 +2133,6 @@ pub fn player_learn_flag(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
     flag: i32,
-) {
-    todo!()
-}
-/// Learn a slay.
-/// Port of `src/obj-knowledge.c:player_learn_slay:1388-1406`.
-pub fn player_learn_slay(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    index: i32,
-) {
-    todo!()
-}
-/// Learn a brand.
-/// Port of `src/obj-knowledge.c:player_learn_brand:1411-1429`.
-pub fn player_learn_brand(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    index: i32,
 ) {
     todo!()
 }
