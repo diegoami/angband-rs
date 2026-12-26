@@ -15,6 +15,7 @@ use crate::list::elements::{
     ELEM_ACID, ELEM_CHAOS, ELEM_COLD, ELEM_DARK, ELEM_DISEN, ELEM_ELEC, ELEM_FIRE, ELEM_LIGHT,
     ELEM_NETHER, ELEM_NEXUS, ELEM_POIS, ELEM_SHARD, ELEM_SOUND,
 };
+use crate::list::kind_flags::KF_QUEST_ART;
 use crate::list::object_flags::{
     OF_AGGRAVATE, OF_BLESSED, OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE, OF_PROT_BLIND, OF_PROT_CONF,
     OF_PROT_FEAR, OF_PROT_STUN, OF_REGEN, OF_SEE_INVIS, OF_SLOW_DIGEST, OF_SUST_CON, OF_SUST_DEX,
@@ -33,7 +34,7 @@ use crate::list::tvals::{
 use crate::obj::make::make_fake_artifact;
 use crate::obj::power::object_power;
 use crate::obj::slays::{brand_count, slay_count};
-use crate::obj::types::{Artifact, Object, ObjectKind, OF_SIZE, TV_MAX};
+use crate::obj::types::{Artifact, Object, ObjectKind, KF_SIZE, OF_SIZE, TV_MAX};
 use crate::obj::util::lookup_kind;
 use crate::player::types::Player;
 use crate::types::misc::MyRational;
@@ -593,6 +594,59 @@ fn count_abilities(
         i32::from(artifact.activation.is_some() || kind.activation.is_some());
 }
 
+struct ArtifactObservations {
+    ability_counts: [i32; ARTIFACT_ABILITY_COUNT],
+    type_counts: [i32; TV_MAX],
+}
+
+// src/obj-randart.c:collect_artifact_data:1059-1103 (static).
+fn collect_artifact_data(
+    game_data: &GameData,
+    baseline: &ArtifactPowerBaseline,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> ArtifactObservations {
+    let artifacts = &game_data.artifacts.records;
+    assert_eq!(artifacts.len(), baseline.entries.len());
+    let mut observations = ArtifactObservations {
+        ability_counts: [0; ARTIFACT_ABILITY_COUNT],
+        type_counts: [0; TV_MAX],
+    };
+    const SPECIAL_ARTIFACT_IDENTIFIER: &[u8] = b"The One Ring";
+
+    for (artifact, baseline_entry) in artifacts.iter().zip(&baseline.entries) {
+        if baseline_entry.power < 0 || artifact.tval == TV_NULL {
+            continue;
+        }
+        let Some(kind) = lookup_kind(
+            &game_data.object_kinds.records,
+            messages,
+            event_bus,
+            artifact.tval,
+            artifact.sval,
+        ) else {
+            continue;
+        };
+        let special = artifact.name.as_deref().is_some_and(|name| {
+            name.to_bytes()
+                .windows(SPECIAL_ARTIFACT_IDENTIFIER.len())
+                .any(|part| part == SPECIAL_ARTIFACT_IDENTIFIER)
+        });
+        if special || flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART) {
+            continue;
+        }
+
+        observations.type_counts[kind.tval as usize] += 1;
+        let counts = &mut observations.ability_counts;
+        count_combat_abilities(game_data, artifact, kind, counts);
+        count_modifiers(artifact, counts);
+        count_low_resists(artifact, counts);
+        count_high_resists(artifact, counts);
+        count_abilities(artifact, kind, counts);
+    }
+    observations
+}
+
 struct ArtifactFrequencies {
     ability_weights: [i32; ARTIFACT_ABILITY_COUNT],
     type_weights: [i32; TV_MAX],
@@ -762,6 +816,21 @@ fn normalize_artifact_frequencies(
         type_weights,
         cumulative_types,
     }
+}
+
+// src/obj-randart.c:parse_frequencies:1273-1323 (static).
+fn parse_frequencies(
+    game_data: &GameData,
+    baseline: &ArtifactPowerBaseline,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> ArtifactFrequencies {
+    let observations = collect_artifact_data(game_data, baseline, messages, event_bus);
+    normalize_artifact_frequencies(
+        baseline,
+        observations.ability_counts,
+        observations.type_counts,
+    )
 }
 
 #[cfg(test)]
@@ -1684,6 +1753,234 @@ mod defensive_ability_tests {
         for (index, count) in counts.iter().enumerate() {
             println!("artifact-defense total {index} {count}");
         }
+    }
+}
+
+#[cfg(test)]
+mod calibration_tests {
+    use super::{collect_artifact_data, parse_frequencies, store_base_power, INHIBIT_POWER};
+    use crate::base::bitflag::flag_on;
+    use crate::list::elements::{ELEM_ACID, ELEM_COLD, ELEM_ELEC, ELEM_FIRE};
+    use crate::list::equip_slots::EQUIP_BOW;
+    use crate::list::kind_flags::KF_QUEST_ART;
+    use crate::list::object_flags::{OF_FREE_ACT, OF_TELEPATHY};
+    use crate::list::object_modifiers::{
+        OBJ_MOD_CON, OBJ_MOD_DEX, OBJ_MOD_LIGHT, OBJ_MOD_SEARCH, OBJ_MOD_SHOTS, OBJ_MOD_SPEED,
+        OBJ_MOD_STEALTH, OBJ_MOD_TUNNEL, OBJ_MOD_WIS,
+    };
+    use crate::list::randart_properties::*;
+    use crate::list::tvals::{
+        TV_BOOTS, TV_BOW, TV_CLOAK, TV_DIGGING, TV_GLOVES, TV_HELM, TV_POLEARM, TV_POTION, TV_RING,
+        TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
+    };
+    use crate::obj::types::{
+        Artifact, ObjProperty, ObjectBase, ObjectBaseId, ObjectKind, KF_SIZE, OBJ_MOD_MAX,
+        OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OF_SIZE, TV_MAX,
+    };
+    use crate::player::types::{EquipSlot, EquipSlotId, Player, PlayerBody};
+    use crate::types::misc::AngbandConstants;
+    use crate::types::state::{EventBus, GameData, Messages, Rng};
+
+    fn template(tval: i32, sval: i32, to_h: i32, to_d: i32) -> Artifact {
+        Artifact {
+            name: Some(c"sample".to_owned()),
+            tval,
+            sval,
+            to_h,
+            to_d,
+            ..Artifact::default()
+        }
+    }
+
+    fn fixture() -> GameData {
+        let property = |r#type, index| ObjProperty {
+            next: None,
+            r#type,
+            subtype: 0,
+            id_type: 0,
+            index,
+            power: 0,
+            mult: 0,
+            type_mult: [0; TV_MAX],
+            name: None,
+            adjective: None,
+            neg_adj: None,
+            msg: None,
+            desc: None,
+        };
+        let mut data = GameData {
+            constants: AngbandConstants {
+                k_max: 15,
+                a_max: 20,
+                property_max: (OBJ_MOD_MAX + 2) as u16,
+                ..AngbandConstants::default()
+            },
+            object_bases: vec![ObjectBase::default()],
+            ..GameData::default()
+        };
+        data.object_properties.records = (0..OBJ_MOD_MAX)
+            .map(|index| property(OBJ_PROPERTY_MOD as i32, index as i32))
+            .chain([OF_FREE_ACT, OF_TELEPATHY].map(|flag| property(OBJ_PROPERTY_FLAG as i32, flag)))
+            .collect();
+        data.bodies.slots.push(EquipSlot {
+            r#type: EQUIP_BOW as u16,
+            name: Some(c"shooting".to_owned()),
+            ..EquipSlot::default()
+        });
+        data.object_kinds.records = [
+            (0, 0, 0),
+            (TV_SWORD, 1, 0),
+            (TV_POLEARM, 1, 0),
+            (TV_BOW, 1, 0),
+            (TV_SOFT_ARMOR, 1, 0),
+            (TV_SHIELD, 1, 0),
+            (TV_CLOAK, 1, 0),
+            (TV_HELM, 1, 0),
+            (TV_GLOVES, 1, 0),
+            (TV_BOOTS, 1, 0),
+            (TV_POTION, 1, 0),
+            (TV_POTION, 2, INHIBIT_POWER + 7),
+            (TV_RING, 1, 0),
+            (TV_RING, 2, 0),
+            (TV_DIGGING, 1, 0),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (tval, sval, power))| ObjectKind {
+            kidx: index as u32,
+            name: Some(c"kind".to_owned()),
+            base: Some(ObjectBaseId(0)),
+            tval,
+            sval,
+            power,
+            ..ObjectKind::default()
+        })
+        .collect();
+        flag_on(
+            &mut data.object_kinds.records[13].kind_flags,
+            KF_SIZE,
+            KF_QUEST_ART,
+        );
+
+        let mut artifacts = vec![
+            Artifact::default(),
+            template(TV_SWORD, 1, 18, 3),
+            template(TV_SHIELD, 1, 0, 0),
+            template(TV_POLEARM, 1, 0, 16),
+            template(TV_RING, 1, 6, 0),
+            template(TV_SOFT_ARMOR, 1, 0, 0),
+            template(TV_BOW, 1, 16, 0),
+            template(TV_POTION, 1, 0, 0),
+            template(TV_SWORD, 1, -7, 0),
+            template(TV_CLOAK, 1, 0, 0),
+            template(TV_HELM, 1, 0, 0),
+            template(TV_GLOVES, 1, 0, 0),
+            template(TV_BOOTS, 1, 0, 0),
+            template(TV_POTION, 2, 0, 0),
+            template(TV_RING, 2, 4, 0),
+            template(TV_RING, 1, 0, 0),
+            template(TV_SWORD, 1, 10, 0),
+            template(TV_SWORD, 1, 4, 0),
+            template(TV_POLEARM, 1, 5, 0),
+            template(TV_DIGGING, 1, 2, 6),
+        ];
+        artifacts[4].name = Some(c"sample The One Ring reference".to_owned());
+        artifacts[15].name = Some(c"sample the one ring reference".to_owned());
+        for (index, modifier, value) in [
+            (0, OBJ_MOD_SEARCH, 9),
+            (4, OBJ_MOD_SEARCH, 5),
+            (5, OBJ_MOD_CON, 1),
+            (6, OBJ_MOD_SHOTS, 1),
+            (7, OBJ_MOD_SEARCH, 1),
+            (9, OBJ_MOD_STEALTH, 3),
+            (10, OBJ_MOD_WIS, 3),
+            (11, OBJ_MOD_DEX, 1),
+            (12, OBJ_MOD_SPEED, 7),
+            (13, OBJ_MOD_LIGHT, 2),
+            (14, OBJ_MOD_SEARCH, 3),
+            (15, OBJ_MOD_SEARCH, 1),
+            (19, OBJ_MOD_TUNNEL, 1),
+        ] {
+            artifacts[index].modifiers[modifier as usize] = value;
+        }
+        for element in [ELEM_ACID, ELEM_ELEC, ELEM_FIRE, ELEM_COLD] {
+            artifacts[5].el_info[element as usize].res_level = 1;
+        }
+        flag_on(&mut artifacts[10].flags, OF_SIZE, OF_TELEPATHY);
+        flag_on(&mut artifacts[11].flags, OF_SIZE, OF_FREE_ACT);
+        for (index, artifact) in artifacts.iter_mut().enumerate() {
+            artifact.aidx = index as u32;
+        }
+        data.artifacts.records = artifacts;
+        data
+    }
+
+    #[test]
+    fn loaded_calibration_population_and_weights_match_the_pinned_fixture() {
+        let data = fixture();
+        let player = Player {
+            body: PlayerBody {
+                count: 1,
+                slots: Some(EquipSlotId(0)),
+                ..PlayerBody::default()
+            },
+            ..Player::default()
+        };
+        let mut rng = Rng::default();
+        let mut messages = Messages::default();
+        let mut bus = EventBus::default();
+        let baseline = store_base_power(&data, &player, &mut rng, &mut messages, &mut bus);
+        for (index, entry) in baseline.entries.iter().enumerate() {
+            println!("artifact-calibration baseline {index} {}", entry.power);
+        }
+        assert_eq!(baseline.entries[7].power, 0);
+        assert!(baseline.entries[8].power < 0);
+        assert!(baseline.entries[13].power > INHIBIT_POWER);
+
+        let raw = collect_artifact_data(&data, &baseline, &mut messages, &mut bus);
+        for (index, count) in raw.ability_counts.iter().enumerate() {
+            println!("artifact-calibration raw-ability {index} {count}");
+        }
+        for (index, count) in raw.type_counts.iter().enumerate() {
+            println!("artifact-calibration raw-type {index} {count}");
+        }
+        assert_eq!(raw.type_counts.iter().sum::<i32>(), 16);
+        assert_eq!(raw.type_counts[TV_RING as usize], 1);
+        assert_eq!(raw.type_counts[TV_SWORD as usize], 3);
+        assert_eq!(raw.type_counts[TV_POTION as usize], 2);
+        for (index, count) in [
+            (ART_IDX_GEN_SEARCH, 2),
+            (ART_IDX_GEN_LIGHT, 1),
+            (ART_IDX_ARMOR_ALLRES, 1),
+            (ART_IDX_GLOVE_FA, 1),
+            (ART_IDX_BOOT_SPEED, 1),
+            (ART_IDX_HELM_ESP, 1),
+            (ART_IDX_MELEE_TUNN, 1),
+            (ART_IDX_WEAPON_HIT, -3),
+        ] {
+            assert_eq!(raw.ability_counts[index as usize], count);
+        }
+
+        let normalized = parse_frequencies(&data, &baseline, &mut messages, &mut bus);
+        for (index, weight) in normalized.ability_weights.iter().enumerate() {
+            println!("artifact-calibration weight-ability {index} {weight}");
+        }
+        for (index, (&weight, cumulative)) in normalized
+            .type_weights
+            .iter()
+            .zip(normalized.cumulative_types)
+            .enumerate()
+        {
+            println!("artifact-calibration weight-type {index} {weight} {cumulative}");
+        }
+        assert_eq!(
+            normalized.ability_weights[ART_IDX_ARMOR_ALLRES as usize],
+            20
+        );
+        assert_eq!(normalized.ability_weights[ART_IDX_WEAPON_HIT as usize], -8);
+        assert_eq!(normalized.type_weights[TV_SWORD as usize], 2);
+        assert_eq!(normalized.type_weights[TV_POLEARM as usize], 1);
+        assert_eq!(normalized.cumulative_types[TV_MAX - 1], 14);
     }
 }
 
