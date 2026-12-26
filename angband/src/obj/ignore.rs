@@ -13,14 +13,14 @@ use crate::mon::types::Monster;
 use crate::obj::knowledge::object_fully_known;
 use crate::obj::tval::tval_is_jewelry;
 use crate::obj::types::{
-    EgoItem, EgoItemId, Object, ObjectKind, OBJ_NOTICE_ASSESSED, OBJ_NOTICE_IGNORE,
+    EgoItem, EgoItemId, Object, ObjectKind, ObjectLocation, OBJ_NOTICE_ASSESSED, OBJ_NOTICE_IGNORE,
 };
 use crate::obj::util::{check_for_inscrip, objkind_byid};
 use crate::player::types::Player;
 use crate::types::cave::Chunk;
 use crate::types::misc::{Aspect, Bitflag, ObjectId, RandomValue};
 use crate::types::slots;
-use crate::types::state::{GameData, GameState};
+use crate::types::state::{EventBus, GameData, GameState, Messages};
 use std::ffi::CStr;
 
 /// An ignore category index from `list::ignore_types`, including `ITYPE_MAX`
@@ -478,40 +478,39 @@ pub fn rune_autoinscribe(
     todo!()
 }
 /// Put an autoinscription on an object
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:apply_autoinscription:242-288`.
 pub fn apply_autoinscription(
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) -> i32 {
     todo!()
 }
 /// Put an autoinscription on all objects on the floor beneath the player
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:autoinscribe_ground:340-347`.
 pub fn autoinscribe_ground(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: &mut Player,
 ) {
     todo!()
 }
 /// Put an autoinscription on all the player's carried objects
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:autoinscribe_pack:352-359`.
 pub fn autoinscribe_pack(
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: &mut Player,
 ) {
     todo!()
 }
