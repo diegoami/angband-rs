@@ -14,7 +14,7 @@ use crate::list::kind_flags::{
 };
 use crate::list::object_flags::{OF_BURNS_OUT, OF_TAKES_FUEL};
 use crate::list::options::OPT_BIRTH_NO_SELLING;
-use crate::list::tvals::TV_GOLD;
+use crate::list::tvals::{TV_GOLD, TV_MAX};
 use crate::obj::curse::copy_curses;
 use crate::obj::properties::create_obj_flag_mask;
 use crate::obj::slays::{copy_brands, copy_slays};
@@ -32,6 +32,23 @@ use crate::types::misc::{Aspect, Bitflag, Loc, ObjectKindId};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use std::ffi::CStr;
 use std::ops::Range;
+
+/// Kind allocation weights for one depth and quality filter.
+pub struct KindAllocationWeights {
+    /// Prefix sums over loaded kind indices, with width `kind count + 1`.
+    /// Entry 0 is zero, and entry `i + 1` includes the weight of kind `i`.
+    /// `src/obj-make.c:obj_alloc:35-41` and `src/obj-make.c:obj_alloc_great:43-47`.
+    pub cumulative: Vec<u32>,
+    /// Total weight for each tval, indexed in the existing tval order.
+    /// `src/obj-make.c:obj_total_tval:49-53` and `src/obj-make.c:obj_total_tval_great:55-59`.
+    pub tval_totals: [u32; TV_MAX as usize],
+}
+
+/// The normal and good-kind allocations for one depth.
+pub struct KindAllocationRow {
+    pub normal: KindAllocationWeights,
+    pub good: KindAllocationWeights,
+}
 
 // An empty template vector represents a null array in the pinned records.
 fn present_entries<T>(entries: &[T]) -> Option<&[T]> {
