@@ -6,27 +6,30 @@
 )]
 
 use crate::base::quark::Quarks;
+use crate::obj::pile::{pile_contains, pile_last_item};
 use crate::obj::types::{DetachedObject, Object};
 use crate::player::types::{EquipSlot, Player, PlayerBody};
-use crate::types::misc::{ObjectId, ObjectRef};
+use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng, Ui};
 use std::ffi::CStr;
 
-// BEGIN GENERATED SIGNATURE STUBS
+fn body_slots<'a>(slots: &'a [EquipSlot], body: &PlayerBody) -> Option<&'a [EquipSlot]> {
+    slots.get(body.slots?.0..)?.get(..usize::from(body.count))
+}
 
-/// Return the slot number for a given name, or quit game
-/// Rust ownership signature.
+/// Return the body-relative index of a named equipment slot.
 /// Port of `src/obj-gear.c:slot_by_name:51-66`.
 pub fn slot_by_name(slots: &[EquipSlot], p: &Player, name: &CStr) -> i32 {
-    todo!()
+    body_slots(slots, &p.body)
+        .and_then(|slots| {
+            slots
+                .iter()
+                .position(|slot| slot.name.as_deref() == Some(name))
+        })
+        .expect("the named equipment slot exists") as i32
 }
-/// Indicate whether a slot is of a given type.
-///
-/// \param p is the player to test; if NULL, will assume the default body plan.
-/// \param slot is the slot index for the player.
-/// \param type is one of the EQUIP_* constants from list-equip-slots.h.
-/// \return true if the slot can hold that type; otherwise false
-/// Rust ownership signature.
+
+/// Test a body-relative slot type, using the loaded default body if needed.
 /// Port of `src/obj-gear.c:slot_type_is:103-109`.
 pub fn slot_type_is(
     game_data: &GameData,
@@ -35,44 +38,81 @@ pub fn slot_type_is(
     slot: i32,
     r#type: i32,
 ) -> bool {
-    todo!()
+    let Ok(index) = usize::try_from(slot) else {
+        return false;
+    };
+    let slots = if let Some(p) = p {
+        body_slots(slots, &p.body)
+    } else {
+        let table = &game_data.bodies;
+        table
+            .head
+            .and_then(|id| table.bodies.get(id.0))
+            .and_then(|body| body_slots(&table.slots, body))
+    };
+    slots
+        .and_then(|slots| slots.get(index))
+        .is_some_and(|slot| i32::from(slot.r#type) == r#type)
 }
-/// Get the object in a specific slot (if any).  Quit if slot index is invalid.
-/// Rust ownership signature.
+
+/// Get the object in a body-relative slot, if any.
 /// Port of `src/obj-gear.c:slot_object:114-125`.
 pub fn slot_object(slots: &[EquipSlot], p: &Player, slot: i32) -> Option<ObjectId> {
-    todo!()
+    let index = usize::try_from(slot).ok()?;
+    body_slots(slots, &p.body)?.get(index)?.obj
 }
-/// Rust ownership signature.
+
+/// Get the object in the named equipment slot, if any.
 /// Port of `src/obj-gear.c:equipped_item_by_slot_name:127-135`.
 pub fn equipped_item_by_slot_name(
     slots: &[EquipSlot],
     p: &Player,
     name: &CStr,
 ) -> Option<ObjectId> {
-    todo!()
+    p.body.slots?;
+    slot_object(slots, p, slot_by_name(slots, p, name))
 }
-/// Rust ownership signature.
+
+/// Find the equipped object's slot, or return the body's slot count.
 /// Port of `src/obj-gear.c:object_slot:137-148`.
 pub fn object_slot(slots: &[EquipSlot], body: &PlayerBody, obj: ObjectId) -> i32 {
-    todo!()
+    body_slots(slots, body)
+        .and_then(|slots| slots.iter().position(|slot| slot.obj == Some(obj)))
+        .map_or(i32::from(body.count), |index| index as i32)
 }
-/// Rust ownership signature.
+
+/// Test whether the object occupies an equipment slot.
 /// Port of `src/obj-gear.c:object_is_equipped:150-153`.
 pub fn object_is_equipped(slots: &[EquipSlot], body: &PlayerBody, obj: ObjectId) -> bool {
-    todo!()
+    object_slot(slots, body, obj) < i32::from(body.count)
 }
-/// Rust ownership signature.
+
+/// Test whether the reference names a member of the real gear list.
 /// Port of `src/obj-gear.c:object_is_carried:155-158`.
 pub fn object_is_carried(p: &Player, obj: ObjectRef) -> bool {
-    todo!()
+    obj.container == ObjectContainer::Gear
+        && p.gear_object(obj.id).is_some()
+        && pile_contains(&p.gear_slots, p.gear, Some(obj.id))
 }
-/// Check if an object is in the quiver
-/// Rust ownership signature.
+
+/// Test whether the object is in one of the configured quiver slots.
 /// Port of `src/obj-gear.c:object_is_in_quiver:163-174`.
 pub fn object_is_in_quiver(game_data: &GameData, p: &Player, obj: ObjectId) -> bool {
-    todo!()
+    p.upkeep
+        .quiver
+        .iter()
+        .take(usize::from(game_data.constants.quiver_size))
+        .any(|&item| item == Some(obj))
 }
+
+/// Return the last item in the real gear list.
+/// Port of `src/obj-gear.c:gear_last_item:507-510`.
+pub fn gear_last_item(p: &Player) -> Option<ObjectId> {
+    pile_last_item(&p.gear_slots, p.gear)
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Get the total number of objects in the pack or quiver that are like the
 /// given object.
 ///
@@ -157,11 +197,6 @@ pub fn minus_ac(
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:gear_to_label:443-470`.
 pub fn gear_to_label(game_data: &GameData, p: &Player, obj: ObjectId) -> i8 {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:gear_last_item:507-510`.
-pub fn gear_last_item(p: &Player) -> Option<ObjectId> {
     todo!()
 }
 /// Rust ownership signature.
