@@ -4,8 +4,6 @@
     clippy::type_complexity,
     clippy::doc_lazy_continuation
 )]
-// The generator keeps its signature stubs after this module's unit tests.
-#![cfg_attr(test, allow(clippy::items_after_test_module))]
 
 use crate::base::bitflag::{
     flag_diff, flag_has, flag_next, flag_off, flag_on, flag_union, FLAG_END, FLAG_START,
@@ -19,6 +17,7 @@ use crate::list::kind_flags::{
 use crate::list::object_flags::{OF_BLESSED, OF_BURNS_OUT, OF_TAKES_FUEL};
 use crate::list::object_modifiers::OBJ_MOD_SPEED;
 use crate::list::options::{OPT_BIRTH_NO_ARTIFACTS, OPT_BIRTH_NO_SELLING};
+use crate::list::origins::ORIGIN_ACQUIRE;
 use crate::list::tvals::{
     TV_ARROW, TV_BOLT, TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES,
     TV_GOLD, TV_HAFTED, TV_HARD_ARMOR, TV_HELM, TV_MAX, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR,
@@ -26,6 +25,7 @@ use crate::list::tvals::{
 };
 use crate::obj::chest::pick_chest_traps;
 use crate::obj::curse::{append_object_curse, copy_curses};
+use crate::obj::pile::drop_near;
 use crate::obj::power::object_value_real;
 use crate::obj::properties::create_obj_flag_mask;
 use crate::obj::slays::{copy_brands, copy_slays};
@@ -35,12 +35,13 @@ use crate::obj::tval::{
     tval_is_potion, tval_is_ring, tval_is_weapon, tval_is_wearable,
 };
 use crate::obj::types::{
-    Artifact, ArtifactId, EgoItemId, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MAX,
-    ELEM_HIGH_MIN, EL_INFO_IGNORE, EL_INFO_RANDOM, KF_SIZE, OFT_MAX, OFT_MISC, OFT_PROT, OFT_SUST,
-    OF_SIZE,
+    Artifact, ArtifactId, DetachedObject, EgoItemId, Object, ObjectKind, ELEM_BASE_MIN,
+    ELEM_HIGH_MAX, ELEM_HIGH_MIN, EL_INFO_IGNORE, EL_INFO_RANDOM, KF_SIZE, OFT_MAX, OFT_MISC,
+    OFT_PROT, OFT_SUST, OF_SIZE,
 };
 use crate::obj::util::{
-    is_artifact_created, lookup_kind, lookup_sval, mark_artifact_created, obj_kind_can_browse,
+    convert_depth_to_origin, is_artifact_created, lookup_kind, lookup_sval, mark_artifact_created,
+    obj_kind_can_browse,
 };
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Aspect, Bitflag, Loc, ObjectKindId};
@@ -949,6 +950,62 @@ pub fn make_object(
     Some(obj)
 }
 
+/// Scatter some objects near the player
+/// Rust ownership signature.
+/// Port of `src/obj-make.c:acquirement:1240-1256`.
+pub fn acquirement(
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    grid: Loc,
+    level: i32,
+    num: i32,
+    great: bool,
+) {
+    let Some(chunk) = game_state.cave else {
+        return;
+    };
+    for _ in 0..num {
+        let Some(mut real) = make_object(
+            game_data,
+            player,
+            rng,
+            messages,
+            event_bus,
+            game_state,
+            Some(chunk),
+            level,
+            true,
+            great,
+            true,
+            None,
+            0,
+        ) else {
+            continue;
+        };
+        real.origin = ORIGIN_ACQUIRE as u8;
+        real.origin_depth = convert_depth_to_origin(i32::from(player.depth));
+        let mut dropped = Some(DetachedObject { real, known: None });
+        drop_near(
+            game_data,
+            game_state,
+            player,
+            rng,
+            messages,
+            event_bus,
+            chunk,
+            &mut dropped,
+            0,
+            grid,
+            true,
+            false,
+        );
+    }
+}
+
 #[cfg(test)]
 mod ego_allocation_tests {
     use super::{cleanup_ego_allocations, ego_find_random, init_ego_allocations};
@@ -1105,24 +1162,3 @@ mod ego_allocation_tests {
         }
     }
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Scatter some objects near the player
-/// Rust ownership signature.
-/// Port of `src/obj-make.c:acquirement:1240-1256`.
-pub fn acquirement(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    game_state: &mut GameState,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    grid: Loc,
-    level: i32,
-    num: i32,
-    great: bool,
-) {
-    todo!()
-}
-// END GENERATED SIGNATURE STUBS
