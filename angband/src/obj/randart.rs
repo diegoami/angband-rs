@@ -7,16 +7,21 @@
 // The generator places its signature stubs after this module's unit tests.
 #![cfg_attr(test, allow(clippy::items_after_test_module))]
 
+use crate::base::bitflag::flag_has;
+use crate::base::rand::randcalc_min;
 use crate::base::util::{mean, my_strcap, variance};
 use crate::data::randname::{randname_make, NameSections, RandnameGenerator, RandnameType};
+use crate::list::object_flags::{OF_AGGRAVATE, OF_BLESSED, OF_SEE_INVIS};
+use crate::list::object_modifiers::{OBJ_MOD_BLOWS, OBJ_MOD_MIGHT, OBJ_MOD_SHOTS, OBJ_MOD_TUNNEL};
 use crate::list::randart_properties::*;
 use crate::list::tvals::{
-    TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DRAG_ARMOR, TV_GLOVES, TV_HAFTED, TV_HARD_ARMOR,
-    TV_HELM, TV_NULL, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
+    TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES, TV_HAFTED,
+    TV_HARD_ARMOR, TV_HELM, TV_NULL, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
 };
 use crate::obj::make::make_fake_artifact;
 use crate::obj::power::object_power;
-use crate::obj::types::{Artifact, Object, TV_MAX};
+use crate::obj::slays::{brand_count, slay_count};
+use crate::obj::types::{Artifact, Object, ObjectKind, OF_SIZE, TV_MAX};
 use crate::obj::util::lookup_kind;
 use crate::player::types::Player;
 use crate::types::misc::MyRational;
@@ -211,6 +216,166 @@ fn store_base_power(
 }
 
 const ARTIFACT_ABILITY_COUNT: usize = ART_IDX_TOTAL as usize;
+
+// Combat bonus defaults from src/obj-randart.c:artifact_set_data_new:3009-3016.
+const HIT_INCREMENT: i32 = 4;
+const DAM_INCREMENT: i32 = 4;
+const HIT_STARTVAL: i32 = 10;
+const DAM_STARTVAL: i32 = 10;
+const AC_STARTVAL: i32 = 15;
+const AC_INCREMENT: i32 = 5;
+
+fn count_weapon_hit_damage(
+    artifact: &Artifact,
+    kind: &ObjectKind,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+) {
+    counts[ART_IDX_WEAPON_HIT as usize] +=
+        (artifact.to_h - randcalc_min(kind.to_h) - HIT_STARTVAL) / HIT_INCREMENT;
+    counts[ART_IDX_WEAPON_DAM as usize] +=
+        (artifact.to_d - randcalc_min(kind.to_d) - DAM_STARTVAL) / DAM_INCREMENT;
+}
+
+// src/obj-randart.c:count_weapon_abilities:342-439 (static).
+fn count_weapon_abilities(
+    game_data: &GameData,
+    artifact: &Artifact,
+    kind: &ObjectKind,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+) {
+    count_weapon_hit_damage(artifact, kind, counts);
+    let extra_ac = (artifact.to_a - randcalc_min(kind.to_a)) / AC_INCREMENT;
+    if artifact.to_a > 20 {
+        counts[ART_IDX_MELEE_AC_SUPER as usize] += 1;
+    } else if extra_ac > 0 {
+        counts[ART_IDX_MELEE_AC as usize] += extra_ac;
+    }
+
+    if artifact.dd > kind.dd {
+        if artifact.dd - kind.dd > 2 {
+            counts[ART_IDX_MELEE_DICE_SUPER as usize] += 1;
+        } else {
+            counts[ART_IDX_MELEE_DICE as usize] += 1;
+        }
+    }
+    counts[ART_IDX_MELEE_WEIGHT as usize] += i32::from(artifact.weight != kind.weight);
+
+    let blows = artifact.modifiers[OBJ_MOD_BLOWS as usize];
+    if blows > 2 {
+        counts[ART_IDX_MELEE_BLOWS_SUPER as usize] += 1;
+    } else if blows > 0 {
+        counts[ART_IDX_MELEE_BLOWS as usize] += 1;
+    }
+
+    counts[ART_IDX_WEAPON_AGGR as usize] +=
+        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE));
+    counts[ART_IDX_MELEE_BLESS as usize] +=
+        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_BLESSED));
+    counts[ART_IDX_MELEE_SINV as usize] +=
+        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_SEE_INVIS));
+    counts[ART_IDX_MELEE_TUNN as usize] +=
+        i32::from(artifact.modifiers[OBJ_MOD_TUNNEL as usize] > 0);
+    counts[ART_IDX_MELEE_SLAY as usize] += slay_count(game_data, &artifact.slays);
+    counts[ART_IDX_MELEE_BRAND as usize] += brand_count(game_data, &artifact.brands);
+}
+
+// src/obj-randart.c:count_bow_abilities:444-511 (static).
+fn count_bow_abilities(
+    game_data: &GameData,
+    artifact: &Artifact,
+    kind: &ObjectKind,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+) {
+    count_weapon_hit_damage(artifact, kind, counts);
+    let extra_ac = (artifact.to_a - randcalc_min(kind.to_a) - AC_STARTVAL) / AC_INCREMENT;
+    counts[ART_IDX_GEN_AC as usize] += extra_ac.max(0);
+    counts[ART_IDX_WEAPON_AGGR as usize] +=
+        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE));
+
+    let shots = artifact.modifiers[OBJ_MOD_SHOTS as usize];
+    if shots > 10 {
+        counts[ART_IDX_BOW_SHOTS_SUPER as usize] += 1;
+    } else if shots > 0 {
+        counts[ART_IDX_BOW_SHOTS as usize] += 1;
+    }
+    let might = artifact.modifiers[OBJ_MOD_MIGHT as usize];
+    if might > 2 {
+        counts[ART_IDX_BOW_MIGHT_SUPER as usize] += 1;
+    } else if might > 0 {
+        counts[ART_IDX_BOW_MIGHT as usize] += 1;
+    }
+
+    counts[ART_IDX_BOW_SLAY as usize] += slay_count(game_data, &artifact.slays);
+    counts[ART_IDX_BOW_BRAND as usize] += brand_count(game_data, &artifact.brands);
+}
+
+// src/obj-randart.c:count_nonweapon_abilities:516-624 (static).
+fn count_nonweapon_abilities(
+    game_data: &GameData,
+    artifact: &Artifact,
+    kind: &ObjectKind,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+) {
+    let extra_hit = artifact.to_h - randcalc_min(kind.to_h);
+    let extra_dam = artifact.to_d - randcalc_min(kind.to_d);
+    let extra_ac = (artifact.to_a - randcalc_min(kind.to_a) - AC_STARTVAL) / AC_INCREMENT;
+    if extra_ac > 0 {
+        if artifact.to_a > 20 {
+            counts[ART_IDX_GEN_AC_SUPER as usize] += 1;
+        } else {
+            let category = match artifact.tval {
+                TV_BOOTS => ART_IDX_BOOT_AC,
+                TV_GLOVES => ART_IDX_GLOVE_AC,
+                TV_HELM | TV_CROWN => ART_IDX_HELM_AC,
+                TV_SHIELD => ART_IDX_SHIELD_AC,
+                TV_CLOAK => ART_IDX_CLOAK_AC,
+                TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR => ART_IDX_ARMOR_AC,
+                _ => ART_IDX_GEN_AC,
+            };
+            counts[category as usize] += extra_ac;
+        }
+    }
+
+    if extra_hit > 0 && extra_dam > 0 {
+        let category = if artifact.tval == TV_GLOVES {
+            ART_IDX_GLOVE_HIT_DAM
+        } else {
+            ART_IDX_NONWEAPON_HIT_DAM
+        };
+        counts[category as usize] += (extra_hit + extra_dam) / (HIT_INCREMENT + DAM_INCREMENT);
+    } else if extra_hit > 0 {
+        counts[ART_IDX_NONWEAPON_HIT as usize] += extra_hit / HIT_INCREMENT;
+    } else if extra_dam > 0 {
+        counts[ART_IDX_NONWEAPON_DAM as usize] += extra_dam / DAM_INCREMENT;
+    }
+
+    counts[ART_IDX_ALLARMOR_WEIGHT as usize] += i32::from(artifact.weight != kind.weight);
+    counts[ART_IDX_NONWEAPON_AGGR as usize] +=
+        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE));
+    counts[ART_IDX_NONWEAPON_SLAY as usize] += slay_count(game_data, &artifact.slays);
+    counts[ART_IDX_NONWEAPON_BRAND as usize] += brand_count(game_data, &artifact.brands);
+    counts[ART_IDX_NONWEAPON_BLOWS as usize] +=
+        i32::from(artifact.modifiers[OBJ_MOD_BLOWS as usize] > 0);
+    counts[ART_IDX_NONWEAPON_SHOTS as usize] +=
+        i32::from(artifact.modifiers[OBJ_MOD_SHOTS as usize] > 0);
+    counts[ART_IDX_GEN_TUNN as usize] += i32::from(artifact.modifiers[OBJ_MOD_TUNNEL as usize] > 0);
+}
+
+// src/obj-randart.c:collect_artifact_data:1088-1096 (combat dispatch).
+fn count_combat_abilities(
+    game_data: &GameData,
+    artifact: &Artifact,
+    kind: &ObjectKind,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+) {
+    match artifact.tval {
+        TV_DIGGING | TV_HAFTED | TV_POLEARM | TV_SWORD => {
+            count_weapon_abilities(game_data, artifact, kind, counts);
+        }
+        TV_BOW => count_bow_abilities(game_data, artifact, kind, counts),
+        _ => count_nonweapon_abilities(game_data, artifact, kind, counts),
+    }
+}
 
 struct ArtifactFrequencies {
     ability_weights: [i32; ARTIFACT_ABILITY_COUNT],
@@ -782,6 +947,287 @@ mod frequency_tests {
         assert_eq!(zero.type_weights, [0; TV_MAX]);
         assert_eq!(zero.cumulative_types, [0; TV_MAX]);
         assert_eq!(zero.ability_weights[ART_IDX_MELEE_AC_SUPER as usize], 0);
+    }
+}
+
+#[cfg(test)]
+mod combat_ability_tests {
+    use super::{count_combat_abilities, ARTIFACT_ABILITY_COUNT};
+    use crate::base::bitflag::flag_on;
+    use crate::list::object_flags::{OF_AGGRAVATE, OF_BLESSED, OF_SEE_INVIS};
+    use crate::list::object_modifiers::{
+        OBJ_MOD_BLOWS, OBJ_MOD_MIGHT, OBJ_MOD_SHOTS, OBJ_MOD_TUNNEL,
+    };
+    use crate::list::randart_properties::*;
+    use crate::list::tvals::{
+        TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES, TV_HAFTED,
+        TV_HARD_ARMOR, TV_HELM, TV_POLEARM, TV_RING, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
+    };
+    use crate::obj::types::{Artifact, Brand, ObjectKind, Slay, OF_SIZE};
+    use crate::types::misc::{AngbandConstants, RandomValue};
+    use crate::types::state::GameData;
+
+    #[test]
+    fn synthetic_combat_counts_match_the_pinned_fixture() {
+        let data = GameData {
+            constants: AngbandConstants {
+                brand_max: 5,
+                slay_max: 4,
+                ..AngbandConstants::default()
+            },
+            brands: vec![Brand::default(); 5],
+            slays: vec![Slay::default(); 4],
+            ..GameData::default()
+        };
+        // Bonuses, base minimum AC, dice count, weight, modifiers, and combat traits.
+        let cases = [
+            (
+                "digging-edge",
+                TV_DIGGING,
+                [18, 9, 20],
+                -1,
+                5,
+                48,
+                [2, 0, 0, 1],
+                true,
+            ),
+            (
+                "polearm-super",
+                TV_POLEARM,
+                [9, 3, 21],
+                30,
+                6,
+                50,
+                [3, 0, 0, -1],
+                false,
+            ),
+            (
+                "hafted-quiet",
+                TV_HAFTED,
+                [11, 5, 14],
+                17,
+                2,
+                50,
+                [-1, 0, 0, 0],
+                false,
+            ),
+            (
+                "sword-damage",
+                TV_SWORD,
+                [23, 15, 19],
+                18,
+                4,
+                50,
+                [0; 4],
+                false,
+            ),
+            (
+                "bow-edge",
+                TV_BOW,
+                [17, 3, 20],
+                -1,
+                3,
+                50,
+                [0, 10, 2, 0],
+                true,
+            ),
+            (
+                "bow-super",
+                TV_BOW,
+                [10, 16, 34],
+                2,
+                3,
+                50,
+                [0, 11, 3, 0],
+                false,
+            ),
+            (
+                "bow-quiet",
+                TV_BOW,
+                [14, 8, 19],
+                0,
+                3,
+                50,
+                [0, -1, 0, 0],
+                false,
+            ),
+            (
+                "gloves",
+                TV_GLOVES,
+                [9, 3, 20],
+                -1,
+                3,
+                45,
+                [3, 11, 0, 1],
+                true,
+            ),
+            ("boots", TV_BOOTS, [13, -4, 20], -4, 3, 50, [0; 4], false),
+            ("shield", TV_SHIELD, [0, 8, 20], 0, 3, 50, [0; 4], false),
+            ("helm", TV_HELM, [5, -1, 20], -1, 3, 50, [0; 4], false),
+            ("crown", TV_CROWN, [4, -2, 20], -2, 3, 50, [0; 4], false),
+            ("cloak", TV_CLOAK, [10, 5, 20], -8, 3, 50, [0; 4], false),
+            (
+                "soft-armor",
+                TV_SOFT_ARMOR,
+                [4, -2, 20],
+                0,
+                3,
+                50,
+                [0; 4],
+                false,
+            ),
+            (
+                "hard-armor",
+                TV_HARD_ARMOR,
+                [4, -2, 20],
+                -10,
+                3,
+                50,
+                [0; 4],
+                false,
+            ),
+            (
+                "dragon-armor",
+                TV_DRAG_ARMOR,
+                [4, -2, 20],
+                1,
+                3,
+                50,
+                [0; 4],
+                false,
+            ),
+            (
+                "armor-super",
+                TV_HARD_ARMOR,
+                [4, -2, 21],
+                -5,
+                3,
+                50,
+                [0; 4],
+                false,
+            ),
+            (
+                "armor-no-super",
+                TV_HARD_ARMOR,
+                [4, -2, 21],
+                7,
+                3,
+                50,
+                [0; 4],
+                false,
+            ),
+            (
+                "generic-ring",
+                TV_RING,
+                [15, 11, 20],
+                -7,
+                3,
+                49,
+                [-1; 4],
+                false,
+            ),
+        ];
+        let mut counts = [0; ARTIFACT_ABILITY_COUNT];
+        for (
+            label,
+            tval,
+            [to_h, to_d, to_a],
+            min_ac,
+            dd,
+            weight,
+            [blows, shots, might, tunnel],
+            marked,
+        ) in cases
+        {
+            let kind = ObjectKind {
+                tval,
+                sval: 1,
+                to_h: RandomValue {
+                    base: 2,
+                    dice: 2,
+                    sides: 9,
+                    m_bonus: 7,
+                },
+                to_d: RandomValue {
+                    base: -5,
+                    dice: 3,
+                    sides: 8,
+                    m_bonus: 12,
+                },
+                to_a: RandomValue {
+                    base: min_ac - 1,
+                    dice: 1,
+                    sides: 7,
+                    m_bonus: 11,
+                },
+                dd: 3,
+                weight: 50,
+                ..ObjectKind::default()
+            };
+            let mut artifact = Artifact {
+                tval,
+                sval: 1,
+                to_h,
+                to_d,
+                to_a,
+                dd,
+                weight,
+                ..Artifact::default()
+            };
+            artifact.modifiers[OBJ_MOD_BLOWS as usize] = blows;
+            artifact.modifiers[OBJ_MOD_SHOTS as usize] = shots;
+            artifact.modifiers[OBJ_MOD_MIGHT as usize] = might;
+            artifact.modifiers[OBJ_MOD_TUNNEL as usize] = tunnel;
+            if marked {
+                for flag in [OF_AGGRAVATE, OF_BLESSED, OF_SEE_INVIS] {
+                    flag_on(&mut artifact.flags, OF_SIZE, flag);
+                }
+                artifact.brands = vec![false, true, true, false, true];
+                artifact.slays = vec![false, true, false, true];
+            }
+
+            let before = counts;
+            count_combat_abilities(&data, &artifact, &kind, &mut counts);
+            for (index, (&count, old)) in counts.iter().zip(before).enumerate() {
+                println!("artifact-combat {label} {index} {}", count - old);
+            }
+            let added = |index: i32| counts[index as usize] - before[index as usize];
+            match label {
+                "digging-edge" => {
+                    assert_eq!(added(ART_IDX_MELEE_AC), 4);
+                    assert_eq!(added(ART_IDX_MELEE_DICE), 1);
+                    assert_eq!(added(ART_IDX_MELEE_BRAND), 3);
+                    assert_eq!(added(ART_IDX_MELEE_SLAY), 2);
+                }
+                "polearm-super" => {
+                    assert_eq!(added(ART_IDX_WEAPON_HIT), -1);
+                    assert_eq!(added(ART_IDX_WEAPON_DAM), -1);
+                    assert_eq!(added(ART_IDX_MELEE_AC_SUPER), 1);
+                    assert_eq!(added(ART_IDX_MELEE_DICE_SUPER), 1);
+                }
+                "bow-edge" => {
+                    assert_eq!(added(ART_IDX_BOW_SHOTS), 1);
+                    assert_eq!(added(ART_IDX_BOW_MIGHT), 1);
+                }
+                "bow-super" => {
+                    assert_eq!(added(ART_IDX_BOW_SHOTS_SUPER), 1);
+                    assert_eq!(added(ART_IDX_BOW_MIGHT_SUPER), 1);
+                    assert_eq!(added(ART_IDX_GEN_AC), 3);
+                    assert_eq!(added(ART_IDX_GEN_AC_SUPER), 0);
+                }
+                "gloves" => {
+                    assert_eq!(added(ART_IDX_GLOVE_AC), 1);
+                    assert_eq!(added(ART_IDX_GLOVE_HIT_DAM), 1);
+                    assert_eq!(added(ART_IDX_NONWEAPON_SHOTS), 1);
+                }
+                "armor-super" => assert_eq!(added(ART_IDX_GEN_AC_SUPER), 1),
+                "hafted-quiet" | "bow-quiet" | "armor-no-super" => assert_eq!(counts, before),
+                _ => {}
+            }
+        }
+        for (index, count) in counts.iter().enumerate() {
+            println!("artifact-combat total {index} {count}");
+        }
     }
 }
 
