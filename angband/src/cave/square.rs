@@ -20,15 +20,15 @@ use crate::list::terrain::*;
 use crate::list::terrain_flags::*;
 use crate::list::trap_flags::{TRF_TRAP, TRF_VISIBLE};
 use crate::mon::types::Monster;
-use crate::obj::knowledge::object_sense;
+use crate::obj::knowledge::{object_see, object_sense, object_touch};
 use crate::obj::pile::{object_delete, object_pile_free, pile_excise};
-use crate::obj::types::{Object, OBJ_NOTICE_IMAGINED};
+use crate::obj::types::{Object, ObjectLocation, OBJ_NOTICE_IMAGINED};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{
     Chunk, Feature, Square, DIR_E, DIR_N, DIR_NE, DIR_NW, DIR_S, DIR_SE, DIR_SW, DIR_W,
     SQUARE_SIZE, TF_SIZE,
 };
-use crate::types::misc::{Loc, ObjectContainer, ObjectId};
+use crate::types::misc::{Loc, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::LinkCursor;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use crate::types::trap::{Trap, GLYPH_DECOY, GLYPH_WARDING};
@@ -1182,11 +1182,23 @@ pub fn square_know_pile(
         |id| game_state.chunk(c).expect("the chunk").object(id),
         |object| object.next,
     ) {
-        let (_id, object) = object.expect("a listed pile object");
+        let (id, object) = object.expect("a listed pile object");
         if pred.is_none_or(|pred| pred(object)) {
-            // T5.10 uses the data, RNG, messages and events here for object_see
-            // and object_touch after ending the slot borrow.
-            todo!("object_see and object_touch are P5.5's (cave-square.c:1178-1181)")
+            object_see(game_data, game_state, c, player, id);
+            if grid == player.grid {
+                object_touch(
+                    game_data,
+                    game_state,
+                    rng,
+                    messages,
+                    event_bus,
+                    player,
+                    ObjectLocation::Listed(ObjectRef {
+                        container: ObjectContainer::Chunk,
+                        id,
+                    }),
+                );
+            }
         }
     }
 
