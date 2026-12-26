@@ -4,28 +4,30 @@ use angband::base::bitflag::{flag_has, flag_on};
 use angband::cave::cave_new;
 use angband::cave::square::{square_object, square_set_obj};
 use angband::game::event::event_add_handler;
+use angband::game::message::{message_str, messages_init, messages_num};
 use angband::list::elements::{ELEM_ACID, ELEM_FIRE};
 use angband::list::kind_flags::KF_EASY_KNOW;
 use angband::list::object_flags::{OF_FREE_ACT, OF_REGEN};
-use angband::list::tvals::{TV_CHEST, TV_POTION, TV_SOFT_ARMOR};
+use angband::list::tvals::{TV_CHEST, TV_FLASK, TV_POTION, TV_RING, TV_SOFT_ARMOR};
 use angband::obj::ignore::{kind_is_ignored_aware, kind_is_ignored_unaware};
 use angband::obj::knowledge::{
     easy_know, object_effect_is_known, object_element_is_known, object_flag_is_known,
     object_flavor_aware, object_flavor_is_aware, object_flavor_tried, object_flavor_was_tried,
     object_fully_known, object_has_rune, object_is_known_artifact, object_runes_known,
-    player_knows_brand, player_knows_curse, player_knows_ego, player_knows_rune, player_knows_slay,
-    project_object_knowledge, Rune, RuneVariety,
+    player_know_object, player_knows_brand, player_knows_curse, player_knows_ego,
+    player_knows_rune, player_knows_slay, project_object_knowledge, Rune, RuneVariety,
 };
 use angband::obj::types::{
-    ArtifactId, Brand, Curse, CurseData, DetachedObject, EgoItem, ElementInfo, FlavorId, Object,
-    ObjectKind, ObjectLocation, Slay, ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED, OF_SIZE,
+    ArtifactId, Brand, Curse, CurseData, DetachedObject, EgoItem, EgoItemId, ElementInfo, Flavor,
+    FlavorId, Object, ObjectKind, ObjectLocation, Slay, ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED,
+    OF_SIZE,
 };
 use angband::player::types::Player;
 use angband::types::event::{GameEventData, GameEventType};
 use angband::types::misc::{
     EffectId, HostDataId, Loc, ObjectContainer, ObjectId, ObjectKindId, ObjectRef, RandomValue,
 };
-use angband::types::state::{EventBus, GameData, GameState, Rng};
+use angband::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use angband::types::store::{Store, StoreId};
 use std::cell::RefCell;
 
@@ -618,6 +620,15 @@ fn ego_knowledge_distinguishes_unseen_rolls_and_realized_zeroes() {
         query(&mut player, &mut ego, Some(&actual)),
         false,
     );
+    ego.modifiers[0] = RandomValue {
+        m_bonus: 65_535,
+        ..RandomValue::default()
+    };
+    check(
+        "ego-narrowed-bonus",
+        query(&mut player, &mut ego, None),
+        true,
+    );
     let known = player.obj_k.as_mut().unwrap();
     known.modifiers[0] = 1;
     known.curses = vec![
@@ -1035,4 +1046,336 @@ fn projected_fields_follow_current_knowledge_and_preserve_unlearned_chest_values
         known.to_d == 7 && known.brands[2],
         true,
     );
+}
+
+fn knowledge_fixture() -> GameData {
+    let mut data = GameData::default();
+    data.constants.ordinary_kind_max = 3;
+    data.constants.pack_size = 1;
+    data.curses.records.resize(2, Curse::default());
+    data.flavors.records.push(Flavor {
+        text: Some(c"ash gray".to_owned()),
+        ..Flavor::default()
+    });
+    data.object_kinds.records = vec![
+        ObjectKind::default(),
+        ObjectKind {
+            kidx: 1,
+            tval: TV_FLASK,
+            name: Some(c"& Gizmo~".to_owned()),
+            ..ObjectKind::default()
+        },
+        ObjectKind {
+            kidx: 2,
+            tval: TV_RING,
+            name: Some(c"Tracing".to_owned()),
+            flavor: Some(FlavorId(0)),
+            ..ObjectKind::default()
+        },
+        ObjectKind {
+            kidx: 3,
+            tval: TV_SOFT_ARMOR,
+            name: Some(c"& Tabard~".to_owned()),
+            effect: Some(EffectId(1)),
+            ..ObjectKind::default()
+        },
+    ];
+    let mut ego = EgoItem {
+        eidx: 1,
+        name: Some(c"of Calibration".to_owned()),
+        ..EgoItem::default()
+    };
+    ego.modifiers[0] = RandomValue {
+        base: -1,
+        dice: 1,
+        sides: 2,
+        ..RandomValue::default()
+    };
+    data.egos.records = vec![EgoItem::default(), ego];
+    data
+}
+
+fn assessed_record(kind: u32, tval: i32, ego: bool) -> Object {
+    let mut actual = Object {
+        kind: Some(ObjectKindId(kind)),
+        tval: tval as u8,
+        number: 1,
+        effect: Some(EffectId(1)),
+        ego: ego.then_some(EgoItemId(1)),
+        ..Object::default()
+    };
+    actual.el_info[ELEM_ACID as usize].flags = 4;
+    actual
+}
+
+fn remembered_assessed(actual: &Object) -> Object {
+    Object {
+        kind: actual.kind,
+        tval: actual.tval,
+        number: actual.number,
+        notice: OBJ_NOTICE_ASSESSED as u8,
+        ..Object::default()
+    }
+}
+
+fn check_applied(
+    label: &str,
+    data: &GameData,
+    messages: &Messages,
+    actual: &Object,
+    known: &Object,
+    expected: &str,
+) {
+    let kind = &data.object_kinds.records[actual.kind.unwrap().0 as usize];
+    let ego_seen = actual
+        .ego
+        .is_some_and(|id| data.egos.records[id.0 as usize].everseen);
+    let status = format!(
+        "{} {} {} {} {} {} {} {} |{}|",
+        u8::from(known.ego.is_some()),
+        u8::from(ego_seen),
+        u8::from(kind.aware),
+        u8::from(kind.everseen),
+        u8::from(known.effect.is_some()),
+        known.el_info[ELEM_ACID as usize].flags,
+        u8::from(object_fully_known(data, actual, Some(known))),
+        messages_num(messages),
+        message_str(messages, 0).to_string_lossy(),
+    );
+    println!("knowledge-case {label} {status}");
+    assert_eq!(status, expected, "{label}");
+}
+
+#[test]
+fn applied_knowledge_reports_carried_and_ground_discoveries_once() {
+    let mut data = knowledge_fixture();
+    let mut state = GameState::default();
+    let mut events = EventBus::default();
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut player = Player {
+        obj_k: Some(Box::new(Object {
+            curses: vec![CurseData::default(); 2],
+            ..Object::default()
+        })),
+        gear: Some(ObjectId(0)),
+        ..Player::default()
+    };
+    player.upkeep.inven = vec![Some(ObjectId(0))];
+
+    let gear = ObjectRef {
+        container: ObjectContainer::Gear,
+        id: ObjectId(0),
+    };
+    let mut actual = assessed_record(1, TV_FLASK, true);
+    actual.known = Some(ObjectId(2));
+    let known = remembered_assessed(&actual);
+    player.gear_slots = vec![Some(actual)];
+    player.known_gear_slots = vec![None, None, Some(known)];
+
+    for label in ["apply-ego-carried", "apply-ego-repeat"] {
+        player_know_object(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut events,
+            &mut player,
+            ObjectLocation::Listed(gear),
+        );
+        check_applied(
+            label,
+            &data,
+            &messages,
+            player.gear_object(gear.id).unwrap(),
+            player.known_gear_slots[2].as_ref().unwrap(),
+            "1 1 0 0 1 4 1 1 |You have a Gizmo of Calibration (a).|",
+        );
+        assert_eq!(angband::game::message::message_count(&messages, 0), 1);
+    }
+
+    messages_init(&mut messages);
+    data.egos.records[1].everseen = false;
+    let mut special = assessed_record(3, TV_SOFT_ARMOR, true);
+    special.known = Some(ObjectId(2));
+    player.known_gear_slots[2] = Some(remembered_assessed(&special));
+    player.gear_slots[0] = Some(special);
+    player_know_object(
+        &mut data,
+        &mut state,
+        &mut messages,
+        &mut events,
+        &mut player,
+        ObjectLocation::Listed(gear),
+    );
+    check_applied(
+        "apply-special",
+        &data,
+        &messages,
+        player.gear_object(gear.id).unwrap(),
+        player.known_gear_slots[2].as_ref().unwrap(),
+        "1 0 1 0 1 4 1 0 ||",
+    );
+
+    let live = cave_new(&data, &mut state, 3, 3).unwrap();
+    let remembered = cave_new(&data, &mut state, 3, 3).unwrap();
+    state.cave = Some(live);
+    player.cave = Some(remembered);
+    player.gear = None;
+    player.grid = Loc { x: 1, y: 1 };
+
+    let id = ObjectId(1);
+    let floor = ObjectRef {
+        container: ObjectContainer::Chunk,
+        id,
+    };
+    let mut ring = assessed_record(2, TV_RING, false);
+    ring.oidx = id.0;
+    ring.known = Some(id);
+    ring.grid = player.grid;
+    ring.curses = vec![
+        CurseData::default(),
+        CurseData {
+            power: 5,
+            timeout: 0,
+        },
+    ];
+    let mut known = remembered_assessed(&ring);
+    known.oidx = id.0;
+    state.chunk_mut(remembered).unwrap().objects[1] = Some(known);
+    let chunk = state.chunk_mut(live).unwrap();
+    chunk.objects[1] = Some(ring);
+    square_set_obj(chunk, player.grid, Some(id));
+    for (label, expected) in [
+        (
+            "apply-jewelry-ground",
+            "0 0 1 1 1 0 0 1 |On the ground: a Ring of Tracing {??}.|",
+        ),
+        ("apply-jewelry-away", "0 0 1 0 1 0 0 0 ||"),
+        ("apply-jewelry-artifact", "0 0 1 0 1 0 0 0 ||"),
+    ] {
+        if label == "apply-jewelry-away" {
+            messages_init(&mut messages);
+            player.grid.x = 2;
+            data.object_kinds.records[2].everseen = false;
+        }
+        if label == "apply-jewelry-artifact" {
+            player.grid.x = 1;
+            state.chunk_mut(live).unwrap().objects[1]
+                .as_mut()
+                .unwrap()
+                .artifact = Some(ArtifactId(1));
+        }
+        player_know_object(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut events,
+            &mut player,
+            ObjectLocation::Listed(floor),
+        );
+        check_applied(
+            label,
+            &data,
+            &messages,
+            state.chunk(live).unwrap().object(id).unwrap(),
+            state.chunk(remembered).unwrap().object(id).unwrap(),
+            expected,
+        );
+    }
+}
+
+#[test]
+fn applied_knowledge_resolves_detached_and_store_records_and_checks_missing_pairs() {
+    let mut data = knowledge_fixture();
+    let mut state = GameState::default();
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let mut player = Player {
+        obj_k: Some(Box::default()),
+        gear_slots: vec![Some(Object {
+            known: Some(ObjectId(2)),
+            ..Object::default()
+        })],
+        ..Player::default()
+    };
+    messages_init(&mut messages);
+
+    let mut unassessed = assessed_record(1, TV_FLASK, true);
+    unassessed.pval = 14;
+    let mut known = remembered_assessed(&unassessed);
+    known.notice = 0;
+    known.modifiers[0] = 6;
+    let mut detached = Some(DetachedObject {
+        real: unassessed,
+        known: Some(known),
+    });
+    player_know_object(
+        &mut data,
+        &mut state,
+        &mut messages,
+        &mut events,
+        &mut player,
+        ObjectLocation::Detached(&mut detached),
+    );
+    let known = detached.as_ref().unwrap().known.as_ref().unwrap();
+    assert_eq!(
+        (known.pval, known.modifiers[0], known.effect, known.ego),
+        (14, 6, Some(EffectId(1)), None)
+    );
+    assert_eq!(known.el_info[ELEM_ACID as usize].flags, 0);
+
+    let mut stock = assessed_record(3, TV_SOFT_ARMOR, true);
+    stock.known = Some(ObjectId(2));
+    let known = remembered_assessed(&stock);
+    state.stores = vec![
+        Store::default(),
+        Store {
+            stock: Some(ObjectId(0)),
+            stock_slots: vec![Some(stock)],
+            known_stock_slots: vec![Some(Object::default()), None, Some(known)],
+            ..Store::default()
+        },
+    ];
+    let mut empty = None;
+    for target in [
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id: ObjectId(0),
+        }),
+        ObjectLocation::Stock {
+            store: StoreId(0),
+            id: ObjectId(0),
+        },
+        ObjectLocation::Stock {
+            store: StoreId(1),
+            id: ObjectId(0),
+        },
+        ObjectLocation::Detached(&mut empty),
+    ] {
+        player_know_object(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut events,
+            &mut player,
+            target,
+        );
+    }
+    let right = state.stores[1].known_stock_slots[2].as_ref().unwrap();
+    assert_eq!(
+        (
+            right.effect,
+            right.ego,
+            right.el_info[ELEM_ACID as usize].flags
+        ),
+        (Some(EffectId(1)), Some(EgoItemId(1)), 4)
+    );
+    assert_eq!(
+        state.stores[1].known_stock_slots[0]
+            .as_ref()
+            .unwrap()
+            .effect,
+        None
+    );
+    assert_eq!(messages_num(&messages), 0);
 }
