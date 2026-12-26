@@ -449,14 +449,31 @@ M5 exit evidence still covers all six upstream suites.
 | `object/info` | T5.124 replays all 142 damage comparisons against the T5.31 tape, and T5.129 checks every output. T5.18 owns the remaining assertions and object-info output for the spoiler comparison. |
 | `artifact/name` | T5.19 runs the artifact name assertions. |
 
-The M5 path audit skips three direct edges from `collect_damage_results` to
-the live attacks. The upstream-suite setup through `player_make_simple` still
-reaches M6 birth (P6.7) and the M9 command queue (P9.2). The static graph
-follows the dispatcher into the gameplay bloodlust attack branch as well.
-The birth commands in the pinned setup do not take that branch, but the
-static graph still reports it. Object-info also places and removes a test
-monster (M6, P6.6), recalculates equipment state (M6, P6.9), and mutates
-player timed effects (M6, P6.10). The sample tape preserves the original C
-setup and teardown in its proof. T5.18 still needs equivalent Rust fixtures
-or earlier paths claimed for M5, alongside the full path audit at M5 exit
-(T5.24).
+The M5 path audit follows the `object/info` replay at the recorded query
+boundary. T5.31 supplies the sample and post-sample RNG checkpoint. T5.124
+installs the recorded player, equipped and target pairs, computed player
+state, and timed counters. T5.129 compares normal damage, every brand and
+slay slot, property presence, and the off-weapon flag. The original C record
+and replay runs still execute the fixture setup, teardown, and assertions.
+
+T5.132 adds exclusions only at the following calls in
+`src/tests/object/info.c`. The three existing `collect_damage_results`
+edges to live melee, shot, and throw sampling remain assigned to P8.6 (M8).
+
+| Fixture calls | M5 replay boundary | Live coverage owner |
+| --- | --- | --- |
+| `setup_tests` → `player_make_simple` | Loads the recorded race, class, body, stats, learned properties, and player state. | Birth P6.7 (M6) and command dispatch P9.2 (M9). |
+| `setup_tests` → `t_build_arena`, `player_place`, `place_new_monster`; `teardown_tests` → `wipe_mon_list` | The empirical tape carries the arena and monster's effect on the samples. The Rust query uses the recorded player and item state. | Actor placement P6.10 and monster placement and teardown P6.6 (M6). The live sampler uses the arena in P8.6 (M8). |
+| The three damage tests and `collect_damage_results` → `update_stuff` | Restores the equipment, carried weight, and computed player fields used by the queries. | Equipment upkeep P6.9 (M6). |
+| Four temporary-property add helpers and `remove_all_temporary_brands_and_slays` → `player_set_timed` | Installs the recorded active counters before each query. | Timed transitions P6.10 (M6). |
+
+The three `object/info` test roots still reach both damage queries and
+their `calc_bonuses` calls, and all their existing assertion edges remain
+in the audit. The suite's remaining unclaimed path reaches
+`equipped_item_slot` (P6.9) through `object_touch`, `player_know_object`,
+and `gear_to_label`. The 52 M5 roots now reach 1,562 functions, down from 1,615.
+The audit still reports 142 unclaimed functions, down from 164. The
+`object/slays` setup still reaches birth and its command dispatch, and its
+temporary-property cases still reach the timed setters. That dispatch's
+static gameplay branches also remain visible. T5.24 runs the combined path
+audit at M5 exit.
