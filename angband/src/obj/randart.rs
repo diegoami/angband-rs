@@ -7,8 +7,8 @@
 // The generator places its signature stubs after this module's unit tests.
 #![cfg_attr(test, allow(clippy::items_after_test_module))]
 
-use crate::base::bitflag::flag_has;
-use crate::base::rand::randcalc_min;
+use crate::base::bitflag::{flag_has, flag_off, flag_on};
+use crate::base::rand::{m_bonus, rand_sample, randcalc_min};
 use crate::base::util::{mean, my_strcap, variance};
 use crate::data::randname::{randname_make, NameSections, RandnameGenerator, RandnameType};
 use crate::list::elements::{
@@ -17,9 +17,10 @@ use crate::list::elements::{
 };
 use crate::list::kind_flags::KF_QUEST_ART;
 use crate::list::object_flags::{
-    OF_AGGRAVATE, OF_BLESSED, OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE, OF_PROT_BLIND, OF_PROT_CONF,
-    OF_PROT_FEAR, OF_PROT_STUN, OF_REGEN, OF_SEE_INVIS, OF_SLOW_DIGEST, OF_SUST_CON, OF_SUST_DEX,
-    OF_SUST_INT, OF_SUST_STR, OF_SUST_WIS, OF_TELEPATHY, OF_TRAP_IMMUNE,
+    OF_AGGRAVATE, OF_BLESSED, OF_BURNS_OUT, OF_DRAIN_EXP, OF_FEATHER, OF_FREE_ACT, OF_HOLD_LIFE,
+    OF_NO_FUEL, OF_NO_TELEPORT, OF_PROT_BLIND, OF_PROT_CONF, OF_PROT_FEAR, OF_PROT_STUN, OF_REGEN,
+    OF_SEE_INVIS, OF_SLOW_DIGEST, OF_SUST_CON, OF_SUST_DEX, OF_SUST_INT, OF_SUST_STR, OF_SUST_WIS,
+    OF_TAKES_FUEL, OF_TELEPATHY, OF_TRAP_IMMUNE,
 };
 use crate::list::object_modifiers::{
     OBJ_MOD_BLOWS, OBJ_MOD_CON, OBJ_MOD_DAM_RED, OBJ_MOD_DEX, OBJ_MOD_INFRA, OBJ_MOD_INT,
@@ -27,17 +28,27 @@ use crate::list::object_modifiers::{
     OBJ_MOD_STEALTH, OBJ_MOD_STR, OBJ_MOD_TUNNEL, OBJ_MOD_WIS,
 };
 use crate::list::randart_properties::*;
+use crate::list::stats::STAT_MAX;
 use crate::list::tvals::{
-    TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES, TV_HAFTED,
-    TV_HARD_ARMOR, TV_HELM, TV_NULL, TV_POLEARM, TV_SHIELD, TV_SOFT_ARMOR, TV_SWORD,
+    TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_CROWN, TV_DIGGING, TV_DRAG_ARMOR, TV_GLOVES,
+    TV_HAFTED, TV_HARD_ARMOR, TV_HELM, TV_LIGHT, TV_NULL, TV_POLEARM, TV_RING, TV_SHIELD,
+    TV_SOFT_ARMOR, TV_SWORD,
 };
+use crate::obj::curse::{append_artifact_curse, artifact_curse_conflicts, check_artifact_curses};
 use crate::obj::make::make_fake_artifact;
 use crate::obj::power::object_power;
-use crate::obj::slays::{brand_count, slay_count};
-use crate::obj::types::{Artifact, Object, ObjectKind, KF_SIZE, OF_SIZE, TV_MAX};
+use crate::obj::slays::{
+    append_brand, append_slay, brand_count, copy_brands, copy_slays, same_monsters_slain,
+    slay_count,
+};
+use crate::obj::types::{
+    ActivationId, Artifact, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MIN, EL_INFO_IGNORE,
+    KF_SIZE, OBJ_MOD_MIN_STAT, OF_SIZE, TV_MAX,
+};
 use crate::obj::util::lookup_kind;
 use crate::player::types::Player;
-use crate::types::misc::MyRational;
+use crate::rules::info::{effect_summarize_properties, EffectObjectPropertyKind};
+use crate::types::misc::{MyRational, RandomValue};
 use crate::types::state::{EventBus, GameData, Messages, Rng};
 use std::ffi::CString;
 
@@ -599,6 +610,15 @@ struct ArtifactObservations {
     type_counts: [i32; TV_MAX],
 }
 
+fn is_fixed_artifact(artifact: &Artifact) -> bool {
+    const SPECIAL_ARTIFACT_IDENTIFIER: &[u8] = b"The One Ring";
+    artifact.name.as_deref().is_some_and(|name| {
+        name.to_bytes()
+            .windows(SPECIAL_ARTIFACT_IDENTIFIER.len())
+            .any(|part| part == SPECIAL_ARTIFACT_IDENTIFIER)
+    })
+}
+
 // src/obj-randart.c:collect_artifact_data:1059-1103 (static).
 fn collect_artifact_data(
     game_data: &GameData,
@@ -612,7 +632,6 @@ fn collect_artifact_data(
         ability_counts: [0; ARTIFACT_ABILITY_COUNT],
         type_counts: [0; TV_MAX],
     };
-    const SPECIAL_ARTIFACT_IDENTIFIER: &[u8] = b"The One Ring";
 
     for (artifact, baseline_entry) in artifacts.iter().zip(&baseline.entries) {
         if baseline_entry.power < 0 || artifact.tval == TV_NULL {
@@ -627,12 +646,7 @@ fn collect_artifact_data(
         ) else {
             continue;
         };
-        let special = artifact.name.as_deref().is_some_and(|name| {
-            name.to_bytes()
-                .windows(SPECIAL_ARTIFACT_IDENTIFIER.len())
-                .any(|part| part == SPECIAL_ARTIFACT_IDENTIFIER)
-        });
-        if special || flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART) {
+        if is_fixed_artifact(artifact) || flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART) {
             continue;
         }
 
@@ -872,6 +886,958 @@ fn choose_ability(rng: &mut Rng, freq_table: &[i32; ARTIFACT_ABILITY_COUNT]) -> 
     }
     let roll = rng.randint1(total);
     freq_table.iter().position(|&prefix| prefix >= roll)
+}
+
+// Generation limits from src/obj-randart.h:27-45 and src/obj-power.h:67-76.
+const MAX_TRIES: usize = 200;
+const AGGR_POWER: i32 = 300;
+const INHIBIT_BLOWS: i32 = 3;
+const INHIBIT_MIGHT: i32 = 4;
+const INHIBIT_SHOTS: i32 = 21;
+
+fn artifact_is_melee(tval: i32) -> bool {
+    matches!(tval, TV_DIGGING | TV_HAFTED | TV_POLEARM | TV_SWORD)
+}
+
+// src/obj-randart.c:artifact_prep:1383-1489 (static).
+fn artifact_prep(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, kind: &ObjectKind) {
+    artifact.tval = kind.tval;
+    artifact.sval = kind.sval;
+    artifact.to_h = randcalc_min(kind.to_h);
+    artifact.to_d = randcalc_min(kind.to_d);
+    artifact.to_a = randcalc_min(kind.to_a);
+    artifact.ac = kind.ac;
+    artifact.dd = kind.dd;
+    artifact.ds = kind.ds;
+    artifact.weight = kind.weight;
+    artifact.flags = kind.flags;
+    artifact.slays.clear();
+    copy_slays(
+        game_data,
+        &mut artifact.slays,
+        (!kind.slays.is_empty()).then_some(&kind.slays),
+    );
+    artifact.brands.clear();
+    copy_brands(
+        game_data,
+        &mut artifact.brands,
+        (!kind.brands.is_empty()).then_some(&kind.brands),
+    );
+    artifact.curses.clone_from(&kind.curses);
+    artifact.activation = None;
+    artifact.alt_msg = None;
+    artifact.level = if let Some(activation) = kind.activation {
+        game_data.activations.records[activation.0 as usize].level
+    } else if kind.effect.is_some() {
+        kind.level
+    } else {
+        0
+    };
+    artifact.time = RandomValue::default();
+    artifact.modifiers = kind.modifiers.map(randcalc_min);
+    artifact.el_info = kind.el_info;
+    for element in &mut artifact.el_info[ELEM_BASE_MIN as usize..ELEM_HIGH_MIN as usize] {
+        element.flags |= EL_INFO_IGNORE as u8;
+    }
+
+    match kind.tval {
+        TV_BOW | TV_DIGGING | TV_HAFTED | TV_SWORD | TV_POLEARM => {
+            artifact.to_h += HIT_STARTVAL / 2 + rng.randint0(HIT_STARTVAL);
+            artifact.to_d += DAM_STARTVAL / 2 + rng.randint0(DAM_STARTVAL);
+        }
+        TV_BOOTS | TV_GLOVES | TV_HELM | TV_CROWN | TV_SHIELD | TV_CLOAK | TV_SOFT_ARMOR
+        | TV_HARD_ARMOR | TV_DRAG_ARMOR => {
+            artifact.to_a += AC_STARTVAL / 2 + rng.randint0(AC_STARTVAL);
+        }
+        TV_LIGHT => {
+            flag_off(&mut artifact.flags, OF_SIZE, OF_TAKES_FUEL);
+            flag_off(&mut artifact.flags, OF_SIZE, OF_BURNS_OUT);
+            flag_on(&mut artifact.flags, OF_SIZE, OF_NO_FUEL);
+            if kind.kidx >= u32::from(game_data.constants.ordinary_kind_max) {
+                artifact.modifiers[OBJ_MOD_LIGHT as usize] = 3;
+            }
+        }
+        _ => (),
+    }
+}
+
+// src/obj-randart.c:try_supercharge:1627-1714 (static).
+fn try_supercharge(
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    target: i32,
+    data: &ArtifactFrequencies,
+    count: i32,
+) {
+    let melee = artifact_is_melee(artifact.tval);
+    let bow = artifact.tval == TV_BOW;
+    let trial =
+        |index: i32, rng: &mut Rng| rng.randint0(count) < data.ability_weights[index as usize];
+    if melee {
+        if trial(ART_IDX_MELEE_DICE_SUPER, rng) {
+            artifact.dd += 3 + rng.randint0(4);
+        } else if trial(ART_IDX_MELEE_BLOWS_SUPER, rng) {
+            artifact.modifiers[OBJ_MOD_BLOWS as usize] = INHIBIT_BLOWS - 1;
+        }
+    }
+    if bow {
+        if trial(ART_IDX_BOW_SHOTS_SUPER, rng) {
+            artifact.modifiers[OBJ_MOD_SHOTS as usize] = INHIBIT_SHOTS - 1;
+        } else if trial(ART_IDX_BOW_MIGHT_SUPER, rng) {
+            artifact.modifiers[OBJ_MOD_MIGHT as usize] = INHIBIT_MIGHT - 1;
+        }
+    }
+    if trial(ART_IDX_GEN_SPEED_SUPER, rng)
+        || (artifact.tval == TV_BOOTS && trial(ART_IDX_BOOT_SPEED, rng))
+    {
+        let speed = &mut artifact.modifiers[OBJ_MOD_SPEED as usize];
+        *speed = 5 + rng.randint0(6);
+        if rng.one_in_(2) {
+            *speed += rng.randint1(3);
+        }
+        if rng.one_in_(6) {
+            *speed += 1 + rng.randint1(6);
+        }
+    }
+    if !bow
+        && trial(
+            if melee {
+                ART_IDX_MELEE_AC_SUPER
+            } else {
+                ART_IDX_GEN_AC_SUPER
+            },
+            rng,
+        )
+    {
+        artifact.to_a += 19 + rng.randint1(11);
+        if rng.one_in_(2) {
+            artifact.to_a += rng.randint1(10);
+        }
+        if rng.one_in_(6) {
+            artifact.to_a += rng.randint1(20);
+        }
+    }
+    let aggravation = if melee || bow {
+        ART_IDX_WEAPON_AGGR
+    } else {
+        ART_IDX_NONWEAPON_AGGR
+    };
+    if trial(aggravation, rng) && target > AGGR_POWER {
+        flag_on(&mut artifact.flags, OF_SIZE, OF_AGGRAVATE);
+    }
+}
+
+// src/obj-randart.c:add_flag:1721-1731 (static).
+fn add_flag(artifact: &mut Artifact, flag: i32) -> bool {
+    flag_on(&mut artifact.flags, OF_SIZE, flag)
+}
+
+// src/obj-randart.c:add_resist:1736-1745 (static).
+fn add_resist(artifact: &mut Artifact, element: i32) -> bool {
+    let level = &mut artifact.el_info[element as usize].res_level;
+    if *level > 0 {
+        return false;
+    }
+    *level = 1;
+    true
+}
+
+// src/obj-randart.c:add_mod:1761-1818 (static).
+fn add_mod(rng: &mut Rng, artifact: &mut Artifact, modifier: i32) {
+    let value = &mut artifact.modifiers[modifier as usize];
+    if *value < 0 {
+        if rng.one_in_(2) {
+            *value -= 1;
+        }
+    } else if matches!(modifier, OBJ_MOD_BLOWS | OBJ_MOD_MIGHT | OBJ_MOD_MOVES) {
+        if *value == 0 {
+            *value = rng.randint1(2);
+        } else if rng.one_in_(20 * *value) {
+            *value += 1;
+        }
+    } else if modifier == OBJ_MOD_SPEED || *value < 6 {
+        if *value == 0 {
+            let bonus = rng.randint0(3);
+            *value = bonus + rng.randint1(3);
+        } else {
+            *value += rng.randint1(2);
+        }
+        if modifier != OBJ_MOD_SPEED {
+            *value = (*value).min(6);
+        }
+    }
+}
+
+// src/obj-randart.c:add_sustain:1831-1849 (static).
+fn add_sustain(rng: &mut Rng, artifact: &mut Artifact) {
+    const SUSTAINS: [i32; 5] = [
+        OF_SUST_STR,
+        OF_SUST_INT,
+        OF_SUST_WIS,
+        OF_SUST_DEX,
+        OF_SUST_CON,
+    ];
+    if SUSTAINS
+        .iter()
+        .all(|&flag| flag_has(&artifact.flags, OF_SIZE, flag))
+    {
+        return;
+    }
+    while !add_flag(artifact, SUSTAINS[rng.randint0(5) as usize]) {}
+}
+
+// src/obj-randart.c:add_low_resist:1854-1873 (static).
+fn add_low_resist(rng: &mut Rng, artifact: &mut Artifact) {
+    let mut available = (ELEM_BASE_MIN..ELEM_HIGH_MIN)
+        .filter(|&element| artifact.el_info[element as usize].res_level <= 0);
+    let count = available.clone().count();
+    if count != 0 {
+        let element = available.nth(rng.randint0(count as i32) as usize).unwrap();
+        add_resist(artifact, element);
+    }
+}
+
+fn add_high_property(artifact: &mut Artifact, ability: i32) -> bool {
+    match ability {
+        ART_IDX_GEN_RPOIS => add_resist(artifact, ELEM_POIS),
+        ART_IDX_GEN_RFEAR => add_flag(artifact, OF_PROT_FEAR),
+        ART_IDX_GEN_RLIGHT => add_resist(artifact, ELEM_LIGHT),
+        ART_IDX_GEN_RDARK => add_resist(artifact, ELEM_DARK),
+        ART_IDX_HELM_RBLIND | ART_IDX_GEN_RBLIND => add_flag(artifact, OF_PROT_BLIND),
+        ART_IDX_GEN_RCONF => add_flag(artifact, OF_PROT_CONF),
+        ART_IDX_GEN_RSOUND => add_resist(artifact, ELEM_SOUND),
+        ART_IDX_GEN_RSHARD => add_resist(artifact, ELEM_SHARD),
+        ART_IDX_GEN_RNEXUS => add_resist(artifact, ELEM_NEXUS),
+        ART_IDX_GEN_RNETHER => add_resist(artifact, ELEM_NETHER),
+        ART_IDX_GEN_RCHAOS => add_resist(artifact, ELEM_CHAOS),
+        ART_IDX_GEN_RDISEN => add_resist(artifact, ELEM_DISEN),
+        ART_IDX_GEN_PSTUN => add_flag(artifact, OF_PROT_STUN),
+        _ => false,
+    }
+}
+
+// src/obj-randart.c:add_high_resist:1879-1923 (static).
+fn add_high_resist(rng: &mut Rng, artifact: &mut Artifact, data: &ArtifactFrequencies) {
+    const ABILITIES: [i32; 13] = [
+        ART_IDX_GEN_RPOIS,
+        ART_IDX_GEN_RFEAR,
+        ART_IDX_GEN_RLIGHT,
+        ART_IDX_GEN_RDARK,
+        ART_IDX_GEN_RBLIND,
+        ART_IDX_GEN_RCONF,
+        ART_IDX_GEN_RSOUND,
+        ART_IDX_GEN_RSHARD,
+        ART_IDX_GEN_RNEXUS,
+        ART_IDX_GEN_RNETHER,
+        ART_IDX_GEN_RCHAOS,
+        ART_IDX_GEN_RDISEN,
+        ART_IDX_GEN_PSTUN,
+    ];
+    let weights = ABILITIES.map(|ability| data.ability_weights[ability as usize]);
+    let mut total = weights.iter().sum();
+    for _ in 0..MAX_TRIES {
+        let roll = rng.randint1(total);
+        total = weights[0];
+        let mut index = 0;
+        // The first weight is included twice if the roll exceeds it. Retries
+        // draw from the last prefix, as in the pinned loop.
+        while roll > total && index < weights.len() {
+            total += weights[index];
+            index += 1;
+        }
+        if ABILITIES
+            .get(index)
+            .is_some_and(|&ability| add_high_property(artifact, ability))
+        {
+            return;
+        }
+    }
+}
+
+// src/obj-randart.c:add_brand:1928-1957 (static).
+fn add_brand(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact) {
+    if !artifact.brands.is_empty() && rng.randint0(4) != 0 {
+        return;
+    }
+    for _ in 0..MAX_TRIES {
+        let pick = rng.randint1(i32::from(game_data.constants.brand_max) - 1);
+        if append_brand(game_data, &mut artifact.brands, pick) {
+            if rng.randint0(4) != 0 {
+                let brand = &game_data.brands[pick as usize];
+                for element in ELEM_BASE_MIN..ELEM_HIGH_MIN {
+                    if brand.name == game_data.projections[element as usize].name {
+                        add_resist(artifact, element);
+                    }
+                }
+            }
+            return;
+        }
+    }
+}
+
+// src/obj-randart.c:add_slay:1962-1981 (static).
+fn add_slay(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact) {
+    loop {
+        let selected = (0..MAX_TRIES).find_map(|_| {
+            let pick = rng.randint1(i32::from(game_data.constants.slay_max) - 1);
+            append_slay(game_data, &mut artifact.slays, pick).then_some(pick as usize)
+        });
+        if !selected.is_some_and(|pick| rng.randint0(4) != 0 && game_data.slays[pick].power < 105) {
+            return;
+        }
+    }
+}
+
+// src/obj-randart.c:add_to_hit:1997-2015, add_to_dam:2020-2039,
+// and add_to_AC:2044-2063 (static).
+fn may_increase_bonus(rng: &mut Rng, bonus: i32, to_hit: i32, high: i32, very_high: i32) -> bool {
+    if bonus > very_high {
+        rng.one_in_(6)
+    } else if to_hit > high {
+        rng.one_in_(2)
+    } else {
+        true
+    }
+}
+
+fn add_to_hit(rng: &mut Rng, artifact: &mut Artifact) {
+    if may_increase_bonus(rng, artifact.to_h, artifact.to_h, 16, 26) {
+        artifact.to_h += 1 + rng.randint0(2 * HIT_INCREMENT);
+    }
+}
+
+fn add_to_dam(rng: &mut Rng, artifact: &mut Artifact) {
+    if may_increase_bonus(rng, artifact.to_d, artifact.to_h, 16, 26) {
+        artifact.to_d += 1 + rng.randint0(2 * DAM_INCREMENT);
+    }
+}
+
+fn add_to_ac(rng: &mut Rng, artifact: &mut Artifact) {
+    if may_increase_bonus(rng, artifact.to_a, artifact.to_h, 26, 36) {
+        artifact.to_a += 1 + rng.randint0(2 * AC_INCREMENT);
+    }
+}
+
+// src/obj-randart.c:add_activation:2078-2109 (static).
+fn add_activation(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    target: i32,
+    max_power: i32,
+) {
+    let max_effect = game_data
+        .activations
+        .records
+        .iter()
+        .map(|activation| activation.power)
+        .filter(|&power| power < INHIBIT_POWER)
+        .max()
+        .unwrap_or(0);
+    if max_effect <= 0 || max_power <= 0 {
+        return;
+    }
+    for _ in 0..MAX_TRIES {
+        let index = rng.randint0(i32::from(game_data.constants.act_max)) as usize;
+        let activation = &game_data.activations.records[index];
+        let power = activation.power;
+        if power < INHIBIT_POWER
+            && 100 * power / max_effect > 50 * target / max_power
+            && 100 * power / max_effect < 200 * target / max_power
+        {
+            artifact.activation = Some(ActivationId(index as i32));
+            artifact.level = activation.level;
+            artifact.time.base = power * 8;
+            artifact.time.dice = if power > 5 { power / 5 } else { 1 };
+            artifact.time.sides = power;
+            return;
+        }
+    }
+}
+
+// src/obj-randart.c:add_ability_aux:2150-2413 (static).
+fn add_ability_property(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    kind: &ObjectKind,
+    ability: i32,
+    target: i32,
+    baseline: &ArtifactPowerBaseline,
+    frequencies: &ArtifactFrequencies,
+) {
+    match ability {
+        ART_IDX_BOW_SHOTS | ART_IDX_NONWEAPON_SHOTS => add_mod(rng, artifact, OBJ_MOD_SHOTS),
+        ART_IDX_BOW_MIGHT => add_mod(rng, artifact, OBJ_MOD_MIGHT),
+        ART_IDX_WEAPON_HIT | ART_IDX_NONWEAPON_HIT => add_to_hit(rng, artifact),
+        ART_IDX_WEAPON_DAM | ART_IDX_NONWEAPON_DAM => add_to_dam(rng, artifact),
+        ART_IDX_NONWEAPON_HIT_DAM | ART_IDX_GLOVE_HIT_DAM => {
+            add_to_hit(rng, artifact);
+            add_to_dam(rng, artifact);
+        }
+        ART_IDX_WEAPON_AGGR | ART_IDX_NONWEAPON_AGGR => {
+            if target > AGGR_POWER {
+                add_flag(artifact, OF_AGGRAVATE);
+            }
+        }
+        ART_IDX_MELEE_BLESS => {
+            add_flag(artifact, OF_BLESSED);
+        }
+        ART_IDX_BOW_BRAND | ART_IDX_MELEE_BRAND | ART_IDX_NONWEAPON_BRAND => {
+            add_brand(game_data, rng, artifact);
+        }
+        ART_IDX_BOW_SLAY | ART_IDX_MELEE_SLAY | ART_IDX_NONWEAPON_SLAY => {
+            add_slay(game_data, rng, artifact);
+        }
+        ART_IDX_MELEE_SINV | ART_IDX_HELM_SINV | ART_IDX_GEN_SINV => {
+            add_flag(artifact, OF_SEE_INVIS);
+        }
+        ART_IDX_MELEE_BLOWS | ART_IDX_NONWEAPON_BLOWS => add_mod(rng, artifact, OBJ_MOD_BLOWS),
+        ART_IDX_MELEE_AC | ART_IDX_BOOT_AC | ART_IDX_GLOVE_AC | ART_IDX_HELM_AC
+        | ART_IDX_SHIELD_AC | ART_IDX_CLOAK_AC | ART_IDX_ARMOR_AC | ART_IDX_GEN_AC => {
+            add_to_ac(rng, artifact)
+        }
+        ART_IDX_MELEE_DICE => artifact.dd += rng.randint1(2),
+        ART_IDX_MELEE_WEIGHT | ART_IDX_ALLARMOR_WEIGHT => {
+            artifact.weight = artifact.weight * 9 / 10
+        }
+        ART_IDX_MELEE_TUNN | ART_IDX_GEN_TUNN => add_mod(rng, artifact, OBJ_MOD_TUNNEL),
+        ART_IDX_BOOT_FEATHER | ART_IDX_GEN_FEATHER => {
+            add_flag(artifact, OF_FEATHER);
+        }
+        ART_IDX_BOOT_STEALTH
+        | ART_IDX_CLOAK_STEALTH
+        | ART_IDX_ARMOR_STEALTH
+        | ART_IDX_GEN_STEALTH => {
+            add_mod(rng, artifact, OBJ_MOD_STEALTH);
+        }
+        ART_IDX_BOOT_SPEED | ART_IDX_GEN_SPEED => add_mod(rng, artifact, OBJ_MOD_SPEED),
+        ART_IDX_GLOVE_FA | ART_IDX_GEN_FA => {
+            add_flag(artifact, OF_FREE_ACT);
+        }
+        ART_IDX_GLOVE_DEX => add_mod(rng, artifact, OBJ_MOD_DEX),
+        ART_IDX_HELM_ESP | ART_IDX_GEN_ESP => {
+            add_flag(artifact, OF_TELEPATHY);
+        }
+        ART_IDX_HELM_WIS => add_mod(rng, artifact, OBJ_MOD_WIS),
+        ART_IDX_HELM_INT => add_mod(rng, artifact, OBJ_MOD_INT),
+        ART_IDX_SHIELD_LRES | ART_IDX_ARMOR_LRES | ART_IDX_GEN_LRES => {
+            add_low_resist(rng, artifact)
+        }
+        ART_IDX_ARMOR_HLIFE | ART_IDX_GEN_HLIFE => {
+            add_flag(artifact, OF_HOLD_LIFE);
+        }
+        ART_IDX_ARMOR_CON => add_mod(rng, artifact, OBJ_MOD_CON),
+        ART_IDX_ARMOR_ALLRES => {
+            for element in ELEM_BASE_MIN..ELEM_HIGH_MIN {
+                add_resist(artifact, element);
+            }
+        }
+        ART_IDX_ARMOR_HRES => add_high_resist(rng, artifact, frequencies),
+        ART_IDX_GEN_STAT => {
+            let modifier = OBJ_MOD_MIN_STAT + rng.randint0(STAT_MAX);
+            add_mod(rng, artifact, modifier);
+        }
+        ART_IDX_GEN_SUST => add_sustain(rng, artifact),
+        ART_IDX_GEN_SEARCH => add_mod(rng, artifact, OBJ_MOD_SEARCH),
+        ART_IDX_GEN_INFRA => add_mod(rng, artifact, OBJ_MOD_INFRA),
+        ART_IDX_GEN_IMMUNE => artifact.el_info[rng.randint0(4) as usize].res_level = 3,
+        ART_IDX_GEN_LIGHT => {
+            if artifact.tval != TV_LIGHT {
+                artifact.modifiers[OBJ_MOD_LIGHT as usize] = 1;
+            }
+        }
+        ART_IDX_GEN_SDIG => {
+            add_flag(artifact, OF_SLOW_DIGEST);
+        }
+        ART_IDX_GEN_REGEN => {
+            add_flag(artifact, OF_REGEN);
+        }
+        ART_IDX_BOOT_TRAP_IMM | ART_IDX_GEN_TRAP_IMM => {
+            add_flag(artifact, OF_TRAP_IMMUNE);
+        }
+        ART_IDX_GEN_DAM_RED => add_mod(rng, artifact, OBJ_MOD_DAM_RED),
+        ART_IDX_GEN_MOVES | ART_IDX_BOOT_MOVES => add_mod(rng, artifact, OBJ_MOD_MOVES),
+        ART_IDX_GEN_ACTIV => {
+            if artifact.activation.is_none() && kind.activation.is_none() {
+                add_activation(game_data, rng, artifact, target, baseline.overall.max);
+            }
+        }
+        _ => {
+            add_high_property(artifact, ability);
+        }
+    }
+}
+
+// src/obj-randart.c:remove_contradictory_activation:2420-2525 (static).
+fn remove_contradictory_activation(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact) {
+    use EffectObjectPropertyKind::*;
+
+    let Some(activation) = artifact.activation else {
+        return;
+    };
+    let acts = &game_data.activations;
+    let mut unsummarized = 0;
+    let properties = effect_summarize_properties(
+        game_data,
+        rng,
+        &acts.effects,
+        acts.records[activation.0 as usize].effect,
+        Some(&mut unsummarized),
+    );
+    let redundant = unsummarized == 0
+        && properties.iter().all(|property| {
+            let index = property.idx as usize;
+            match property.kind {
+                Brand => {
+                    let requested = &game_data.brands[index];
+                    let strongest = artifact
+                        .brands
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .filter(|&(_, &present)| present)
+                        .map(|(i, _)| &game_data.brands[i])
+                        .filter(|brand| brand.resist_flag == requested.resist_flag)
+                        .map(|brand| brand.multiplier)
+                        .fold(1, i32::max);
+                    strongest >= requested.multiplier
+                }
+                Slay => {
+                    let strongest = artifact
+                        .slays
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .filter(|&(i, &present)| {
+                            present && same_monsters_slain(game_data, i as i32, property.idx)
+                        })
+                        .map(|(i, _)| game_data.slays[i].multiplier)
+                        .fold(1, i32::max);
+                    strongest >= game_data.slays[index].multiplier
+                }
+                Resist | ConflictResist | ConflictVuln => {
+                    let level = i32::from(artifact.el_info[index].res_level);
+                    !(property.reslevel_min..=property.reslevel_max).contains(&level)
+                }
+                ObjectFlagExact | CureFlag | ConflictFlag => {
+                    flag_has(&artifact.flags, OF_SIZE, property.idx)
+                }
+                ObjectFlag | CureResist => false,
+            }
+        });
+    if redundant {
+        artifact.activation = None;
+    }
+}
+
+// src/obj-randart.c:remove_contradictory:2530-2562 (static).
+fn remove_contradictory(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact) {
+    if flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE) {
+        artifact.modifiers[OBJ_MOD_STEALTH as usize] = 0;
+    }
+    for (modifier, sustain) in [
+        (OBJ_MOD_STR, OF_SUST_STR),
+        (OBJ_MOD_INT, OF_SUST_INT),
+        (OBJ_MOD_WIS, OF_SUST_WIS),
+        (OBJ_MOD_DEX, OF_SUST_DEX),
+        (OBJ_MOD_CON, OF_SUST_CON),
+    ] {
+        if artifact.modifiers[modifier as usize] < 0 {
+            flag_off(&mut artifact.flags, OF_SIZE, sustain);
+        }
+    }
+    if flag_has(&artifact.flags, OF_SIZE, OF_DRAIN_EXP) {
+        flag_off(&mut artifact.flags, OF_SIZE, OF_HOLD_LIFE);
+    }
+    for index in 1..artifact.curses.len() {
+        if artifact_curse_conflicts(game_data, Some(artifact), index as i32) {
+            if let Some(power) = artifact.curses.get_mut(index) {
+                *power = 0;
+            }
+            check_artifact_curses(game_data, Some(artifact));
+        }
+        if artifact.curses.is_empty() {
+            break;
+        }
+    }
+    remove_contradictory_activation(game_data, rng, artifact);
+}
+
+// src/obj-randart.c:add_curse:2591-2608 (static).
+fn add_curse(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, level: i32) {
+    if flag_has(&artifact.flags, OF_SIZE, OF_BLESSED) {
+        return;
+    }
+    for _ in 0..5 {
+        let pick = rng.randint1(i32::from(game_data.constants.curse_max) - 1);
+        let base_power = rng.randint1(9);
+        let power = base_power + 10 * i32::from(m_bonus(rng, 9, level));
+        if game_data
+            .curses
+            .records
+            .get(pick as usize)
+            .and_then(|curse| curse.poss.get(artifact.tval as usize))
+            == Some(&true)
+        {
+            append_artifact_curse(game_data, Some(artifact), pick, power);
+            return;
+        }
+    }
+}
+
+// src/obj-randart.c:make_bad:2613-2670 (static).
+fn make_bad(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, level: i32) {
+    let count = rng.randint1(2);
+    for (flag, rarity) in [(OF_AGGRAVATE, 7), (OF_DRAIN_EXP, 4), (OF_NO_TELEPORT, 7)] {
+        if rng.one_in_(rarity) {
+            flag_on(&mut artifact.flags, OF_SIZE, flag);
+        }
+    }
+    for (index, modifier) in artifact.modifiers.iter_mut().enumerate() {
+        if *modifier > 0 && rng.one_in_(2) && index != OBJ_MOD_MIGHT as usize {
+            *modifier = -*modifier;
+        }
+    }
+    for (bonus, rarity) in [
+        (&mut artifact.to_a, 2),
+        (&mut artifact.to_h, 2),
+        (&mut artifact.to_d, 4),
+    ] {
+        if *bonus > 0 && rng.one_in_(rarity) {
+            *bonus = -*bonus;
+        }
+    }
+    for _ in 0..count {
+        add_curse(game_data, rng, artifact, level);
+    }
+}
+
+// src/obj-randart.c:copy_artifact:2676-2704 (static).
+fn rollback_snapshot(artifact: &Artifact) -> Artifact {
+    Artifact {
+        next: None,
+        activation: None,
+        alt_msg: None,
+        ..artifact.clone()
+    }
+}
+
+struct ArtifactDesigner<'a> {
+    data: &'a GameData,
+    player: &'a Player,
+    rng: &'a mut Rng,
+    messages: &'a mut Messages,
+    bus: &'a mut EventBus,
+    baseline: &'a ArtifactPowerBaseline,
+    frequencies: &'a ArtifactFrequencies,
+    names: RandnameGenerator,
+}
+
+impl<'a> ArtifactDesigner<'a> {
+    fn lookup_kind(&mut self, tval: i32, sval: i32) -> Option<&'a ObjectKind> {
+        lookup_kind(
+            &self.data.object_kinds.records,
+            self.messages,
+            self.bus,
+            tval,
+            sval,
+        )
+    }
+
+    fn power(&mut self, artifact: &Artifact) -> i32 {
+        artifact_power(
+            self.data,
+            self.player,
+            self.rng,
+            self.messages,
+            self.bus,
+            artifact,
+        )
+    }
+
+    // src/obj-randart.c:get_base_item_tval:1332-1343 (static).
+    fn choose_type(&mut self) -> Option<i32> {
+        let weights = &self.frequencies.cumulative_types;
+        let roll = self.rng.randint1(weights[TV_MAX - 1]);
+        weights
+            .iter()
+            .position(|&weight| weight >= roll)
+            .map(|index| index as i32)
+    }
+
+    // src/obj-randart.c:get_base_item:1348-1378 (static).
+    fn choose_kind(&mut self, tval: i32) -> Option<&'a ObjectKind> {
+        let last = self.data.object_bases.get(tval as usize)?.num_svals;
+        let mut start = 1;
+        if matches!(tval, TV_RING | TV_AMULET) {
+            while self.lookup_kind(tval, start)?.kidx
+                < u32::from(self.data.constants.ordinary_kind_max)
+            {
+                start += 1;
+            }
+        }
+        let eligible = |kind: &ObjectKind| {
+            !flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART)
+                && !kind
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| name.to_bytes().windows(7).any(|part| part == b"Ring of"))
+        };
+        if !self
+            .data
+            .object_kinds
+            .records
+            .iter()
+            .any(|kind| kind.tval == tval && (start..=last).contains(&kind.sval) && eligible(kind))
+        {
+            return None;
+        }
+        loop {
+            let pick = start + self.rng.randint0(last - start + 1);
+            let kind = self.lookup_kind(tval, pick)?;
+            if eligible(kind) {
+                return Some(kind);
+            }
+        }
+    }
+
+    // src/obj-randart.c:add_ability:2567-2585 (static).
+    fn add_ability(
+        &mut self,
+        artifact: &mut Artifact,
+        kind: &ObjectKind,
+        target: i32,
+        weights: &[i32; ARTIFACT_ABILITY_COUNT],
+    ) -> Option<()> {
+        let ability = choose_ability(self.rng, weights)?;
+        add_ability_property(
+            self.data,
+            self.rng,
+            artifact,
+            kind,
+            ability as i32,
+            target,
+            self.baseline,
+            self.frequencies,
+        );
+        remove_contradictory(self.data, self.rng, artifact);
+        if artifact.modifiers[OBJ_MOD_WIS as usize] != 0
+            && matches!(artifact.tval, TV_SWORD | TV_POLEARM)
+        {
+            flag_on(&mut artifact.flags, OF_SIZE, OF_BLESSED);
+        }
+        Some(())
+    }
+
+    // src/obj-randart.c:design_artifact:2751-2945 (static).
+    fn design_artifact(
+        &mut self,
+        tval: i32,
+        index: &mut usize,
+        replacements: &mut Vec<(usize, Artifact)>,
+    ) -> Option<()> {
+        let artifacts = &self.data.artifacts.records;
+        let Some(initial) = artifacts.get(*index) else {
+            return Some(());
+        };
+        let quest_kind = flag_has(
+            &self.lookup_kind(initial.tval, initial.sval)?.kind_flags,
+            KF_SIZE,
+            KF_QUEST_ART,
+        );
+        let tval = if tval == TV_NULL {
+            self.choose_type()?
+        } else {
+            tval
+        };
+        let summary = &self.baseline.by_type[tval as usize];
+        let sampled = rand_sample(self.rng, summary.mean, summary.max, summary.min, 20, 20);
+        let new_name =
+            artifact_gen_name(self.rng, &mut self.names, Some(initial), &self.data.names);
+
+        // The fixed-kind check keeps the kind found at the start of the call.
+        while artifacts
+            .get(*index)
+            .is_some_and(|artifact| is_fixed_artifact(artifact) || quest_kind)
+        {
+            *index += 1;
+        }
+        let Some(template) = artifacts.get(*index) else {
+            return Some(());
+        };
+        let level = template.level;
+        let mut artifact = Artifact {
+            name: Some(new_name),
+            aidx: template.aidx,
+            next: template.next,
+            cost: template.cost,
+            ..Artifact::default()
+        };
+        let target = sampled.abs();
+        let mut hurt = sampled < 0;
+
+        let mut kind = None;
+        for _ in 0..MAX_TRIES {
+            let chosen = self.choose_kind(tval)?;
+            artifact_prep(self.data, self.rng, &mut artifact, chosen);
+            kind = Some(chosen);
+            let base_power = self.power(&artifact);
+            if base_power <= target * 6 / 10 + 1 || target - base_power >= 20 {
+                break;
+            }
+        }
+        let kind = kind.expect("the base selection loop ran");
+        let weights = build_freq_table(tval, self.frequencies)?;
+        let backup = rollback_snapshot(&artifact);
+        try_supercharge(
+            self.rng,
+            &mut artifact,
+            target,
+            self.frequencies,
+            self.baseline.total,
+        );
+        let limit = target * 23 / 20 + 1;
+        if self.power(&artifact) > limit {
+            artifact = backup;
+        }
+        if self
+            .rng
+            .one_in_(self.baseline.total / self.baseline.negative.max(2))
+        {
+            hurt = true;
+        }
+
+        let mut power = 0;
+        for _ in 0..MAX_TRIES {
+            let backup = rollback_snapshot(&artifact);
+            self.add_ability(&mut artifact, kind, target, &weights)?;
+            remove_contradictory(self.data, self.rng, &mut artifact);
+            power = self.power(&artifact);
+            if power < 0 {
+                power = -power;
+                break;
+            }
+            if hurt {
+                make_bad(self.data, self.rng, &mut artifact, level);
+                if self.rng.one_in_(3) {
+                    hurt = false;
+                }
+            }
+            if power > limit {
+                artifact = backup;
+            } else if power >= target * 19 / 20 {
+                break;
+            }
+        }
+
+        let kind_rarity = if kind.alloc_prob == 0 {
+            20
+        } else {
+            kind.alloc_prob
+        };
+        artifact.alloc_prob =
+            (4_000_000_i32.checked_div(power.checked_mul(power)?)? / kind_rarity).clamp(1, 99);
+        artifact.alloc_max = (power * 3 / 5).min(127);
+        artifact.alloc_min = ((power + 100) * 100 / self.baseline.overall.max).min(100);
+        let rarity_or_depth = 5 + target / 20;
+        if self.rng.one_in_(rarity_or_depth) {
+            artifact.alloc_prob = (artifact.alloc_prob + self.rng.randint1(20)).min(99);
+        } else if self.rng.one_in_(rarity_or_depth) {
+            artifact.alloc_min = (artifact.alloc_min / 2).max(1);
+        }
+        artifact.alloc_max = artifact.alloc_max.max((artifact.alloc_min * 2).min(127));
+        if artifact.activation.is_none() && kind.activation.is_none() && kind.effect.is_none() {
+            artifact.level = artifact.alloc_min;
+        }
+        replacements.push((*index, artifact));
+        Some(())
+    }
+
+    // src/obj-randart.c:create_artifact_set:2954-2987 (static).
+    fn create_set(&mut self) -> Option<Vec<(usize, Artifact)>> {
+        let artifact_count = self.data.artifacts.records.len();
+        let mut replacements = Vec::new();
+        let mut index = 1;
+        let mut minimum = self
+            .baseline
+            .by_type
+            .each_ref()
+            .map(|summary| 4 * (summary.count + 1) / 5);
+        while minimum.iter().any(|&count| count > 0) {
+            for (tval, count) in minimum.iter_mut().enumerate() {
+                if *count > 0 {
+                    self.design_artifact(tval as i32, &mut index, &mut replacements)?;
+                    *count -= 1;
+                    index += 1;
+                }
+            }
+        }
+        while index < artifact_count.saturating_sub(1) {
+            self.design_artifact(TV_NULL, &mut index, &mut replacements)?;
+            index += 1;
+        }
+        Some(replacements)
+    }
+}
+
+/// Generate numeric artifact records from the loaded templates, using the supplied
+/// section of words for generated names. New records omit descriptions and the
+/// complex RNG resumes after the generation attempt.
+/// Returns `None` without replacing templates if generation cannot complete.
+/// `src/obj-randart.c:do_randart:3154-3219` (in-memory generation and scoring).
+pub fn generate_random_artifacts(
+    game_data: &mut GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    seed: u32,
+) -> Option<()> {
+    if game_data.names[RandnameType::Tolkien as usize].is_empty() {
+        return None;
+    }
+    rng.rand_value = seed;
+    rng.rand_quick = true;
+    let result = (|| {
+        let baseline = store_base_power(game_data, player, rng, messages, event_bus);
+        let counts = &baseline.categories;
+        if baseline.overall.max <= 0
+            || [
+                counts.bow,
+                counts.melee,
+                counts.boots,
+                counts.gloves,
+                counts.headgear,
+                counts.shield,
+                counts.cloak,
+                counts.armor,
+            ]
+            .contains(&0)
+        {
+            return None;
+        }
+        let frequencies = parse_frequencies(game_data, &baseline, messages, event_bus);
+        let mut designer = ArtifactDesigner {
+            data: game_data,
+            player,
+            rng,
+            messages,
+            bus: event_bus,
+            baseline: &baseline,
+            frequencies: &frequencies,
+            names: RandnameGenerator::default(),
+        };
+        for (index, artifact) in designer.create_set()? {
+            game_data.artifacts.records[index] = artifact;
+        }
+        // The post-generation power pass still materializes curse timeouts.
+        // Its frequency-only pass adds no draws and is only used for logging.
+        store_base_power(game_data, player, rng, messages, event_bus);
+        Some(())
+    })();
+    rng.rand_quick = false;
+    result
 }
 
 #[cfg(test)]
