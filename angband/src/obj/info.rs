@@ -1601,19 +1601,20 @@ fn info_elements(
 
 /// `src/obj-info.c:describe_curses:116-135` (static).
 fn describe_curses(out: &mut InfoText, data: &GameData, known: &Object) -> bool {
+    let mut printed = false;
     for (curse, record) in known.curses.iter().zip(&data.curses.records).skip(1) {
-        if curse.power == 0 {
+        let Some(description) = record.desc.as_deref().filter(|_| curse.power != 0) else {
             continue;
-        }
-        if let Some(description) = record.desc.as_deref() {
-            out.value(COLOUR_L_RED, description);
-            out.write(".\n");
-        }
+        };
+        out.write("Curse: ");
+        out.value(COLOUR_L_RED, description);
         if curse.power == 100 {
-            out.write("This curse is permanent.\n");
+            out.write("; permanent");
         }
+        out.write(".\n");
+        printed = true;
     }
-    !known.curses.is_empty()
+    printed
 }
 
 /// `src/obj-info.c:describe_stats:142-185` (static).
@@ -2020,11 +2021,11 @@ fn describe_effect(
         } else if tval_is_scroll(item) {
             "Can be read.\n"
         } else if tval_is_wand(item) {
-            "Requires a target to use.\n"
+            "Requires a target to use."
         } else if tval_is_staff(item) {
-            "Can be used.\n"
+            "Can be used."
         } else {
-            "May require a target to use.\n"
+            "May require a target to use."
         };
         out.write(message);
         return true;
@@ -2054,30 +2055,33 @@ fn describe_effect(
             })
             .unwrap_or(0);
         let boost = ((player.state.skills[SKILL_DEVICE] - level) / 2).max(0);
-        let prefix = if tval_is_edible(item) {
-            c"When eaten, it "
+        let use_prefix = if tval_is_edible(item) {
+            "When eaten, it "
         } else if tval_is_potion(item) {
-            c"When drunk, it "
+            "When drunk, it "
         } else if tval_is_scroll(item) {
-            c"When read, it "
+            "When read, it "
         } else {
-            c"When used, it "
+            "When used, it "
         };
+        let prefix = if effect.aimed {
+            format!("Requires a target. {use_prefix}")
+        } else {
+            use_prefix.to_owned()
+        };
+        let prefix = CString::new(prefix).expect("effect description prefix");
         let Some(description) = effect_describe(
             data,
             player,
             rng,
             store,
             Some(id),
-            Some(prefix),
+            Some(&prefix),
             boost,
             false,
         ) else {
             return false;
         };
-        if effect.aimed {
-            out.write("Requires a target. ");
-        }
         textblock_append_textblock(&mut out.block, &description);
     }
     out.write(".\n");
@@ -2149,7 +2153,7 @@ fn describe_blows(
     let old = state.num_blows;
     if state.heavy_wield {
         out.colored(
-            COLOUR_RED,
+            COLOUR_L_RED,
             "This weapon is too heavy to wield effectively.\n",
         );
     }
@@ -2191,12 +2195,12 @@ fn describe_blows(
     }
 }
 
-fn damage_value(out: &mut InfoText, tenths: i32) {
+fn damage_value(out: &mut InfoText, tenths: i32, suffix: &str) {
     let damage = tenths.max(0);
     let line = if damage % 10 == 0 {
-        (damage / 10).to_string()
+        format!("{}{suffix}", damage / 10)
     } else {
-        format!("{}.{}", damage / 10, damage % 10)
+        format!("{}.{}{suffix}", damage / 10, damage % 10)
     };
     out.colored(
         if damage == 0 {
@@ -2282,8 +2286,8 @@ fn describe_damage(
         while let Some(&(damage, _, _)) = remaining.first() {
             let end = remaining.partition_point(|entry| entry.0 == damage);
             let (group, rest) = remaining.split_at(end);
-            damage_value(out, damage);
-            out.write(" vs ");
+            damage_value(out, damage, " vs");
+            out.write(" ");
             for (i, &(_, target, brand)) in group.iter().enumerate() {
                 if i > 0 {
                     out.write(if i + 1 < group.len() {
@@ -2310,12 +2314,12 @@ fn describe_damage(
             } else {
                 ", and "
             });
-            damage_value(out, normal);
-            out.write(" vs others.\n");
+            damage_value(out, normal, "");
+            out.write(" vs. others.\n");
             return;
         }
     }
-    damage_value(out, normal);
+    damage_value(out, normal, "");
     out.write(".\n");
 }
 

@@ -5,6 +5,7 @@
 mod common;
 
 use angband::base::bitflag::flag_on;
+use angband::base::color::{COLOUR_L_GREEN, COLOUR_L_RED, COLOUR_WHITE};
 use angband::base::dice::{dice_new, dice_parse_string};
 use angband::base::file::{file_close, file_open, FileMode, FileType, StdHost};
 use angband::base::rand::{rand_state_init, Rng};
@@ -15,7 +16,7 @@ use angband::list::object_flags::{OF_FREE_ACT, OF_LIGHT_2, OF_NO_FUEL, OF_TAKES_
 use angband::list::object_modifiers::{OBJ_MOD_SPEED, OBJ_MOD_TUNNEL};
 use angband::list::origins::ORIGIN_FLOOR;
 use angband::list::terrain::FEAT_HOME;
-use angband::list::tvals::{TV_LIGHT, TV_POTION, TV_RING, TV_SWORD};
+use angband::list::tvals::{TV_LIGHT, TV_POTION, TV_RING, TV_SWORD, TV_WAND};
 use angband::obj::gear::gear_insert_end;
 use angband::obj::info::{
     obj_known_damage, object_info, object_info_chardump, object_info_ego, object_info_spoil,
@@ -23,9 +24,9 @@ use angband::obj::info::{
 };
 use angband::obj::pile::object_copy;
 use angband::obj::types::{
-    Activation, ActivationId, Brand, DetachedObject, Effect, EgoItem, EgoItemId, ObjProperty,
-    Object, ObjectKind, ObjectLocation, PossItem, PossItemId, Slay, EL_INFO_HATES, EL_INFO_IGNORE,
-    OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_PROT, OF_SIZE, TV_MAX,
+    Activation, ActivationId, Brand, Curse, CurseData, DetachedObject, Effect, EgoItem, EgoItemId,
+    ObjProperty, Object, ObjectKind, ObjectLocation, PossItem, PossItemId, Slay, EL_INFO_HATES,
+    EL_INFO_IGNORE, OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_PROT, OF_SIZE, TV_MAX,
 };
 use angband::player::calcs::track_object;
 use angband::player::types::{
@@ -313,6 +314,63 @@ fn known_effect_and_store(f: &mut Fixture, _: &RunOptions) -> TestResult {
     ok!()
 }
 
+fn curse_and_device_sections(f: &mut Fixture, _: &RunOptions) -> TestResult {
+    f.data.curses.records = vec![
+        Curse::default(),
+        Curse {
+            desc: Some(c"repeats a tone".to_owned()),
+            ..Curse::default()
+        },
+        Curse::default(),
+    ];
+    let curse_kind = f.data.object_kinds.records.len() as u32;
+    f.data.object_kinds.records.push(ObjectKind {
+        tval: TV_RING,
+        kidx: curse_kind,
+        aware: true,
+        ..ObjectKind::default()
+    });
+    let mut real = object(curse_kind, TV_RING);
+    real.curses = vec![CurseData::default(); 3];
+    real.curses[1].power = 100;
+    real.curses[2].power = 100;
+    let mut known = object(curse_kind, TV_RING);
+    known.curses.clone_from(&real.curses);
+    let mut pair = Some(DetachedObject {
+        real,
+        known: Some(known),
+    });
+    let text = render(f, &mut pair, OINFO_NONE);
+    let expected = "Curse: repeats a tone; permanent.\n\n";
+    assert_eq!(string(&text), expected);
+    let attrs = &textblock_attrs(&text)[..expected.len()];
+    let (heading, rest) = attrs.split_at("Curse: ".len());
+    let (description, suffix) = rest.split_at("repeats a tone".len());
+    require!(heading
+        .iter()
+        .chain(suffix)
+        .all(|&attr| attr == COLOUR_WHITE));
+    require!(description.iter().all(|&attr| attr == COLOUR_L_RED));
+    let kind = f.data.object_kinds.records.len() as u32;
+    f.data.object_kinds.records.push(ObjectKind {
+        tval: TV_WAND,
+        kidx: kind,
+        aware: true,
+        ..ObjectKind::default()
+    });
+    let mut wand = object(kind, TV_WAND);
+    wand.effect = f.data.object_kinds.effects.insert_effect(Effect {
+        index: EF_HEAL_HP as u16,
+        ..Effect::default()
+    });
+    let mut pair = Some(DetachedObject {
+        real: wand,
+        known: Some(object(kind, TV_WAND)),
+    });
+    require!(string(&render(f, &mut pair, OINFO_NONE)) == "Requires a target to use.\n");
+    ok!()
+}
+
 fn preview_restores_equipment(f: &mut Fixture, _: &RunOptions) -> TestResult {
     let original = gear_insert_end(
         &mut f.player,
@@ -389,7 +447,7 @@ fn preview_restores_equipment(f: &mut Fixture, _: &RunOptions) -> TestResult {
 
 fn combat_projection(f: &mut Fixture, _: &RunOptions) -> TestResult {
     f.data.constants.brand_max = 2;
-    f.data.constants.slay_max = 2;
+    f.data.constants.slay_max = 3;
     f.data.brands = vec![
         Brand::default(),
         Brand {
@@ -405,13 +463,19 @@ fn combat_projection(f: &mut Fixture, _: &RunOptions) -> TestResult {
             multiplier: 3,
             ..Slay::default()
         },
+        Slay {
+            name: Some(c"exercise dummies".to_owned()),
+            base: Some(c"practice dummy".to_owned()),
+            multiplier: 4,
+            ..Slay::default()
+        },
     ];
     let mut real = object(3, TV_SWORD);
     real.dd = 2;
     real.ds = 4;
     real.weight = 30;
     real.brands = vec![false, true];
-    real.slays = vec![false, true];
+    real.slays = vec![false, true, true];
     let mut known = object(3, TV_SWORD);
     object_copy(&mut known, &real);
     let mut pair = Some(DetachedObject {
@@ -420,7 +484,7 @@ fn combat_projection(f: &mut Fixture, _: &RunOptions) -> TestResult {
     });
     let mut normal = 0;
     let mut brand = [0; 2];
-    let mut slay = [0; 2];
+    let mut slay = [0; 3];
     let mut off_weapon = false;
     require!(obj_known_damage(
         &f.data,
@@ -434,6 +498,7 @@ fn combat_projection(f: &mut Fixture, _: &RunOptions) -> TestResult {
         false
     ));
     require!(normal > 0 && brand[1] > normal && brand[1] == slay[1]);
+    require!(slay[2] > slay[1]);
     require!(!off_weapon);
     let format = |tenths: i32| {
         if tenths % 10 == 0 {
@@ -442,12 +507,20 @@ fn combat_projection(f: &mut Fixture, _: &RunOptions) -> TestResult {
             format!("{}.{}", tenths / 10, tenths % 10)
         }
     };
-    let expected = format!("Average damage per round: {} vs training targets and targets without resistance to conductivity, and {} vs others.",
-        format(brand[1]), format(normal));
-    let text = string(&render(f, &mut pair, OINFO_NONE));
+    let expected = format!("Average damage per round: {} vs exercise dummies, {} vs training targets and targets without resistance to conductivity, and {} vs. others.",
+        format(slay[2]), format(brand[1]), format(normal));
+    let block = render(f, &mut pair, OINFO_NONE);
+    let text = string(&block);
+    let combat = text.find("Combat information:\n").unwrap();
+    let damage = text.find(&expected).unwrap();
+    let digging = text.find("Clears rubble in ").unwrap();
+    require!(combat < damage && damage < digging);
+    let group = damage + "Average damage per round: ".len();
+    let group_end = group + format(slay[2]).len() + " vs".len();
+    require!(textblock_attrs(&block)[group..group_end]
+        .iter()
+        .all(|&attr| attr == COLOUR_L_GREEN));
     require!(text.contains("blows per round.") || text.contains("blow per round."));
-    require!(text.contains(&expected));
-    require!(text.contains("Clears rubble in "));
     ok!()
 }
 
@@ -494,14 +567,8 @@ fn written_modes(f: &mut Fixture, _: &RunOptions) -> TestResult {
     require!(file_close(file));
     let spoiler = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_file(path).unwrap();
-    require!(dump.contains("150 feet (level 3)"));
-    require!(dump.contains("  Light radius: 2.  No fuel required."));
-    require!(!dump.contains("Synthetic lamp description."));
-    require!(!dump.contains("Refuels"));
-    require!(spoiler.contains("Synthetic lamp description."));
-    require!(spoiler.contains("Light radius: 2.  No fuel required."));
-    require!(spoiler.contains("800 turns."));
-    require!(!spoiler.contains("150 feet (level 3)"));
+    assert_eq!(dump, "  Found lying on the floor at 150 feet (level 3)\n  \n  Light radius: 2.  No fuel required.\n  \n");
+    assert_eq!(spoiler, "Synthetic lamp description.\n\nLight radius: 2.  No fuel required.  Refuels compatible\nlights up to 800 turns.\n\n");
     ok!()
 }
 
@@ -518,6 +585,10 @@ fn main() -> ExitCode {
             TestCase {
                 name: "known effect and store membership",
                 function: known_effect_and_store,
+            },
+            TestCase {
+                name: "curse and hidden device section boundaries",
+                function: curse_and_device_sections,
             },
             TestCase {
                 name: "preview restores equipment and player state",
