@@ -5,7 +5,10 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::list::options::OPT_BIRTH_PERCENT_DAMAGE;
+use crate::list::stats::{STAT_DEX, STAT_STR};
 use crate::obj::types::Object;
+use crate::obj::util::object_weight_one;
 use crate::player::types::{Player, PlayerBody, PlayerState, PlayerUpkeep, SKILL_DIGGING};
 use crate::types::misc::{ObjectId, ObjectRef};
 use crate::types::state::GameData;
@@ -23,6 +26,57 @@ pub fn calc_digging_chances(state: &PlayerState, chances: &mut [i32]) {
         (skill * 4 - 119) / 3,
     ];
     chances[..values.len()].copy_from_slice(&values.map(|value| value.max(0)));
+}
+
+// Strength and dexterity adjustments by stat index (player-calcs.c:548-634).
+const ADJ_STR_BLOW: [i32; 38] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110,
+    120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240,
+];
+const ADJ_DEX_BLOW: [usize; 38] = [
+    0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 8, 9, 9,
+    9, 10, 10, 11, 11, 11,
+];
+
+// Energy per blow at each adjusted strength and dexterity (player-calcs.c:889-932).
+const BLOWS_TABLE: [[i32; 12]; 12] = [
+    [100, 100, 95, 85, 75, 60, 50, 42, 35, 30, 25, 23],
+    [100, 95, 85, 75, 60, 50, 42, 35, 30, 25, 23, 21],
+    [95, 85, 75, 60, 50, 42, 35, 30, 26, 23, 21, 20],
+    [85, 75, 60, 50, 42, 36, 32, 28, 25, 22, 20, 19],
+    [75, 60, 50, 42, 36, 33, 28, 25, 23, 21, 19, 18],
+    [60, 50, 42, 36, 33, 30, 27, 24, 22, 21, 19, 17],
+    [50, 42, 36, 33, 30, 27, 25, 23, 21, 20, 18, 17],
+    [42, 36, 33, 30, 28, 26, 24, 22, 20, 19, 18, 17],
+    [36, 33, 30, 28, 26, 24, 22, 21, 20, 19, 17, 16],
+    [35, 32, 29, 26, 24, 22, 21, 20, 19, 18, 17, 16],
+    [34, 30, 27, 25, 23, 22, 21, 20, 19, 18, 17, 16],
+    [33, 29, 26, 24, 22, 21, 20, 19, 18, 17, 16, 15],
+];
+
+/// Calculate hundredths of an attack per turn for a weapon and player state.
+/// Port of `src/player-calcs.c:calc_blows:1703-1735`.
+pub fn calc_blows(
+    game_data: &GameData,
+    p: &Player,
+    obj: Option<&Object>,
+    state: &PlayerState,
+    extra_blows: i32,
+) -> i32 {
+    let class_id = p.r#class.expect("attack rate requires a player class");
+    let class = &game_data.classes.records[class_id.0 as usize];
+    let weight = i32::from(object_weight_one(game_data, obj)).max(class.min_weight);
+    let strength = ADJ_STR_BLOW[state.stat_ind[STAT_STR as usize] as usize];
+    let str_index = (strength * class.att_multiply / weight).min(11) as usize;
+    let dex_index = ADJ_DEX_BLOW[state.stat_ind[STAT_DEX as usize] as usize].min(11);
+    let blow_energy = BLOWS_TABLE[str_index][dex_index];
+    let blows = (10_000 / blow_energy).min(100 * class.max_attacks);
+    let minimum = if p.opts.opt[OPT_BIRTH_PERCENT_DAMAGE as usize] {
+        200
+    } else {
+        100
+    };
+    (blows + 100 * extra_blows).max(minimum)
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -74,26 +128,6 @@ pub fn calc_unlocking_chance(
     p: Option<&crate::player::types::Player>,
     lock_power: i32,
     lock_unseen: bool,
-) -> i32 {
-    todo!()
-}
-/// Calculate the blows a player would get.
-///
-/// \param p is the player of interest
-/// \param obj is the object for which we are calculating blows
-/// \param state is the player state for which we are calculating blows
-/// \param extra_blows is the number of +blows available from this object and
-/// this state
-///
-/// N.B. state->num_blows is now 100x the number of blows.
-/// Rust ownership signature.
-/// Port of `src/player-calcs.c:calc_blows:1703-1735`.
-pub fn calc_blows(
-    game_data: &GameData,
-    p: &Player,
-    obj: Option<&Object>,
-    state: &PlayerState,
-    extra_blows: i32,
 ) -> i32 {
     todo!()
 }

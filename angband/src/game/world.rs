@@ -5,6 +5,37 @@
     clippy::doc_lazy_continuation
 )]
 
+// Energy per 100 movement energy units, in groups of ten speeds (game-world.c:68-90).
+#[rustfmt::skip]
+const EXTRACT_ENERGY: [u8; 200] = [
+     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+     1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
+     2,  2,  2,  2,  2,  2,  2,  2,  2,  2,
+     2,  2,  2,  2,  2,  2,  2,  3,  3,  3,
+     3,  3,  3,  3,  3,  4,  4,  4,  4,  4,
+     5,  5,  5,  5,  6,  6,  7,  7,  8,  9,
+    10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
+    30, 31, 32, 33, 34, 35, 36, 36, 37, 37,
+    38, 38, 39, 39, 40, 40, 40, 41, 41, 41,
+    42, 42, 42, 43, 43, 43, 44, 44, 44, 44,
+    45, 45, 45, 45, 45, 46, 46, 46, 46, 46,
+    47, 47, 47, 47, 47, 48, 48, 48, 48, 48,
+    49, 49, 49, 49, 49, 49, 49, 49, 49, 49,
+    49, 49, 49, 49, 49, 49, 49, 49, 49, 49,
+];
+
+/// Return the amount of energy gained in a turn for a speed index in `0..200`.
+/// Port of `src/game-world.c:turn_energy:136-139`.
+pub fn turn_energy(game_data: &crate::types::state::GameData, speed: i32) -> i32 {
+    i32::from(EXTRACT_ENERGY[speed as usize]) * i32::from(game_data.constants.move_energy) / 100
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Find a level by its name
@@ -29,11 +60,6 @@ pub fn is_daytime(
     game_data: &crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
 ) -> bool {
-    todo!()
-}
-/// The amount of energy gained in a turn by a player or monster
-/// Port of `src/game-world.c:turn_energy:136-139`.
-pub fn turn_energy(game_data: &crate::types::state::GameData, speed: i32) -> i32 {
     todo!()
 }
 /// Play an ambient sound dependent on dungeon level, and day or night in town
