@@ -6,10 +6,12 @@
 )]
 
 use crate::base::quark::{quark_add, quark_str};
-use crate::list::ignore_types::ITYPE_COUNT;
+use crate::list::ignore_types::*;
+use crate::list::tvals::*;
 use crate::obj::types::{EgoItem, Object, ObjectKind};
 use crate::obj::util::objkind_byid;
 use crate::player::types::Player;
+use crate::types::slots;
 use crate::types::state::{GameData, GameState};
 use std::ffi::CStr;
 
@@ -25,6 +27,174 @@ pub struct IgnorePolicy {
     pub quality_levels: [u8; ITYPE_COUNT],
     /// One row per loaded ego index, with one flag per category.
     pub ego_ignores: Vec<[bool; ITYPE_COUNT]>,
+}
+
+// `obj-ignore.c:quality_mapping:44-84`. Keep specific rules before fallbacks.
+const QUALITY_MAPPING: &[(i32, IgnoreType, &[u8])] = &[
+    (TV_SWORD, IgnoreType(ITYPE_GREAT), b"Chaos"),
+    (TV_POLEARM, IgnoreType(ITYPE_GREAT), b"Slicing"),
+    (TV_HAFTED, IgnoreType(ITYPE_GREAT), b"Disruption"),
+    (TV_SWORD, IgnoreType(ITYPE_SHARP), b""),
+    (TV_POLEARM, IgnoreType(ITYPE_SHARP), b""),
+    (TV_HAFTED, IgnoreType(ITYPE_BLUNT), b""),
+    (TV_BOW, IgnoreType(ITYPE_SLING), b"Sling"),
+    (TV_BOW, IgnoreType(ITYPE_BOW), b"Bow"),
+    (TV_BOW, IgnoreType(ITYPE_CROSSBOW), b"Crossbow"),
+    (TV_SHOT, IgnoreType(ITYPE_SHOT), b""),
+    (TV_ARROW, IgnoreType(ITYPE_ARROW), b""),
+    (TV_BOLT, IgnoreType(ITYPE_BOLT), b""),
+    (TV_SOFT_ARMOR, IgnoreType(ITYPE_ROBE), b"Robe"),
+    (
+        TV_DRAG_ARMOR,
+        IgnoreType(ITYPE_BASIC_DRAGON_ARMOR),
+        b"Black",
+    ),
+    (TV_DRAG_ARMOR, IgnoreType(ITYPE_BASIC_DRAGON_ARMOR), b"Blue"),
+    (
+        TV_DRAG_ARMOR,
+        IgnoreType(ITYPE_BASIC_DRAGON_ARMOR),
+        b"White",
+    ),
+    (TV_DRAG_ARMOR, IgnoreType(ITYPE_BASIC_DRAGON_ARMOR), b"Red"),
+    (
+        TV_DRAG_ARMOR,
+        IgnoreType(ITYPE_BASIC_DRAGON_ARMOR),
+        b"Green",
+    ),
+    (
+        TV_DRAG_ARMOR,
+        IgnoreType(ITYPE_MULTI_DRAGON_ARMOR),
+        b"Multi",
+    ),
+    (
+        TV_DRAG_ARMOR,
+        IgnoreType(ITYPE_HIGH_DRAGON_ARMOR),
+        b"Shining",
+    ),
+    (TV_DRAG_ARMOR, IgnoreType(ITYPE_HIGH_DRAGON_ARMOR), b"Law"),
+    (TV_DRAG_ARMOR, IgnoreType(ITYPE_HIGH_DRAGON_ARMOR), b"Gold"),
+    (TV_DRAG_ARMOR, IgnoreType(ITYPE_HIGH_DRAGON_ARMOR), b"Chaos"),
+    (
+        TV_DRAG_ARMOR,
+        IgnoreType(ITYPE_BALANCE_DRAGON_ARMOR),
+        b"Balance",
+    ),
+    (
+        TV_DRAG_ARMOR,
+        IgnoreType(ITYPE_POWER_DRAGON_ARMOR),
+        b"Power",
+    ),
+    (TV_HARD_ARMOR, IgnoreType(ITYPE_BODY_ARMOR), b""),
+    (TV_SOFT_ARMOR, IgnoreType(ITYPE_BODY_ARMOR), b""),
+    (TV_CLOAK, IgnoreType(ITYPE_ELVEN_CLOAK), b"Elven"),
+    (TV_CLOAK, IgnoreType(ITYPE_CLOAK), b""),
+    (TV_SHIELD, IgnoreType(ITYPE_SHIELD), b""),
+    (TV_HELM, IgnoreType(ITYPE_HEADGEAR), b""),
+    (TV_CROWN, IgnoreType(ITYPE_HEADGEAR), b""),
+    (TV_GLOVES, IgnoreType(ITYPE_HANDGEAR), b""),
+    (TV_BOOTS, IgnoreType(ITYPE_FEET), b""),
+    (TV_DIGGING, IgnoreType(ITYPE_DIGGER), b""),
+    (TV_RING, IgnoreType(ITYPE_RING), b""),
+    (TV_AMULET, IgnoreType(ITYPE_AMULET), b""),
+    (TV_LIGHT, IgnoreType(ITYPE_LIGHT), b""),
+];
+
+// `obj-ignore.c:quality_choices:88-93`.
+const QUALITY_NAMES: [&CStr; ITYPE_COUNT] = {
+    let mut names = [c""; ITYPE_COUNT];
+    let mut index = 0;
+    macro_rules! add_name {
+        ($id:ident, $name:literal) => {
+            names[index] = match CStr::from_bytes_with_nul(concat!($name, "\0").as_bytes()) {
+                Ok(name) => name,
+                Err(_) => panic!("an ignore category name contains a NUL"),
+            };
+            index += 1;
+        };
+    }
+    crate::list_ignore_types_entries!(add_name);
+    assert!(index == ITYPE_COUNT);
+    names
+};
+
+/// Allocate the ignore rows for the loaded ego table
+/// (`src/obj-ignore.c:init_ignore:117-125`, static).
+pub(crate) fn init_ignore(game_data: &GameData, game_state: &mut GameState) {
+    game_state.ignore_policy.ego_ignores = vec![[false; ITYPE_COUNT]; game_data.egos.records.len()];
+}
+
+/// Release the ego rows (`src/obj-ignore.c:cleanup_ignore:131-137`, static).
+pub(crate) fn cleanup_ignore(game_state: &mut GameState) {
+    game_state.ignore_policy.ego_ignores = Vec::new();
+}
+
+/// Reset the player's ignore choices for a new game.
+/// Port of `src/obj-ignore.c:ignore_birth_init:143-159`.
+pub fn ignore_birth_init(game_data: &mut GameData, game_state: &mut GameState) {
+    for kind in &mut game_data.object_kinds.records {
+        kind.ignore = 0;
+    }
+    game_state.ignore_policy.quality_levels.fill(0);
+    game_state
+        .ignore_policy
+        .ego_ignores
+        .fill([false; ITYPE_COUNT]);
+}
+
+fn identifier_matches(name: Option<&CStr>, identifier: &[u8]) -> bool {
+    identifier.is_empty()
+        || name.is_some_and(|name| {
+            name.to_bytes()
+                .windows(identifier.len())
+                .any(|candidate| candidate == identifier)
+        })
+}
+
+/// Find the first matching ignore category for an object.
+/// Port of `src/obj-ignore.c:ignore_type_of:382-400`.
+pub fn ignore_type_of(game_data: &GameData, obj: Option<&Object>) -> IgnoreType {
+    let Some(obj) = obj else {
+        return IgnoreType(ITYPE_MAX);
+    };
+    let name = obj
+        .kind
+        .and_then(|id| game_data.object_kinds.records.get(id.0 as usize))
+        .and_then(|kind| kind.name.as_deref());
+    QUALITY_MAPPING
+        .iter()
+        .find(|&&(tval, _, identifier)| {
+            i32::from(obj.tval) == tval && identifier_matches(name, identifier)
+        })
+        .map_or(IgnoreType(ITYPE_MAX), |&(_, category, _)| category)
+}
+
+/// Check every matching category for each kind eligible for an ego item.
+/// Port of `src/obj-ignore.c:ego_has_ignore_type:405-423`.
+pub fn ego_has_ignore_type(game_data: &GameData, ego: Option<&EgoItem>, itype: IgnoreType) -> bool {
+    slots::follow_links(
+        ego.and_then(|ego| ego.poss_items),
+        |id| game_data.egos.possible_items.get(id.0),
+        |item| item.next,
+    )
+    .filter_map(Result::ok)
+    .filter_map(|item| game_data.object_kinds.records.get(item.kidx as usize))
+    .any(|kind| {
+        QUALITY_MAPPING.iter().any(|&(tval, category, identifier)| {
+            kind.tval == tval
+                && category == itype
+                && identifier_matches(kind.name.as_deref(), identifier)
+        })
+    })
+}
+
+/// Return an ignore category's name.
+/// Port of `src/obj-ignore.c:ignore_name_for_type:716-726`.
+pub fn ignore_name_for_type(game_state: &mut GameState, r#type: IgnoreType) -> Option<&CStr> {
+    if (ITYPE_NONE + 1..ITYPE_MAX).contains(&r#type.0) {
+        Some(QUALITY_NAMES[r#type.0 as usize])
+    } else {
+        Some(c"unknown")
+    }
 }
 
 /// `obj-ignore.h:IGNORE_IF_AWARE:79`.
@@ -129,14 +299,6 @@ pub fn kind_ignore_when_unaware(player: &mut Player, kind: Option<&mut ObjectKin
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Reset the player's ignore choices for a new game.
-/// Port of `src/obj-ignore.c:ignore_birth_init:143-159`.
-pub fn ignore_birth_init(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-) {
-    todo!()
-}
 /// Put a rune autoinscription on all available objects
 /// Port of `src/obj-ignore.c:rune_autoinscribe:193-212`.
 pub fn rune_autoinscribe(
@@ -190,18 +352,6 @@ pub fn autoinscribe_pack(
 /// Ignore the flavor of an object
 /// Port of `src/obj-ignore.c:object_ignore_flavor_of:370-376`.
 pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
-    todo!()
-}
-/// Find the ignore type of the object, or ITYPE_MAX if none
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:ignore_type_of:382-400`.
-pub fn ignore_type_of(game_data: &GameData, obj: Option<&Object>) -> IgnoreType {
-    todo!()
-}
-/// Find whether an ignore type is valid for a given ego item
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:ego_has_ignore_type:405-423`.
-pub fn ego_has_ignore_type(game_data: &GameData, ego: Option<&EgoItem>, itype: IgnoreType) -> bool {
     todo!()
 }
 /// Determine the ignore level of an object
@@ -293,14 +443,6 @@ pub fn ignore_drop(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Return the name of an ignore type.
-/// Port of `src/obj-ignore.c:ignore_name_for_type:716-726`.
-pub fn ignore_name_for_type(
-    game_state: &mut crate::types::state::GameState,
-    r#type: crate::obj::ignore::IgnoreType,
-) -> Option<&std::ffi::CStr> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
