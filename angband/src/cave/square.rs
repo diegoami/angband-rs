@@ -929,9 +929,13 @@ pub fn square_excise_object(c: &mut Chunk<Object, Monster>, grid: Loc, obj: Obje
     pile_excise(arena, head, obj);
 }
 
-/// Excise the floor pile, retaining objects still remembered on the current level.
-/// Port of `src/cave-square.c:square_excise_pile:1030-1035`.
-pub fn square_excise_pile(game_state: &mut GameState, player: &mut Player, c: ChunkId, grid: Loc) {
+fn excise_floor_objects(
+    game_state: &mut GameState,
+    player: &mut Player,
+    c: ChunkId,
+    grid: Loc,
+    object: Option<ObjectId>,
+) {
     let is_current = game_state.cave == Some(c);
     let (chunk, known) = if let Some(known) = player.cave.filter(|_| is_current) {
         let [chunk, known] = game_state
@@ -954,8 +958,44 @@ pub fn square_excise_pile(game_state: &mut GameState, player: &mut Player, c: Ch
     } else {
         &mut untracked
     };
-    object_pile_free(container, tracked, arena, known, *head);
-    *head = None;
+    if let Some(id) = object {
+        pile_excise(arena, head, id);
+        object_delete(container, tracked, arena, known, &mut Some(id));
+    } else {
+        object_pile_free(container, tracked, arena, known, *head);
+        *head = None;
+    }
+}
+
+/// Excise the floor pile, retaining objects still remembered on the current level.
+/// Port of `src/cave-square.c:square_excise_pile:1030-1035`.
+pub fn square_excise_pile(game_state: &mut GameState, player: &mut Player, c: ChunkId, grid: Loc) {
+    excise_floor_objects(game_state, player, c, grid, None);
+}
+
+/// Excise a single object and apply the requested square updates.
+/// Port of `src/cave-square.c:square_delete_object:1087-1099`.
+pub fn square_delete_object(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    obj: ObjectId,
+    do_note: bool,
+    do_light: bool,
+) {
+    excise_floor_objects(game_state, player, c, grid, Some(obj));
+    if do_note {
+        crate::cave::map::square_note_spot(
+            game_data, game_state, player, messages, event_bus, c, grid,
+        );
+    }
+    if do_light {
+        crate::cave::map::square_light_spot(game_state, player, event_bus, c, grid);
+    }
 }
 
 /// Remove imagined objects and their orphaned twins from a remembered pile.
@@ -2159,7 +2199,7 @@ fn clearing_a_live_pile_keeps_its_remembered_objects() {
     use crate::obj::pile::pile_insert_end;
     use crate::types::misc::ObjectRef;
 
-    let data = GameData::default();
+    let mut data = GameData::default();
     let mut state = GameState::default();
     let real = cave_new(&data, &mut state, 3, 3).unwrap();
     let known = cave_new(&data, &mut state, 3, 3).unwrap();
@@ -2206,8 +2246,20 @@ fn clearing_a_live_pile_keeps_its_remembered_objects() {
         id: seen,
     });
     player.upkeep.object = live_tracking;
-    square_excise_pile(&mut state, &mut player, inactive, grid);
+    square_delete_object(
+        &mut data,
+        &mut state,
+        &mut player,
+        &mut Messages::default(),
+        &mut EventBus::default(),
+        inactive,
+        grid,
+        seen,
+        true,
+        true,
+    );
     assert_eq!(player.upkeep.object, live_tracking);
+    assert_eq!(player.upkeep.redraw, 0);
     let inactive_chunk = state.chunk(inactive).unwrap();
     assert_eq!(square_object(inactive_chunk, grid), None);
     assert!(inactive_chunk.object(seen).is_none());
@@ -2231,31 +2283,97 @@ fn clearing_a_live_pile_keeps_its_remembered_objects() {
     assert_eq!(player.upkeep.object, None);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+#[test]
+fn removing_one_floor_object_preserves_neighbors_and_refreshes_an_empty_square() {
+    use crate::cave::cave_new;
+    use crate::obj::pile::pile_insert_end;
+    use crate::types::misc::ObjectRef;
 
-/// Excise an object from a floor pile and delete it while doing the other
-/// necessary bookkeeping.  Normally, this is only called for the chunk
-/// representing the true nature of the environment and not the one
-/// representing the player's view of it.  If do_note is true, call
-/// square_note_spot().  If do_light is true, call square_light_spot().
-/// Unless calling this on the player's view, those both would be true
-/// except as an optimization/simplification when the caller would call
-/// square_note_spot()/square_light_spot() anyways or knows that those aren't
-/// necessary.
-/// Rust ownership signature.
-/// Port of `src/cave-square.c:square_delete_object:1087-1099`.
-pub fn square_delete_object(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    c: ChunkId,
-    grid: Loc,
-    obj: ObjectId,
-    do_note: bool,
-    do_light: bool,
-) {
-    todo!()
+    let mut data = GameData::default();
+    let mut state = GameState::default();
+    let real = cave_new(&data, &mut state, 3, 3).unwrap();
+    let known = cave_new(&data, &mut state, 3, 3).unwrap();
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let mut player = Player {
+        cave: Some(known),
+        ..Player::default()
+    };
+    state.cave = Some(real);
+    let grid = Loc { x: 1, y: 1 };
+    let seen = ObjectId(1);
+    let unseen = ObjectId(2);
+    let [actual, remembered] = state.chunk_pair_mut(real, known).unwrap();
+    let (head, arena) = square_pile_mut(actual, grid).unwrap();
+    arena[1] = Some(Object {
+        known: Some(seen),
+        oidx: seen.0,
+        grid,
+        ..Object::default()
+    });
+    arena[2] = Some(Object {
+        oidx: unseen.0,
+        grid,
+        ..Object::default()
+    });
+    pile_insert_end(arena, head, seen);
+    pile_insert_end(arena, head, unseen);
+    remembered.objects[1] = Some(Object {
+        oidx: seen.0,
+        grid,
+        ..Object::default()
+    });
+    square_set_obj(remembered, grid, Some(seen));
+    player.upkeep.object = Some(ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: seen,
+    });
+
+    square_delete_object(
+        &mut data,
+        &mut state,
+        &mut player,
+        &mut messages,
+        &mut events,
+        real,
+        grid,
+        seen,
+        false,
+        false,
+    );
+    let actual = state.chunk(real).unwrap();
+    let remembered = state.chunk(known).unwrap();
+    assert_eq!(square_object(actual, grid), Some(unseen));
+    assert_eq!(actual.object(unseen).unwrap().prev, None);
+    assert_eq!(actual.object(seen).unwrap().grid, Loc::default());
+    assert_eq!(square_object(remembered, grid), Some(seen));
+    assert_ne!(
+        remembered.object(seen).unwrap().notice & OBJ_NOTICE_IMAGINED as u8,
+        0
+    );
+    assert_eq!(player.upkeep.object, None);
+    assert_eq!(player.upkeep.redraw, 0);
+
+    let actual = state.chunk_mut(real).unwrap();
+    flag_on(&mut at_mut(actual, grid).info, SQUARE_SIZE, SQUARE_SEEN);
+    square_delete_object(
+        &mut data,
+        &mut state,
+        &mut player,
+        &mut messages,
+        &mut events,
+        real,
+        grid,
+        unseen,
+        true,
+        true,
+    );
+    let actual = state.chunk(real).unwrap();
+    let remembered = state.chunk(known).unwrap();
+    assert_eq!(square_object(actual, grid), None);
+    assert_eq!(square_object(remembered, grid), None);
+    assert!(actual.object(unseen).is_none());
+    assert!(actual.object(seen).is_none());
+    assert!(remembered.object(seen).is_none());
+    assert_ne!(player.upkeep.redraw, 0);
 }
-// END GENERATED SIGNATURE STUBS
