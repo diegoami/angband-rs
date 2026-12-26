@@ -845,6 +845,13 @@ def check_records(engine, rust, errors):
                     ("gear_slots", "Vec<Option<Object>>"),
                     ("known_gear_slots", "Vec<Option<Object>>"),
                 ])
+            elif rust_name == "Store":
+                # The C stock heads name linked allocations. Each Rust store
+                # owns the corresponding real and known slot tables.
+                expected.extend([
+                    ("stock_slots", "Vec<Option<Object>>"),
+                    ("known_stock_slots", "Vec<Option<Object>>"),
+                ])
             if expected != rust_fields:
                 errors.append(
                     f"{header}:{c_name} -> {rust_name}: fields differ\n"
