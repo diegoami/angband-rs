@@ -6,6 +6,7 @@
 #include "obj-gear.h"
 #include "obj-tval.h"
 #include "object.h"
+#include "player-calcs.h"
 
 static void report(const char *label, int value)
 {
@@ -52,6 +53,13 @@ static void equipment_queries(void)
     report("object-slot-outside-body", object_slot(player.body, &objects[5]));
     report("object-equipped", object_is_equipped(player.body, &objects[3]));
     report("object-unworn", object_is_equipped(player.body, &objects[5]));
+
+    report("equipped-slot-missing", equipped_item_slot(player.body, NULL));
+    report("equipped-slot-worn", equipped_item_slot(player.body, &objects[3]));
+    report("equipped-slot-outside-body", equipped_item_slot(player.body, &objects[5]));
+    report("equipped-slot-empty-body", equipped_item_slot(no_body.body, &objects[3]));
+    slots[4].obj = &objects[3];
+    report("equipped-slot-first-match", equipped_item_slot(player.body, &objects[3]));
 }
 
 static void carried_queries(void)
@@ -82,17 +90,18 @@ static void carried_queries(void)
 static void gear_labels(void)
 {
     struct object objects[7] = { 0 };
-    struct equip_slot slots[8] = { 0 };
+    struct equip_slot slots[9] = { 0 };
     struct object *quiver[] = { &objects[1], NULL, &objects[2], &objects[4] };
     struct object *inven[24] = {
         [2] = &objects[1], [1] = &objects[2], [22] = &objects[3],
         [7] = &objects[4], [23] = &objects[5],
     };
     struct player_upkeep upkeep = { .quiver = quiver, .inven = inven };
-    struct player player = { .body = { .count = 8, .slots = slots }, .upkeep = &upkeep };
+    struct player player = { .body = { .count = 8, .slots = &slots[1] }, .upkeep = &upkeep };
     static struct angband_constants constants = { .quiver_size = 3, .pack_size = 23 };
     z_info = &constants;
-    slots[7].obj = &objects[1];
+    slots[0].obj = &objects[2];
+    slots[8].obj = &objects[1];
 
     report("shortcut-equipment", gear_to_label(&player, &objects[1]));
     report("shortcut-quiver", gear_to_label(&player, &objects[2]));

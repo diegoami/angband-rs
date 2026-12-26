@@ -28,7 +28,7 @@ use crate::list::player_timed::{
 use crate::list::stats::{STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::list::tvals::{TV_ARROW, TV_BOLT, TV_HAFTED, TV_SHOT};
 use crate::obj::gear::{
-    equipped_item_by_slot_name, gear_insert_end, object_is_equipped, pack_slots_used,
+    equipped_item_by_slot_name, gear_insert_end, object_is_equipped, object_slot, pack_slots_used,
     preferred_quiver_slot, slot_by_name, slot_object, slot_type_is,
 };
 use crate::obj::knowledge::object_flavor_is_aware;
@@ -1084,13 +1084,15 @@ pub fn calc_inventory(
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
+/// Return an item's equipment index or the body slot count.
 /// Rust ownership signature.
 /// Port of `src/player-calcs.c:equipped_item_slot:1005-1017`.
 pub fn equipped_item_slot(slots: &[EquipSlot], body: &PlayerBody, item: Option<ObjectId>) -> i32 {
-    todo!()
+    item.map_or(i32::from(body.count), |id| object_slot(slots, body, id))
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Return the chance, out of 100, for unlocking a locked door with the given
 /// lock power.
 ///
