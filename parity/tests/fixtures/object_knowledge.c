@@ -4,6 +4,7 @@
 #include "angband.h"
 #include "cave.h"
 #include "effects.h"
+#include "game-event.h"
 #include "init.h"
 #include "message.h"
 #include "obj-curse.h"
@@ -15,6 +16,7 @@
 #include "player.h"
 #include "project.h"
 #include "store.h"
+#include "z-quark.h"
 
 extern struct init_module rune_module;
 
@@ -130,10 +132,24 @@ static int first_rune(enum rune_variety variety)
     abort();
 }
 
-static void rune_matching(void)
+static void set_fixture_rune_properties(void)
 {
     static struct obj_property properties[OF_MAX - 1 + OBJ_MOD_MAX];
     static struct projection elements[ELEM_HIGH_MAX];
+    for (int i = 1; i < OF_MAX; ++i) {
+        properties[i - 1].type = OBJ_PROPERTY_FLAG;
+        properties[i - 1].index = i;
+    }
+    for (int i = 0; i < OBJ_MOD_MAX; ++i) {
+        properties[OF_MAX - 1 + i].type = OBJ_PROPERTY_MOD;
+        properties[OF_MAX - 1 + i].index = i;
+    }
+    obj_properties = properties;
+    projections = elements;
+}
+
+static void rune_matching(void)
+{
     static struct brand brand_table[3] = { { 0 }, { .name = "test" }, { .name = "test" } };
     static struct slay slay_table[3] = {
         { 0 }, { .name = "test", .race_flag = 1 }, { .name = "alias", .race_flag = 1 }
@@ -144,17 +160,8 @@ static void rune_matching(void)
         .property_max = OF_MAX - 1 + OBJ_MOD_MAX,
         .ordinary_kind_max = 2,
     };
-    for (int i = 1; i < OF_MAX; ++i) {
-        properties[i - 1].type = OBJ_PROPERTY_FLAG;
-        properties[i - 1].index = i;
-    }
-    for (int i = 0; i < OBJ_MOD_MAX; ++i) {
-        properties[OF_MAX - 1 + i].type = OBJ_PROPERTY_MOD;
-        properties[OF_MAX - 1 + i].index = i;
-    }
     z_info = &limits;
-    obj_properties = properties;
-    projections = elements;
+    set_fixture_rune_properties();
     brands = brand_table;
     slays = slay_table;
     curses = curse_table;
@@ -447,6 +454,194 @@ static bool apply_knowledge(void)
     return true;
 }
 
+struct refresh_item {
+    struct object real;
+    struct object known;
+};
+
+static void init_refresh_item(struct refresh_item *item, struct object_kind *kind,
+                              struct effect *effect, int pval, bool modifier)
+{
+    item->known = (struct object) {
+        .kind = kind, .tval = kind->tval, .number = 1,
+        .notice = OBJ_NOTICE_ASSESSED,
+    };
+    item->real = (struct object) {
+        .kind = kind, .tval = kind->tval, .number = 1, .known = &item->known,
+        .effect = effect, .pval = pval, .modifiers = { modifier },
+    };
+    item->real.el_info[ELEM_ACID].flags = 4;
+}
+
+static void report_refreshed(const char *label, const struct refresh_item *item)
+{
+    const struct object *real = &item->real;
+    const struct object *known = &item->known;
+    const char *note = quark_str(real->note);
+    printf("knowledge-case refresh-%s %d %d %d %d %zu |%s|\n",
+           label, known->pval, known->modifiers[0],
+           real->effect && known->effect == real->effect,
+           known->el_info[ELEM_ACID].flags, (size_t)real->note, note ? note : "");
+}
+
+static void report_refresh_event(game_event_type event, game_event_data *data, void *user)
+{
+    unsigned *sequence = user;
+    printf("knowledge-case refresh-event-%02u ", (*sequence)++);
+    switch (event) {
+    case EVENT_MAP:
+        printf("map %d %d\n", data->point.x, data->point.y);
+        break;
+    case EVENT_MESSAGE:
+        printf("message %s\n", data->message.msg);
+        break;
+    case EVENT_INVENTORY:
+        puts("inventory");
+        break;
+    case EVENT_EQUIPMENT:
+        puts("equipment");
+        break;
+    default:
+        abort();
+    }
+}
+
+static void refresh_knowledge(void)
+{
+    static struct angband_constants limits = {
+        .pack_size = 2, .ordinary_kind_max = 9, .store_max = 2, .curse_max = 3,
+        .property_max = OF_MAX - 1 + OBJ_MOD_MAX,
+    };
+    struct effect effect = { 0 };
+    struct flavor shared_flavor = { .text = "ash gray" };
+    struct object_kind kinds[10] = { 0 };
+    char *ring_names[] = { "Bank", "Pillar", "Clip", "Latch", "Jar", "Vial", "Thread" };
+    for (int i = 1; i <= 7; ++i) {
+        kinds[i] = (struct object_kind) {
+            .kidx = i, .tval = TV_RING, .name = ring_names[i - 1],
+            .flavor = &shared_flavor,
+        };
+    }
+    kinds[8] = (struct object_kind) { .kidx = 8, .tval = TV_FLASK };
+    kinds[9] = (struct object_kind) { .kidx = 9 };
+
+    quarks_init();
+    quark_t lo = quark_add("lo");
+    quark_t hi = quark_add("hi");
+    quark_t gear_note = quark_add("gear");
+    kinds[4].note_aware = quark_add("stow");
+    messages_init();
+
+    struct refresh_item floor_first, arena_only, floor_second;
+    init_refresh_item(&floor_first, &kinds[1], &effect, 11, true);
+    init_refresh_item(&arena_only, &kinds[8], &effect, 22, false);
+    init_refresh_item(&floor_second, &kinds[2], &effect, 33, true);
+    floor_first.real.oidx = floor_first.known.oidx = 1;
+    arena_only.real.oidx = arena_only.known.oidx = 2;
+    floor_second.real.oidx = floor_second.known.oidx = 3;
+    floor_first.real.note = lo;
+    floor_second.real.note = hi;
+    floor_second.real.next = &floor_first.real;
+    floor_first.real.prev = &floor_second.real;
+    floor_first.real.grid = floor_second.real.grid = loc(1, 1);
+
+    struct square squares[3][5] = { 0 };
+    squares[1][1].obj = &floor_second.real;
+    struct object witnesses[] = {
+        { .kind = &kinds[5], .oidx = 5, .grid = { .x = 2, .y = 1 } },
+        { .kind = &kinds[6], .oidx = 6, .grid = { .x = 3, .y = 1 } },
+        { .kind = &kinds[7], .oidx = 7, .grid = { .x = 4, .y = 1 } },
+        { .kind = &kinds[9], .oidx = 8, .grid = { .x = 4, .y = 2 } },
+    };
+    for (size_t i = 0; i < N_ELEMENTS(witnesses); ++i) {
+        struct loc grid = witnesses[i].grid;
+        squares[grid.y][grid.x].obj = &witnesses[i];
+    }
+    struct square *rows[] = { squares[0], squares[1], squares[2] };
+    struct object *objects[] = {
+        NULL, &floor_first.real, &arena_only.real, &floor_second.real, NULL,
+        &witnesses[0], &witnesses[1], &witnesses[2], &witnesses[3],
+    };
+    struct chunk active = {
+        .width = 5, .height = 3, .squares = rows,
+        .objects = objects, .obj_max = N_ELEMENTS(objects),
+    };
+    struct chunk remembered = { .width = 5, .height = 3 };
+
+    struct refresh_item gear_first, gear_tail;
+    init_refresh_item(&gear_first, &kinds[3], &effect, 41, true);
+    init_refresh_item(&gear_tail, &kinds[4], &effect, 42, false);
+    gear_first.real.next = &gear_tail.real;
+    gear_tail.real.prev = &gear_first.real;
+    gear_first.real.note = gear_note;
+    struct object *pack[] = { &gear_first.real, &gear_tail.real };
+    struct player_upkeep upkeep = { .inven = pack };
+    struct curse_data learned_curses[3] = { 0 };
+    struct object learned = { .modifiers = { 1 }, .curses = learned_curses };
+    struct player actor = {
+        .cave = &remembered, .grid = { .x = 1, .y = 1 }, .gear = &gear_first.real,
+        .obj_k = &learned, .upkeep = &upkeep,
+    };
+
+    struct refresh_item stock_first, stock_tail, stock_next_store;
+    init_refresh_item(&stock_first, &kinds[5], &effect, 51, false);
+    init_refresh_item(&stock_tail, &kinds[6], &effect, 52, false);
+    init_refresh_item(&stock_next_store, &kinds[7], &effect, 53, false);
+    stock_first.real.next = &stock_tail.real;
+    stock_tail.real.prev = &stock_first.real;
+    struct store stock_at[] = { { .stock = &stock_first.real }, { .stock = &stock_next_store.real } };
+
+    struct refresh_item curse_first, curse_second, skipped;
+    init_refresh_item(&curse_first, &kinds[9], &effect, 61, false);
+    init_refresh_item(&curse_second, &kinds[9], &effect, 62, true);
+    init_refresh_item(&skipped, &kinds[9], &effect, 90, false);
+    curse_first.real.sval = curse_first.known.sval = 42;
+    struct curse curse_records[] = {
+        { .obj = &skipped.real },
+        { .name = "first template", .obj = &curse_first.real },
+        { .name = "second template", .obj = &curse_second.real },
+    };
+
+    z_info = &limits;
+    player = &actor;
+    cave = &active;
+    stores = stock_at;
+    curses = curse_records;
+    set_fixture_rune_properties();
+    rune_module.init();
+    rune_set_note(first_rune(RUNE_VAR_MOD), "+rune");
+
+    unsigned sequence = 0;
+    const game_event_type observed[] = { EVENT_MAP, EVENT_MESSAGE, EVENT_INVENTORY, EVENT_EQUIPMENT };
+    for (size_t i = 0; i < N_ELEMENTS(observed); ++i) {
+        event_add_handler(observed[i], report_refresh_event, &sequence);
+    }
+    update_player_object_knowledge(&actor);
+
+    report_refreshed("floor-first", &floor_first);
+    report_refreshed("arena-only", &arena_only);
+    report_refreshed("floor-second", &floor_second);
+    report_refreshed("gear-first", &gear_first);
+    report_refreshed("gear-tail", &gear_tail);
+    report_refreshed("stock-first", &stock_first);
+    report_refreshed("stock-tail", &stock_tail);
+    report_refreshed("stock-next-store", &stock_next_store);
+    report_refreshed("curse-zero", &curse_first);
+    report_refreshed("curse-next", &curse_second);
+    report("refresh-curse-record-zero-skipped", skipped.known.pval == 0);
+
+    for (size_t i = 0; i < N_ELEMENTS(observed); ++i) {
+        event_remove_handler(observed[i], report_refresh_event, &sequence);
+    }
+    rune_module.cleanup();
+    messages_free();
+    quarks_free();
+    player = NULL;
+    cave = NULL;
+    stores = NULL;
+    curses = NULL;
+}
+
 int main(void)
 {
     static struct angband_constants limits = {
@@ -462,5 +657,7 @@ int main(void)
     ego_knowledge();
     project_knowledge();
     propagate_flavor_awareness();
-    return apply_knowledge() ? 0 : 1;
+    if (!apply_knowledge()) return 1;
+    refresh_knowledge();
+    return 0;
 }

@@ -1,6 +1,7 @@
 //! Synthetic record cases mirrored in the pinned C knowledge fixture.
 
 use angband::base::bitflag::{flag_has, flag_on};
+use angband::base::quark::{quark_add, quark_str, quarks_init};
 use angband::cave::cave_new;
 use angband::cave::square::{square_object, square_set_obj};
 use angband::game::event::event_add_handler;
@@ -15,12 +16,13 @@ use angband::obj::knowledge::{
     object_flavor_aware, object_flavor_is_aware, object_flavor_tried, object_flavor_was_tried,
     object_fully_known, object_has_rune, object_is_known_artifact, object_runes_known,
     player_know_object, player_knows_brand, player_knows_curse, player_knows_ego,
-    player_knows_rune, player_knows_slay, project_object_knowledge, Rune, RuneVariety,
+    player_knows_rune, player_knows_slay, project_object_knowledge, rune_set_note,
+    update_player_object_knowledge, Rune, RuneVariety,
 };
 use angband::obj::types::{
     ArtifactId, Brand, Curse, CurseData, DetachedObject, EgoItem, EgoItemId, ElementInfo, Flavor,
-    FlavorId, Object, ObjectKind, ObjectLocation, Slay, ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED,
-    OF_SIZE,
+    FlavorId, Object, ObjectKind, ObjectLocation, Quark, Slay, ELEM_MAX, KF_SIZE,
+    OBJ_NOTICE_ASSESSED, OF_SIZE,
 };
 use angband::player::types::Player;
 use angband::types::event::{GameEventData, GameEventType};
@@ -1378,4 +1380,384 @@ fn applied_knowledge_resolves_detached_and_store_records_and_checks_missing_pair
         None
     );
     assert_eq!(messages_num(&messages), 0);
+}
+
+thread_local! {
+    static REFRESH_EVENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+fn record_knowledge_refresh(
+    event: GameEventType,
+    data: Option<&mut GameEventData>,
+    _: Option<HostDataId>,
+) {
+    let line = match (event, data) {
+        (GameEventType::EVENT_MAP, Some(GameEventData::Point(grid))) => {
+            format!("map {} {}", grid.x, grid.y)
+        }
+        (GameEventType::EVENT_MESSAGE, Some(GameEventData::Message(message))) => {
+            format!("message {}", message.msg.as_deref().unwrap())
+        }
+        (GameEventType::EVENT_INVENTORY, None) => "inventory".to_owned(),
+        (GameEventType::EVENT_EQUIPMENT, None) => "equipment".to_owned(),
+        _ => panic!("unexpected knowledge refresh event {event:?}"),
+    };
+    REFRESH_EVENTS.with(|events| events.borrow_mut().push(line));
+}
+
+fn refresh_record(kind: u32, tval: i32, pval: i16, modifier: bool) -> (Object, Object) {
+    let mut actual = assessed_record(kind, tval, false);
+    actual.pval = pval;
+    actual.modifiers[0] = i16::from(modifier);
+    let known = remembered_assessed(&actual);
+    (actual, known)
+}
+
+fn check_refreshed(
+    label: &str,
+    state: &GameState,
+    actual: &Object,
+    known: &Object,
+    expected_note: Quark,
+) {
+    let note = quark_str(&state.quarks, actual.note)
+        .unwrap_or_default()
+        .to_string_lossy();
+    println!(
+        "knowledge-case refresh-{label} {} {} {} {} {} |{}|",
+        known.pval,
+        known.modifiers[0],
+        u8::from(actual.effect.is_some() && known.effect == actual.effect),
+        known.el_info[ELEM_ACID as usize].flags,
+        actual.note,
+        note,
+    );
+    assert_eq!(known.pval, actual.pval, "{label}");
+    assert_eq!(known.modifiers, actual.modifiers, "{label}");
+    assert_eq!(known.effect, actual.effect, "{label}");
+    assert_eq!(known.el_info, actual.el_info, "{label}");
+    assert_eq!(actual.note, expected_note, "{label}");
+}
+
+#[test]
+fn refresh_walks_the_level_gear_stock_and_curses_before_inscriptions_and_events() {
+    let mut data = GameData::default();
+    data.constants.ordinary_kind_max = 9;
+    data.constants.pack_size = 2;
+    data.flavors.records.push(Flavor {
+        text: Some(c"ash gray".to_owned()),
+        ..Flavor::default()
+    });
+    data.object_kinds.records = vec![ObjectKind::default()];
+    for (index, name) in [
+        c"Bank", c"Pillar", c"Clip", c"Latch", c"Jar", c"Vial", c"Thread",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        data.object_kinds.records.push(ObjectKind {
+            kidx: index as u32 + 1,
+            tval: TV_RING,
+            name: Some(name.to_owned()),
+            flavor: Some(FlavorId(0)),
+            ..ObjectKind::default()
+        });
+    }
+    data.object_kinds.records.push(ObjectKind {
+        kidx: 8,
+        tval: TV_FLASK,
+        ..ObjectKind::default()
+    });
+    data.object_kinds.records.push(ObjectKind {
+        kidx: 9,
+        ..ObjectKind::default()
+    });
+
+    let mut state = GameState::default();
+    quarks_init(&mut state.quarks);
+    let lo = quark_add(&mut state.quarks, c"lo");
+    let hi = quark_add(&mut state.quarks, c"hi");
+    let gear_note = quark_add(&mut state.quarks, c"gear");
+    let stow = quark_add(&mut state.quarks, c"stow");
+    data.object_kinds.records[4].note_aware = stow;
+    state.runes.push(Rune {
+        variety: RuneVariety::Modifier,
+        index: 0,
+        note: 0,
+        name: None,
+    });
+    rune_set_note(&mut state, 0, Some(c"+rune"));
+
+    let grid = Loc { x: 1, y: 1 };
+    let active = cave_new(&data, &mut state, 3, 5).unwrap();
+    let remembered = cave_new(&data, &mut state, 3, 5).unwrap();
+    state.cave = Some(active);
+    for (id, kind, tval, pval, position, note, next) in [
+        (1, 1, TV_RING, 11, grid, lo, None),
+        (2, 8, TV_FLASK, 22, Loc::default(), 0, None),
+        (3, 2, TV_RING, 33, grid, hi, Some(ObjectId(1))),
+    ] {
+        let (mut actual, mut known) = refresh_record(kind, tval, pval, id != 2);
+        actual.oidx = id;
+        actual.known = Some(ObjectId(id));
+        actual.grid = position;
+        actual.note = note;
+        actual.next = next;
+        actual.prev = (id == 1).then_some(ObjectId(3));
+        known.oidx = id;
+        state.chunk_mut(active).unwrap().objects[usize::from(id)] = Some(actual);
+        state.chunk_mut(remembered).unwrap().objects[usize::from(id)] = Some(known);
+    }
+    let level = state.chunk_mut(active).unwrap();
+    square_set_obj(level, grid, Some(ObjectId(3)));
+    // An unseen witness on each square makes the later stock and curse
+    // awareness changes observable through map events.
+    for (id, kind, position) in [
+        (5, 5, Loc { x: 2, y: 1 }),
+        (6, 6, Loc { x: 3, y: 1 }),
+        (7, 7, Loc { x: 4, y: 1 }),
+        (8, 9, Loc { x: 4, y: 2 }),
+    ] {
+        level.objects[id] = Some(Object {
+            kind: Some(ObjectKindId(kind)),
+            oidx: id as u16,
+            grid: position,
+            ..Object::default()
+        });
+        square_set_obj(level, position, Some(ObjectId(id as u16)));
+    }
+
+    let mut player = Player {
+        obj_k: Some(Box::new(Object {
+            curses: vec![CurseData::default(); 3],
+            ..Object::default()
+        })),
+        grid,
+        cave: Some(remembered),
+        gear: Some(ObjectId(5)),
+        gear_slots: (0..6).map(|_| None).collect(),
+        known_gear_slots: (0..4).map(|_| None).collect(),
+        ..Player::default()
+    };
+    player.obj_k.as_mut().unwrap().modifiers[0] = 1;
+    player.upkeep.inven = vec![Some(ObjectId(5)), Some(ObjectId(0))];
+    for (id, known_id, kind, pval, next, prev, note) in [
+        (5u16, 1, 3, 41, Some(ObjectId(0)), None, gear_note),
+        (0, 3, 4, 42, None, Some(ObjectId(5)), 0),
+    ] {
+        let (mut actual, known) = refresh_record(kind, TV_RING, pval, id == 5);
+        actual.known = Some(ObjectId(known_id));
+        actual.next = next;
+        actual.prev = prev;
+        actual.note = note;
+        player.gear_slots[usize::from(id)] = Some(actual);
+        player.known_gear_slots[usize::from(known_id)] = Some(known);
+    }
+
+    let (mut stock_first, stock_first_known) = refresh_record(5, TV_RING, 51, false);
+    stock_first.known = Some(ObjectId(1));
+    stock_first.next = Some(ObjectId(0));
+    let (mut stock_tail, stock_tail_known) = refresh_record(6, TV_RING, 52, false);
+    stock_tail.known = Some(ObjectId(2));
+    stock_tail.prev = Some(ObjectId(3));
+    let (mut second_store, second_store_known) = refresh_record(7, TV_RING, 53, false);
+    second_store.known = Some(ObjectId(2));
+    state.stores = vec![
+        Store {
+            stock: Some(ObjectId(3)),
+            stock_slots: vec![Some(stock_tail), None, None, Some(stock_first)],
+            known_stock_slots: vec![None, Some(stock_first_known), Some(stock_tail_known)],
+            ..Store::default()
+        },
+        Store {
+            stock: Some(ObjectId(0)),
+            stock_slots: vec![Some(second_store)],
+            known_stock_slots: vec![None, None, Some(second_store_known)],
+            ..Store::default()
+        },
+    ];
+
+    let (mut curse_first, mut curse_first_known) = refresh_record(9, 0, 61, false);
+    curse_first.known = Some(ObjectId(3));
+    let (mut curse_second, curse_second_known) = refresh_record(9, 0, 62, true);
+    curse_second.known = Some(ObjectId(2));
+    curse_first_known.sval = 42;
+    curse_first.sval = 42;
+    data.curses.records = vec![
+        Curse {
+            obj: Some(ObjectId(4)),
+            ..Curse::default()
+        },
+        Curse {
+            obj: Some(ObjectId(0)),
+            name: Some(c"first template".to_owned()),
+            ..Curse::default()
+        },
+        Curse {
+            obj: Some(ObjectId(1)),
+            name: Some(c"second template".to_owned()),
+            ..Curse::default()
+        },
+    ];
+    let (mut skipped, skipped_known) = refresh_record(9, 0, 90, false);
+    skipped.known = Some(ObjectId(5));
+    data.curses.objects = vec![
+        curse_first,
+        curse_second,
+        curse_second_known,
+        curse_first_known,
+        skipped,
+        skipped_known,
+    ];
+
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut events = EventBus::default();
+    for event in [
+        GameEventType::EVENT_MAP,
+        GameEventType::EVENT_MESSAGE,
+        GameEventType::EVENT_INVENTORY,
+        GameEventType::EVENT_EQUIPMENT,
+    ] {
+        event_add_handler(&mut events, event, record_knowledge_refresh, None);
+    }
+    update_player_object_knowledge(
+        &mut data,
+        &mut state,
+        &mut messages,
+        &mut events,
+        &mut player,
+    );
+
+    let observed = REFRESH_EVENTS.with(|events| events.take());
+    for (index, event) in observed.iter().enumerate() {
+        println!("knowledge-case refresh-event-{index:02} {event}");
+    }
+    assert_eq!(
+        observed,
+        [
+            "map 1 1",
+            "message On the ground: a Ring of Bank <+1> {lo}.",
+            "map 1 1",
+            "message On the ground: a Ring of Pillar <+1> {hi}.",
+            "message You have a Ring of Clip <+1> {gear} (a).",
+            "message You have a Ring of Latch (b).",
+            "map 2 1",
+            "map 3 1",
+            "map 4 1",
+            "map 4 2",
+            "message You autoinscribe a Ring of Latch.",
+            "inventory",
+            "equipment",
+        ]
+    );
+
+    for (label, id, note) in [
+        ("floor-first", 1, 7),
+        ("arena-only", 2, 0),
+        ("floor-second", 3, 6),
+    ] {
+        let id = ObjectId(id);
+        check_refreshed(
+            label,
+            &state,
+            state.chunk(active).unwrap().object(id).unwrap(),
+            state.chunk(remembered).unwrap().object(id).unwrap(),
+            note,
+        );
+    }
+    for (label, id, known, note) in [("gear-first", 5, 1, 8), ("gear-tail", 0, 3, stow)] {
+        check_refreshed(
+            label,
+            &state,
+            player.gear_object(ObjectId(id)).unwrap(),
+            player.known_gear_slots[known].as_ref().unwrap(),
+            note,
+        );
+    }
+    for (label, store, id, known) in [
+        ("stock-first", 0, 3, 1),
+        ("stock-tail", 0, 0, 2),
+        ("stock-next-store", 1, 0, 2),
+    ] {
+        let store = &state.stores[store];
+        check_refreshed(
+            label,
+            &state,
+            store.stock_object(ObjectId(id)).unwrap(),
+            store.known_stock_slots[known].as_ref().unwrap(),
+            0,
+        );
+    }
+    for (label, id, known_id) in [("curse-zero", 0, 3), ("curse-next", 1, 2)] {
+        let actual = &data.curses.objects[id];
+        let known = &data.curses.objects[known_id];
+        check_refreshed(label, &state, actual, known, 0);
+        assert_eq!(actual.known, Some(ObjectId(known_id as u16)));
+    }
+    assert_eq!(data.curses.objects[0].sval, 42);
+    assert_eq!(data.curses.objects[3].sval, 42);
+    check(
+        "refresh-curse-record-zero-skipped",
+        data.curses.objects[5].pval == 0,
+        true,
+    );
+}
+
+#[test]
+fn refresh_without_a_level_checks_curse_template_links_and_signals_both_views() {
+    let mut data = knowledge_fixture();
+    let mut state = GameState::default();
+    let mut player = Player {
+        obj_k: Some(Box::default()),
+        ..Player::default()
+    };
+    let mut events = EventBus::default();
+    for event in [
+        GameEventType::EVENT_INVENTORY,
+        GameEventType::EVENT_EQUIPMENT,
+    ] {
+        event_add_handler(&mut events, event, record_knowledge_refresh, None);
+    }
+    let self_linked = Object {
+        known: Some(ObjectId(0)),
+        pval: 11,
+        ..Object::default()
+    };
+    let missing_known = Object {
+        known: Some(ObjectId(3)),
+        pval: 22,
+        ..Object::default()
+    };
+    data.curses.objects = vec![self_linked, missing_known];
+    data.curses.records = vec![
+        Curse::default(),
+        Curse {
+            obj: Some(ObjectId(0)),
+            ..Curse::default()
+        },
+        Curse {
+            obj: Some(ObjectId(1)),
+            ..Curse::default()
+        },
+        Curse {
+            obj: Some(ObjectId(9)),
+            ..Curse::default()
+        },
+    ];
+    update_player_object_knowledge(
+        &mut data,
+        &mut state,
+        &mut Messages::default(),
+        &mut events,
+        &mut player,
+    );
+    assert_eq!(
+        REFRESH_EVENTS.with(|events| events.take()),
+        ["inventory", "equipment"]
+    );
+    assert_eq!(data.curses.objects[0].known, Some(ObjectId(0)));
+    assert_eq!(data.curses.objects[0].pval, 11);
+    assert_eq!(data.curses.objects[1].known, Some(ObjectId(3)));
+    assert_eq!(data.curses.objects[1].pval, 22);
 }
