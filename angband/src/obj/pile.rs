@@ -1082,7 +1082,8 @@ pub fn object_absorb(
     player: &mut Player,
     messages: &mut Messages,
     event_bus: &mut EventBus,
-    obj1: ObjectRef,
+    c: Option<ChunkId>,
+    obj1: ObjectLocation<'_>,
     obj2: ObjectLocation<'_>,
 ) {
     todo!()
