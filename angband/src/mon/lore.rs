@@ -181,10 +181,10 @@ pub fn lore_learn_spell_if_visible(
 ///
 /// Handles any side effects on the derived known fields in lore and marks
 /// what needs to be redrawn in the user interface.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_learn_flag:362-379`.
 pub fn lore_learn_flag(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
+    constants: &crate::types::misc::AngbandConstants,
     lore: Option<&mut crate::mon::types::MonsterLore>,
     p: Option<&mut crate::player::types::Player>,
     race: Option<&crate::mon::types::MonsterRace>,
@@ -310,10 +310,10 @@ pub fn lore_record_player_victory(
 /// \param lore is the lore record for the type of monster seen by the player.
 /// \param p is the player of interest.
 /// \param race points to the race record for the monster seen.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_record_sighting:576-586`.
 pub fn lore_record_sighting(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
+    constants: &crate::types::misc::AngbandConstants,
     lore: Option<&mut crate::mon::types::MonsterLore>,
     p: Option<&mut crate::player::types::Player>,
     race: Option<&crate::mon::types::MonsterRace>,
@@ -362,9 +362,10 @@ pub fn lore_do_probe(
 ///
 /// \param lore points to the lore record to inspect for the monster.
 /// \param race points to the race of the monster.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_is_fully_known:794-836`.
 pub fn lore_is_fully_known(
-    game_data: &crate::types::state::GameData,
+    constants: &crate::types::misc::AngbandConstants,
     lore: Option<&crate::mon::types::MonsterLore>,
     race: Option<&crate::mon::types::MonsterRace>,
 ) -> bool {
@@ -616,11 +617,12 @@ pub fn lore_append_attack(
     todo!()
 }
 /// Get the lore record for this monster race.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:get_lore:2137-2141`.
-pub fn get_lore<'a>(
-    lore: &'a mut crate::types::state::Lore,
-    race: Option<&'a crate::mon::types::MonsterRace>,
-) -> Option<&'a mut crate::mon::types::MonsterLore> {
+pub fn get_lore(
+    lore: &mut crate::data::lore::LoreTable,
+    race: crate::types::misc::MonsterRaceId,
+) -> Option<&mut crate::mon::types::MonsterLore> {
     todo!()
 }
 /// Save the lore to a file in the user directory.
