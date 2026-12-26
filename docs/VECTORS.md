@@ -376,6 +376,31 @@ original suite setup. Replay also checks the prediction at each assertion
 against the live run. Two independent captures must produce identical JSONL.
 Each run uses its own game-data copy so birth writes stay in scratch.
 
+`parity/reference/objects/info/damage-inputs.jsonl` captures the numeric
+inputs to those same 142 damage queries (T5.119). Each row gives the
+zero-based case number, test function, query name and source line,
+comparison line, throw flag, and selected normal, brand, or slay result.
+Brand and slay selections include the exact output index. The header
+includes the pinned build, table dimensions, and pools of distinct object
+and player snapshots.
+`target` and each nonempty entry in `equipment` reference `[real, known]`
+object snapshots. `equipment` follows the player's body slot order, and
+`target_slot` identifies a target that is already equipped. The `player`
+reference supplies the body slot types, weapon and shooting slots, current
+combat state, stats, learned runes, active timed counters, and the inputs
+used to project bonuses. Object snapshots carry numeric template IDs,
+kind awareness, flags, modifiers, combat fields, and indexed properties.
+Brand and slay lists distinguish an absent table from a present table with
+no selected entries.
+
+The scratch wrapper records inputs before each query and pairs it with the
+next sample assertion. The script compares the full numeric inputs from
+live sampling and replay before pooling records. Static definitions for
+the numeric IDs come from the pinned loaded tables. The fixture supplies
+the query inputs for T5.18 to reconstruct in Rust. The pinned assertions
+remain the source for output buffer initialization and the other checks
+around each damage comparison.
+
 ```sh
 flock /tmp/angband-validation.lock ci/run.sh bash -ec '
   cmake -G "Unix Makefiles" -S engine -B build/object-info-test -DCMAKE_BUILD_TYPE=Release \
@@ -383,8 +408,11 @@ flock /tmp/angband-validation.lock ci/run.sh bash -ec '
   cmake --build build/object-info-test --target oracle-test-object-info game_lib -j2
   python3 scripts/capture-object-info.py build/object-info-test build/info-capture-a
   python3 scripts/capture-object-info.py build/object-info-test build/info-capture-b
+  cmp build/info-capture-a/samples.tape build/info-capture-b/samples.tape
   cmp build/info-capture-a/object-info.jsonl build/info-capture-b/object-info.jsonl
   cmp build/info-capture-a/object-info.jsonl parity/reference/objects/info/object-info.jsonl
+  cmp build/info-capture-a/damage-inputs.jsonl build/info-capture-b/damage-inputs.jsonl
+  cmp build/info-capture-a/damage-inputs.jsonl parity/reference/objects/info/damage-inputs.jsonl
 '
 ```
 
@@ -392,8 +420,7 @@ T5.18 uses the recorded mean and variance as inputs to its statistical
 assertions and restores the checkpoint where the original sampler returned.
 It must independently compute the Rust object-info prediction and run all
 original checks on brand, slay, equipment, and damage. The recorded C
-prediction is a cross-check for the capture. The Rust suite still needs to
-establish equivalent fixture state at each assertion. M8's attack port
+prediction is a cross-check for the capture. M8's attack port
 (P8.6) owns the live melee, shot, and throw sampler paths. The original C
 suite continues to exercise those paths in upstream-test CI.
 
