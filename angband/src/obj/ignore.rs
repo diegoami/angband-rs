@@ -8,8 +8,16 @@
 use crate::base::quark::{quark_add, quark_str};
 use crate::obj::types::ObjectKind;
 use crate::obj::util::objkind_byid;
+use crate::player::types::Player;
 use crate::types::state::{GameData, GameState};
 use std::ffi::CStr;
+
+/// `obj-ignore.h:IGNORE_IF_AWARE:79`.
+const IGNORE_IF_AWARE: u8 = 0x01;
+/// `obj-ignore.h:IGNORE_IF_UNAWARE:80`.
+const IGNORE_IF_UNAWARE: u8 = 0x02;
+/// `player-calcs.h:PN_IGNORE:29`.
+pub(crate) const PN_IGNORE: u32 = 0x0000_0002;
 
 /// Return an object kind autoinscription.
 /// Port of `src/obj-ignore.c:get_autoinscription:229-237`.
@@ -63,6 +71,45 @@ pub fn add_autoinscription(
         kind.note_unaware = note;
     }
     1
+}
+
+/// Clear the kind's ignore preferences and schedule ignore processing.
+/// Port of `src/obj-ignore.c:kind_ignore_clear:519-523`.
+pub fn kind_ignore_clear(player: &mut Player, kind: Option<&mut ObjectKind>) {
+    if let Some(kind) = kind {
+        kind.ignore = 0;
+        player.upkeep.notice |= PN_IGNORE;
+    }
+}
+
+/// Return whether the kind is configured to be ignored when aware.
+/// Port of `src/obj-ignore.c:kind_is_ignored_aware:550-553`.
+pub fn kind_is_ignored_aware(kind: Option<&ObjectKind>) -> bool {
+    kind.is_some_and(|kind| kind.ignore & IGNORE_IF_AWARE != 0)
+}
+
+/// Return whether the kind is configured to be ignored when unaware.
+/// Port of `src/obj-ignore.c:kind_is_ignored_unaware:555-558`.
+pub fn kind_is_ignored_unaware(kind: Option<&ObjectKind>) -> bool {
+    kind.is_some_and(|kind| kind.ignore & IGNORE_IF_UNAWARE != 0)
+}
+
+/// Set the kind's aware ignore preference and schedule ignore processing.
+/// Port of `src/obj-ignore.c:kind_ignore_when_aware:560-564`.
+pub fn kind_ignore_when_aware(player: &mut Player, kind: Option<&mut ObjectKind>) {
+    if let Some(kind) = kind {
+        kind.ignore |= IGNORE_IF_AWARE;
+        player.upkeep.notice |= PN_IGNORE;
+    }
+}
+
+/// Set the kind's unaware ignore preference and schedule ignore processing.
+/// Port of `src/obj-ignore.c:kind_ignore_when_unaware:566-570`.
+pub fn kind_ignore_when_unaware(player: &mut Player, kind: Option<&mut ObjectKind>) {
+    if let Some(kind) = kind {
+        kind.ignore |= IGNORE_IF_UNAWARE;
+        player.upkeep.notice |= PN_IGNORE;
+    }
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -160,14 +207,6 @@ pub fn ignore_level_of(
 ) -> u8 {
     todo!()
 }
-/// Remove any ignoring of a particular flavor
-/// Port of `src/obj-ignore.c:kind_ignore_clear:519-523`.
-pub fn kind_ignore_clear(
-    player: &mut crate::player::types::Player,
-    kind: Option<&mut crate::obj::types::ObjectKind>,
-) {
-    todo!()
-}
 /// Port of `src/obj-ignore.c:ego_ignore:525-530`.
 pub fn ego_ignore(
     player: &mut crate::player::types::Player,
@@ -195,28 +234,6 @@ pub fn ego_ignore_toggle(
 }
 /// Port of `src/obj-ignore.c:ego_is_ignored:545-548`.
 pub fn ego_is_ignored(game_state: &crate::types::state::GameState, e_idx: i32, itype: i32) -> bool {
-    todo!()
-}
-/// Port of `src/obj-ignore.c:kind_is_ignored_aware:550-553`.
-pub fn kind_is_ignored_aware(kind: Option<&crate::obj::types::ObjectKind>) -> bool {
-    todo!()
-}
-/// Port of `src/obj-ignore.c:kind_is_ignored_unaware:555-558`.
-pub fn kind_is_ignored_unaware(kind: Option<&crate::obj::types::ObjectKind>) -> bool {
-    todo!()
-}
-/// Port of `src/obj-ignore.c:kind_ignore_when_aware:560-564`.
-pub fn kind_ignore_when_aware(
-    player: &mut crate::player::types::Player,
-    kind: Option<&mut crate::obj::types::ObjectKind>,
-) {
-    todo!()
-}
-/// Port of `src/obj-ignore.c:kind_ignore_when_unaware:566-570`.
-pub fn kind_ignore_when_unaware(
-    player: &mut crate::player::types::Player,
-    kind: Option<&mut crate::obj::types::ObjectKind>,
-) {
     todo!()
 }
 /// Determines if an object is already ignored.
