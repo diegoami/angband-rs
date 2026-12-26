@@ -160,22 +160,6 @@ pub fn player_flags_timed(game_data: &GameData, p: &Player, f: &mut [Bitflag]) {
     }
 }
 
-pub mod attack;
-pub mod birth;
-pub mod calcs;
-pub mod class;
-pub mod history;
-pub mod path;
-pub mod properties;
-pub mod quest;
-pub mod race;
-pub mod spell;
-pub mod timed;
-pub mod types;
-pub mod util;
-
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Port of `src/player.c:stat_idx_to_name:122-128`.
 pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a CStr> {
     STAT_NAMES[..STAT_COUNT].get(r#type as usize).copied()
@@ -242,6 +226,45 @@ pub fn player_stat_dec(p: Option<&mut Player>, stat: i32, permanent: bool) -> bo
     }
     changed
 }
+/// Port of `src/player.c:player_hp_attr:336-348`.
+pub fn player_hp_attr(p: Option<&mut Player>) -> u8 {
+    p.map_or(COLOUR_DARK, |p| {
+        resource_attr(p.chp, p.mhp, p.opts.hitpoint_warn)
+    })
+}
+/// Port of `src/player.c:player_sp_attr:350-362`.
+pub fn player_sp_attr(p: Option<&mut Player>) -> u8 {
+    p.map_or(COLOUR_DARK, |p| {
+        resource_attr(p.csp, p.msp, p.opts.hitpoint_warn)
+    })
+}
+
+fn resource_attr(current: i16, maximum: i16, warning: u8) -> u8 {
+    if current >= maximum {
+        COLOUR_L_GREEN
+    } else if i32::from(current) > i32::from(maximum) * i32::from(warning) / 10 {
+        COLOUR_YELLOW
+    } else {
+        COLOUR_RED
+    }
+}
+
+pub mod attack;
+pub mod birth;
+pub mod calcs;
+pub mod class;
+pub mod history;
+pub mod path;
+pub mod properties;
+pub mod quest;
+pub mod race;
+pub mod spell;
+pub mod timed;
+pub mod types;
+pub mod util;
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Port of `src/player.c:player_exp_gain:261-282`.
 pub fn player_exp_gain(
     paths: &crate::types::state::Paths,
@@ -280,28 +303,6 @@ pub fn player_exp_lose(
     permanent: bool,
 ) {
     todo!()
-}
-/// Port of `src/player.c:player_hp_attr:336-348`.
-pub fn player_hp_attr(p: Option<&mut Player>) -> u8 {
-    p.map_or(COLOUR_DARK, |p| {
-        resource_attr(p.chp, p.mhp, p.opts.hitpoint_warn)
-    })
-}
-/// Port of `src/player.c:player_sp_attr:350-362`.
-pub fn player_sp_attr(p: Option<&mut Player>) -> u8 {
-    p.map_or(COLOUR_DARK, |p| {
-        resource_attr(p.csp, p.msp, p.opts.hitpoint_warn)
-    })
-}
-
-fn resource_attr(current: i16, maximum: i16, warning: u8) -> u8 {
-    if current >= maximum {
-        COLOUR_L_GREEN
-    } else if i32::from(current) > i32::from(maximum) * i32::from(warning) / 10 {
-        COLOUR_YELLOW
-    } else {
-        COLOUR_RED
-    }
 }
 /// Port of `src/player.c:player_restore_mana:364-376`.
 pub fn player_restore_mana(

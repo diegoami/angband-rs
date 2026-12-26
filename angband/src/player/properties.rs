@@ -11,8 +11,6 @@ use crate::list::player_flags::PF_MAX;
 use crate::player::types::{PlayerAbility, PlayerClass, PlayerRace};
 use crate::types::misc::{OF_SIZE, PF_SIZE};
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// ------------------------------------------------------------------------
 /// Ability utilities
 /// ------------------------------------------------------------------------
@@ -46,6 +44,9 @@ pub fn race_has_ability(race: Option<&PlayerRace>, ability: Option<&mut PlayerAb
         _ => false,
     }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Interact with abilities -BR-
 /// Port of `src/player-properties.c:do_cmd_abilities:96-102`.
 pub fn do_cmd_abilities(
