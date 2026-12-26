@@ -6,6 +6,7 @@
 )]
 
 use crate::base::bitflag::{flag_has, flag_on, flag_union};
+use crate::game::message::msg;
 use crate::game::world::is_daytime;
 use crate::list::elements::{ELEM_DARK, ELEM_HOLY_ORB, ELEM_NETHER};
 use crate::list::equip_slots::{EQUIP_AMULET, EQUIP_BOW, EQUIP_LIGHT, EQUIP_RING, EQUIP_WEAPON};
@@ -26,10 +27,16 @@ use crate::list::player_timed::{
 };
 use crate::list::stats::{STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::list::tvals::{TV_ARROW, TV_BOLT, TV_HAFTED, TV_SHOT};
-use crate::obj::gear::{equipped_item_by_slot_name, slot_by_name, slot_object, slot_type_is};
-use crate::obj::tval::{tval_is_digger, tval_is_light};
+use crate::obj::gear::{
+    equipped_item_by_slot_name, gear_insert_end, object_is_equipped, pack_slots_used,
+    preferred_quiver_slot, slot_by_name, slot_object, slot_type_is,
+};
+use crate::obj::knowledge::object_flavor_is_aware;
+use crate::obj::pile::object_split;
+use crate::obj::power::object_value;
+use crate::obj::tval::{tval_is_ammo, tval_is_digger, tval_is_light};
 use crate::obj::types::{ElementInfo, Object, ELEM_MAX, KF_SIZE, OF_SIZE};
-use crate::obj::util::{object_flags, object_flags_known, object_weight_one};
+use crate::obj::util::{obj_can_browse, object_flags, object_flags_known, object_weight_one};
 use crate::player::spell::class_magic_realms;
 use crate::player::timed::player_timed_grade_eq;
 use crate::player::types::{
@@ -817,13 +824,10 @@ pub fn tracked_object_is(upkeep: &PlayerUpkeep, obj: ObjectRef) -> bool {
     upkeep.object == Some(obj)
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Decide which object comes earlier in the standard inventory listing,
 /// defaulting to the first if nothing separates them.
 ///
 /// \return whether to replace the original object with the new one
-/// Rust ownership signature.
 /// Port of `src/player-calcs.c:earlier_object:939-1003`.
 pub fn earlier_object(
     game_data: &GameData,
@@ -832,16 +836,114 @@ pub fn earlier_object(
     new: Option<(&Object, Option<&Object>)>,
     store: bool,
 ) -> bool {
-    todo!()
+    let Some((new, new_known)) = new else {
+        return false;
+    };
+    let Some((orig, orig_known)) = orig else {
+        return true;
+    };
+
+    if !store {
+        let orig_browsable = obj_can_browse(game_data, player, Some(orig));
+        let new_browsable = obj_can_browse(game_data, player, Some(new));
+        if orig_browsable != new_browsable {
+            return new_browsable;
+        }
+    }
+
+    let ammo = tval_is_ammo(Some(orig));
+    if ammo && tval_is_ammo(Some(new)) {
+        let orig_usable = player.state.ammo_tval == i32::from(orig.tval);
+        let new_usable = player.state.ammo_tval == i32::from(new.tval);
+        if orig_usable != new_usable {
+            return new_usable;
+        }
+    }
+    if orig.tval != new.tval {
+        return new.tval > orig.tval;
+    }
+
+    if !store {
+        if !object_flavor_is_aware(game_data, new) {
+            return false;
+        }
+        if !object_flavor_is_aware(game_data, orig) {
+            return true;
+        }
+    }
+    if orig.sval != new.sval {
+        return new.sval < orig.sval;
+    }
+
+    // The pinned second awareness check is satisfied by the earlier gate.
+    if !store && tval_is_light(Some(orig)) && orig.pval != new.pval {
+        return new.pval > orig.pval;
+    }
+
+    let orig_value = object_value(game_data, player, orig, orig_known, 1);
+    let new_value = object_value(game_data, player, new, new_known, 1);
+    if ammo {
+        new_value < orig_value
+    } else {
+        new_value > orig_value
+    }
 }
-/// Rust ownership signature.
-/// Port of `src/player-calcs.c:equipped_item_slot:1005-1017`.
-pub fn equipped_item_slot(body: &PlayerBody, item: ObjectId) -> i32 {
-    todo!()
+// Preserve gear order as the tie-breaker, even when arena IDs are reused.
+fn first_inventory_item(
+    game_data: &GameData,
+    player: &Player,
+    assigned: &[bool],
+    eligible: impl Fn(&Object, Option<&Object>) -> bool,
+) -> Option<ObjectId> {
+    let mut first = None;
+    let mut gear = slots::LinkCursor::new(player.gear);
+    while let Some(Ok((id, obj))) = gear.advance(|id| player.gear_object(id), |obj| obj.next) {
+        if assigned[usize::from(id.0)] {
+            continue;
+        }
+        let known = obj
+            .known
+            .and_then(|id| slots::get(&player.known_gear_slots, usize::from(id.0)));
+        let candidate = (obj, known);
+        if eligible(obj, known)
+            && earlier_object(
+                game_data,
+                player,
+                first.map(|(_, pair)| pair),
+                Some(candidate),
+                false,
+            )
+        {
+            first = Some((id, candidate));
+        }
+    }
+    first.map(|(id, _)| id)
 }
+
+fn split_inventory_stack(game_data: &GameData, p: &mut Player, id: ObjectId, excess: i32) -> bool {
+    let Some((real, Some(known))) = p.gear_object_and_known_mut(id) else {
+        return false;
+    };
+    let real_stack = (real.number, real.pval, real.timeout);
+    let known_stack = (known.number, known.pval, known.timeout);
+    let mut rest = Some(object_split(game_data, real, Some(known), excess));
+    if gear_insert_end(p, &mut rest).is_some() {
+        return true;
+    }
+
+    // Insertion reserves both slots before taking the pair. Restore the source
+    // quantity and charges or timeout if that reservation failed.
+    let (real, known) = p
+        .gear_object_and_known_mut(id)
+        .expect("unchanged gear link");
+    let known = known.expect("unchanged remembered gear link");
+    (real.number, real.pval, real.timeout) = real_stack;
+    (known.number, known.pval, known.timeout) = known_stack;
+    false
+}
+
 /// Put the player's inventory and quiver into easily accessible arrays.  The
 /// pack may be overfull by one item
-/// Rust ownership signature.
 /// Port of `src/player-calcs.c:calc_inventory:1023-1238`.
 pub fn calc_inventory(
     game_data: &GameData,
@@ -850,6 +952,143 @@ pub fn calc_inventory(
     event_bus: &mut EventBus,
     p: &mut Player,
 ) {
+    let pack_size = usize::from(game_data.constants.pack_size);
+    let quiver_size = usize::from(game_data.constants.quiver_size);
+    let quiver_capacity = i32::from(game_data.constants.quiver_slot_size);
+    let pack_remaining = pack_size as i32 - pack_slots_used(game_data, Some(p));
+    let old_inven_count = p.upkeep.inven_cnt;
+    let mut preferred_splits = 0;
+    let mut can_append = true;
+
+    let mut assigned = vec![false; p.gear_slots.len() + quiver_size];
+    let mut gear = slots::LinkCursor::new(p.gear);
+    while let Some(Ok((id, _))) = gear.advance(|id| p.gear_object(id), |obj| obj.next) {
+        assigned[usize::from(id.0)] = object_is_equipped(&game_data.bodies.slots, &p.body, id);
+    }
+    let old_quiver = std::mem::replace(&mut p.upkeep.quiver, vec![None; quiver_size]);
+    p.upkeep.quiver_cnt = 0;
+
+    // Follow live links here so a split from the tail appends to this walk.
+    let mut next = p.gear;
+    while let Some(id) = next {
+        let obj = p.gear_object(id).expect("a listed gear item");
+        if !assigned[usize::from(id.0)] {
+            let slot = preferred_quiver_slot(p, &game_state.quarks, obj);
+            if let Some(slot) = usize::try_from(slot)
+                .ok()
+                .filter(|&slot| slot < quiver_size)
+            {
+                if p.upkeep.quiver[slot].is_none() {
+                    let mult = if tval_is_ammo(Some(obj)) {
+                        1
+                    } else {
+                        i32::from(game_data.constants.thrown_quiver_mult)
+                    };
+                    let number = i32::from(obj.number);
+                    let mut to_quiver = number * mult <= quiver_capacity;
+                    if !to_quiver && can_append && preferred_splits <= pack_remaining {
+                        let keep = quiver_capacity / mult;
+                        let has_known = obj
+                            .known
+                            .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)))
+                            .is_some();
+                        if keep > 0 && has_known {
+                            to_quiver = split_inventory_stack(game_data, p, id, number - keep);
+                            if to_quiver {
+                                preferred_splits += 1;
+                            } else {
+                                can_append = false;
+                            }
+                        }
+                    }
+                    if to_quiver {
+                        p.upkeep.quiver[slot] = Some(id);
+                        p.upkeep.quiver_cnt +=
+                            i32::from(p.gear_object(id).expect("a quivered item").number) * mult;
+                        assigned[usize::from(id.0)] = true;
+                    }
+                }
+            }
+        }
+        next = p.gear_object(id).expect("a listed gear item").next;
+    }
+
+    for slot in 0..quiver_size {
+        if p.upkeep.quiver[slot].is_some() {
+            continue;
+        }
+        let choose = |player: &Player, allow_split| {
+            first_inventory_item(game_data, player, &assigned, |obj, known| {
+                tval_is_ammo(Some(obj))
+                    && (i32::from(obj.number) <= quiver_capacity
+                        || (allow_split && known.is_some()))
+            })
+        };
+        let allow_split = can_append && quiver_capacity > 0 && preferred_splits <= pack_remaining;
+        let Some(mut id) = choose(p, allow_split) else {
+            break;
+        };
+        let excess =
+            i32::from(p.gear_object(id).expect("a quiver candidate").number) - quiver_capacity;
+        if excess > 0 && !split_inventory_stack(game_data, p, id, excess) {
+            can_append = false;
+            let Some(replacement) = choose(p, false) else {
+                break;
+            };
+            id = replacement;
+        }
+        // The pinned natural-ammo pass does not increment the preferred split count.
+        p.upkeep.quiver[slot] = Some(id);
+        p.upkeep.quiver_cnt += i32::from(p.gear_object(id).expect("a quivered item").number);
+        assigned[usize::from(id.0)] = true;
+    }
+
+    if game_state.character_dungeon
+        && old_quiver
+            .iter()
+            .zip(&p.upkeep.quiver)
+            .any(|(old, new)| old.is_some() && old != new)
+    {
+        msg(
+            messages,
+            event_bus,
+            Some(c"You re-arrange your quiver."),
+            &[],
+        );
+    }
+
+    let old_pack = std::mem::replace(&mut p.upkeep.inven, vec![None; pack_size + 1]);
+    p.upkeep.inven_cnt = 0;
+    for slot in 0..=pack_size {
+        let Some(id) = first_inventory_item(game_data, p, &assigned, |_, _| true) else {
+            break;
+        };
+        p.upkeep.inven[slot] = Some(id);
+        p.upkeep.inven_cnt += 1;
+        assigned[usize::from(id.0)] = true;
+    }
+
+    if game_state.character_dungeon
+        && p.upkeep.inven_cnt == old_inven_count
+        && old_pack
+            .iter()
+            .zip(&p.upkeep.inven)
+            .take(pack_size)
+            .any(|(&old, &new)| {
+                old.is_some_and(|id| {
+                    old != new && !object_is_equipped(&game_data.bodies.slots, &p.body, id)
+                })
+            })
+    {
+        msg(messages, event_bus, Some(c"You re-arrange your pack."), &[]);
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Rust ownership signature.
+/// Port of `src/player-calcs.c:equipped_item_slot:1005-1017`.
+pub fn equipped_item_slot(body: &PlayerBody, item: ObjectId) -> i32 {
     todo!()
 }
 /// Return the chance, out of 100, for unlocking a locked door with the given
