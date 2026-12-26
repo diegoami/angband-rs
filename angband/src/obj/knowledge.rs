@@ -19,6 +19,7 @@ use crate::game::message::msg;
 use crate::list::kind_flags::KF_EASY_KNOW;
 use crate::list::object_flags::OF_MAX;
 use crate::list::object_modifiers::OBJ_MOD_MAX;
+use crate::list::terrain::FEAT_HOME;
 use crate::mon::types::Monster;
 use crate::obj::curse::curses_are_equal;
 use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
@@ -40,6 +41,7 @@ use crate::obj::types::{
     OFT_DIG, OFT_LIGHT, OFT_NONE, OFT_THROW, OF_SIZE,
 };
 use crate::obj::util::lookup_sval;
+use crate::player::history::history_find_artifact;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::event::GameEventType::{EVENT_EQUIPMENT, EVENT_INVENTORY};
@@ -1254,21 +1256,23 @@ pub fn update_player_object_knowledge(
     event_signal(event_bus, EVENT_EQUIPMENT);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// The description of a rune
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:rune_desc:346-401`.
-pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
-    todo!()
-}
 /// Checks whether the object is in a store (not the home)
 ///
 /// \param obj is the object
 /// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:object_is_in_store:563-577`.
 pub fn object_is_in_store(game_state: &GameState, obj: Option<&Object>) -> bool {
-    todo!()
+    let Some(obj) = obj else {
+        return false;
+    };
+    game_state
+        .stores
+        .iter()
+        .filter(|store| store.feat != FEAT_HOME)
+        .any(|store| {
+            slots::follow_links(store.stock, |id| store.stock_object(id), |stock| stock.next)
+                .any(|record| record.is_ok_and(|stock| std::ptr::eq(stock, obj)))
+        })
 }
 /// Gain knowledge based on being an the same square as an object
 /// Rust ownership signature.
@@ -1282,7 +1286,23 @@ pub fn object_touch(
     p: &mut Player,
     obj: ObjectLocation<'_>,
 ) {
-    todo!()
+    let mut obj = obj;
+    let Some((actual, known)) = knowledge_pair_mut(
+        game_state,
+        p.cave,
+        &p.gear_slots,
+        &mut p.known_gear_slots,
+        &mut obj,
+    ) else {
+        return;
+    };
+    let artifact = actual.artifact;
+    known.artifact = artifact;
+    known.notice |= OBJ_NOTICE_ASSESSED as u8;
+    player_know_object(game_data, game_state, messages, event_bus, p, obj);
+    if let Some(artifact) = artifact {
+        history_find_artifact(game_data, rng, messages, event_bus, game_state, p, artifact);
+    }
 }
 /// Gain knowledge based on grabbing an object from a monster
 /// Rust ownership signature.
@@ -1296,6 +1316,36 @@ pub fn object_grab(
     p: &mut Player,
     obj: ObjectId,
 ) {
+    let c = game_state.cave.expect("the active dungeon");
+    let (actual, remembered) = observation_pair(game_state, c, p, obj);
+    let old = remembered_object(actual, remembered, obj).grid;
+    if !loc_is_zero(old) && square_holds_object(remembered, old, Some(obj)) {
+        square_excise_object(remembered, old, obj);
+    }
+    let known =
+        slots::get_mut(&mut remembered.objects, usize::from(obj.0)).expect("the remembered object");
+    let learned = p.obj_k.as_deref().expect("the player's learned properties");
+    object_set_base_known(game_data, learned, actual, known);
+    object_touch(
+        game_data,
+        game_state,
+        rng,
+        messages,
+        event_bus,
+        p,
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id: obj,
+        }),
+    );
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// The description of a rune
+/// Rust ownership signature.
+/// Port of `src/obj-knowledge.c:rune_desc:346-401`.
+pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
     todo!()
 }
 /// Learn a flag

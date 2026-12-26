@@ -1,4 +1,5 @@
 /* Query synthetic object records through the pinned C implementation. */
+#include <inttypes.h>
 #include <stdio.h>
 
 #include "angband.h"
@@ -10,9 +11,11 @@
 #include "obj-curse.h"
 #include "obj-ignore.h"
 #include "obj-knowledge.h"
+#include "obj-pile.h"
 #include "obj-slays.h"
 #include "object.h"
 #include "player-calcs.h"
+#include "player-history.h"
 #include "player.h"
 #include "project.h"
 #include "store.h"
@@ -642,6 +645,155 @@ static void refresh_knowledge(void)
     curses = NULL;
 }
 
+static void store_membership(void)
+{
+    struct object first = { 0 }, tail = { 0 }, unlinked = { 0 }, known = { 0 };
+    struct object home = { 0 }, second = { 0 }, outsider = { 0 };
+    struct angband_constants limits = { .store_max = 3 };
+    struct store stock[] = {
+        { .feat = FEAT_STORE_GENERAL, .stock = &first, .stock_k = &known },
+        { .feat = FEAT_HOME, .stock = &home },
+        { .feat = FEAT_STORE_ARMOR, .stock = &second },
+    };
+    first.next = &tail;
+    tail.prev = &first;
+    z_info = &limits;
+    stores = stock;
+    report("store-linked-head", object_is_in_store(&first));
+    report("store-linked-tail", object_is_in_store(&tail));
+    report("store-unlinked-slot", object_is_in_store(&unlinked));
+    report("store-known-slot", object_is_in_store(&known));
+    report("store-home-slot", object_is_in_store(&home));
+    report("store-second-shop", object_is_in_store(&second));
+    report("store-equal-outside", object_is_in_store(&outsider));
+    report("store-no-object", object_is_in_store(NULL));
+    stores = NULL;
+}
+
+static struct object discovery_record(struct object_kind *kind, uint16_t id,
+        struct artifact *artifact)
+{
+    return (struct object) {
+        .oidx = id, .artifact = artifact, .kind = kind, .tval = TV_LIGHT, .sval = 1,
+        .number = 1, .weight = 12, .pval = 17, .to_d = 7, .effect = kind->effect,
+    };
+}
+
+static void report_discovery(const char *label, const struct player *p,
+        const struct object *known)
+{
+    const struct history_info *entry = &p->hist.entries[p->hist.next - 1];
+    printf("knowledge-case %s %u %u %u %u %u %d %d %d %d %d %d %zu %u %d %d %d %" PRIu32 " %d\n",
+        label, (unsigned)known->oidx, (unsigned)known->kind->kidx,
+        known->artifact ? (unsigned)known->artifact->aidx : 0u,
+        (unsigned)known->notice, (unsigned)known->number, known->weight,
+        known->pval, known->to_d, known->grid.x, known->grid.y, known->effect != NULL,
+        p->hist.next, (unsigned)entry->a_idx, entry->dlev, entry->clev, entry->turn,
+        Rand_value, hist_has(entry->type, HIST_ARTIFACT_KNOWN));
+    if (messages_num() != 0) abort();
+}
+
+static void discover_objects(void)
+{
+    struct angband_constants limits = {
+        .ordinary_kind_max = 2, .k_max = 2, .a_max = 3, .curse_max = 2,
+    };
+    struct object_base base = { 0 };
+    struct effect effect = { 0 };
+    struct object_kind kinds[] = {
+        { 0 },
+        { .kidx = 1, .tval = TV_LIGHT, .sval = 1, .name = "& Test lamp~",
+          .base = &base, .effect = &effect, .aware = true },
+    };
+    int artifact_curses[] = { 0, 9 };
+    struct artifact artifacts[] = {
+        { 0 },
+        { .aidx = 1, .name = "Quartz token", .tval = TV_LIGHT, .sval = 1,
+          .curses = artifact_curses },
+        { .aidx = 2, .name = "Linen token", .tval = TV_LIGHT, .sval = 1,
+          .curses = artifact_curses },
+    };
+    struct object curse_object = { .time = { .base = 20, .dice = 1, .sides = 4 } };
+    struct curse curse_templates[] = { { 0 }, { .obj = &curse_object } };
+    struct object learned = { .to_d = 1 };
+    struct object worn = discovery_record(&kinds[1], 0, &artifacts[1]);
+    struct object known_worn = {
+        .kind = &kinds[1], .tval = TV_LIGHT, .sval = 1, .number = 1,
+        .weight = 12, .notice = OBJ_NOTICE_WORN,
+    };
+    struct player actor = {
+        .depth = 7, .lev = 12, .total_energy = 1299, .gear = &worn,
+        .gear_k = &known_worn, .obj_k = &learned,
+    };
+
+    z_info = &limits;
+    k_info = kinds;
+    a_info = artifacts;
+    curses = curse_templates;
+    player = &actor;
+    messages_init();
+    worn.known = &known_worn;
+
+    Rand_quick = true;
+    Rand_value = 7693;
+    object_touch(&actor, &worn);
+    report_discovery("touch-new-artifact", &actor, &known_worn);
+    actor.depth = 16;
+    actor.lev = 22;
+    actor.total_energy = 2569;
+    Rand_value = 411;
+    object_touch(&actor, &worn);
+    report_discovery("touch-repeat", &actor, &known_worn);
+
+    struct object held_artifact = discovery_record(&kinds[1], 2, &artifacts[2]);
+    struct object held_old = discovery_record(&kinds[1], 3, NULL);
+    struct object before = { .oidx = 4, .grid = { .x = 1, .y = 1 } };
+    struct object after = { .oidx = 5, .grid = { .x = 1, .y = 1 } };
+    struct object known_old = {
+        .artifact = &artifacts[1], .oidx = 3, .grid = { .x = 1, .y = 1 },
+        .number = 1, .notice = OBJ_NOTICE_WORN, .prev = &before, .next = &after,
+    };
+    struct square squares[3][3] = { 0 };
+    struct square *rows[] = { squares[0], squares[1], squares[2] };
+    struct object *objects[] = { NULL, NULL, &held_artifact, &held_old, NULL, NULL };
+    struct object *memories[] = { NULL, NULL, NULL, &known_old, &before, &after };
+    struct chunk active = { .width = 3, .height = 3, .objects = objects, .obj_max = 6 };
+    struct chunk remembered = {
+        .width = 3, .height = 3, .squares = rows, .objects = memories, .obj_max = 6,
+    };
+    cave = &active;
+    actor.cave = &remembered;
+    held_artifact.held_m_idx = 1;
+    held_old.known = &known_old;
+    held_old.held_m_idx = 1;
+    held_old.number = 5;
+    held_old.pval = 33;
+    held_old.to_d = 9;
+    before.next = &known_old;
+    after.prev = &known_old;
+    squares[1][1].obj = &before;
+
+    Rand_value = 7693;
+    object_grab(&actor, &held_artifact);
+    report_discovery("grab-new-artifact", &actor, memories[2]);
+    if (held_artifact.known != memories[2]) abort();
+
+    Rand_value = 269;
+    object_grab(&actor, &held_old);
+    report_discovery("grab-old-floor", &actor, &known_old);
+    object_grab(&actor, &held_old);
+    report_discovery("grab-old-repeat", &actor, &known_old);
+    report("grab-old-pile-links", squares[1][1].obj == &before && before.next == &after &&
+        after.prev == &before && !known_old.prev && !known_old.next);
+
+    object_free(memories[2]);
+    history_clear(&actor);
+    messages_free();
+    player = NULL;
+    cave = NULL;
+    curses = NULL;
+}
+
 int main(void)
 {
     static struct angband_constants limits = {
@@ -659,5 +811,7 @@ int main(void)
     propagate_flavor_awareness();
     if (!apply_knowledge()) return 1;
     refresh_knowledge();
+    store_membership();
+    discover_objects();
     return 0;
 }

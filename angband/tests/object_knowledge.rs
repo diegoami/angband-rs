@@ -2,32 +2,36 @@
 
 use angband::base::bitflag::{flag_has, flag_on};
 use angband::base::quark::{quark_add, quark_str, quarks_init};
+use angband::base::rand::randcalc;
 use angband::cave::cave_new;
 use angband::cave::square::{square_object, square_set_obj};
 use angband::game::event::event_add_handler;
 use angband::game::message::{message_str, messages_init, messages_num};
 use angband::list::elements::{ELEM_ACID, ELEM_FIRE};
+use angband::list::history_types::HIST_ARTIFACT_KNOWN;
 use angband::list::kind_flags::KF_EASY_KNOW;
 use angband::list::object_flags::{OF_FREE_ACT, OF_REGEN};
-use angband::list::tvals::{TV_CHEST, TV_FLASK, TV_POTION, TV_RING, TV_SOFT_ARMOR};
+use angband::list::terrain::{FEAT_HOME, FEAT_STORE_ARMOR, FEAT_STORE_GENERAL};
+use angband::list::tvals::{TV_CHEST, TV_FLASK, TV_LIGHT, TV_POTION, TV_RING, TV_SOFT_ARMOR};
 use angband::obj::ignore::{kind_is_ignored_aware, kind_is_ignored_unaware};
 use angband::obj::knowledge::{
     easy_know, object_effect_is_known, object_element_is_known, object_flag_is_known,
     object_flavor_aware, object_flavor_is_aware, object_flavor_tried, object_flavor_was_tried,
-    object_fully_known, object_has_rune, object_is_known_artifact, object_runes_known,
-    player_know_object, player_knows_brand, player_knows_curse, player_knows_ego,
-    player_knows_rune, player_knows_slay, project_object_knowledge, rune_set_note,
-    update_player_object_knowledge, Rune, RuneVariety,
+    object_fully_known, object_grab, object_has_rune, object_is_in_store, object_is_known_artifact,
+    object_runes_known, object_touch, player_know_object, player_knows_brand, player_knows_curse,
+    player_knows_ego, player_knows_rune, player_knows_slay, project_object_knowledge,
+    rune_set_note, update_player_object_knowledge, Rune, RuneVariety,
 };
 use angband::obj::types::{
-    ArtifactId, Brand, Curse, CurseData, DetachedObject, EgoItem, EgoItemId, ElementInfo, Flavor,
-    FlavorId, Object, ObjectKind, ObjectLocation, Quark, Slay, ELEM_MAX, KF_SIZE,
-    OBJ_NOTICE_ASSESSED, OF_SIZE,
+    Artifact, ArtifactId, Brand, Curse, CurseData, DetachedObject, EgoItem, EgoItemId, ElementInfo,
+    Flavor, FlavorId, Object, ObjectBase, ObjectBaseId, ObjectKind, ObjectLocation, Quark, Slay,
+    ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_NOTICE_WORN, OF_SIZE,
 };
-use angband::player::types::Player;
+use angband::player::types::{Player, HIST_SIZE};
 use angband::types::event::{GameEventData, GameEventType};
 use angband::types::misc::{
-    EffectId, HostDataId, Loc, ObjectContainer, ObjectId, ObjectKindId, ObjectRef, RandomValue,
+    Aspect, EffectId, HostDataId, Loc, ObjectContainer, ObjectId, ObjectKindId, ObjectRef,
+    RandomValue,
 };
 use angband::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use angband::types::store::{Store, StoreId};
@@ -1760,4 +1764,376 @@ fn refresh_without_a_level_checks_curse_template_links_and_signals_both_views() 
     assert_eq!(data.curses.objects[0].pval, 11);
     assert_eq!(data.curses.objects[1].known, Some(ObjectId(3)));
     assert_eq!(data.curses.objects[1].pval, 22);
+}
+
+#[test]
+fn store_membership_follows_real_stock_links_by_identity() {
+    let state = GameState {
+        stores: vec![
+            Store {
+                feat: FEAT_STORE_GENERAL,
+                stock: Some(ObjectId(1)),
+                stock_slots: vec![
+                    Some(Object {
+                        prev: Some(ObjectId(1)),
+                        ..Object::default()
+                    }),
+                    Some(Object {
+                        next: Some(ObjectId(0)),
+                        ..Object::default()
+                    }),
+                    Some(Object::default()),
+                ],
+                stock_k: Some(ObjectId(0)),
+                known_stock_slots: vec![Some(Object::default())],
+                ..Store::default()
+            },
+            Store {
+                feat: FEAT_HOME,
+                stock: Some(ObjectId(0)),
+                stock_slots: vec![Some(Object::default())],
+                ..Store::default()
+            },
+            Store {
+                feat: FEAT_STORE_ARMOR,
+                stock: Some(ObjectId(0)),
+                stock_slots: vec![Some(Object::default())],
+                ..Store::default()
+            },
+        ],
+        ..GameState::default()
+    };
+    let outsider = Object::default();
+    for (label, obj, expected) in [
+        (
+            "store-linked-head",
+            state.stores[0].stock_object(ObjectId(1)),
+            true,
+        ),
+        (
+            "store-linked-tail",
+            state.stores[0].stock_object(ObjectId(0)),
+            true,
+        ),
+        (
+            "store-unlinked-slot",
+            state.stores[0].stock_object(ObjectId(2)),
+            false,
+        ),
+        (
+            "store-known-slot",
+            state.stores[0].known_stock_slots[0].as_ref(),
+            false,
+        ),
+        (
+            "store-home-slot",
+            state.stores[1].stock_object(ObjectId(0)),
+            false,
+        ),
+        (
+            "store-second-shop",
+            state.stores[2].stock_object(ObjectId(0)),
+            true,
+        ),
+        ("store-equal-outside", Some(&outsider), false),
+        ("store-no-object", None, false),
+    ] {
+        check(label, object_is_in_store(&state, obj), expected);
+    }
+}
+
+fn discovery_data() -> GameData {
+    let mut data = GameData::default();
+    data.constants.ordinary_kind_max = 2;
+    data.object_bases.push(ObjectBase::default());
+    data.object_kinds.records = vec![
+        ObjectKind::default(),
+        ObjectKind {
+            kidx: 1,
+            tval: TV_LIGHT,
+            sval: 1,
+            name: Some(c"& Test lamp~".into()),
+            base: Some(ObjectBaseId(0)),
+            effect: Some(EffectId(1)),
+            aware: true,
+            ..ObjectKind::default()
+        },
+    ];
+    data.artifacts.records = vec![
+        Artifact::default(),
+        Artifact {
+            aidx: 1,
+            name: Some(c"Quartz token".into()),
+            tval: TV_LIGHT,
+            sval: 1,
+            curses: vec![0, 9],
+            ..Artifact::default()
+        },
+        Artifact {
+            aidx: 2,
+            name: Some(c"Linen token".into()),
+            tval: TV_LIGHT,
+            sval: 1,
+            curses: vec![0, 9],
+            ..Artifact::default()
+        },
+    ];
+    data.curses.records = vec![
+        Curse::default(),
+        Curse {
+            obj: Some(ObjectId(0)),
+            ..Curse::default()
+        },
+    ];
+    data.curses.objects.push(Object {
+        time: RandomValue {
+            base: 20,
+            dice: 1,
+            sides: 4,
+            ..RandomValue::default()
+        },
+        ..Object::default()
+    });
+    data
+}
+
+fn discovery_record(id: u16, artifact: Option<ArtifactId>) -> Object {
+    Object {
+        oidx: id,
+        artifact,
+        kind: Some(ObjectKindId(1)),
+        tval: TV_LIGHT as u8,
+        sval: 1,
+        number: 1,
+        weight: 12,
+        pval: 17,
+        to_d: 7,
+        effect: Some(EffectId(1)),
+        ..Object::default()
+    }
+}
+
+fn report_discovery(label: &str, known: &Object, player: &Player, rng: &Rng, messages: &Messages) {
+    let entry = player.hist.entries.last().unwrap();
+    println!(
+        "knowledge-case {label} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+        known.oidx,
+        known.kind.unwrap().0,
+        known.artifact.map_or(0, |artifact| artifact.0),
+        known.notice,
+        known.number,
+        known.weight,
+        known.pval,
+        known.to_d,
+        known.grid.x,
+        known.grid.y,
+        u8::from(known.effect.is_some()),
+        player.hist.next,
+        entry.a_idx,
+        entry.dlev,
+        entry.clev,
+        entry.turn,
+        rng.rand_value,
+        u8::from(flag_has(&entry.r#type, HIST_SIZE, HIST_ARTIFACT_KNOWN)),
+    );
+    assert_eq!(messages_num(messages), 0);
+}
+
+#[test]
+fn touch_and_grab_assess_known_records_and_share_the_history_rng() {
+    let mut data = discovery_data();
+    let mut state = GameState::default();
+    let mut rng = Rng::default();
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    messages_init(&mut messages);
+    let gear = ObjectRef {
+        container: ObjectContainer::Gear,
+        id: ObjectId(0),
+    };
+    let mut player = Player {
+        obj_k: Some(Box::new(Object {
+            to_d: 1,
+            ..Object::default()
+        })),
+        depth: 7,
+        lev: 12,
+        total_energy: 1_299,
+        gear: Some(gear.id),
+        gear_k: Some(ObjectId(2)),
+        gear_slots: vec![Some(Object {
+            known: Some(ObjectId(2)),
+            ..discovery_record(0, Some(ArtifactId(1)))
+        })],
+        known_gear_slots: vec![
+            None,
+            None,
+            Some(Object {
+                kind: Some(ObjectKindId(1)),
+                tval: TV_LIGHT as u8,
+                sval: 1,
+                number: 1,
+                weight: 12,
+                notice: OBJ_NOTICE_WORN as u8,
+                ..Object::default()
+            }),
+        ],
+        ..Player::default()
+    };
+
+    rng.rand_value = 7_693;
+    let mut expected = rng.clone();
+    let curse_time = data.curses.objects[0].time;
+    randcalc(&mut expected, curse_time, 0, Aspect::RANDOMISE);
+    object_touch(
+        &mut data,
+        &mut state,
+        &mut rng,
+        &mut messages,
+        &mut events,
+        &mut player,
+        ObjectLocation::Listed(gear),
+    );
+    let known = player.known_gear_slots[2].as_ref().unwrap();
+    report_discovery("touch-new-artifact", known, &player, &rng, &messages);
+    assert_eq!(known.artifact, Some(ArtifactId(1)));
+    assert_eq!(known.notice, (OBJ_NOTICE_WORN | OBJ_NOTICE_ASSESSED) as u8);
+    assert_eq!((known.pval, known.to_d), (17, 7));
+    assert_eq!(known.effect, Some(EffectId(1)));
+    assert_eq!(player.hist.next, 1);
+    assert_eq!(rng, expected);
+
+    player.depth = 16;
+    player.lev = 22;
+    player.total_energy = 2_569;
+    rng.rand_value = 411;
+    object_touch(
+        &mut data,
+        &mut state,
+        &mut rng,
+        &mut messages,
+        &mut events,
+        &mut player,
+        ObjectLocation::Listed(gear),
+    );
+    report_discovery(
+        "touch-repeat",
+        player.known_gear_slots[2].as_ref().unwrap(),
+        &player,
+        &rng,
+        &messages,
+    );
+    assert_eq!(player.hist.next, 1);
+    assert_eq!(rng.rand_value, 411);
+    assert_eq!(player.hist.entries[0].turn, 12);
+
+    let active = cave_new(&data, &mut state, 3, 3).unwrap();
+    let remembered = cave_new(&data, &mut state, 3, 3).unwrap();
+    state.cave = Some(active);
+    player.cave = Some(remembered);
+    let old = Loc { x: 1, y: 1 };
+    let chunk = state.chunk_mut(active).unwrap();
+    chunk.objects[2] = Some(Object {
+        held_m_idx: 1,
+        ..discovery_record(2, Some(ArtifactId(2)))
+    });
+    chunk.objects[3] = Some(Object {
+        known: Some(ObjectId(3)),
+        held_m_idx: 1,
+        number: 5,
+        pval: 33,
+        to_d: 9,
+        ..discovery_record(3, None)
+    });
+    let chunk = state.chunk_mut(remembered).unwrap();
+    chunk.objects[3] = Some(Object {
+        artifact: Some(ArtifactId(1)),
+        oidx: 3,
+        grid: old,
+        number: 1,
+        notice: OBJ_NOTICE_WORN as u8,
+        prev: Some(ObjectId(4)),
+        next: Some(ObjectId(5)),
+        ..Object::default()
+    });
+    chunk.objects[4] = Some(Object {
+        oidx: 4,
+        grid: old,
+        next: Some(ObjectId(3)),
+        ..Object::default()
+    });
+    chunk.objects[5] = Some(Object {
+        oidx: 5,
+        grid: old,
+        prev: Some(ObjectId(3)),
+        ..Object::default()
+    });
+    square_set_obj(chunk, old, Some(ObjectId(4)));
+
+    rng.rand_value = 7_693;
+    let mut expected = rng.clone();
+    randcalc(&mut expected, curse_time, 0, Aspect::RANDOMISE);
+    object_grab(
+        &mut data,
+        &mut state,
+        &mut rng,
+        &mut messages,
+        &mut events,
+        &mut player,
+        ObjectId(2),
+    );
+    let known = state
+        .chunk(remembered)
+        .unwrap()
+        .object(ObjectId(2))
+        .unwrap();
+    report_discovery("grab-new-artifact", known, &player, &rng, &messages);
+    assert_eq!(
+        state
+            .chunk(active)
+            .unwrap()
+            .object(ObjectId(2))
+            .unwrap()
+            .known,
+        Some(ObjectId(2))
+    );
+    assert_eq!(
+        (known.oidx, known.grid, known.artifact),
+        (2, Loc::default(), Some(ArtifactId(2)))
+    );
+    assert_eq!(player.hist.next, 2);
+    assert_eq!(player.hist.entries[1].turn, 25);
+    assert_eq!(rng, expected);
+
+    rng.rand_value = 269;
+    for label in ["grab-old-floor", "grab-old-repeat"] {
+        object_grab(
+            &mut data,
+            &mut state,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            &mut player,
+            ObjectId(3),
+        );
+        let chunk = state.chunk(remembered).unwrap();
+        let known = chunk.object(ObjectId(3)).unwrap();
+        report_discovery(label, known, &player, &rng, &messages);
+        assert_eq!((known.grid, known.prev, known.next), (old, None, None));
+        assert_eq!(
+            (known.number, known.pval, known.to_d, known.artifact),
+            (5, 33, 9, None)
+        );
+        assert_eq!(known.notice, (OBJ_NOTICE_WORN | OBJ_NOTICE_ASSESSED) as u8);
+        assert_eq!(player.hist.next, 2);
+        assert_eq!(rng.rand_value, 269);
+    }
+    let chunk = state.chunk(remembered).unwrap();
+    check(
+        "grab-old-pile-links",
+        square_object(chunk, old) == Some(ObjectId(4))
+            && chunk.object(ObjectId(4)).unwrap().next == Some(ObjectId(5))
+            && chunk.object(ObjectId(5)).unwrap().prev == Some(ObjectId(4)),
+        true,
+    );
 }
