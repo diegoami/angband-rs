@@ -21,6 +21,7 @@ use crate::types::target::Target;
 /// This way, we can use get_mon_num() to get a level-appropriate monster that
 /// satisfies certain conditions (such as belonging to a particular monster
 /// family).
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:get_mon_num_prep:150-168`.
 pub fn get_mon_num_prep(
     game_data: &GameData,
@@ -51,8 +52,9 @@ pub fn get_mon_num_prep(
 /// than one of a lower level.  This is done by choosing several monsters
 /// appropriate to the given level and keeping the deepest one.
 ///
-/// Return the selected race ID, or `None` if no race is eligible.
-/// `seasonal_allowed` is the caller’s calendar decision for seasonal races.
+/// Note that if no monsters are appropriate, then this function will
+/// fail, and return zero, but this should *almost* never happen.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:get_mon_num:221-303`.
 pub fn get_mon_num(
     game_data: &GameData,
@@ -67,6 +69,7 @@ pub fn get_mon_num(
 /// Deletes a monster by index.
 ///
 /// When a monster is deleted, all of its objects are deleted.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:delete_monster_idx:314-397`.
 pub fn delete_monster_idx(
     paths: &Paths,
@@ -86,6 +89,7 @@ pub fn delete_monster_idx(
     todo!()
 }
 /// Deletes the monster, if any, at the given location.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:delete_monster:403-410`.
 pub fn delete_monster(
     paths: &Paths,
@@ -107,6 +111,7 @@ pub fn delete_monster(
 /// Move a monster from index i1 to index i2 in the monster list.
 ///
 /// This should only be called when there is an actual monster at i1
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:monster_index_move:418-465`.
 pub fn monster_index_move(
     game_data: &GameData,
@@ -132,6 +137,7 @@ pub fn monster_index_move(
 /// deleted enough monsters, we relax our bounds a little to accept
 /// monsters of a slightly higher level, and monsters slightly closer to
 /// the player.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:compact_monsters:482-550`.
 pub fn compact_monsters(
     paths: &Paths,
@@ -157,6 +163,7 @@ pub fn compact_monsters(
 ///
 /// Note that we must delete the objects the monsters are carrying, but we
 /// do nothing with mimicked objects.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:wipe_mon_list:562-631`.
 pub fn wipe_mon_list(
     game_data: &mut GameData,
@@ -167,7 +174,11 @@ pub fn wipe_mon_list(
 ) {
     todo!()
 }
-/// Return a free monster slot, or `None` if the arena is full.
+/// Returns the index of a "free" monster, or 0 if no slot is available.
+///
+/// This routine should almost never fail, but it *can* happen.
+/// The calling code must check for and handle a 0 return.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:mon_pop:646-684`.
 pub fn mon_pop(
     game_data: &GameData,
@@ -198,7 +209,8 @@ pub fn mon_create_drop_count(
 ) -> i32 {
     todo!()
 }
-/// Creates the object a mimic is imitating.
+/// Creates the onbject a mimic is imitating.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:mon_create_mimicked_object:899-946`.
 pub fn mon_create_mimicked_object(
     paths: &Paths,
@@ -228,7 +240,8 @@ pub fn mon_hp(
 ) -> i32 {
     todo!()
 }
-/// Attempts to place a detached monster at the given position in the dungeon.
+/// Attempts to place a copy of the given monster at the given position in
+/// the dungeon.
 ///
 /// All of the monster placement routines eventually call this function. This
 /// is what actually puts the monster in the dungeon (i.e., it notifies the cave
@@ -239,7 +252,8 @@ pub fn mon_hp(
 /// ORIGIN_DROP_PIT, etc.) The dungeon loading code calls this with origin = 0,
 /// which prevents the monster's drops from being generated again.
 ///
-/// Returns the occupied monster slot, or `None` if placement fails.
+/// Returns the m_idx of the newly copied monster, or 0 if the placement fails.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:place_monster:999-1055`.
 pub fn place_monster(
     paths: &Paths,
@@ -269,6 +283,7 @@ pub fn place_monster(
 ///
 /// `origin` is the item origin to use for any monster drops (e.g. ORIGIN_DROP,
 /// ORIGIN_DROP_PIT, etc.)
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:place_new_monster:1360-1438`.
 pub fn place_new_monster(
     paths: &Paths,
@@ -305,7 +320,7 @@ pub fn place_new_monster(
 /// ORIGIN_DROP_PIT, etc.)
 ///
 /// Returns true if we successfully place a monster.
-/// The caller’s seasonal eligibility applies to selection and any escorts.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:pick_and_place_monster:1457-1470`.
 pub fn pick_and_place_monster(
     paths: &Paths,
@@ -335,6 +350,7 @@ pub fn pick_and_place_monster(
 /// which is given in monster.txt.
 ///
 /// Returns true if we successfully place a monster.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:pick_and_place_distant_monster:1483-1520`.
 pub fn pick_and_place_distant_monster(
     paths: &Paths,
@@ -359,6 +375,7 @@ pub fn pick_and_place_distant_monster(
 ///
 /// \param c is the chunk to manipulate
 /// \param part is the amount to add to the rating.
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:add_to_monster_rating:1528-1534`.
 pub fn add_to_monster_rating(chunk: &mut Chunk<Object, Monster>, part: u32) {
     todo!()

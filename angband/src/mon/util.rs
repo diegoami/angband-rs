@@ -169,13 +169,13 @@ pub fn match_monster_bases(
 ) -> bool {
     todo!()
 }
-/// Returns the slot of the monster currently commanded, if any.
+/// Returns the monster currently commanded, or NULL
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:get_commanded_monster:186-202`.
 pub fn get_commanded_monster(chunk: &Chunk<Object, Monster>) -> Option<MonsterId> {
     todo!()
 }
-/// Updates a monster in the given chunk. Resolve the slot through the game state
-/// and release arena borrows before updating remembered terrain or signaling.
+/// This function updates the monster record of the given monster
 ///
 /// This involves extracting the distance to the player (if requested),
 /// and then checking for visibility (natural, infravision, see-invis,
@@ -231,6 +231,7 @@ pub fn get_commanded_monster(chunk: &Chunk<Object, Monster>) -> Option<MonsterId
 /// The player can choose to be disturbed by several things, including
 /// "OPT(player, disturb_near)" (monster which is "easily" viewable moves in some
 /// way).  Note that "moves" includes "appears" and "disappears".
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:update_mon:294-480`.
 pub fn update_mon(
     game_data: &GameData,
@@ -245,6 +246,7 @@ pub fn update_mon(
     todo!()
 }
 /// Updates all the (non-dead) monsters via update_mon().
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:update_monsters:485-497`.
 pub fn update_monsters(
     game_data: &GameData,
@@ -257,6 +259,7 @@ pub fn update_monsters(
     todo!()
 }
 /// Swap the players/monsters (if any) at two locations.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_swap:570-681`.
 pub fn monster_swap(
     paths: &Paths,
@@ -274,6 +277,7 @@ pub fn monster_swap(
     todo!()
 }
 /// Monster wakes up and possibly becomes aware of the player
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_wake:690-697`.
 pub fn monster_wake(
     game_data: &mut GameData,
@@ -292,6 +296,7 @@ pub fn monster_wake(
     todo!()
 }
 /// Monster can see a grid
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_can_see:702-705`.
 pub fn monster_can_see(
     game_data: &GameData,
@@ -307,6 +312,7 @@ pub fn monster_can_see(
 /// \param mon Is the monster.
 /// When a player becomes aware of a mimic, we update the monster memory
 /// and delete the "fake item" that the monster was mimicking.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:become_aware:715-781`.
 pub fn become_aware(
     paths: &Paths,
@@ -348,6 +354,7 @@ pub fn update_smart_learn(
 /// Find out if there are any injured monsters nearby.
 ///
 /// See get_injured_kin() above for more details on what monsters qualify.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:find_any_nearby_injured_kin:887-901`.
 pub fn find_any_nearby_injured_kin(
     game_data: &GameData,
@@ -360,6 +367,7 @@ pub fn find_any_nearby_injured_kin(
 ///
 /// Scan MAX_KIN_RADIUS grids around the monster to find potential grids,
 /// using reservoir sampling with k = 1 to find a random one.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:choose_nearby_injured_kin:909-930`.
 pub fn choose_nearby_injured_kin(
     game_data: &GameData,
@@ -529,8 +537,11 @@ pub fn monster_taking_terrain_damage(
 ) -> bool {
     todo!()
 }
-/// Transfer a detached item into the monster’s inventory.
-/// A successful transfer consumes the item, as for floor placement.
+/// Add the given object to the given monster's inventory.
+///
+/// Currently always returns true - it is left as a bool rather than
+/// void in case a limit on monster inventory size is proposed in future.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_carry:1362-1394`.
 pub fn monster_carry(
     game_data: &mut GameData,
@@ -544,7 +555,8 @@ pub fn monster_carry(
 ) -> bool {
     todo!()
 }
-/// Get the chunk-local slot of a random object carried by a monster.
+/// Get a random object from a monster's inventory
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
 pub fn get_random_monster_object(
     rng: &mut Rng,
