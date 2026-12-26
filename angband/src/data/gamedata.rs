@@ -37,6 +37,7 @@ use crate::game::message::Messages;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
 use crate::obj::ignore::IgnorePolicy;
 use crate::obj::knowledge::Rune;
+use crate::obj::make::KindAllocationRow;
 use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
 use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
 use crate::types::cave::{Chunk, Feature};
@@ -101,6 +102,8 @@ pub struct GameState {
     pub messages: Messages,
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,
+    /// Kind allocation rows indexed by dungeon depth. Empty before allocation setup.
+    pub kind_allocations: Vec<KindAllocationRow>,
     pub stores: Vec<Store>,
     /// Every chunk of the game, each in the slot its `ChunkId` names: the level
     /// in play, what the player knows of it (`Player::cave`) and the persisted
