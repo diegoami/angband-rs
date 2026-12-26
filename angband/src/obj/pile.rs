@@ -19,9 +19,12 @@ pub fn object_free(obj: crate::obj::types::Object) {
     drop(obj);
 }
 
+use crate::base::rand::randcalc;
+use crate::obj::tval::{tval_can_have_charges, tval_can_have_timeout};
 use crate::obj::types::{DetachedObject, Object, ObjectLocation, OBJ_NOTICE_IMAGINED};
+use crate::obj::util::distribute_charges;
 use crate::player::types::{ChunkId, Player};
-use crate::types::misc::{Loc, ObjectContainer, ObjectId, ObjectRef};
+use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 
@@ -196,6 +199,102 @@ pub fn object_pile_free(
     }
 }
 
+/// Copy the record and its owned properties with fresh pile links.
+/// Port of `src/obj-pile.c:object_copy:713-735`.
+pub fn object_copy(dest: &mut Object, src: &Object) {
+    *dest = Object {
+        kind: src.kind,
+        ego: src.ego,
+        artifact: src.artifact,
+        prev: None,
+        next: None,
+        known: src.known,
+        oidx: src.oidx,
+        grid: src.grid,
+        tval: src.tval,
+        sval: src.sval,
+        pval: src.pval,
+        weight: src.weight,
+        dd: src.dd,
+        ds: src.ds,
+        ac: src.ac,
+        to_a: src.to_a,
+        to_h: src.to_h,
+        to_d: src.to_d,
+        flags: src.flags,
+        modifiers: src.modifiers,
+        el_info: src.el_info,
+        brands: src.brands.clone(),
+        slays: src.slays.clone(),
+        curses: src.curses.clone(),
+        effect: src.effect,
+        effect_msg: src.effect_msg.clone(),
+        activation: src.activation,
+        time: src.time,
+        timeout: src.timeout,
+        number: src.number,
+        notice: src.notice,
+        held_m_idx: src.held_m_idx,
+        mimicking_m_idx: src.mimicking_m_idx,
+        origin: src.origin,
+        origin_depth: src.origin_depth,
+        origin_race: src.origin_race,
+        note: src.note,
+    };
+}
+
+/// Copy the requested quantity and its share of charges or timeout.
+/// Port of `src/obj-pile.c:object_copy_amt:743-769`.
+pub fn object_copy_amt(dest: &mut Object, src: &Object, amt: i32) {
+    // The average at level zero reads no random state.
+    let charge_time = randcalc(&mut Rng::default(), src.time, 0, Aspect::AVERAGE);
+    object_copy(dest, src);
+    dest.number = amt as u8;
+    if tval_can_have_charges(Some(src)) {
+        dest.pval = (i32::from(src.pval) * amt / i32::from(src.number)) as i16;
+    }
+    if tval_can_have_timeout(Some(src)) {
+        dest.timeout = i32::from(src.timeout).min(charge_time * amt) as i16;
+    }
+}
+
+fn split_record(rng: &mut Rng, src: &mut Object, amt: i32) -> Object {
+    let mut dest = object_new();
+    if amt == 0 {
+        // The transfer helper skips empty transfers. The empty copy still
+        // receives the zero-quantity charge or timeout share.
+        object_copy_amt(&mut dest, src, amt);
+    } else {
+        object_copy(&mut dest, src);
+        distribute_charges(rng, Some(src), Some(&mut dest), amt, true);
+        dest.number = amt as u8;
+        src.number -= dest.number;
+    }
+    dest.oidx = 0;
+    dest.known = None;
+    dest
+}
+
+/// Transfer items to a detached stack with its separately owned known record.
+/// Port of `src/obj-pile.c:object_split:779-822`.
+pub fn object_split(
+    game_data: &GameData,
+    src: &mut Object,
+    src_known: Option<&mut Object>,
+    amt: i32,
+) -> DetachedObject {
+    let original_count = src.number;
+    assert!(amt >= 0 && amt < i32::from(original_count));
+    // Charge distribution only uses the deterministic average aspect.
+    let mut rng = Rng::default();
+    let real = split_record(&mut rng, src, amt);
+    let known = src_known.map(|known| {
+        known.number = original_count;
+        split_record(&mut rng, known, amt)
+    });
+    DetachedObject { real, known }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Determine if, ignoring any inscriptions, one item like obj1 can be stacked
@@ -298,37 +397,6 @@ pub fn object_absorb(
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_wipe:698-707`.
 pub fn object_wipe(obj: &mut Object) {
-    todo!()
-}
-/// Prepare an object based on an existing object
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:object_copy:713-735`.
-pub fn object_copy(dest: &mut Object, src: &Object) {
-    todo!()
-}
-/// Prepare an object `dst` representing `amt` objects,  based on an existing
-/// object `src` representing at least `amt` objects.
-///
-/// Takes care of the charge redistribution concerns of stacked items.
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:object_copy_amt:743-769`.
-pub fn object_copy_amt(dest: &mut Object, src: &Object, amt: i32) {
-    todo!()
-}
-/// Split off 'amt' items from 'src' and return.
-///
-/// Where object_copy_amt() makes `amt` new objects, this function leaves the
-/// total number unchanged; otherwise the two functions are similar.
-///
-/// This function should only be used when amt < src->number
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:object_split:779-822`.
-pub fn object_split(
-    game_data: &GameData,
-    src: &mut Object,
-    src_known: Option<&mut Object>,
-    amt: i32,
-) -> DetachedObject {
     todo!()
 }
 /// Remove an amount of an object from the floor, returning a detached object
