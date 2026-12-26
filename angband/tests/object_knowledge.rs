@@ -1,28 +1,435 @@
 //! Synthetic record cases mirrored in the pinned C knowledge fixture.
 
 use angband::base::bitflag::{flag_has, flag_on};
+use angband::cave::cave_new;
+use angband::cave::square::{square_object, square_set_obj};
+use angband::game::event::event_add_handler;
 use angband::list::elements::{ELEM_ACID, ELEM_FIRE};
 use angband::list::kind_flags::KF_EASY_KNOW;
 use angband::list::object_flags::{OF_FREE_ACT, OF_REGEN};
-use angband::list::tvals::{TV_CHEST, TV_SOFT_ARMOR};
+use angband::list::tvals::{TV_CHEST, TV_POTION, TV_SOFT_ARMOR};
+use angband::obj::ignore::{kind_is_ignored_aware, kind_is_ignored_unaware};
 use angband::obj::knowledge::{
     easy_know, object_effect_is_known, object_element_is_known, object_flag_is_known,
-    object_flavor_is_aware, object_flavor_was_tried, object_fully_known, object_has_rune,
-    object_is_known_artifact, object_runes_known, player_knows_brand, player_knows_curse,
-    player_knows_ego, player_knows_rune, player_knows_slay, project_object_knowledge, Rune,
-    RuneVariety,
+    object_flavor_aware, object_flavor_is_aware, object_flavor_tried, object_flavor_was_tried,
+    object_fully_known, object_has_rune, object_is_known_artifact, object_runes_known,
+    player_knows_brand, player_knows_curse, player_knows_ego, player_knows_rune, player_knows_slay,
+    project_object_knowledge, Rune, RuneVariety,
 };
 use angband::obj::types::{
-    ArtifactId, Brand, Curse, CurseData, EgoItem, ElementInfo, Object, ObjectKind, Slay, ELEM_MAX,
-    KF_SIZE, OBJ_NOTICE_ASSESSED, OF_SIZE,
+    ArtifactId, Brand, Curse, CurseData, DetachedObject, EgoItem, ElementInfo, FlavorId, Object,
+    ObjectKind, ObjectLocation, Slay, ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED, OF_SIZE,
 };
 use angband::player::types::Player;
-use angband::types::misc::{EffectId, ObjectKindId, RandomValue};
-use angband::types::state::{GameData, GameState, Rng};
+use angband::types::event::{GameEventData, GameEventType};
+use angband::types::misc::{
+    EffectId, HostDataId, Loc, ObjectContainer, ObjectId, ObjectKindId, ObjectRef, RandomValue,
+};
+use angband::types::state::{EventBus, GameData, GameState, Rng};
+use angband::types::store::{Store, StoreId};
+use std::cell::RefCell;
 
 fn check(name: &str, observed: bool, expected: bool) {
     println!("knowledge-case {name} {}", u8::from(observed));
     assert_eq!(observed, expected, "{name}");
+}
+
+#[test]
+fn flavor_awareness_refreshes_gear_and_stores_once() {
+    let mut data = GameData::default();
+    data.constants.ordinary_kind_max = 2;
+    data.constants.store_max = 2;
+    data.object_kinds.records = vec![
+        ObjectKind {
+            kidx: 1,
+            flavor: Some(FlavorId(0)),
+            dd: 2,
+            ds: 3,
+            ac: 4,
+            ignore: 0x02,
+            ..ObjectKind::default()
+        },
+        ObjectKind {
+            kidx: 2,
+            ..ObjectKind::default()
+        },
+    ];
+    let flavor = Some(ObjectKindId(0));
+    let other = Some(ObjectKindId(1));
+    let effect = Some(EffectId(1));
+    let mut detached = Some(DetachedObject {
+        real: Object {
+            kind: flavor,
+            effect,
+            weight: 7,
+            ..Object::default()
+        },
+        known: Some(Object {
+            weight: 31,
+            ..Object::default()
+        }),
+    });
+    let mut player = Player {
+        obj_k: Some(Box::new(Object {
+            dd: 1,
+            ds: 1,
+            ac: 1,
+            ..Object::default()
+        })),
+        gear: Some(ObjectId(2)),
+        gear_k: Some(ObjectId(0)),
+        gear_slots: vec![
+            Some(Object {
+                kind: other,
+                known: Some(ObjectId(2)),
+                prev: Some(ObjectId(2)),
+                tval: TV_POTION as u8,
+                number: 4,
+                ..Object::default()
+            }),
+            Some(Object::default()),
+            Some(Object {
+                kind: flavor,
+                known: Some(ObjectId(0)),
+                next: Some(ObjectId(0)),
+                tval: TV_POTION as u8,
+                number: 3,
+                pval: 11,
+                effect,
+                ..Object::default()
+            }),
+        ],
+        known_gear_slots: vec![Some(Object::default()), None, Some(Object::default())],
+        ..Player::default()
+    };
+    player.upkeep.notice = 1;
+    let mut state = GameState {
+        stores: vec![
+            Store {
+                stock: Some(ObjectId(1)),
+                stock_k: Some(ObjectId(0)),
+                stock_slots: vec![
+                    None,
+                    Some(Object {
+                        kind: flavor,
+                        known: Some(ObjectId(0)),
+                        tval: TV_POTION as u8,
+                        number: 5,
+                        pval: 13,
+                        effect,
+                        ..Object::default()
+                    }),
+                ],
+                known_stock_slots: vec![Some(Object::default())],
+                ..Store::default()
+            },
+            Store {
+                stock: Some(ObjectId(0)),
+                stock_k: Some(ObjectId(1)),
+                stock_slots: vec![Some(Object {
+                    kind: other,
+                    known: Some(ObjectId(1)),
+                    tval: TV_POTION as u8,
+                    number: 6,
+                    ..Object::default()
+                })],
+                known_stock_slots: vec![None, Some(Object::default())],
+                ..Store::default()
+            },
+        ],
+        ..GameState::default()
+    };
+    let mut events = EventBus::default();
+    object_flavor_aware(
+        &mut data,
+        &mut state,
+        &mut events,
+        &mut player,
+        ObjectLocation::Detached(&mut detached),
+    );
+
+    let kind = &data.object_kinds.records[0];
+    let known = detached.as_ref().unwrap().known.as_ref().unwrap();
+    check(
+        "awareness-target-effect",
+        kind.aware && known.effect == effect && known.weight == 31,
+        true,
+    );
+    check(
+        "awareness-ignores",
+        kind_is_ignored_aware(Some(kind))
+            && kind_is_ignored_unaware(Some(kind))
+            && player.upkeep.notice == 3,
+        true,
+    );
+    let carried = player.known_gear_slots[0].as_ref().unwrap();
+    check(
+        "awareness-carried",
+        carried.kind == flavor
+            && carried.number == 3
+            && carried.pval == 11
+            && carried.effect == effect
+            && (carried.dd, carried.ds, carried.ac) == (2, 3, 4),
+        true,
+    );
+    let other_carried = player.known_gear_slots[2].as_ref().unwrap();
+    check(
+        "awareness-other-carried",
+        other_carried.kind == other
+            && other_carried.number == 4
+            && !data.object_kinds.records[1].aware,
+        true,
+    );
+    let stock = state.stores[0].known_stock_slots[0].as_ref().unwrap();
+    let other_stock = state.stores[1].known_stock_slots[1].as_ref().unwrap();
+    check(
+        "awareness-stores",
+        stock.kind == flavor
+            && (stock.number, stock.pval, stock.effect) == (5, 13, effect)
+            && (other_stock.kind, other_stock.number) == (other, 6),
+        true,
+    );
+
+    detached.as_mut().unwrap().known.as_mut().unwrap().effect = None;
+    player.known_gear_slots[0].as_mut().unwrap().number = 1;
+    state.stores[0].known_stock_slots[0]
+        .as_mut()
+        .unwrap()
+        .number = 1;
+    player.upkeep.notice = 1;
+    object_flavor_aware(
+        &mut data,
+        &mut state,
+        &mut events,
+        &mut player,
+        ObjectLocation::Detached(&mut detached),
+    );
+    check(
+        "awareness-idempotent",
+        detached
+            .as_ref()
+            .unwrap()
+            .known
+            .as_ref()
+            .unwrap()
+            .effect
+            .is_none()
+            && player.known_gear_slots[0].as_ref().unwrap().number == 1
+            && state.stores[0].known_stock_slots[0]
+                .as_ref()
+                .unwrap()
+                .number
+                == 1
+            && player.upkeep.notice == 1,
+        true,
+    );
+
+    let actual = &detached.as_ref().unwrap().real;
+    let other = player.gear_object(ObjectId(0)).unwrap();
+    object_flavor_tried(&mut data, actual);
+    object_flavor_tried(&mut data, other);
+    check(
+        "awareness-ordinary-tried",
+        object_flavor_was_tried(&data, actual),
+        true,
+    );
+    check(
+        "awareness-special-tried",
+        object_flavor_was_tried(&data, other),
+        false,
+    );
+}
+
+#[test]
+fn flavor_awareness_targets_the_linked_gear_or_specific_store_record() {
+    let mut data = GameData::default();
+    data.object_kinds
+        .records
+        .resize_with(3, ObjectKind::default);
+    let item = |kind, known, effect| Object {
+        kind: Some(ObjectKindId(kind)),
+        known: Some(ObjectId(known)),
+        tval: TV_SOFT_ARMOR as u8,
+        effect: Some(EffectId(effect)),
+        ..Object::default()
+    };
+    let mut state = GameState {
+        stores: vec![
+            Store {
+                stock: Some(ObjectId(0)),
+                stock_k: Some(ObjectId(0)),
+                stock_slots: vec![Some(item(1, 0, 7))],
+                known_stock_slots: vec![Some(Object::default())],
+                ..Store::default()
+            },
+            Store {
+                stock: Some(ObjectId(0)),
+                stock_k: Some(ObjectId(1)),
+                stock_slots: vec![Some(item(2, 1, 8))],
+                known_stock_slots: vec![None, Some(Object::default())],
+                ..Store::default()
+            },
+        ],
+        ..GameState::default()
+    };
+    let mut player = Player {
+        obj_k: Some(Box::default()),
+        gear: Some(ObjectId(0)),
+        gear_k: Some(ObjectId(1)),
+        gear_slots: vec![Some(item(0, 1, 5))],
+        known_gear_slots: vec![None, Some(Object::default())],
+        ..Player::default()
+    };
+    let mut events = EventBus::default();
+
+    object_flavor_aware(
+        &mut data,
+        &mut state,
+        &mut events,
+        &mut player,
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id: ObjectId(0),
+        }),
+    );
+    object_flavor_aware(
+        &mut data,
+        &mut state,
+        &mut events,
+        &mut player,
+        ObjectLocation::Stock {
+            store: StoreId(1),
+            id: ObjectId(0),
+        },
+    );
+
+    assert!(data.object_kinds.records[0].aware);
+    assert!(!data.object_kinds.records[1].aware);
+    assert!(data.object_kinds.records[2].aware);
+    assert_eq!(player.upkeep.notice, 0x02);
+    assert_eq!(
+        player.known_gear_slots[1].as_ref().unwrap().effect,
+        Some(EffectId(5))
+    );
+    assert_eq!(
+        state.stores[0].known_stock_slots[0]
+            .as_ref()
+            .unwrap()
+            .effect,
+        None
+    );
+    assert_eq!(
+        state.stores[1].known_stock_slots[1]
+            .as_ref()
+            .unwrap()
+            .effect,
+        Some(EffectId(8))
+    );
+}
+
+thread_local! {
+    static FLAVOR_REDRAWS: RefCell<Vec<Loc>> = const { RefCell::new(Vec::new()) };
+}
+
+fn record_flavor_redraw(_: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+    let Some(GameEventData::Point(grid)) = data else {
+        panic!("flavor redraw must carry a grid");
+    };
+    FLAVOR_REDRAWS.with(|redraws| redraws.borrow_mut().push(*grid));
+}
+
+#[test]
+fn flavor_awareness_lights_matching_floor_piles_in_grid_order() {
+    let mut data = GameData::default();
+    data.object_kinds
+        .records
+        .resize_with(2, ObjectKind::default);
+    let mut state = GameState::default();
+    let active = cave_new(&data, &mut state, 4, 4).unwrap();
+    let remembered = cave_new(&data, &mut state, 4, 4).unwrap();
+    state.cave = Some(active);
+    let mut player = Player {
+        cave: Some(remembered),
+        ..Player::default()
+    };
+    let target = ObjectId(1);
+    let upper = Loc { x: 3, y: 1 };
+    let lower = Loc { x: 2, y: 3 };
+    let chunk = state.chunk_mut(active).unwrap();
+    for (id, grid, kind, next, head) in [
+        (1, upper, 0, None, true),
+        (2, lower, 1, Some(ObjectId(3)), true),
+        (3, lower, 0, Some(ObjectId(4)), false),
+        (4, lower, 0, None, false),
+        (5, Loc { x: 1, y: 0 }, 0, None, true),
+        (6, Loc { x: 0, y: 1 }, 0, None, true),
+        (7, Loc { x: 1, y: 1 }, 1, None, true),
+    ] {
+        let object_id = ObjectId(id);
+        chunk.objects[usize::from(id)] = Some(Object {
+            oidx: id,
+            grid,
+            kind: Some(ObjectKindId(kind)),
+            prev: match id {
+                3 | 4 => Some(ObjectId(id - 1)),
+                _ => None,
+            },
+            next,
+            known: (object_id == target).then_some(target),
+            effect: Some(EffectId(1)),
+            ..Object::default()
+        });
+        if head {
+            square_set_obj(chunk, grid, Some(object_id));
+        }
+    }
+    state.chunk_mut(remembered).unwrap().objects[usize::from(target.0)] = Some(Object {
+        oidx: target.0,
+        weight: 15,
+        ..Object::default()
+    });
+    let mut events = EventBus::default();
+    event_add_handler(
+        &mut events,
+        GameEventType::EVENT_MAP,
+        record_flavor_redraw,
+        None,
+    );
+    let reference = ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: target,
+    };
+    object_flavor_aware(
+        &mut data,
+        &mut state,
+        &mut events,
+        &mut player,
+        ObjectLocation::Listed(reference),
+    );
+
+    FLAVOR_REDRAWS.with(|redraws| assert_eq!(redraws.take(), vec![upper, lower]));
+    assert_ne!(player.upkeep.redraw, 0);
+    let known = state.chunk(remembered).unwrap().object(target).unwrap();
+    assert_eq!((known.effect, known.weight), (Some(EffectId(1)), 15));
+    assert!(state
+        .chunk(remembered)
+        .unwrap()
+        .object(ObjectId(3))
+        .is_none());
+    let chunk = state.chunk(active).unwrap();
+    assert_eq!(square_object(chunk, lower), Some(ObjectId(2)));
+    assert_eq!(chunk.object(ObjectId(2)).unwrap().next, Some(ObjectId(3)));
+
+    player.upkeep.redraw = 0;
+    object_flavor_aware(
+        &mut data,
+        &mut state,
+        &mut events,
+        &mut player,
+        ObjectLocation::Listed(reference),
+    );
+    FLAVOR_REDRAWS.with(|redraws| assert!(redraws.borrow().is_empty()));
+    assert_eq!(player.upkeep.redraw, 0);
 }
 
 #[test]
