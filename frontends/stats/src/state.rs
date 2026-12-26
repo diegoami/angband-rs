@@ -15,10 +15,10 @@ pub struct Stores;
 pub struct Lore;
 pub struct ArtifactUpkeep;
 pub use angband::base::rand::Rng;
-pub use angband::game::message::Messages;
-pub struct CommandQueue;
 pub use angband::data::gamedata::GameState;
+pub use angband::game::cmd::core::CommandQueue;
 pub use angband::game::event::EventBus;
+pub use angband::game::message::Messages;
 pub struct Terminals;
 pub struct VaList;
 

@@ -1620,6 +1620,7 @@ STATE_HOMES = {
     "GameState": "data/gamedata.rs",
     "Rng": "base/rand.rs",
     "Messages": "game/message.rs",
+    "CommandQueue": "game/cmd/core.rs",
     "EventBus": "game/event.rs",
 }
 

@@ -15,10 +15,10 @@ pub struct Stores;
 pub struct Lore;
 pub struct ArtifactUpkeep;
 pub use crate::base::rand::Rng;
-pub use crate::game::message::Messages;
-pub struct CommandQueue;
 pub use crate::data::gamedata::GameState;
+pub use crate::game::cmd::core::CommandQueue;
 pub use crate::game::event::EventBus;
+pub use crate::game::message::Messages;
 pub struct Terminals;
 pub struct VaList;
 
