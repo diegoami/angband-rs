@@ -181,6 +181,7 @@ pub fn lore_learn_spell_if_visible(
 ///
 /// Handles any side effects on the derived known fields in lore and marks
 /// what needs to be redrawn in the user interface.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_learn_flag:362-379`.
 pub fn lore_learn_flag(
     constants: &crate::types::misc::AngbandConstants,
@@ -309,6 +310,7 @@ pub fn lore_record_player_victory(
 /// \param lore is the lore record for the type of monster seen by the player.
 /// \param p is the player of interest.
 /// \param race points to the race record for the monster seen.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_record_sighting:576-586`.
 pub fn lore_record_sighting(
     constants: &crate::types::misc::AngbandConstants,
@@ -360,6 +362,7 @@ pub fn lore_do_probe(
 ///
 /// \param lore points to the lore record to inspect for the monster.
 /// \param race points to the race of the monster.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_is_fully_known:794-836`.
 pub fn lore_is_fully_known(
     constants: &crate::types::misc::AngbandConstants,
@@ -614,7 +617,7 @@ pub fn lore_append_attack(
     todo!()
 }
 /// Get the lore record for this monster race.
-/// The returned borrow is tied to the lore table that owns the record.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:get_lore:2137-2141`.
 pub fn get_lore(
     lore: &mut crate::data::lore::LoreTable,
