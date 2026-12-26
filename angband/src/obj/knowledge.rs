@@ -20,17 +20,20 @@ use crate::list::kind_flags::KF_EASY_KNOW;
 use crate::list::message::MSG_RUNE;
 use crate::list::object_flags::OF_MAX;
 use crate::list::object_modifiers::OBJ_MOD_MAX;
+use crate::list::stats::STAT_MAX;
 use crate::list::terrain::FEAT_HOME;
 use crate::mon::types::Monster;
 use crate::obj::curse::curses_are_equal;
-use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
+use crate::obj::desc::{object_desc, ODESC_BASE, ODESC_FULL, ODESC_PREFIX};
 use crate::obj::gear::{gear_to_label, object_is_carried};
 use crate::obj::ignore::{
     autoinscribe_ground, autoinscribe_pack, kind_ignore_when_aware, kind_is_ignored_unaware,
     PN_IGNORE,
 };
 use crate::obj::pile::{object_new, pile_insert_end};
-use crate::obj::properties::lookup_obj_property;
+use crate::obj::properties::{
+    create_obj_flag_mask, flag_message, lookup_obj_property, sustain_flag,
+};
 use crate::obj::slays::same_monsters_slain;
 use crate::obj::tval::{
     tval_find_idx, tval_is_body_armor, tval_is_chest, tval_is_jewelry, tval_is_launcher,
@@ -38,15 +41,15 @@ use crate::obj::tval::{
 };
 use crate::obj::types::{
     CurseData, DetachedObject, EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX,
-    ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD, OFT_CURSE_ONLY,
-    OFT_DIG, OFT_LIGHT, OFT_NONE, OFT_THROW, OF_SIZE,
+    ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_NOTICE_WORN, OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD,
+    OFID_WIELD, OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_MAX, OFT_NONE, OFT_THROW, OF_SIZE,
 };
 use crate::obj::util::lookup_sval;
 use crate::player::history::history_find_artifact;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::event::GameEventType::{EVENT_EQUIPMENT, EVENT_INVENTORY};
-use crate::types::misc::{Loc, ObjectContainer, ObjectId, ObjectRef};
+use crate::types::misc::{Bitflag, Loc, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
 use crate::types::store::StoreId;
@@ -1517,6 +1520,369 @@ pub fn object_learn_unknown_rune(
     }
 }
 
+enum WearUpdate {
+    Describe,
+    Learn(RuneVariety, i32),
+}
+
+/// Collect the observations and property discoveries made on first wear.
+fn wear_updates(game_data: &GameData, actual: &Object, learned: &Object) -> Vec<WearUpdate> {
+    let mut obvious = [0; OF_SIZE];
+    create_obj_flag_mask(
+        game_data,
+        &mut obvious,
+        true,
+        &[OFID_WIELD as i32, OFT_MAX as i32],
+    );
+    for (stat, modifier) in actual.modifiers.iter().take(STAT_MAX as usize).enumerate() {
+        if *modifier != 0 {
+            flag_on(&mut obvious, OF_SIZE, sustain_flag(stat as i32));
+        }
+    }
+
+    let visible_flags = |flags: [Bitflag; OF_SIZE]| {
+        (1..OF_MAX).filter(move |&flag| {
+            flag_has(&obvious, OF_SIZE, flag) && flag_has(&flags, OF_SIZE, flag)
+        })
+    };
+    let modifiers = |values: [i16; OBJ_MOD_MAX as usize]| {
+        (0..OBJ_MOD_MAX).filter(move |&index| values[index as usize] != 0)
+    };
+    let mut updates = vec![WearUpdate::Describe];
+    updates.extend(
+        visible_flags(actual.flags).map(|index| WearUpdate::Learn(RuneVariety::Flag, index)),
+    );
+    updates.extend(
+        modifiers(actual.modifiers).map(|index| WearUpdate::Learn(RuneVariety::Modifier, index)),
+    );
+    let curses: Vec<_> = actual
+        .curses
+        .iter()
+        .zip(&game_data.curses.records)
+        .enumerate()
+        .skip(1)
+        .filter_map(|(index, (active, curse))| {
+            if active.power == 0 {
+                return None;
+            }
+            let id = curse.obj?;
+            let template = game_data.curses.objects.get(usize::from(id.0))?;
+            Some((index as i32, template))
+        })
+        .collect();
+
+    // The pinned combat-bonus scan uses the bonus rune for the first
+    // matching curse, then carries forward the previous curse rune.
+    for bonus in [COMBAT_RUNE_TO_A, COMBAT_RUNE_TO_H, COMBAT_RUNE_TO_D] {
+        let mut previous = (RuneVariety::Combat, bonus);
+        for &(index, template) in &curses {
+            if [template.to_a, template.to_h, template.to_d][bonus as usize] != 0 {
+                updates.push(WearUpdate::Learn(previous.0, previous.1));
+                previous = (RuneVariety::Curse, index);
+                updates.push(WearUpdate::Learn(previous.0, previous.1));
+            }
+        }
+    }
+    updates.push(WearUpdate::Describe);
+    for &(index, template) in &curses {
+        for flag in visible_flags(template.flags) {
+            updates.push(WearUpdate::Learn(RuneVariety::Flag, flag));
+            updates.push(WearUpdate::Learn(RuneVariety::Curse, index));
+        }
+    }
+    for &(index, template) in &curses {
+        for modifier in modifiers(template.modifiers) {
+            updates.push(WearUpdate::Learn(RuneVariety::Modifier, modifier));
+            updates.push(WearUpdate::Learn(RuneVariety::Curse, index));
+        }
+    }
+    for (element, resistance) in learned.el_info.iter().enumerate() {
+        if resistance.res_level != 0 {
+            updates.push(WearUpdate::Describe);
+            for &(index, template) in &curses {
+                if template.el_info[element].res_level != 0 {
+                    updates.push(WearUpdate::Learn(RuneVariety::Curse, index));
+                }
+            }
+        }
+    }
+    updates
+}
+
+/// Learn object properties that become obvious on wielding or wearing
+///
+/// \param p is the player
+/// \param obj is the wielded object
+/// Rust ownership signature.
+/// Port of `src/obj-knowledge.c:object_learn_on_wield:1820-1883`.
+pub fn object_learn_on_wield(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
+) {
+    let Some(learned) = p.obj_k.as_deref() else {
+        return;
+    };
+    let mut obj = obj;
+    let Some((actual, known)) = knowledge_pair_mut(
+        game_state,
+        p.cave,
+        &p.gear_slots,
+        &mut p.known_gear_slots,
+        &mut obj,
+    ) else {
+        return;
+    };
+    if known.notice & OBJ_NOTICE_WORN as u8 != 0 {
+        return;
+    }
+    known.notice |= OBJ_NOTICE_WORN as u8;
+    object_flavor_tried(game_data, actual);
+    let updates = wear_updates(game_data, actual, learned);
+
+    let mut name = [0; 80];
+    for update in updates {
+        let WearUpdate::Learn(variety, index) = update else {
+            let (actual, known) = knowledge_pair(game_state, p, &obj).expect("worn item pair");
+            let max = name.len();
+            object_desc(
+                game_data,
+                game_state,
+                &mut name,
+                max,
+                Some(actual),
+                Some(known),
+                ODESC_BASE,
+                Some(p),
+            );
+            continue;
+        };
+        let Some(rune) = game_state
+            .runes
+            .iter()
+            .position(|rune| rune.variety == variety && rune.index == index)
+        else {
+            continue;
+        };
+        if player_knows_rune(game_data, game_state, p, rune) {
+            continue;
+        }
+        player_learn_rune(game_data, game_state, messages, event_bus, p, rune, true);
+        if p.upkeep.playing && variety == RuneVariety::Flag {
+            let name = CStr::from_bytes_until_nul(&name).expect("formatted item name");
+            flag_message(game_data, messages, event_bus, index, name);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn wearing_an_item_learns_visible_properties_in_order_once() {
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::elements::{ELEM_COLD, ELEM_FIRE};
+    use crate::list::object_flags::{OF_FREE_ACT, OF_REGEN, OF_SUST_STR};
+    use crate::list::object_modifiers::{OBJ_MOD_INT, OBJ_MOD_STR};
+    use crate::list::tvals::{TV_FLASK, TV_MAX};
+    use crate::obj::types::{Curse, ObjProperty, OFID_TIMED, OFT_PROT, OFT_SUST};
+    use crate::types::misc::ObjectKindId;
+
+    let flag_property = |index, id_type, subtype, name: &CStr| ObjProperty {
+        next: None,
+        r#type: OBJ_PROPERTY_FLAG as i32,
+        subtype,
+        id_type,
+        index,
+        power: 0,
+        mult: 0,
+        type_mult: [0; TV_MAX as usize],
+        name: Some(name.to_owned()),
+        adjective: None,
+        neg_adj: None,
+        msg: None,
+        desc: None,
+    };
+    let mut data = GameData::default();
+    data.constants.ordinary_kind_max = 2;
+    data.object_kinds.records.push(ObjectKind {
+        kidx: 1,
+        tval: TV_FLASK,
+        aware: true,
+        name: Some(c"sample".to_owned()),
+        ..ObjectKind::default()
+    });
+    data.object_properties.records = vec![
+        flag_property(0, 0, OFT_NONE as i32, c"unused"),
+        flag_property(OF_SUST_STR, 0, OFT_SUST as i32, c"sustain"),
+        flag_property(OF_FREE_ACT, OFID_WIELD as i32, OFT_PROT as i32, c"visible"),
+        flag_property(OF_REGEN, OFID_TIMED as i32, OFT_PROT as i32, c"hidden"),
+    ];
+    let mut first_curse = Object {
+        to_a: -1,
+        ..Object::default()
+    };
+    first_curse.modifiers[OBJ_MOD_INT as usize] = -1;
+    let second_curse = Object {
+        to_a: -2,
+        ..Object::default()
+    };
+    let mut known_element = Object::default();
+    known_element.el_info[ELEM_FIRE as usize].res_level = -1;
+    let mut unknown_element = Object::default();
+    unknown_element.el_info[ELEM_COLD as usize].res_level = -1;
+    data.curses.objects = vec![first_curse, second_curse, known_element, unknown_element];
+    data.curses.records.push(Curse::default());
+    for (index, label) in [c"first", c"second", c"third", c"hidden"]
+        .into_iter()
+        .enumerate()
+    {
+        data.curses.records.push(Curse {
+            obj: Some(ObjectId(index as u16)),
+            name: Some(label.to_owned()),
+            ..Curse::default()
+        });
+    }
+
+    let gear = ObjectId(1);
+    let remembered = ObjectId(0);
+    let mut actual = Object {
+        kind: Some(ObjectKindId(0)),
+        known: Some(remembered),
+        tval: TV_FLASK as u8,
+        number: 1,
+        to_a: -3,
+        curses: vec![
+            CurseData::default(),
+            CurseData {
+                power: 7,
+                timeout: 0,
+            },
+            CurseData {
+                power: 8,
+                timeout: 0,
+            },
+            CurseData {
+                power: 9,
+                timeout: 0,
+            },
+            CurseData {
+                power: 10,
+                timeout: 0,
+            },
+        ],
+        ..Object::default()
+    };
+    for flag in [OF_SUST_STR, OF_FREE_ACT, OF_REGEN] {
+        flag_on(&mut actual.flags, OF_SIZE, flag);
+    }
+    actual.modifiers[OBJ_MOD_STR as usize] = 2;
+    actual.modifiers[OBJ_MOD_INT as usize] = -1;
+    let mut learned = Object::default();
+    learned.el_info[ELEM_FIRE as usize].res_level = 1;
+    let mut p = Player {
+        gear: Some(gear),
+        gear_k: Some(remembered),
+        gear_slots: vec![None, Some(actual)],
+        known_gear_slots: vec![Some(Object {
+            kind: Some(ObjectKindId(0)),
+            tval: TV_FLASK as u8,
+            number: 1,
+            notice: OBJ_NOTICE_ASSESSED as u8,
+            ..Object::default()
+        })],
+        obj_k: Some(Box::new(learned)),
+        ..Player::default()
+    };
+    let mut state = GameState {
+        runes: init_rune(&data),
+        ..GameState::default()
+    };
+    state.runes[3].name = Some(c"modifier zero".to_owned());
+    state.runes[4].name = Some(c"modifier one".to_owned());
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut events = EventBus::default();
+    let target = ObjectRef {
+        container: ObjectContainer::Gear,
+        id: gear,
+    };
+    let expected = [
+        (RuneVariety::Flag, OF_SUST_STR),
+        (RuneVariety::Flag, OF_FREE_ACT),
+        (RuneVariety::Modifier, OBJ_MOD_STR),
+        (RuneVariety::Modifier, OBJ_MOD_INT),
+        (RuneVariety::Combat, COMBAT_RUNE_TO_A),
+        (RuneVariety::Curse, 1),
+        (RuneVariety::Curse, 2),
+        (RuneVariety::Curse, 3),
+    ];
+    for iteration in 0..2 {
+        object_learn_on_wield(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut events,
+            &mut p,
+            ObjectLocation::Listed(target),
+        );
+        assert_eq!(messages_num(&messages) as usize, expected.len());
+        for (age, &(variety, index)) in expected.iter().rev().enumerate() {
+            let i = state
+                .runes
+                .iter()
+                .position(|rune| rune.variety == variety && rune.index == index)
+                .unwrap();
+            assert!(message_str(&messages, age as u16)
+                .to_bytes()
+                .strip_suffix(b".")
+                .unwrap()
+                .ends_with(rune_name(&state, i).unwrap().to_bytes()));
+        }
+        let known = p.known_gear_slots[0].as_ref().unwrap();
+        let learned = p.obj_k.as_deref().unwrap();
+        let has_flag = |flag| u8::from(flag_has(&learned.flags, OF_SIZE, flag));
+        println!(
+            "wear-knowledge {iteration} {} {} {} {} {} {} {}{}{} {}{}{}{} {}",
+            u8::from(known.notice & OBJ_NOTICE_WORN as u8 != 0),
+            u8::from(data.object_kinds.records[0].tried),
+            u8::from(data.object_kinds.records[0].everseen),
+            known.to_a,
+            known.modifiers[OBJ_MOD_STR as usize],
+            known.modifiers[OBJ_MOD_INT as usize],
+            has_flag(OF_SUST_STR),
+            has_flag(OF_FREE_ACT),
+            has_flag(OF_REGEN),
+            learned.curses[1].power,
+            learned.curses[2].power,
+            learned.curses[3].power,
+            learned.curses[4].power,
+            messages_num(&messages),
+        );
+    }
+
+    let learned = p.obj_k.as_deref().unwrap();
+    assert!(flag_has(&learned.flags, OF_SIZE, OF_SUST_STR));
+    assert!(flag_has(&learned.flags, OF_SIZE, OF_FREE_ACT));
+    assert!(!flag_has(&learned.flags, OF_SIZE, OF_REGEN));
+    assert_eq!(
+        learned
+            .curses
+            .iter()
+            .map(|curse| curse.power)
+            .collect::<Vec<_>>(),
+        [0, 1, 1, 1, 0]
+    );
+    let known = p.known_gear_slots[0].as_ref().unwrap();
+    assert_ne!(known.notice & OBJ_NOTICE_WORN as u8, 0);
+    assert_eq!(known.modifiers[OBJ_MOD_STR as usize], 2);
+    assert_eq!(known.modifiers[OBJ_MOD_INT as usize], -1);
+    assert_eq!(known.to_a, -3);
+    assert!(data.object_kinds.records[0].tried);
+    assert!(data.object_kinds.records[0].everseen);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The description of a rune
@@ -1614,22 +1980,6 @@ pub fn player_learn_all_runes(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Learn object properties that become obvious on wielding or wearing
-///
-/// \param p is the player
-/// \param obj is the wielded object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_learn_on_wield:1820-1883`.
-pub fn object_learn_on_wield(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
