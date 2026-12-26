@@ -5,6 +5,46 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::util::my_strcap;
+use crate::data::randname::{randname_make, NameSections, RandnameGenerator, RandnameType};
+use crate::obj::types::Artifact;
+use crate::types::state::Rng;
+use std::ffi::CString;
+
+// Word length bounds from `src/obj-randart.h:31-32`.
+const MIN_NAME_LEN: usize = 5;
+const MAX_NAME_LEN: usize = 9;
+
+/// Use W. Sheldon Simms' random name generator.
+/// Port of `src/obj-randart.c:artifact_gen_name:2713-2726`.
+pub fn artifact_gen_name(
+    rng: &mut Rng,
+    generator: &mut RandnameGenerator,
+    a: Option<&Artifact>,
+    words: &NameSections,
+) -> CString {
+    let mut buffer = [0; MAX_NAME_LEN + 1];
+    let capacity = buffer.len();
+    let length = randname_make(
+        rng,
+        generator,
+        RandnameType::Tolkien,
+        MIN_NAME_LEN,
+        MAX_NAME_LEN,
+        &mut buffer,
+        capacity,
+        words,
+    );
+    my_strcap(Some(&mut buffer));
+    let word = &buffer[..length];
+    let name = if rng.one_in_(3) {
+        [b"'".as_slice(), word, b"'"].concat()
+    } else {
+        [b"of ".as_slice(), word].concat()
+    };
+    CString::new(name).expect("generated name contains only letters and format punctuation")
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// ------------------------------------------------------------------------
@@ -26,17 +66,6 @@ pub fn finish_parse_randart(
     artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
     p: Option<&mut crate::data::parser::Parser>,
 ) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Use W. Sheldon Simms' random name generator.
-/// Rust ownership signature.
-/// Port of `src/obj-randart.c:artifact_gen_name:2713-2726`.
-pub fn artifact_gen_name(
-    rng: &mut crate::types::state::Rng,
-    generator: &mut crate::data::randname::RandnameGenerator,
-    a: Option<&crate::obj::types::Artifact>,
-    words: &crate::data::randname::NameSections,
-) -> std::ffi::CString {
     todo!()
 }
 /// Randomize the artifacts
