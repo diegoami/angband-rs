@@ -12,18 +12,21 @@ use crate::list::equip_slots::{
 };
 use crate::list::options::OPT_ROGUE_LIKE_COMMANDS;
 use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
-use crate::obj::pile::{pile_contains, pile_last_item};
+use crate::obj::pile::{object_stackable, pile_contains, pile_last_item};
 use crate::obj::tval::{
     tval_is_ammo, tval_is_body_armor, tval_is_head_armor, tval_is_light, tval_is_melee_weapon,
-    tval_is_ring,
+    tval_is_money, tval_is_ring,
 };
 use crate::obj::types::{DetachedObject, Object};
-use crate::obj::util::obj_is_throwing;
+use crate::obj::util::{lookup_kind, obj_is_throwing};
 use crate::player::types::{EquipSlot, Player, PlayerBody};
 use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
-use crate::types::slots::LinkCursor;
+use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng, Ui};
 use std::ffi::{c_char, CStr};
+
+/// Inventory and home stacking (`src/obj-pile.h:object_stack_t:32`).
+const OSTACK_PACK: u32 = 0x02;
 
 fn body_slots<'a>(slots: &'a [EquipSlot], body: &PlayerBody) -> Option<&'a [EquipSlot]> {
     slots.get(body.slots?.0..)?.get(..usize::from(body.count))
@@ -280,6 +283,177 @@ pub fn preferred_quiver_slot(player: &Player, quarks: &Quarks, obj: &Object) -> 
         })
 }
 
+/// Count the items the quiver can absorb while reserving any additional pack slots.
+/// `src/obj-gear.c:quiver_absorb_num:649-744` (static).
+fn quiver_absorb_num(
+    game_data: &GameData,
+    quarks: &Quarks,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
+    n_add_pack: &mut i32,
+    n_to_quiver: &mut i32,
+) {
+    *n_to_quiver = 0;
+    let ammo = tval_is_ammo(Some(obj));
+    if !ammo && !obj_is_throwing(Some(obj)) {
+        return;
+    }
+
+    let constants = &game_data.constants;
+    let slot_size = i32::from(constants.quiver_slot_size);
+    let thrown_mult = i32::from(constants.thrown_quiver_mult);
+    let desired_slot = preferred_quiver_slot(p, quarks, obj);
+    let mut quiver_count = 0;
+    let mut space_free = 0;
+    let mut n_empty = 0;
+    let mut displaces = false;
+    for i in 0..usize::from(constants.quiver_size) {
+        let quiver_obj = slots::get(&p.upkeep.quiver, i).and_then(|&id| p.gear_object(id));
+        let Some(quiver_obj) = quiver_obj else {
+            n_empty += 1;
+            if ammo || desired_slot == i as i32 {
+                space_free += slot_size;
+            }
+            continue;
+        };
+
+        let mult = if tval_is_ammo(Some(quiver_obj)) {
+            1
+        } else {
+            thrown_mult
+        };
+        let used = i32::from(quiver_obj.number) * mult;
+        quiver_count += used;
+        let quiver_known = quiver_obj
+            .known
+            .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+        if object_stackable(
+            game_data,
+            p,
+            quiver_obj,
+            quiver_known,
+            obj,
+            known,
+            OSTACK_PACK,
+        ) {
+            debug_assert!(used <= slot_size);
+            space_free += slot_size - used;
+        } else if desired_slot == i as i32
+            && preferred_quiver_slot(p, quarks, quiver_obj) != desired_slot
+        {
+            debug_assert!(used <= slot_size);
+            displaces = true;
+            // Ammo already counts the empty slot the displaced stack would occupy.
+            space_free += if ammo { slot_size - used } else { slot_size };
+        }
+    }
+
+    if space_free == 0 || (displaces && n_empty == 0) {
+        return;
+    }
+    let mult = if ammo { 1 } else { thrown_mult };
+    let remainder = quiver_count % slot_size;
+    let room_in_partial_slot = if remainder == 0 {
+        0
+    } else {
+        slot_size - remainder
+    };
+    let limit_from_pack = room_in_partial_slot + (*n_add_pack).max(0) * slot_size;
+    *n_to_quiver = i32::from(obj.number).min(space_free.min(limit_from_pack) / mult);
+    *n_add_pack -= (*n_to_quiver * mult + slot_size - 1 - remainder) / slot_size;
+}
+
+/// Calculate how much of an item can be carried in the inventory or quiver.
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:inven_carry_num:749-780`.
+pub fn inven_carry_num(
+    game_data: &GameData,
+    quarks: &Quarks,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &Player,
+    obj: &Object,
+    known: Option<&Object>,
+) -> i32 {
+    let pack_size = game_data.constants.pack_size;
+    let mut n_free_slot = i32::from(pack_size) - pack_slots_used(game_data, Some(p));
+    let number = i32::from(obj.number);
+    if tval_is_money(Some(obj))
+        && lookup_kind(
+            &game_data.object_kinds.records,
+            messages,
+            event_bus,
+            i32::from(obj.tval),
+            i32::from(obj.sval),
+        )
+        .is_some()
+    {
+        return number;
+    }
+
+    let mut num_to_quiver = 0;
+    quiver_absorb_num(
+        game_data,
+        quarks,
+        p,
+        obj,
+        known,
+        &mut n_free_slot,
+        &mut num_to_quiver,
+    );
+    if num_to_quiver == number || n_free_slot > 0 {
+        return number;
+    }
+
+    let mut num_left = number - num_to_quiver;
+    for i in 0..usize::from(pack_size) {
+        let Some(inven_obj) = slots::get(&p.upkeep.inven, i).and_then(|&id| p.gear_object(id))
+        else {
+            continue;
+        };
+        let inven_known = inven_obj
+            .known
+            .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+        if object_stackable(
+            game_data,
+            p,
+            inven_obj,
+            inven_known,
+            obj,
+            known,
+            OSTACK_PACK,
+        ) {
+            let base = inven_obj
+                .kind
+                .and_then(|kind| game_data.object_kinds.records.get(kind.0 as usize))
+                .and_then(|kind| kind.base)
+                .and_then(|base| game_data.object_bases.get(base.0 as usize))
+                .expect("a stackable inventory object must have a kind with a base");
+            num_left -= base.max_stack - i32::from(inven_obj.number);
+            if num_left <= 0 {
+                break;
+            }
+        }
+    }
+    number - num_left.max(0)
+}
+
+/// Check if we have space for some of an item in the pack.
+/// Rust ownership signature.
+/// Port of `src/obj-gear.c:inven_carry_okay:785-788`.
+pub fn inven_carry_okay(
+    game_data: &GameData,
+    quarks: &Quarks,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: &Player,
+    obj: &Object,
+    known: Option<&Object>,
+) -> bool {
+    inven_carry_num(game_data, quarks, messages, event_bus, player, obj, known) > 0
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Get the total number of objects in the pack or quiver that are like the
@@ -362,34 +536,6 @@ pub fn gear_object_for_use(
     message: bool,
     none_left: &mut bool,
 ) -> DetachedObject {
-    todo!()
-}
-/// Calculate how much of an item is can be carried in the inventory or quiver.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_carry_num:749-780`.
-pub fn inven_carry_num(
-    game_data: &GameData,
-    quarks: &Quarks,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &Player,
-    obj: &Object,
-    known: Option<&Object>,
-) -> i32 {
-    todo!()
-}
-/// Check if we have space for some of an item in the pack.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_carry_okay:785-788`.
-pub fn inven_carry_okay(
-    game_data: &GameData,
-    quarks: &Quarks,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    player: &Player,
-    obj: &Object,
-    known: Option<&Object>,
-) -> bool {
     todo!()
 }
 /// Describe the charges on an item in the inventory.
