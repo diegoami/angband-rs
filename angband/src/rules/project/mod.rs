@@ -13,6 +13,19 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::cave::cave_find_decoy;
+use crate::cave::square::{square, square_isbelievedwall, square_ispassable, square_isprojectable};
+use crate::list::player_timed::TMD_COVERTRACKS;
+use crate::types::misc::Loc;
+
+// Flags used by the path and reachability queries (`src/project.h:83-99`).
+pub const PROJECT_NONE: i32 = 0x0000;
+pub const PROJECT_THRU: i32 = 0x0004;
+pub const PROJECT_STOP: i32 = 0x0008;
+pub const PROJECT_INFO: i32 = 0x1000;
+pub const PROJECT_SHORT: i32 = 0x2000;
+pub const PROJECT_ROCK: i32 = 0x8000;
+
 /// Port of `src/project.c:proj_name_to_idx:60-69`.
 pub fn proj_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
     use crate::list::elements::ELEM_COUNT;
@@ -57,12 +70,6 @@ pub mod mon;
 pub mod obj;
 pub mod player;
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Port of `src/project.c:proj_idx_to_name:71-77`.
-pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
 /// Determine the path taken by a projection.
 ///
 /// The projection will always start from the grid1, and will travel
@@ -101,6 +108,8 @@ pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
 ///
 /// This algorithm is similar to, but slightly different from, the one used
 /// by "update_view_los()", and very different from the one used by "los()".
+/// A Rust caller can shorten the result with a smaller buffer. Only stored
+/// squares of the queried chunk are returned.
 /// Rust ownership signature.
 /// Port of `src/project.c:project_path:123-353`.
 pub fn project_path(
@@ -114,7 +123,82 @@ pub fn project_path(
     grid2: crate::types::misc::Loc,
     flg: i32,
 ) -> i32 {
-    todo!()
+    let Some(chunk) = game_state.chunk(c) else {
+        return 0;
+    };
+    if grid1 == grid2 || square(chunk, grid1).is_none() {
+        return 0;
+    }
+
+    let dx = i64::from(grid2.x) - i64::from(grid1.x);
+    let dy = i64::from(grid2.y) - i64::from(grid1.y);
+    let ax = dx.abs();
+    let ay = dy.abs();
+    let x_step = Loc {
+        x: dx.signum() as i32,
+        y: 0,
+    };
+    let y_step = Loc {
+        x: 0,
+        y: dy.signum() as i32,
+    };
+    let (major, minor, major_step, minor_step) = if ay > ax {
+        (ay, ax, y_step, x_step)
+    } else {
+        (ax, ay, x_step, y_step)
+    };
+    let diagonal = major == minor;
+    let mut grid = Loc {
+        x: grid1.x + major_step.x,
+        y: grid1.y + major_step.y,
+    };
+    if diagonal {
+        grid.x += minor_step.x;
+        grid.y += minor_step.y;
+    }
+
+    // Divide the C slant's fraction and thresholds by the nonzero minor span.
+    let mut fraction = minor;
+    let mut minor_steps = i64::from(diagonal);
+    let mut count = 0;
+    let decoy = cave_find_decoy(chunk);
+    for path_grid in gp {
+        let Some(cell) = square(chunk, grid) else {
+            break;
+        };
+        *path_grid = grid;
+        count += 1;
+
+        if i64::from(count) + minor_steps / 2 >= i64::from(range)
+            || (flg & PROJECT_THRU == 0 && grid == grid2)
+        {
+            break;
+        }
+        if flg & PROJECT_ROCK == 0 {
+            let wall = if flg & PROJECT_INFO != 0 {
+                square_isbelievedwall(game_data, game_state, player, c, grid)
+            } else {
+                !square_isprojectable(game_data, chunk, grid)
+            };
+            if wall {
+                break;
+            }
+        }
+        if flg & PROJECT_STOP != 0 && (cell.mon != 0 || grid == decoy) {
+            break;
+        }
+
+        fraction += 2 * minor;
+        if fraction >= major {
+            fraction -= 2 * major;
+            minor_steps += 1;
+            grid.x += minor_step.x;
+            grid.y += minor_step.y;
+        }
+        grid.x += major_step.x;
+        grid.y += major_step.y;
+    }
+    count
 }
 /// Determine if a bolt spell cast from grid1 to grid2 will arrive
 /// at the final destination, assuming that no monster gets in the way,
@@ -135,6 +219,31 @@ pub fn projectable(
     grid2: crate::types::misc::Loc,
     flg: i32,
 ) -> bool {
+    let Some(chunk) = game_state.chunk(c) else {
+        return false;
+    };
+    let mut range = i32::from(game_data.constants.max_range);
+    if flg & PROJECT_SHORT != 0
+        && player
+            .timed
+            .get(TMD_COVERTRACKS as usize)
+            .is_some_and(|&timer| timer != 0)
+    {
+        range /= 4;
+    }
+    let mut path = [Loc::default(); 512];
+    let count = project_path(
+        game_data, game_state, player, c, &mut path, range, grid1, grid2, flg,
+    );
+    path[..count as usize]
+        .last()
+        .is_some_and(|&end| square_ispassable(game_data, chunk, end) && end == grid2)
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Port of `src/project.c:proj_idx_to_name:71-77`.
+pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
     todo!()
 }
 /// Given an origin, find its coordinates and return them
