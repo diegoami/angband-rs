@@ -6,13 +6,19 @@
 )]
 
 use crate::base::quark::{quark_add, quark_str};
+use crate::base::rand::{randcalc, Rng};
 use crate::list::ignore_types::*;
 use crate::list::tvals::*;
 use crate::mon::types::Monster;
-use crate::obj::types::{EgoItem, EgoItemId, Object, ObjectKind};
-use crate::obj::util::objkind_byid;
+use crate::obj::knowledge::object_fully_known;
+use crate::obj::tval::tval_is_jewelry;
+use crate::obj::types::{
+    EgoItem, EgoItemId, Object, ObjectKind, OBJ_NOTICE_ASSESSED, OBJ_NOTICE_IGNORE,
+};
+use crate::obj::util::{check_for_inscrip, objkind_byid};
 use crate::player::types::Player;
 use crate::types::cave::Chunk;
+use crate::types::misc::{Aspect, Bitflag, ObjectId, RandomValue};
 use crate::types::slots;
 use crate::types::state::{GameData, GameState};
 use std::ffi::CStr;
@@ -158,10 +164,7 @@ pub fn ignore_type_of(game_data: &GameData, obj: Option<&Object>) -> IgnoreType 
     let Some(obj) = obj else {
         return IgnoreType(ITYPE_MAX);
     };
-    let name = obj
-        .kind
-        .and_then(|id| game_data.object_kinds.records.get(id.0 as usize))
-        .and_then(|kind| kind.name.as_deref());
+    let name = loaded_kind(game_data, obj).and_then(|kind| kind.name.as_deref());
     QUALITY_MAPPING
         .iter()
         .find(|&&(tval, _, identifier)| {
@@ -299,6 +302,167 @@ pub fn kind_ignore_when_unaware(player: &mut Player, kind: Option<&mut ObjectKin
     }
 }
 
+// `src/obj-ignore.h:quality ignore levels:51-64`.
+const IGNORE_BAD: u8 = 1;
+const IGNORE_AVERAGE: u8 = 2;
+const IGNORE_GOOD: u8 = 3;
+const IGNORE_ALL: u8 = 4;
+const IGNORE_MAX: u8 = 5;
+
+fn loaded_kind<'a>(game_data: &'a GameData, obj: &Object) -> Option<&'a ObjectKind> {
+    game_data.object_kinds.records.get(obj.kind?.0 as usize)
+}
+
+/// Compare a trait with its minimum starting value, capped at zero.
+/// `src/obj-ignore.c:cmp_object_trait:434-440` (static).
+fn cmp_object_trait(rng: &mut Rng, bonus: i16, base: RandomValue) -> i32 {
+    let minimum = randcalc(rng, base, 0, Aspect::MINIMISE).min(0);
+    let bonus = i32::from(bonus);
+    i32::from(bonus > minimum) - i32::from(bonus < minimum)
+}
+
+/// `src/obj-ignore.c:is_object_good:448-456` (static).
+fn is_object_good(obj: &Object, kind: &ObjectKind) -> i32 {
+    // Minimizing the template values takes no draws from the game's RNG.
+    let mut rng = Rng::default();
+    4 * cmp_object_trait(&mut rng, obj.to_d, kind.to_d)
+        + 2 * cmp_object_trait(&mut rng, obj.to_h, kind.to_h)
+        + cmp_object_trait(&mut rng, obj.to_a, kind.to_a)
+}
+
+/// Determine the lowest ignore threshold supported by the remembered record.
+/// Port of `src/obj-ignore.c:ignore_level_of:464-514`.
+pub fn ignore_level_of(game_data: &GameData, obj: Option<&Object>, known: Option<&Object>) -> u8 {
+    let (Some(obj), Some(known)) = (obj, known) else {
+        return IGNORE_MAX;
+    };
+
+    if tval_is_jewelry(Some(obj)) {
+        let combat = [known.to_h, known.to_d, known.to_a];
+        if known.modifiers.iter().any(|&bonus| bonus > 0) || combat.iter().any(|&bonus| bonus > 0) {
+            return IGNORE_AVERAGE;
+        }
+        return if combat.iter().any(|&bonus| bonus < 0) {
+            IGNORE_BAD
+        } else {
+            IGNORE_AVERAGE
+        };
+    }
+
+    if !object_fully_known(game_data, obj, Some(known)) {
+        return if known.notice & OBJ_NOTICE_ASSESSED as Bitflag != 0 && obj.artifact.is_none() {
+            IGNORE_ALL
+        } else {
+            IGNORE_MAX
+        };
+    }
+    if obj.ego.is_some() {
+        return IGNORE_ALL;
+    }
+    if obj.artifact.is_some() {
+        return IGNORE_MAX;
+    }
+    let Some(kind) = loaded_kind(game_data, obj) else {
+        return IGNORE_MAX;
+    };
+    match is_object_good(obj, kind).cmp(&0) {
+        std::cmp::Ordering::Less => IGNORE_BAD,
+        std::cmp::Ordering::Equal => IGNORE_AVERAGE,
+        std::cmp::Ordering::Greater => IGNORE_GOOD,
+    }
+}
+
+/// Return whether the ego is ignored in the given category.
+/// Port of `src/obj-ignore.c:ego_is_ignored:545-548`.
+pub fn ego_is_ignored(game_state: &GameState, e_idx: EgoItemId, itype: IgnoreType) -> bool {
+    game_state
+        .ignore_policy
+        .ego_ignores
+        .get(e_idx.0 as usize)
+        .and_then(|categories| categories.get(itype.0 as usize))
+        .copied()
+        .unwrap_or(false)
+}
+
+/// Determine whether the stored policy ignores an object.
+/// Port of `src/obj-ignore.c:object_is_ignored:576-617`.
+pub fn object_is_ignored(
+    game_data: &GameData,
+    game_state: &GameState,
+    obj: Option<&Object>,
+    known: Option<&Object>,
+) -> bool {
+    let (Some(obj), Some(known)) = (obj, known) else {
+        return false;
+    };
+    if known.notice & OBJ_NOTICE_IGNORE as Bitflag != 0 {
+        return true;
+    }
+    if obj.artifact.is_some()
+        || check_for_inscrip(game_state, Some(obj), Some(c"!k")) != 0
+        || check_for_inscrip(game_state, Some(obj), Some(c"!*")) != 0
+    {
+        return false;
+    }
+
+    if let Some(kind) = loaded_kind(game_data, obj) {
+        let ignored = if kind.aware {
+            kind_is_ignored_aware(Some(kind))
+        } else {
+            kind_is_ignored_unaware(Some(kind))
+        };
+        if ignored {
+            return true;
+        }
+    }
+
+    let category = ignore_type_of(game_data, Some(obj));
+    let Some(&quality) = game_state
+        .ignore_policy
+        .quality_levels
+        .get(category.0 as usize)
+    else {
+        return false;
+    };
+    if known.ego.is_some()
+        && obj
+            .ego
+            .is_some_and(|ego| ego_is_ignored(game_state, ego, category))
+    {
+        return true;
+    }
+    if known.notice & OBJ_NOTICE_ASSESSED as Bitflag != 0 && quality == IGNORE_ALL {
+        return true;
+    }
+    ignore_level_of(game_data, Some(obj), Some(known)) <= quality
+}
+
+/// Check eligibility while respecting the player's unignore mode.
+/// Port of `src/obj-ignore.c:ignore_item_ok:622-628`.
+pub fn ignore_item_ok(
+    game_data: &GameData,
+    game_state: &GameState,
+    p: Option<&Player>,
+    obj: Option<&Object>,
+    known: Option<&Object>,
+) -> bool {
+    p.is_some_and(|player| player.unignoring == 0)
+        && object_is_ignored(game_data, game_state, obj, known)
+}
+
+/// Resolve a remembered floor object through its matching live arena slot.
+/// Port of `src/obj-ignore.c:ignore_known_item_ok:636-646`.
+pub fn ignore_known_item_ok(
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    game_state: &GameState,
+    p: Option<&Player>,
+    obj: Option<&Object>,
+) -> bool {
+    let base = obj.and_then(|known| chunk.object(ObjectId(known.oidx)));
+    ignore_item_ok(game_data, game_state, p, base, obj)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Put a rune autoinscription on all available objects
@@ -356,15 +520,6 @@ pub fn autoinscribe_pack(
 pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
     todo!()
 }
-/// Determine the ignore level of an object
-///
-/// The main point is when the value is undetermined given current info,
-/// return the maximum possible value.
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:ignore_level_of:464-514`.
-pub fn ignore_level_of(game_data: &GameData, obj: Option<&Object>, known: Option<&Object>) -> u8 {
-    todo!()
-}
 /// Port of `src/obj-ignore.c:ego_ignore:525-530`.
 pub fn ego_ignore(
     player: &mut crate::player::types::Player,
@@ -388,49 +543,6 @@ pub fn ego_ignore_toggle(
     e_idx: i32,
     itype: i32,
 ) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:ego_is_ignored:545-548`.
-pub fn ego_is_ignored(game_state: &GameState, e_idx: EgoItemId, itype: IgnoreType) -> bool {
-    todo!()
-}
-/// Determines if an object is already ignored.
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:object_is_ignored:576-617`.
-pub fn object_is_ignored(
-    game_data: &GameData,
-    game_state: &GameState,
-    obj: Option<&Object>,
-    known: Option<&Object>,
-) -> bool {
-    todo!()
-}
-/// Determines if an object is eligible for ignoring.
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:ignore_item_ok:622-628`.
-pub fn ignore_item_ok(
-    game_data: &GameData,
-    game_state: &GameState,
-    p: Option<&Player>,
-    obj: Option<&Object>,
-    known: Option<&Object>,
-) -> bool {
-    todo!()
-}
-/// Determines if the known version of an object is eligible for ignoring.
-///
-/// This function should only be called on known version of items which have a
-/// (real or imaginary) listed base item in the current level
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:ignore_known_item_ok:636-646`.
-pub fn ignore_known_item_ok(
-    game_data: &GameData,
-    chunk: &Chunk<Object, Monster>,
-    game_state: &GameState,
-    p: Option<&Player>,
-    obj: Option<&Object>,
-) -> bool {
     todo!()
 }
 /// Drop all {ignore}able items.
