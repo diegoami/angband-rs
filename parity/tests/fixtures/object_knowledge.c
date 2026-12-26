@@ -4,9 +4,14 @@
 #include "angband.h"
 #include "effects.h"
 #include "init.h"
+#include "obj-curse.h"
 #include "obj-knowledge.h"
+#include "obj-slays.h"
 #include "object.h"
 #include "player.h"
+#include "project.h"
+
+extern struct init_module rune_module;
 
 static void report(const char *name, bool known)
 {
@@ -112,6 +117,98 @@ static void flavor_knowledge(void)
     report("easy-kind-aware", easy_know(&actual));
 }
 
+static int first_rune(enum rune_variety variety)
+{
+    for (int i = 0; i < max_runes(); ++i) {
+        if (rune_variety(i) == variety) return i;
+    }
+    abort();
+}
+
+static void rune_matching(void)
+{
+    static struct obj_property properties[OF_MAX - 1 + OBJ_MOD_MAX];
+    static struct projection elements[ELEM_HIGH_MAX];
+    static struct brand brand_table[3] = { { 0 }, { .name = "test" }, { .name = "test" } };
+    static struct slay slay_table[3] = {
+        { 0 }, { .name = "test", .race_flag = 1 }, { .name = "alias", .race_flag = 1 }
+    };
+    static struct curse curse_table[2] = { { 0 }, { .name = "test" } };
+    static struct angband_constants limits = {
+        .brand_max = 3, .slay_max = 3, .curse_max = 2,
+        .property_max = OF_MAX - 1 + OBJ_MOD_MAX,
+    };
+    for (int i = 1; i < OF_MAX; ++i) {
+        properties[i - 1].type = OBJ_PROPERTY_FLAG;
+        properties[i - 1].index = i;
+    }
+    for (int i = 0; i < OBJ_MOD_MAX; ++i) {
+        properties[OF_MAX - 1 + i].type = OBJ_PROPERTY_MOD;
+        properties[OF_MAX - 1 + i].index = i;
+    }
+    z_info = &limits;
+    obj_properties = properties;
+    projections = elements;
+    brands = brand_table;
+    slays = slay_table;
+    curses = curse_table;
+    rune_module.init();
+
+    bool selected[3] = { false, false, true };
+    struct curse_data curse_data[2] = { { 0 }, { .power = 2 } };
+    struct object_kind armor = { .to_h = { .base = 3 } };
+    struct object actual = { .kind = &armor, .tval = TV_SOFT_ARMOR, .to_h = 3 };
+    struct object learned = { .to_h = 1, .brands = selected, .slays = selected, .curses = curse_data };
+    struct player player = { .obj_k = &learned };
+    int brand = first_rune(RUNE_VAR_BRAND);
+    int slay = first_rune(RUNE_VAR_SLAY);
+    int curse = first_rune(RUNE_VAR_CURSE);
+
+    report("rune-standard-hit", object_has_rune(&actual, COMBAT_RUNE_TO_H));
+    report("rune-learned-hit", player_knows_rune(&player, COMBAT_RUNE_TO_H));
+    actual.to_h = 4;
+    report("rune-extra-hit", object_has_rune(&actual, COMBAT_RUNE_TO_H));
+    report("rune-no-brand-table", object_has_rune(&actual, brand));
+    actual.brands = selected;
+    actual.slays = selected;
+    report("rune-brand-alias", object_has_rune(&actual, brand));
+    report("rune-slay-alias", object_has_rune(&actual, slay));
+    report("rune-brand-representative-unknown", player_knows_rune(&player, brand));
+    report("rune-slay-representative-unknown", player_knows_rune(&player, slay));
+    report("rune-brand-index-known", player_knows_brand(&player, 2));
+    report("rune-slay-index-known", player_knows_slay(&player, 2));
+    report("rune-curse-nonzero", player_knows_rune(&player, curse));
+    report("rune-curse-not-learned", player_knows_curse(&player, 1));
+    curse_data[1].power = 1;
+    report("rune-curse-learned", player_knows_curse(&player, 1));
+    rune_module.cleanup();
+}
+
+static void ego_knowledge(void)
+{
+    struct object learned = { 0 };
+    struct player player = { .obj_k = &learned };
+    struct ego_item ego = { 0 };
+    struct object actual = { 0 };
+    int cursed[2] = { 0, 5 };
+    struct curse_data curse_data[2] = { { 0 }, { .power = 5 } };
+
+    ego.modifiers[0] = (random_value) { .base = -1, .dice = 1, .sides = 2 };
+    report("ego-unknown-roll", player_knows_ego(&player, &ego, NULL));
+    report("ego-possible-zero", player_knows_ego(&player, &ego, &actual));
+    actual.modifiers[0] = 1;
+    report("ego-nonzero-roll", player_knows_ego(&player, &ego, &actual));
+    actual.modifiers[0] = 0;
+    ego.modifiers[0].base = -3;
+    report("ego-impossible-zero", player_knows_ego(&player, &ego, &actual));
+    learned.modifiers[0] = 1;
+    ego.curses = cursed;
+    learned.curses = curse_data;
+    report("ego-curse-not-learned", player_knows_ego(&player, &ego, NULL));
+    curse_data[1].power = 1;
+    report("ego-curse-learned", player_knows_ego(&player, &ego, NULL));
+}
+
 int main(void)
 {
     static struct angband_constants limits = {
@@ -123,5 +220,7 @@ int main(void)
     remembered_properties();
     learned_properties();
     flavor_knowledge();
+    rune_matching();
+    ego_knowledge();
     return 0;
 }
