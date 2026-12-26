@@ -5,6 +5,7 @@
 #include "cave.h"
 #include "effects.h"
 #include "init.h"
+#include "message.h"
 #include "obj-curse.h"
 #include "obj-ignore.h"
 #include "obj-knowledge.h"
@@ -206,6 +207,8 @@ static void ego_knowledge(void)
     actual.modifiers[0] = 0;
     ego.modifiers[0].base = -3;
     report("ego-impossible-zero", player_knows_ego(&player, &ego, &actual));
+    ego.modifiers[0] = (random_value) { .m_bonus = 65535 };
+    report("ego-narrowed-bonus", player_knows_ego(&player, &ego, NULL));
     learned.modifiers[0] = 1;
     ego.curses = cursed;
     learned.curses = curse_data;
@@ -344,6 +347,106 @@ static void propagate_flavor_awareness(void)
     stores = NULL;
 }
 
+static void report_applied(const char *label, const struct object *actual)
+{
+    const struct object *known = actual->known;
+    printf("knowledge-case %s %d %d %d %d %d %d %d %u |%s|\n",
+           label, known->ego != NULL, actual->ego && actual->ego->everseen,
+           actual->kind->aware, actual->kind->everseen, known->effect != NULL,
+           known->el_info[ELEM_ACID].flags, object_fully_known(actual),
+           messages_num(), message_str(0));
+}
+
+static bool apply_knowledge(void)
+{
+    static struct angband_constants limits = {
+        .ordinary_kind_max = 3, .pack_size = 1, .curse_max = 2,
+    };
+    struct effect effect = { 0 };
+    struct flavor flavor = { .text = "ash gray" };
+    struct ego_item ego = { .eidx = 1, .name = "of Calibration" };
+    ego.modifiers[0] = (random_value) { .base = -1, .dice = 1, .sides = 2 };
+    struct object_kind gizmo = { .kidx = 1, .tval = TV_FLASK, .name = "& Gizmo~" };
+    struct object_kind tracing = {
+        .kidx = 2, .tval = TV_RING, .name = "Tracing", .flavor = &flavor,
+    };
+    struct object_kind tabard = {
+        .kidx = 3, .tval = TV_SOFT_ARMOR, .name = "& Tabard~", .effect = &effect,
+    };
+    struct curse_data learned_curses[2] = { 0 };
+    struct object learned = { .curses = learned_curses };
+    struct object known = {
+        .kind = &gizmo, .tval = TV_FLASK, .number = 1, .notice = OBJ_NOTICE_ASSESSED,
+    };
+    struct object carried = {
+        .kind = &gizmo, .tval = TV_FLASK, .number = 1, .effect = &effect,
+        .ego = &ego, .known = &known,
+    };
+    struct object *pack[] = { &carried };
+    struct player_upkeep upkeep = { .inven = pack };
+    struct player p = { .obj_k = &learned, .gear = &carried, .upkeep = &upkeep };
+    carried.el_info[ELEM_ACID].flags = 4;
+    z_info = &limits;
+    player = &p;
+    messages_init();
+    player_know_object(&p, &carried);
+    report_applied("apply-ego-carried", &carried);
+    player_know_object(&p, &carried);
+    report_applied("apply-ego-repeat", &carried);
+    if (message_count(0) != 1) return false;
+
+    messages_free();
+    messages_init();
+    ego.everseen = false;
+    known = (struct object) {
+        .kind = &tabard, .tval = TV_SOFT_ARMOR, .number = 1,
+        .notice = OBJ_NOTICE_ASSESSED,
+    };
+    carried.kind = &tabard;
+    carried.tval = TV_SOFT_ARMOR;
+    player_know_object(&p, &carried);
+    report_applied("apply-special", &carried);
+
+    struct curse_data unknown_curses[2] = { { 0 }, { .power = 5 } };
+    struct object ring_known = {
+        .kind = &tracing, .tval = TV_RING, .number = 1, .notice = OBJ_NOTICE_ASSESSED,
+        .oidx = 1,
+    };
+    struct object ring = {
+        .kind = &tracing, .tval = TV_RING, .number = 1, .effect = &effect, .known = &ring_known,
+        .oidx = 1, .curses = unknown_curses,
+    };
+    ring.el_info[ELEM_ACID].flags = 4;
+    p.grid = ring.grid = loc(1, 1);
+    struct square squares[3][3] = { 0 };
+    squares[1][1].obj = &ring;
+    struct square *rows[] = { squares[0], squares[1], squares[2] };
+    struct chunk active = { .width = 3, .height = 3, .squares = rows };
+    struct chunk remembered = { .width = 3, .height = 3 };
+    p.cave = &remembered;
+    p.gear = NULL;
+    cave = &active;
+    player_know_object(&p, &ring);
+    report_applied("apply-jewelry-ground", &ring);
+
+    messages_free();
+    messages_init();
+    p.grid.x = 2;
+    tracing.everseen = false;
+    player_know_object(&p, &ring);
+    report_applied("apply-jewelry-away", &ring);
+
+    struct artifact artifact = { 0 };
+    p.grid.x = 1;
+    ring.artifact = &artifact;
+    player_know_object(&p, &ring);
+    report_applied("apply-jewelry-artifact", &ring);
+    messages_free();
+    player = NULL;
+    cave = NULL;
+    return true;
+}
+
 int main(void)
 {
     static struct angband_constants limits = {
@@ -359,5 +462,5 @@ int main(void)
     ego_knowledge();
     project_knowledge();
     propagate_flavor_awareness();
-    return 0;
+    return apply_knowledge() ? 0 : 1;
 }

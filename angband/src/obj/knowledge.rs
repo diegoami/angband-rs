@@ -8,24 +8,27 @@
 use crate::base::bitflag::{flag_has, flag_inter, flag_is_subset};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::quark::quark_add;
-use crate::base::rand::{randcalc, randcalc_varies, MAX_RAND_DEPTH};
+use crate::base::rand::{randcalc_max, randcalc_min};
 use crate::base::types::loc_is_zero;
 use crate::cave::map::square_light_spot;
 use crate::cave::square::{
     square_excise_object, square_holds_object, square_object, square_pile_mut,
 };
+use crate::game::message::msg;
 use crate::list::kind_flags::KF_EASY_KNOW;
 use crate::list::object_flags::OF_MAX;
 use crate::list::object_modifiers::OBJ_MOD_MAX;
 use crate::mon::types::Monster;
 use crate::obj::curse::curses_are_equal;
+use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
+use crate::obj::gear::{gear_to_label, object_is_carried};
 use crate::obj::ignore::{kind_ignore_when_aware, kind_is_ignored_unaware, PN_IGNORE};
 use crate::obj::pile::{object_new, pile_insert_end};
 use crate::obj::properties::lookup_obj_property;
 use crate::obj::slays::same_monsters_slain;
 use crate::obj::tval::{
-    tval_find_idx, tval_is_body_armor, tval_is_chest, tval_is_launcher, tval_is_money,
-    tval_is_wearable,
+    tval_find_idx, tval_is_body_armor, tval_is_chest, tval_is_jewelry, tval_is_launcher,
+    tval_is_money, tval_is_wearable,
 };
 use crate::obj::types::{
     CurseData, EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX, ELEM_MAX,
@@ -35,7 +38,7 @@ use crate::obj::types::{
 use crate::obj::util::lookup_sval;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId};
+use crate::types::misc::{Loc, ObjectContainer, ObjectId};
 use crate::types::slots;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
 use std::ffi::{CStr, CString};
@@ -309,12 +312,21 @@ pub fn player_knows_ego(
     let Some((ego, learned)) = ego.zip(p.and_then(|p| p.obj_k.as_deref())) else {
         return false;
     };
+    learned_ego(game_data, learned, ego, obj)
+}
+
+fn learned_ego(
+    game_data: &GameData,
+    learned: &Object,
+    ego: &EgoItem,
+    obj: Option<&Object>,
+) -> bool {
     if !flag_is_subset(&learned.flags, &ego.flags, OF_SIZE) {
         return false;
     }
     for (index, &modifier) in ego.modifiers.iter().enumerate() {
-        let max = randcalc(rng, modifier, MAX_RAND_DEPTH, Aspect::MAXIMISE);
-        let min = randcalc(rng, modifier, MAX_RAND_DEPTH, Aspect::MINIMISE);
+        let max = randcalc_max(modifier);
+        let min = randcalc_min(modifier);
         if (max > 0 || min < 0)
             && learned.modifiers[index] == 0
             && (i64::from(max) * i64::from(min) > 0
@@ -461,8 +473,7 @@ pub fn object_has_standard_to_h(game_data: &GameData, obj: &Object) -> bool {
     }
     if tval_is_body_armor(Some(obj)) {
         let kind = loaded_kind(game_data, obj);
-        // Only the minimum and maximum are evaluated, so this consumes no draws.
-        if !randcalc_varies(&mut Rng::default(), kind.to_h) {
+        if randcalc_min(kind.to_h) == randcalc_max(kind.to_h) {
             return i32::from(obj.to_h) == kind.to_h.base;
         }
     }
@@ -841,6 +852,119 @@ pub fn object_flavor_aware(
     }
 }
 
+fn linked_knowledge_mut<'a>(
+    actual: &'a Object,
+    remembered: &'a mut [Option<Object>],
+) -> Option<(&'a Object, &'a mut Object)> {
+    let known = slots::get_mut(remembered, usize::from(actual.known?.0))?;
+    Some((actual, known))
+}
+
+fn knowledge_pair_mut<'a>(
+    game_state: &'a mut GameState,
+    cave: Option<ChunkId>,
+    gear: &'a [Option<Object>],
+    gear_known: &'a mut [Option<Object>],
+    obj: &'a mut ObjectLocation<'_>,
+) -> Option<(&'a Object, &'a mut Object)> {
+    match obj {
+        ObjectLocation::Listed(target) => match target.container {
+            ObjectContainer::Chunk => {
+                let [actual, remembered] = game_state.chunk_pair_mut(game_state.cave?, cave?)?;
+                let actual = actual.object(target.id)?;
+                // Floor observation and awareness share the matching slot across chunks.
+                if actual.oidx != target.id.0 || actual.known != Some(target.id) {
+                    return None;
+                }
+                linked_knowledge_mut(actual, &mut remembered.objects)
+            }
+            ObjectContainer::Gear => {
+                let actual = slots::get(gear, usize::from(target.id.0))?;
+                linked_knowledge_mut(actual, gear_known)
+            }
+            _ => None,
+        },
+        ObjectLocation::Stock { store, id } => {
+            let store = game_state.stores.get_mut(store.0)?;
+            let (actual, known) = store.stock_object_and_known_mut(*id)?;
+            Some((actual, known?))
+        }
+        ObjectLocation::Detached(detached) => {
+            let detached = detached.as_mut()?;
+            Some((&detached.real, detached.known.as_mut()?))
+        }
+    }
+}
+
+/// Report a newly recognized item only where the player can use it.
+/// `src/obj-knowledge.c:player_know_object:1184-1198` (reporting).
+fn report_object_knowledge(
+    game_data: &mut GameData,
+    game_state: &GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &Player,
+    obj: &ObjectLocation<'_>,
+) {
+    let ObjectLocation::Listed(target) = obj else {
+        return;
+    };
+    let carried = object_is_carried(p, *target);
+    let pair = if carried {
+        p.gear_object(target.id).and_then(|actual| {
+            let known = slots::get(&p.known_gear_slots, usize::from(actual.known?.0))?;
+            Some((actual, known))
+        })
+    } else if target.container == ObjectContainer::Chunk {
+        game_state.cave.and_then(|cave| {
+            let cave = game_state.chunk(cave)?;
+            if !square_holds_object(cave, p.grid, Some(target.id)) {
+                return None;
+            }
+            let actual = cave.object(target.id)?;
+            let known = game_state.chunk(p.cave?)?.object(actual.known?)?;
+            Some((actual, known))
+        })
+    } else {
+        None
+    };
+    let Some((actual, known)) = pair else {
+        return;
+    };
+
+    const CAPACITY: usize = 80;
+    let mut name = [0; CAPACITY];
+    object_desc(
+        game_data,
+        game_state,
+        &mut name,
+        CAPACITY,
+        Some(actual),
+        Some(known),
+        ODESC_PREFIX | ODESC_FULL,
+        Some(p),
+    );
+    let name = CStr::from_bytes_until_nul(&name).expect("bounded object description");
+    if carried {
+        msg(
+            messages,
+            event_bus,
+            Some(c"You have %s (%c)."),
+            &[
+                VariadicArg::Text(name.to_owned()),
+                VariadicArg::Signed(i64::from(gear_to_label(game_data, p, target.id))),
+            ],
+        );
+    } else {
+        msg(
+            messages,
+            event_bus,
+            Some(c"On the ground: %s."),
+            &[VariadicArg::Text(name.to_owned())],
+        );
+    }
+}
+
 /// Mark the kind's flavor as tried when it is an ordinary kind.
 /// Port of `src/obj-knowledge.c:object_flavor_tried:2338-2347`.
 pub fn object_flavor_tried(game_data: &mut GameData, obj: &Object) {
@@ -897,6 +1021,128 @@ fn shared_runes_keep_the_first_property_index() {
     );
 }
 
+/// Transfer player object knowledge to an object
+///
+/// \param p is the player
+/// \param obj is the object
+/// Port of `src/obj-knowledge.c:player_know_object:1022-1211`.
+pub fn player_know_object(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
+) {
+    let mut obj = obj;
+    let Some(learned) = p.obj_k.as_deref() else {
+        return;
+    };
+    let (seen, make_aware) = {
+        let Some((actual, known)) = knowledge_pair_mut(
+            game_state,
+            p.cave,
+            &p.gear_slots,
+            &mut p.known_gear_slots,
+            &mut obj,
+        ) else {
+            return;
+        };
+        let kind = actual
+            .kind
+            .and_then(|id| game_data.object_kinds.records.get(id.0 as usize));
+        if actual.kind.is_some() && kind.is_none() {
+            return;
+        }
+        if !project_object_knowledge(game_data, learned, actual, known) {
+            return;
+        }
+        let Some(kind) = kind else {
+            return;
+        };
+
+        let mut seen = true;
+        known.ego = actual.ego.filter(|id| {
+            game_data
+                .egos
+                .records
+                .get(id.0 as usize)
+                .is_some_and(|ego| {
+                    if learned_ego(game_data, learned, ego, Some(actual)) {
+                        seen = ego.everseen;
+                        true
+                    } else {
+                        false
+                    }
+                })
+        });
+
+        let make_aware = if tval_is_jewelry(Some(actual)) {
+            if object_non_curse_runes_known(game_data, actual, known) {
+                seen = actual.artifact.is_some() || kind.everseen;
+                true
+            } else {
+                false
+            }
+        } else if kind.kidx >= u32::from(game_data.constants.ordinary_kind_max) {
+            seen = true;
+            true
+        } else {
+            false
+        };
+        (seen, make_aware)
+    };
+
+    if make_aware {
+        let target = match &mut obj {
+            ObjectLocation::Listed(target) => ObjectLocation::Listed(*target),
+            ObjectLocation::Stock { store, id } => ObjectLocation::Stock {
+                store: *store,
+                id: *id,
+            },
+            ObjectLocation::Detached(detached) => ObjectLocation::Detached(detached),
+        };
+        object_flavor_aware(game_data, game_state, event_bus, p, target);
+    }
+
+    let Some((actual, known)) = knowledge_pair_mut(
+        game_state,
+        p.cave,
+        &p.gear_slots,
+        &mut p.known_gear_slots,
+        &mut obj,
+    ) else {
+        return;
+    };
+    let kind = loaded_kind(game_data, actual);
+    let flavored = kind.flavor.is_some();
+    let wearable = tval_is_wearable(Some(actual));
+    if (kind.aware && flavored)
+        || (!wearable && !flavored)
+        || (wearable && kind.effect.is_some() && kind.aware)
+    {
+        known.effect = actual.effect;
+    }
+
+    if !seen {
+        report_object_knowledge(game_data, game_state, messages, event_bus, p, &obj);
+    }
+
+    let Some((actual, known)) = knowledge_pair_mut(
+        game_state,
+        p.cave,
+        &p.gear_slots,
+        &mut p.known_gear_slots,
+        &mut obj,
+    ) else {
+        return;
+    };
+    if object_fully_known(game_data, actual, Some(known)) {
+        known.el_info = actual.el_info;
+        known.flags = actual.flags;
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The description of a rune
@@ -939,22 +1185,6 @@ pub fn object_grab(
     event_bus: &mut EventBus,
     p: &mut Player,
     obj: ObjectId,
-) {
-    todo!()
-}
-/// Transfer player object knowledge to an object
-///
-/// \param p is the player
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:player_know_object:1022-1211`.
-pub fn player_know_object(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }

@@ -428,21 +428,39 @@ pub fn m_bonus_calc(rng: &mut Rng, max: i32, level: i32, bonus_aspect: Aspect) -
     }
 }
 
+/// Deterministic minimum in `src/z-rand.c:randcalc:502-514`.
+pub(crate) fn randcalc_min(v: RandomValue) -> i32 {
+    v.base.wrapping_add(v.dice)
+}
+
+/// Deterministic maximum in `src/z-rand.c:randcalc:502-514`, including
+/// the signed 16-bit return of `m_bonus_calc`.
+pub(crate) fn randcalc_max(v: RandomValue) -> i32 {
+    v.base
+        .wrapping_add(v.dice.wrapping_mul(v.sides))
+        .wrapping_add(i32::from(v.m_bonus as i16))
+}
+
 /// Calculation helper function for random_value structs
 /// Port of `src/z-rand.c:randcalc:502-514`.
 pub fn randcalc(rng: &mut Rng, v: RandomValue, level: i32, rand_aspect: Aspect) -> i32 {
-    if rand_aspect == Aspect::EXTREMIFY {
-        let min = randcalc(rng, v, level, Aspect::MINIMISE);
-        let max = randcalc(rng, v, level, Aspect::MAXIMISE);
-        if min.wrapping_abs() > max.wrapping_abs() {
-            min
-        } else {
-            max
+    match rand_aspect {
+        Aspect::MINIMISE => randcalc_min(v),
+        Aspect::MAXIMISE => randcalc_max(v),
+        Aspect::EXTREMIFY => {
+            let min = randcalc_min(v);
+            let max = randcalc_max(v);
+            if min.wrapping_abs() > max.wrapping_abs() {
+                min
+            } else {
+                max
+            }
         }
-    } else {
-        let dmg = damcalc(rng, v.dice, v.sides, rand_aspect);
-        let bonus = m_bonus_calc(rng, v.m_bonus, level, rand_aspect);
-        v.base.wrapping_add(dmg).wrapping_add(i32::from(bonus))
+        Aspect::RANDOMISE | Aspect::AVERAGE => {
+            let dmg = damcalc(rng, v.dice, v.sides, rand_aspect);
+            let bonus = m_bonus_calc(rng, v.m_bonus, level, rand_aspect);
+            v.base.wrapping_add(dmg).wrapping_add(i32::from(bonus))
+        }
     }
 }
 
@@ -564,6 +582,18 @@ mod tests {
             2 + 3 * 7 / 2 + 4 * 40 / 128
         );
         assert_eq!(rng, before);
+    }
+
+    #[test]
+    fn deterministic_bounds_wrap_and_narrow_the_maximum_bonus() {
+        let value = RandomValue {
+            base: i32::MAX,
+            dice: 2,
+            sides: i32::MAX,
+            m_bonus: 65_533,
+        };
+        assert_eq!(randcalc_min(value), i32::MIN + 1);
+        assert_eq!(randcalc_max(value), i32::MAX - 5);
     }
 
     #[cfg(feature = "rng-trace")]
