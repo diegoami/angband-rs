@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::{flag_has, flag_inter, flag_is_subset};
+use crate::base::bitflag::{flag_has, flag_inter, flag_is_subset, flag_on};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::quark::quark_add;
 use crate::base::rand::{randcalc_max, randcalc_min};
@@ -15,8 +15,9 @@ use crate::cave::square::{
     square_excise_object, square_holds_object, square_object, square_pile_mut,
 };
 use crate::game::event::event_signal;
-use crate::game::message::msg;
+use crate::game::message::{msg, msgt};
 use crate::list::kind_flags::KF_EASY_KNOW;
+use crate::list::message::MSG_RUNE;
 use crate::list::object_flags::OF_MAX;
 use crate::list::object_modifiers::OBJ_MOD_MAX;
 use crate::list::terrain::FEAT_HOME;
@@ -868,6 +869,38 @@ fn linked_knowledge_mut<'a>(
     Some((actual, known))
 }
 
+fn knowledge_pair<'a>(
+    game_state: &'a GameState,
+    p: &'a Player,
+    obj: &'a ObjectLocation<'_>,
+) -> Option<(&'a Object, &'a Object)> {
+    let (actual, remembered) = match obj {
+        ObjectLocation::Listed(target) => match target.container {
+            ObjectContainer::Chunk => {
+                let actual = game_state.chunk(game_state.cave?)?.object(target.id)?;
+                if actual.oidx != target.id.0 || actual.known != Some(target.id) {
+                    return None;
+                }
+                (actual, game_state.chunk(p.cave?)?.objects.as_slice())
+            }
+            ObjectContainer::Gear => (p.gear_object(target.id)?, p.known_gear_slots.as_slice()),
+            _ => return None,
+        },
+        ObjectLocation::Stock { store, id } => {
+            let store = game_state.stores.get(store.0)?;
+            (store.stock_object(*id)?, store.known_stock_slots.as_slice())
+        }
+        ObjectLocation::Detached(detached) => {
+            let detached = detached.as_ref()?;
+            return Some((&detached.real, detached.known.as_ref()?));
+        }
+    };
+    Some((
+        actual,
+        slots::get(remembered, usize::from(actual.known?.0))?,
+    ))
+}
+
 fn knowledge_pair_mut<'a>(
     game_state: &'a mut GameState,
     cave: Option<ChunkId>,
@@ -1340,6 +1373,150 @@ pub fn object_grab(
     );
 }
 
+/// Learn one representative rune and refresh the player's object knowledge.
+/// `src/obj-knowledge.c:player_learn_rune:1264-1374` (static).
+fn player_learn_rune(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    i: usize,
+    message: bool,
+) {
+    let Some(rune) = game_state.runes.get(i) else {
+        return;
+    };
+    if player_knows_rune(game_data, game_state, p, i) {
+        return;
+    }
+    let Some(learned) = p.obj_k.as_deref_mut() else {
+        return;
+    };
+    let index = rune.index as usize;
+    match rune.variety {
+        RuneVariety::Combat => match rune.index {
+            COMBAT_RUNE_TO_A => learned.to_a = 1,
+            COMBAT_RUNE_TO_H => learned.to_h = 1,
+            COMBAT_RUNE_TO_D => learned.to_d = 1,
+            _ => return,
+        },
+        RuneVariety::Modifier => learned.modifiers[index] = 1,
+        RuneVariety::Resistance => learned.el_info[index].res_level = 1,
+        RuneVariety::Brand => {
+            let Some(name) = game_data
+                .brands
+                .get(index)
+                .and_then(|brand| brand.name.as_deref())
+            else {
+                return;
+            };
+            learned
+                .brands
+                .resize(learned.brands.len().max(game_data.brands.len()), false);
+            for (known, brand) in learned.brands.iter_mut().zip(&game_data.brands).skip(1) {
+                if brand.name.as_deref() == Some(name) {
+                    *known = true;
+                }
+            }
+        }
+        RuneVariety::Slay => {
+            let count = game_data.slays.len();
+            learned.slays.resize(learned.slays.len().max(count), false);
+            for (alias, known) in learned.slays.iter_mut().take(count).enumerate().skip(1) {
+                if same_monsters_slain(game_data, rune.index, alias as i32) {
+                    *known = true;
+                }
+            }
+        }
+        RuneVariety::Curse => {
+            learned.curses.resize(
+                learned.curses.len().max(game_data.curses.records.len()),
+                CurseData::default(),
+            );
+            learned.curses[index].power = 1;
+        }
+        RuneVariety::Flag => {
+            flag_on(&mut learned.flags, OF_SIZE, rune.index);
+        }
+    }
+    if message {
+        msgt(
+            p,
+            messages,
+            event_bus,
+            MSG_RUNE as u32,
+            Some(c"You have learned the rune of %s."),
+            &[VariadicArg::Text(
+                rune_name(game_state, i).expect("a learned rune name"),
+            )],
+        );
+    }
+    update_player_object_knowledge(game_data, game_state, messages, event_bus, p);
+}
+
+/// Choose among the unlearned runes present on an item, in rune-table order.
+/// `src/obj-knowledge.c:object_find_unknown_rune:1770-1790` (static).
+fn object_find_unknown_rune(
+    game_data: &GameData,
+    game_state: &GameState,
+    rng: &mut Rng,
+    p: &Player,
+    obj: &Object,
+    known: &Object,
+) -> Option<usize> {
+    if object_runes_known(game_data, obj, Some(known)) {
+        return None;
+    }
+    let possibilities: Vec<_> = (0..game_state.runes.len())
+        .filter(|&i| {
+            object_has_rune(game_data, game_state, obj, i as i32)
+                && !player_knows_rune(game_data, game_state, p, i)
+        })
+        .collect();
+    (!possibilities.is_empty())
+        .then(|| possibilities[rng.randint0(possibilities.len() as i32) as usize])
+}
+
+/// Learn a random unknown rune from an object
+///
+/// \param p is the player
+/// \param obj is the object
+/// Rust ownership signature.
+/// Port of `src/obj-knowledge.c:object_learn_unknown_rune:1798-1812`.
+pub fn object_learn_unknown_rune(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
+) {
+    if p.obj_k.is_none() {
+        return;
+    }
+    let Some((actual, known)) = knowledge_pair(game_state, p, &obj) else {
+        return;
+    };
+    if let Some(i) = object_find_unknown_rune(game_data, game_state, rng, p, actual, known) {
+        player_learn_rune(game_data, game_state, messages, event_bus, p, i, true);
+        return;
+    }
+
+    let mut obj = obj;
+    if let Some((_, known)) = knowledge_pair_mut(
+        game_state,
+        p.cave,
+        &p.gear_slots,
+        &mut p.known_gear_slots,
+        &mut obj,
+    ) {
+        known.notice |= OBJ_NOTICE_ASSESSED as u8;
+        player_know_object(game_data, game_state, messages, event_bus, p, obj);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The description of a rune
@@ -1437,23 +1614,6 @@ pub fn player_learn_all_runes(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Learn a random unknown rune from an object
-///
-/// \param p is the player
-/// \param obj is the object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_learn_unknown_rune:1798-1812`.
-pub fn object_learn_unknown_rune(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
