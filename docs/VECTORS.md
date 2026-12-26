@@ -379,10 +379,13 @@ Each run uses its own game-data copy so birth writes stay in scratch.
 `parity/reference/objects/info/damage-inputs.jsonl` captures the numeric
 inputs to those same 142 damage queries (T5.119). Each row gives the
 zero-based case number, test function, query name and source line,
-comparison line, throw flag, and selected normal, brand, or slay result.
-Brand and slay selections include the exact output index. The header
-includes the pinned build, table dimensions, and pools of distinct object
-and player snapshots.
+comparison line, throw flag, and comparison operands. Direct selections
+identify the normal result or an exact brand or slay output index. The
+version 2 input fixture records the four assignments that copy a property
+result and the twenty that select the larger of two property results
+before the comparison. Each assignment carries its original output slots
+in source order. The header includes the pinned build, table dimensions,
+and pools of distinct object and player snapshots.
 `target` and each nonempty entry in `equipment` reference `[real, known]`
 object snapshots. `equipment` follows the player's body slot order, and
 `target_slot` identifies a target that is already equipped. The `player`
@@ -394,10 +397,11 @@ Brand and slay lists distinguish an absent table from a present table with
 no selected entries.
 
 The scratch wrapper records inputs before each query and pairs it with the
-next sample assertion. The script compares the full numeric inputs from
-live sampling and replay before pooling records. Static definitions for
-the numeric IDs come from the pinned loaded tables. The fixture supplies
-the query inputs for T5.18 to reconstruct in Rust. The pinned assertions
+next sample assertion. It also checks that any captured assignment
+reproduces the value used by the C assertion. The script compares the full
+numeric inputs from live sampling and replay before pooling records.
+Static definitions for the numeric IDs come from the pinned loaded tables.
+T5.124 reconstructs the query inputs in Rust. The pinned assertions
 remain the source for output buffer initialization and the other checks
 around each damage comparison.
 
@@ -416,11 +420,11 @@ flock /tmp/angband-validation.lock ci/run.sh bash -ec '
 '
 ```
 
-T5.18 uses the recorded mean and variance as inputs to its statistical
-assertions and restores the checkpoint where the original sampler returned.
-It must independently compute the Rust object-info prediction and run all
-original checks on brand, slay, equipment, and damage. The recorded C
-prediction is a cross-check for the capture. M8's attack port
+T5.124 independently computes every damage prediction with
+`cargo test -p angband-parity --test object_damage_replay`, restores the
+RNG checkpoint where each sample returned, and checks the recorded C
+prediction and the original statistical bound. T5.18 owns the remaining
+original brand, slay, and equipment assertions. M8's attack port
 (P8.6) owns the live melee, shot, and throw sampler paths. The original C
 suite continues to exercise those paths in upstream-test CI.
 
@@ -432,7 +436,7 @@ M5 exit evidence still covers all six upstream suites.
 | `object/util` | T5.3 runs the utility assertions. |
 | `object/alloc` | T5.15 runs the fixed-seed frequency checks with the original acceptance bound. |
 | `object/slays` | T5.6 runs the brand and slay assertions. Its player fixture still needs reconciliation with M6 birth (P6.7). |
-| `object/info` | T5.18 runs the damage assertions against the T5.31 sample tape and previews the relevant object-info output in the spoiler comparison. |
+| `object/info` | T5.124 replays all 142 damage comparisons against the T5.31 tape. T5.18 owns the remaining assertions and object-info output for the spoiler comparison. |
 | `artifact/name` | T5.19 runs the artifact name assertions. |
 
 The M5 path audit skips three direct edges from `collect_damage_results` to

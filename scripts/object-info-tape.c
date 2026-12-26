@@ -12,6 +12,8 @@ static int pending_query_line;
 static const int *pending_normal;
 static const int *pending_brands;
 static const int *pending_slays;
+static const int *pending_first_operand;
+static const int *pending_second_operand;
 
 static void tape_failure(const char *reason)
 {
@@ -352,13 +354,19 @@ static int damage_selection_index(const int *slots, int count, const int *select
 	return -1;
 }
 
-static void check_prediction(const char *function, int line, int prediction, const int *selected)
+static void remember_damage_operands(const int *first, const int *second)
+{
+	if (!pending_query || pending_first_operand || !first) {
+		tape_failure("damage assignment does not match the preceding damage query");
+	}
+	pending_first_operand = first;
+	pending_second_operand = second;
+}
+
+static void write_damage_operand(const int *selected)
 {
 	const char *selection = "normal";
 	int selection_index = -1;
-	if (!pending_query || strcmp(function, pending_query) || line <= pending_query_line) {
-		tape_failure("sample assertion does not match the preceding damage query");
-	}
 	if (selected != pending_normal) {
 		selection_index = damage_selection_index(pending_brands, z_info->brand_max, selected);
 		selection = "brand";
@@ -370,13 +378,42 @@ static void check_prediction(const char *function, int line, int prediction, con
 			tape_failure("sample assertion does not select a damage output slot");
 		}
 	}
-	fprintf(damage_inputs, ",\"comparison_line\":%d,\"selection\":{\"kind\":\"%s\",\"index\":",
-		line, selection);
+	fprintf(damage_inputs, "{\"kind\":\"%s\",\"index\":", selection);
 	damage_write_id(selection_index >= 0, (unsigned int)selection_index);
-	if (fputs("}}\n", damage_inputs) == EOF) {
+	fputc('}', damage_inputs);
+}
+
+static void check_prediction(const char *function, int line, int prediction, const int *selected)
+{
+	if (!pending_query || strcmp(function, pending_query) || line <= pending_query_line) {
+		tape_failure("sample assertion does not match the preceding damage query");
+	}
+	fprintf(damage_inputs, ",\"comparison_line\":%d,\"selection\":", line);
+	if (pending_first_operand) {
+		const int *result = pending_first_operand;
+		if (pending_second_operand && *pending_second_operand >= *result) {
+			result = pending_second_operand;
+		}
+		if (selected != pending_normal || *result != prediction) {
+			tape_failure("captured operands do not reproduce the reassigned damage");
+		}
+		fprintf(damage_inputs, "{\"kind\":\"%s\",\"operands\":[",
+			pending_second_operand ? "max" : "copy");
+		write_damage_operand(pending_first_operand);
+		if (pending_second_operand) {
+			fputc(',', damage_inputs);
+			write_damage_operand(pending_second_operand);
+		}
+		fputs("]}", damage_inputs);
+	} else {
+		write_damage_operand(selected);
+	}
+	if (fputs("}\n", damage_inputs) == EOF) {
 		tape_failure("cannot finish damage input");
 	}
 	pending_query = NULL;
+	pending_first_operand = NULL;
+	pending_second_operand = NULL;
 	if (replay_samples) {
 		char expected_function[64];
 		int expected_line, expected_prediction;

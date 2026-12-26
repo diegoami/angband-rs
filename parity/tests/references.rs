@@ -210,7 +210,7 @@ fn object_info_damage_inputs_follow_the_pinned_queries_and_sample_tape() {
     let (header, cases) = inputs.split_first().unwrap();
     assert_eq!(
         header.get("format").and_then(JsonValue::as_str),
-        Some("angband-rs/object-info-damage-inputs@1")
+        Some("angband-rs/object-info-damage-inputs@2")
     );
     for key in ["build", "suite", "cases"] {
         assert_eq!(header.get(key), samples[0].get(key), "{key}");
@@ -281,6 +281,8 @@ fn object_info_damage_inputs_follow_the_pinned_queries_and_sample_tape() {
         })
         .collect();
     assert_eq!(queries.len(), cases.len());
+    let mut copies = 0;
+    let mut maxima = 0;
     for (index, ((input, sample), (line, query, throw))) in
         cases.iter().zip(&samples[1..]).zip(queries).enumerate()
     {
@@ -295,24 +297,36 @@ fn object_info_damage_inputs_follow_the_pinned_queries_and_sample_tape() {
         let assertion = source_lines[comparison - 1..comparison + 3].concat();
         let (_, arguments) = assertion.split_once("\",").unwrap();
         let operand = arguments.split(',').next().unwrap().trim();
-        let (kind, limit) = if operand.starts_with("ts->oi_brands[") {
-            ("brand", Some("brands"))
-        } else if operand.starts_with("ts->oi_slays[") {
-            ("slay", Some("slays"))
-        } else {
-            assert_eq!(operand, "oi_avg");
-            ("normal", None)
-        };
         let selection = input.get("selection").unwrap();
-        assert_eq!(
-            selection.get("kind").and_then(JsonValue::as_str),
-            Some(kind)
-        );
-        let selected_index = selection.get("index").unwrap();
-        if let Some(limit) = limit {
-            assert!((1..number(limits.get(limit).unwrap())).contains(&number(selected_index)));
-        } else {
-            assert_eq!(selected_index, &JsonValue::Null);
+        let query_to_comparison = source_lines[line - 1..comparison - 1].join(" ");
+        match query_to_comparison.split_once("oi_avg = ") {
+            None => assert_damage_slot(selection, operand, limits),
+            Some((_, assignment)) => {
+                assert_eq!(operand, "oi_avg");
+                let expression = assignment.split_once(';').unwrap().0;
+                let recorded = selection.get("operands").unwrap().as_array().unwrap();
+                if let Some((condition, alternatives)) = expression.split_once('?') {
+                    let (left, right) = alternatives.split_once(':').unwrap();
+                    let (left, right) = (left.trim(), right.trim());
+                    assert_eq!(condition.trim(), format!("({left} > {right})"));
+                    assert_eq!(
+                        selection.get("kind").and_then(JsonValue::as_str),
+                        Some("max")
+                    );
+                    assert_eq!(recorded.len(), 2);
+                    assert_damage_slot(&recorded[0], left, limits);
+                    assert_damage_slot(&recorded[1], right, limits);
+                    maxima += 1;
+                } else {
+                    assert_eq!(
+                        selection.get("kind").and_then(JsonValue::as_str),
+                        Some("copy")
+                    );
+                    assert_eq!(recorded.len(), 1);
+                    assert_damage_slot(&recorded[0], expression.trim(), limits);
+                    copies += 1;
+                }
+            }
         }
 
         let player = &players[number(input.get("player").unwrap()) as usize];
@@ -336,6 +350,25 @@ fn object_info_damage_inputs_follow_the_pinned_queries_and_sample_tape() {
         if target_slot != &JsonValue::Null {
             assert_eq!(target, &equipment[number(target_slot) as usize]);
         }
+    }
+    assert_eq!((copies, maxima), (4, 20));
+}
+
+fn assert_damage_slot(record: &JsonValue, operand: &str, limits: &JsonValue) {
+    let (kind, limit) = if operand.starts_with("ts->oi_brands[") {
+        ("brand", Some("brands"))
+    } else if operand.starts_with("ts->oi_slays[") {
+        ("slay", Some("slays"))
+    } else {
+        assert_eq!(operand, "oi_avg");
+        ("normal", None)
+    };
+    assert_eq!(record.get("kind").and_then(JsonValue::as_str), Some(kind));
+    let index = record.get("index").unwrap();
+    if let Some(limit) = limit {
+        assert!((1..number(limits.get(limit).unwrap())).contains(&number(index)));
+    } else {
+        assert_eq!(index, &JsonValue::Null);
     }
 }
 

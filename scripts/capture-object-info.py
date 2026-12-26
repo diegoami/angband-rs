@@ -26,12 +26,42 @@ def unique(source, anchor):
     return source.index(anchor)
 
 
+def instrument_damage_assignments(source):
+    # These assignments change the operand that check_averages reads through
+    # &oi_avg. Record the original operand addresses before the assignment.
+    slot = r"ts->oi_(?:brands|slays)\[(?:iadd[01]|timed_effects\[iadd0\]\.temp_(?:brand|slay))\]"
+    counts = {"copy": 0, "max": 0}
+
+    def remember(match):
+        first = match["rhs"]
+        second = "NULL"
+        operation = "copy"
+        if not re.fullmatch(slot, first):
+            operands = re.fullmatch(
+                rf"\((?P<left>{slot}) > (?P<right>{slot})\)\s+\? (?P=left) : (?P=right)",
+                first,
+            )
+            if not operands:
+                raise ValueError(f"unrecognised damage assignment: {first!r}")
+            first = operands["left"]
+            second = f"&{operands['right']}"
+            operation = "max"
+        counts[operation] += 1
+        return f"\tremember_damage_operands(&{first}, {second}); " + match[0].lstrip("\t")
+
+    source = re.sub(r"^\toi_avg = (?P<rhs>[^;]+);$", remember, source, flags=re.M)
+    if counts != {"copy": 4, "max": 20}:
+        raise ValueError(f"unexpected damage assignment counts: {counts}")
+    return source
+
+
 def instrument(source):
     # Keep upstream __LINE__ values after each insertion. Capture the two sides
     # of each comparison without changing the order of the original assertions.
     compare = "\t\tdouble dev = 0.1 * oi - mca;"
     unique(source, compare)
     source = source.replace(compare, compare + " check_prediction(__func__, __LINE__, oi, &(oi));")
+    source = instrument_damage_assignments(source)
     include = '#include "z-virt.h"\n'
     init = "\tset_file_paths();\n"
     sample = "\tstruct my_rational favg, fvar;\n"
@@ -170,7 +200,7 @@ def write_damage_inputs(path, captured, samples, identity):
         row["player"] = intern(player, players, player_indices)
         row["target"] = object_pair(row["target"])
         row["equipment"] = [object_pair(pair) for pair in row["equipment"]]
-    header = {"format": "angband-rs/object-info-damage-inputs@1", "build": identity,
+    header = {"format": "angband-rs/object-info-damage-inputs@2", "build": identity,
               "suite": SUITE, "cases": len(rows), "limits": limits, "objects": objects,
               "players": players}
     with path.open("x") as stream:
