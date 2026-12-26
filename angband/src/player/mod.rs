@@ -14,37 +14,49 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
 use crate::base::bitflag::{flag_copy, flag_has, flag_on, flag_union};
+use crate::base::color::{COLOUR_DARK, COLOUR_L_GREEN, COLOUR_RED, COLOUR_YELLOW};
 use crate::list::object_flags::{OF_NONE, OF_PROT_FEAR};
 use crate::list::player_flags::PF_BRAVERY_30;
 use crate::list::player_timed::TMD_TRAPSAFE;
+use crate::list::stats::STAT_COUNT;
 use crate::types::misc::{Bitflag, OF_SIZE, PF_SIZE};
 use crate::types::state::GameData;
 use types::{Player, TMD_MAX};
 
-/// Port of `src/player.c:stat_name_to_idx:111-120`.
-pub fn stat_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
-    use crate::list::stats::STAT_COUNT;
+// Upkeep masks from src/player-calcs.h.
+const PU_BONUS: u32 = 0x0000_0001;
+const PR_STATS: u32 = 0x0000_0010;
+const STAT_LIMIT: i16 = 18 + 100;
 
-    const NAMES: [&str; STAT_COUNT + 1] = {
-        let mut names = ["MAX"; STAT_COUNT + 1];
-        let mut index = 0;
-        macro_rules! add_name {
-            ($name:ident) => {
-                names[index] = stringify!($name);
-                index += 1;
-            };
-        }
-        crate::list_stats_entries!(add_name);
-        assert!(index == STAT_COUNT);
-        names
-    };
+const STAT_NAMES: [&CStr; STAT_COUNT + 1] = {
+    let mut names = [c"MAX"; STAT_COUNT + 1];
+    let mut index = 0;
+    macro_rules! add_name {
+        ($name:ident) => {
+            names[index] =
+                match CStr::from_bytes_with_nul(concat!(stringify!($name), "\0").as_bytes()) {
+                    Ok(name) => name,
+                    Err(_) => panic!("stat names are identifiers"),
+                };
+            index += 1;
+        };
+    }
+    crate::list_stats_entries!(add_name);
+    assert!(index == STAT_COUNT);
+    names
+};
+
+/// Port of `src/player.c:stat_name_to_idx:111-120`.
+pub fn stat_name_to_idx(name: Option<&CStr>) -> i32 {
     let Some(name) = name else {
         return -1;
     };
-    NAMES
+    STAT_NAMES
         .iter()
-        .position(|candidate| name.to_bytes().eq_ignore_ascii_case(candidate.as_bytes()))
+        .position(|candidate| name.to_bytes().eq_ignore_ascii_case(candidate.to_bytes()))
         .map_or(-1, |index| index as i32)
 }
 
@@ -165,24 +177,70 @@ pub mod util;
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Port of `src/player.c:stat_idx_to_name:122-128`.
-pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
+pub fn stat_idx_to_name<'a>(r#type: i32) -> Option<&'a CStr> {
+    STAT_NAMES[..STAT_COUNT].get(r#type as usize).copied()
 }
+
 /// Port of `src/player.c:player_stat_inc:145-169`.
 pub fn player_stat_inc(
     rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
+    p: Option<&mut Player>,
     stat: i32,
 ) -> bool {
-    todo!()
+    let Some(p) = p else {
+        return false;
+    };
+    let stat = stat as usize;
+    let Some(current) = p.stat_cur.get_mut(stat) else {
+        return false;
+    };
+    *current = match *current {
+        value if value >= STAT_LIMIT => return false,
+        value if value < 18 => value + 1,
+        value if value < 18 + 90 => {
+            let gain = ((i32::from(STAT_LIMIT - value) / 2 + 3) / 2).max(1);
+            (value + (rng.randint1(gain) + gain / 2) as i16).min(STAT_LIMIT - 1)
+        }
+        _ => STAT_LIMIT,
+    };
+    p.stat_max[stat] = p.stat_max[stat].max(*current);
+    p.upkeep.update |= PU_BONUS;
+    true
 }
+
 /// Port of `src/player.c:player_stat_dec:171-206`.
-pub fn player_stat_dec(
-    p: Option<&mut crate::player::types::Player>,
-    stat: i32,
-    permanent: bool,
-) -> bool {
-    todo!()
+pub fn player_stat_dec(p: Option<&mut Player>, stat: i32, permanent: bool) -> bool {
+    fn lower(value: i16) -> i16 {
+        match value {
+            value if value > 18 + 10 => value - 10,
+            value if value > 18 => 18,
+            value if value > 3 => value - 1,
+            _ => value,
+        }
+    }
+
+    let Some(p) = p else {
+        return false;
+    };
+    let stat = stat as usize;
+    let Some(current) = p.stat_cur.get_mut(stat) else {
+        return false;
+    };
+    let maximum = &mut p.stat_max[stat];
+    let reduced_current = lower(*current);
+    let reduced_maximum = if permanent { lower(*maximum) } else { *maximum };
+    let changed = if permanent {
+        reduced_maximum != *maximum
+    } else {
+        reduced_current != *current
+    };
+    if changed {
+        *current = reduced_current;
+        *maximum = reduced_maximum;
+        p.upkeep.update |= PU_BONUS;
+        p.upkeep.redraw |= PR_STATS;
+    }
+    changed
 }
 /// Port of `src/player.c:player_exp_gain:261-282`.
 pub fn player_exp_gain(
@@ -224,12 +282,26 @@ pub fn player_exp_lose(
     todo!()
 }
 /// Port of `src/player.c:player_hp_attr:336-348`.
-pub fn player_hp_attr(p: Option<&mut crate::player::types::Player>) -> u8 {
-    todo!()
+pub fn player_hp_attr(p: Option<&mut Player>) -> u8 {
+    p.map_or(COLOUR_DARK, |p| {
+        resource_attr(p.chp, p.mhp, p.opts.hitpoint_warn)
+    })
 }
 /// Port of `src/player.c:player_sp_attr:350-362`.
-pub fn player_sp_attr(p: Option<&mut crate::player::types::Player>) -> u8 {
-    todo!()
+pub fn player_sp_attr(p: Option<&mut Player>) -> u8 {
+    p.map_or(COLOUR_DARK, |p| {
+        resource_attr(p.csp, p.msp, p.opts.hitpoint_warn)
+    })
+}
+
+fn resource_attr(current: i16, maximum: i16, warning: u8) -> u8 {
+    if current >= maximum {
+        COLOUR_L_GREEN
+    } else if i32::from(current) > i32::from(maximum) * i32::from(warning) / 10 {
+        COLOUR_YELLOW
+    } else {
+        COLOUR_RED
+    }
 }
 /// Port of `src/player.c:player_restore_mana:364-376`.
 pub fn player_restore_mana(
