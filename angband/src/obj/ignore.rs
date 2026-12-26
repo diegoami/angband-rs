@@ -5,22 +5,28 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::quark::{quark_add, quark_str};
+use crate::base::quark::{quark_add, quark_str, Quarks};
 use crate::base::rand::{randcalc, Rng};
+use crate::base::util::{my_strcat, my_strcpy};
+use crate::cave::square::square_object;
+use crate::game::message::msg;
 use crate::list::ignore_types::*;
 use crate::list::tvals::*;
 use crate::mon::types::Monster;
-use crate::obj::knowledge::object_fully_known;
+use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
+use crate::obj::gear::object_is_carried;
+use crate::obj::knowledge::{object_fully_known, object_has_rune, player_knows_rune, rune_note};
 use crate::obj::tval::tval_is_jewelry;
 use crate::obj::types::{
-    EgoItem, EgoItemId, Object, ObjectKind, ObjectLocation, OBJ_NOTICE_ASSESSED, OBJ_NOTICE_IGNORE,
+    EgoItem, EgoItemId, Object, ObjectKind, ObjectLocation, Quark, OBJ_NOTICE_ASSESSED,
+    OBJ_NOTICE_IGNORE,
 };
 use crate::obj::util::{check_for_inscrip, objkind_byid};
 use crate::player::types::Player;
 use crate::types::cave::Chunk;
-use crate::types::misc::{Aspect, Bitflag, ObjectId, RandomValue};
+use crate::types::misc::{Aspect, Bitflag, ObjectContainer, ObjectId, ObjectRef, RandomValue};
 use crate::types::slots;
-use crate::types::state::{EventBus, GameData, GameState, Messages};
+use crate::types::state::{EventBus, GameData, GameState, Messages, VariadicArg};
 use std::ffi::CStr;
 
 /// An ignore category index from `list::ignore_types`, including `ITYPE_MAX`
@@ -463,6 +469,260 @@ pub fn ignore_known_item_ok(
     ignore_item_ok(game_data, game_state, p, base, obj)
 }
 
+fn autoinscription_pair<'a>(
+    game_state: &'a GameState,
+    p: &'a Player,
+    target: &'a ObjectLocation<'_>,
+) -> Option<(&'a Object, Option<&'a Object>)> {
+    match target {
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id,
+        }) => {
+            let real = game_state.chunk(game_state.cave?)?.object(*id)?;
+            let known = real
+                .known
+                .and_then(|id| game_state.chunk(p.cave?)?.object(id));
+            Some((real, known))
+        }
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        }) => {
+            let real = p.gear_object(*id)?;
+            let known = real
+                .known
+                .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+            Some((real, known))
+        }
+        ObjectLocation::Stock { store, id } => {
+            let store = game_state.stores.get(store.0)?;
+            let real = store.stock_object(*id)?;
+            let known = real
+                .known
+                .and_then(|id| slots::get(&store.known_stock_slots, usize::from(id.0)));
+            Some((real, known))
+        }
+        ObjectLocation::Detached(detached) => {
+            let detached = detached.as_ref()?;
+            Some((&detached.real, detached.known.as_ref()))
+        }
+        ObjectLocation::Listed(_) => None,
+    }
+}
+
+fn autoinscription_object_mut<'a>(
+    game_state: &'a mut GameState,
+    p: &'a mut Player,
+    target: &'a mut ObjectLocation<'_>,
+) -> Option<&'a mut Object> {
+    match target {
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id,
+        }) => {
+            let chunk = game_state.chunk_mut(game_state.cave?)?;
+            slots::get_mut(&mut chunk.objects, usize::from(id.0))
+        }
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        }) => slots::get_mut(&mut p.gear_slots, usize::from(id.0)),
+        ObjectLocation::Stock { store, id } => {
+            let stock = &mut game_state.stores.get_mut(store.0)?.stock_slots;
+            slots::get_mut(stock, usize::from(id.0))
+        }
+        ObjectLocation::Detached(detached) => detached.as_mut().map(|detached| &mut detached.real),
+        ObjectLocation::Listed(_) => None,
+    }
+}
+
+// src/obj-ignore.c:rune_add_autoinscription:172-188 (static).
+fn rune_add_autoinscription(quarks: &mut Quarks, note: &mut Quark, inscription: Quark) {
+    let Some(inscription) = quark_str(quarks, inscription) else {
+        return;
+    };
+    let current = quark_str(quarks, *note);
+    let pattern = inscription.to_bytes();
+    if current.is_some_and(|text| {
+        pattern.is_empty()
+            || text
+                .to_bytes()
+                .windows(pattern.len())
+                .any(|part| part == pattern)
+    }) {
+        return;
+    }
+
+    const CAPACITY: usize = 80;
+    let mut buffer = [0; CAPACITY];
+    if let Some(current) = current {
+        my_strcpy(&mut buffer, current, CAPACITY);
+    }
+    my_strcat(&mut buffer, inscription, CAPACITY);
+    let appended = CStr::from_bytes_until_nul(&buffer).expect("bounded inscription");
+    *note = quark_add(quarks, appended);
+}
+
+// src/obj-ignore.c:runes_autoinscribe:217-224 (static).
+fn runes_autoinscribe(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    p: &Player,
+    target: &ObjectLocation<'_>,
+    note: &mut Quark,
+) {
+    let Some((obj, _)) = autoinscription_pair(game_state, p, target) else {
+        return;
+    };
+    let inscriptions: Vec<_> = (0..game_state.runes.len())
+        .filter(|&i| {
+            object_has_rune(game_data, game_state, obj, i as i32)
+                && player_knows_rune(game_data, game_state, p, i)
+        })
+        .map(|i| rune_note(game_state, i))
+        .filter(|&inscription| inscription != 0)
+        .collect();
+    // Intern each step so later inscriptions see the current note and quark order.
+    for inscription in inscriptions {
+        rune_add_autoinscription(&mut game_state.quarks, note, inscription);
+    }
+}
+
+/// Put an autoinscription on an object.
+/// Port of `src/obj-ignore.c:apply_autoinscription:242-288`.
+pub fn apply_autoinscription(
+    game_data: &mut GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
+) -> i32 {
+    let mut obj = obj;
+    let Some((actual, _)) = autoinscription_pair(game_state, p, &obj) else {
+        return 0;
+    };
+    let Some(kind) = loaded_kind(game_data, actual) else {
+        return 0;
+    };
+    let kind_note = if kind.aware {
+        kind.note_aware
+    } else {
+        kind.note_unaware
+    };
+    let original = actual.note;
+    let mut note = original;
+    let quarks = &game_state.quarks;
+    let current = quark_str(quarks, original);
+    if kind.aware
+        && current.is_some()
+        && current == quark_str(quarks, kind.note_unaware)
+        && current != quark_str(quarks, kind_note)
+    {
+        note = 0;
+    }
+
+    runes_autoinscribe(game_data, game_state, p, &obj, &mut note);
+    if note != original {
+        autoinscription_object_mut(game_state, p, &mut obj)
+            .expect("the same inscription target")
+            .note = note;
+    }
+
+    let Some(inscription) = quark_str(&game_state.quarks, kind_note) else {
+        return 0;
+    };
+    if note != 0 || !matches!(&obj, ObjectLocation::Listed(target) if object_is_carried(p, *target))
+    {
+        return 0;
+    }
+    let assigned_note = if inscription.to_bytes().is_empty() {
+        0
+    } else {
+        kind_note
+    };
+    let (actual, known) = autoinscription_pair(game_state, p, &obj).expect("carried item");
+    if ignore_item_ok(game_data, game_state, Some(p), Some(actual), known) {
+        return 0;
+    }
+
+    const CAPACITY: usize = 80;
+    let mut name = [0; CAPACITY];
+    object_desc(
+        game_data,
+        game_state,
+        &mut name,
+        CAPACITY,
+        Some(actual),
+        known,
+        ODESC_PREFIX | ODESC_FULL,
+        Some(p),
+    );
+    autoinscription_object_mut(game_state, p, &mut obj)
+        .expect("carried item")
+        .note = assigned_note;
+    let name = CStr::from_bytes_until_nul(&name).expect("bounded object description");
+    msg(
+        messages,
+        event_bus,
+        Some(c"You autoinscribe %s."),
+        &[VariadicArg::Text(name.to_owned())],
+    );
+    1
+}
+
+/// Put an autoinscription on all objects on the floor beneath the player.
+/// Port of `src/obj-ignore.c:autoinscribe_ground:340-347`.
+pub fn autoinscribe_ground(
+    game_data: &mut GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: &mut Player,
+) {
+    let Some(cave) = game_state.cave else {
+        return;
+    };
+    let mut next = game_state
+        .chunk(cave)
+        .and_then(|chunk| square_object(chunk, p.grid));
+    while let Some(id) = next {
+        let Some(actual) = game_state.chunk(cave).and_then(|chunk| chunk.object(id)) else {
+            break;
+        };
+        next = actual.next;
+        let target = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id,
+        });
+        apply_autoinscription(game_data, messages, event_bus, game_state, p, target);
+    }
+}
+
+/// Put an autoinscription on all the player's carried objects.
+/// Port of `src/obj-ignore.c:autoinscribe_pack:352-359`.
+pub fn autoinscribe_pack(
+    game_data: &mut GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: &mut Player,
+) {
+    let mut next = p.gear;
+    while let Some(id) = next {
+        let Some(actual) = p.gear_object(id) else {
+            break;
+        };
+        next = actual.next;
+        let target = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        apply_autoinscription(game_data, messages, event_bus, game_state, p, target);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Put a rune autoinscription on all available objects
@@ -474,43 +734,6 @@ pub fn rune_autoinscribe(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
     i: i32,
-) {
-    todo!()
-}
-/// Put an autoinscription on an object
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:apply_autoinscription:242-288`.
-pub fn apply_autoinscription(
-    game_data: &mut GameData,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    p: &mut Player,
-    obj: ObjectLocation<'_>,
-) -> i32 {
-    todo!()
-}
-/// Put an autoinscription on all objects on the floor beneath the player
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:autoinscribe_ground:340-347`.
-pub fn autoinscribe_ground(
-    game_data: &mut GameData,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    p: &mut Player,
-) {
-    todo!()
-}
-/// Put an autoinscription on all the player's carried objects
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:autoinscribe_pack:352-359`.
-pub fn autoinscribe_pack(
-    game_data: &mut GameData,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    p: &mut Player,
 ) {
     todo!()
 }
