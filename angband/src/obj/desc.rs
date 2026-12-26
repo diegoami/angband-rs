@@ -111,14 +111,9 @@ use crate::types::state::{GameData, GameState};
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Puts the object base kind's name into buf.
+/// Rust ownership signature.
 /// Port of `src/obj-desc.c:object_base_name:31-38`.
-pub fn object_base_name(
-    game_data: &mut crate::types::state::GameData,
-    buf: &mut [u8],
-    max: usize,
-    tval: i32,
-    plural: bool,
-) {
+pub fn object_base_name(game_data: &GameData, buf: &mut [u8], max: usize, tval: i32, plural: bool) {
     todo!()
 }
 /// Puts a very stripped-down version of an object's name into buf.
@@ -126,8 +121,10 @@ pub fn object_base_name(
 /// flavours, scroll names, etc will be used.
 ///
 /// Just truncates if the buffer isn't big enough.
+/// Rust ownership signature.
 /// Port of `src/obj-desc.c:object_kind_name:48-58`.
 pub fn object_kind_name(
+    game_data: &GameData,
     buf: &mut [u8],
     max: usize,
     kind: Option<&crate::obj::types::ObjectKind>,
