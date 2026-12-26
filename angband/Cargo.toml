@@ -177,6 +177,11 @@ path = "tests/upstream/object_util.rs"
 harness = false
 
 [[test]]
+name = "upstream_object_info"
+path = "tests/upstream/object_info.rs"
+harness = false
+
+[[test]]
 name = "upstream_object_pile"
 path = "tests/upstream/object_pile.rs"
 harness = false
