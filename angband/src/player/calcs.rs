@@ -181,10 +181,11 @@ const ADJ_MAG_MANA: [i32; 38] = [
     225, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 800, 800, 800, 800,
 ];
 
-// Upkeep masks from src/player-calcs.h:41-42,58.
+// Upkeep masks from src/player-calcs.h:41-42,58,73.
 const PU_UPDATE_VIEW: u32 = 0x20;
 const PU_MONSTERS: u32 = 0x40;
 const PR_MANA: u32 = 0x80;
+const PR_OBJECT: u32 = 0x0040_0000;
 
 type EquippedObject<'a> = (&'a Object, Option<&'a Object>);
 type WeaponAtSlot<'a> = (i32, EquippedObject<'a>);
@@ -800,6 +801,22 @@ pub fn calc_bonuses(
     state.num_moves = extra.moves;
 }
 
+/// Track the given object
+/// Rust ownership signature.
+/// Port of `src/player-calcs.c:track_object:2491-2496`.
+pub fn track_object(upkeep: &mut PlayerUpkeep, obj: Option<ObjectRef>) {
+    upkeep.object = obj;
+    upkeep.object_kind = None;
+    upkeep.redraw |= PR_OBJECT;
+}
+
+/// Is the given item tracked?
+/// Rust ownership signature.
+/// Port of `src/player-calcs.c:tracked_object_is:2521-2524`.
+pub fn tracked_object_is(upkeep: &PlayerUpkeep, obj: ObjectRef) -> bool {
+    upkeep.object == Some(obj)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Decide which object comes earlier in the standard inventory listing,
@@ -873,12 +890,6 @@ pub fn monster_race_track(
 ) {
     todo!()
 }
-/// Track the given object
-/// Rust ownership signature.
-/// Port of `src/player-calcs.c:track_object:2491-2496`.
-pub fn track_object(upkeep: &mut PlayerUpkeep, obj: Option<ObjectRef>) {
-    todo!()
-}
 /// Track the given object kind
 /// Port of `src/player-calcs.c:track_object_kind:2501-2506`.
 pub fn track_object_kind(
@@ -890,12 +901,6 @@ pub fn track_object_kind(
 /// Cancel all object tracking
 /// Port of `src/player-calcs.c:track_object_cancel:2511-2516`.
 pub fn track_object_cancel(upkeep: Option<&mut crate::player::types::PlayerUpkeep>) {
-    todo!()
-}
-/// Is the given item tracked?
-/// Rust ownership signature.
-/// Port of `src/player-calcs.c:tracked_object_is:2521-2524`.
-pub fn tracked_object_is(upkeep: &PlayerUpkeep, obj: ObjectRef) -> bool {
     todo!()
 }
 /// Handle "player->upkeep->notice"

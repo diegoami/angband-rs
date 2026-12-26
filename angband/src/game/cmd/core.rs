@@ -12,6 +12,71 @@ pub struct CommandQueue {
     repeat_prev_allowed: bool,
 }
 
+/// Do not allow the current command to be repeated by the user using the
+/// "repeat last command" command.
+/// Port of `src/cmd-core.c:cmd_disable_repeat:539-542`.
+pub fn cmd_disable_repeat(command_queue: &mut crate::types::state::CommandQueue) {
+    command_queue.repeat_prev_allowed = false;
+}
+
+#[test]
+fn floor_stack_use_disables_repeat_only_when_it_removes_the_stack() {
+    use crate::cave::cave_new;
+    use crate::cave::square::square_set_obj;
+    use crate::obj::pile::floor_object_for_use;
+    use crate::obj::types::Object;
+    use crate::player::types::Player;
+    use crate::types::misc::{Loc, ObjectId};
+    use crate::types::state::{EventBus, GameData, GameState, Messages};
+
+    let mut data = GameData::default();
+    let mut state = GameState::default();
+    let live = cave_new(&data, &mut state, 3, 3).unwrap();
+    let remembered = cave_new(&data, &mut state, 3, 3).unwrap();
+    state.cave = Some(live);
+    let grid = Loc { x: 1, y: 1 };
+    let mut player = Player {
+        cave: Some(remembered),
+        grid,
+        ..Player::default()
+    };
+    let id = ObjectId(1);
+    for (chunk, known) in [(live, Some(id)), (remembered, None)] {
+        let chunk = state.chunk_mut(chunk).unwrap();
+        chunk.objects[1] = Some(Object {
+            known,
+            oidx: id.0,
+            number: 2,
+            grid,
+            ..Object::default()
+        });
+        square_set_obj(chunk, grid, Some(id));
+    }
+
+    let mut queue = CommandQueue {
+        repeat_prev_allowed: true,
+    };
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let mut none_left = false;
+    for expected in [true, false] {
+        floor_object_for_use(
+            &mut data,
+            &mut state,
+            &mut queue,
+            &mut messages,
+            &mut events,
+            &mut player,
+            id,
+            1,
+            false,
+            &mut none_left,
+        );
+        assert_eq!(queue.repeat_prev_allowed, expected);
+        assert_eq!(none_left, !expected);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Make a deep copy of a command and its arguments.
@@ -155,12 +220,6 @@ pub fn cmd_get_nrepeats(
     command_queue: &mut crate::types::state::CommandQueue,
     game_state: &mut crate::types::state::GameState,
 ) -> i32 {
-    todo!()
-}
-/// Do not allow the current command to be repeated by the user using the
-/// "repeat last command" command.
-/// Port of `src/cmd-core.c:cmd_disable_repeat:539-542`.
-pub fn cmd_disable_repeat(command_queue: &mut crate::types::state::CommandQueue) {
     todo!()
 }
 /// Do not allow the current command to be repeated by the user using the

@@ -21,9 +21,14 @@ pub fn object_free(obj: crate::obj::types::Object) {
 
 use crate::base::bitflag::{flag_has, flag_is_equal};
 use crate::base::rand::randcalc;
+use crate::cave::delist_object;
+use crate::cave::square::square_excise_object;
+use crate::game::cmd::core::cmd_disable_repeat;
+use crate::game::message::msg;
 use crate::list::mon_race_flags::RF_UNIQUE;
 use crate::list::origins::ORIGIN_MIXED;
 use crate::obj::curse::curses_are_equal;
+use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
 use crate::obj::gear::slot_object;
 use crate::obj::knowledge::object_fully_known;
 use crate::obj::tval::{
@@ -36,10 +41,14 @@ use crate::obj::types::{
     OF_SIZE,
 };
 use crate::obj::util::distribute_charges;
+use crate::player::calcs::{track_object, tracked_object_is};
 use crate::player::types::{ChunkId, Player};
 use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId, ObjectRef, RF_SIZE};
 use crate::types::slots::{self, LinkCursor};
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
+};
+use std::ffi::CStr;
 
 /// Insert a detached object at the front of a pile.
 /// Port of `src/obj-pile.c:pile_insert:167-181`.
@@ -473,6 +482,122 @@ pub fn object_origin_combine(game_data: &GameData, obj1: &mut Object, obj2: &Obj
     }
 }
 
+/// Remove an amount of an object from the floor, returning a detached object
+/// which can be used - it is assumed that the object is being manipulated by
+/// given player and is on that player's grid.
+///
+/// Optionally describe what remains.
+/// Rust ownership signature.
+/// Port of `src/obj-pile.c:floor_object_for_use:831-880`.
+pub fn floor_object_for_use(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    command_queue: &mut CommandQueue,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectId,
+    num: i32,
+    message: bool,
+    none_left: &mut bool,
+) -> DetachedObject {
+    let c = game_state.cave.expect("the current floor chunk");
+    let known_c = p.cave.expect("the remembered floor chunk");
+    let [actual, remembered] = game_state
+        .chunk_pair_mut(c, known_c)
+        .expect("distinct live and remembered chunks");
+    let real =
+        slots::get_mut(&mut actual.objects, usize::from(obj.0)).expect("a listed floor object");
+    let known_id = real
+        .known
+        .expect("the floor object has a remembered record");
+    debug_assert_eq!(known_id, obj);
+    let known = slots::get_mut(&mut remembered.objects, usize::from(known_id.0))
+        .expect("a listed remembered object");
+    let count = real.number;
+    let num = num.min(i32::from(count));
+    let whole = num == i32::from(count);
+    let mut usable = if whole {
+        let grid = real.grid;
+        square_excise_object(remembered, grid, known_id);
+        let known = delist_object(game_state, p, known_c, known_id)
+            .expect("the remembered object can be delisted");
+        square_excise_object(
+            game_state.chunk_mut(c).expect("the current floor chunk"),
+            grid,
+            obj,
+        );
+        let mut real = delist_object(game_state, p, c, obj)
+            .expect("the live object can be delisted after its remembered record");
+        real.known = None;
+        *none_left = true;
+
+        if tracked_object_is(
+            &p.upkeep,
+            ObjectRef {
+                container: ObjectContainer::Chunk,
+                id: obj,
+            },
+        ) {
+            track_object(&mut p.upkeep, None);
+        }
+        cmd_disable_repeat(command_queue);
+        DetachedObject {
+            real,
+            known: Some(known),
+        }
+    } else {
+        object_split(game_data, real, Some(known), num)
+    };
+
+    usable.real.grid = Loc::default();
+    usable
+        .known
+        .as_mut()
+        .expect("the detached remembered object")
+        .grid = Loc::default();
+
+    if message {
+        let mut name = [0; 80];
+        let max = name.len();
+        let (remaining, known) = if whole {
+            usable.real.number = 0;
+            (&usable.real, usable.known.as_ref())
+        } else {
+            let remaining = game_state
+                .chunk(c)
+                .and_then(|chunk| chunk.object(obj))
+                .expect("the remaining floor stack");
+            let known = game_state
+                .chunk(known_c)
+                .and_then(|chunk| chunk.object(known_id));
+            (remaining, known)
+        };
+        object_desc(
+            game_data,
+            game_state,
+            &mut name,
+            max,
+            Some(remaining),
+            known,
+            ODESC_PREFIX | ODESC_FULL,
+            Some(p),
+        );
+        if whole {
+            usable.real.number = count;
+        }
+        let name = CStr::from_bytes_until_nul(&name).expect("a terminated object description");
+        msg(
+            messages,
+            event_bus,
+            Some(c"You see %s."),
+            &[VariadicArg::Text(name.to_owned())],
+        );
+    }
+
+    usable
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Merge a smaller stack into a larger stack, leaving two uneven stacks.
@@ -519,27 +644,6 @@ pub fn object_absorb(
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:object_wipe:698-707`.
 pub fn object_wipe(obj: &mut Object) {
-    todo!()
-}
-/// Remove an amount of an object from the floor, returning a detached object
-/// which can be used - it is assumed that the object is being manipulated by
-/// given player and is on that player's grid.
-///
-/// Optionally describe what remains.
-/// Rust ownership signature.
-/// Port of `src/obj-pile.c:floor_object_for_use:831-880`.
-pub fn floor_object_for_use(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    command_queue: &mut CommandQueue,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    obj: ObjectId,
-    num: i32,
-    message: bool,
-    none_left: &mut bool,
-) -> DetachedObject {
     todo!()
 }
 /// Let the floor carry an object, deleting old ignored items if necessary.
