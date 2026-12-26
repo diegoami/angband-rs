@@ -78,6 +78,33 @@ pub fn chance_of_missile_hit_base(
     skill + bonus * BTH_PLUS_ADJ
 }
 
+// Deadliness bonus to percentage adjustment (`src/player-attack.c:231-249`).
+const DEADLINESS_CONVERSION: [u8; 151] = [
+    0, 5, 10, 14, 18, 22, 26, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 75, 78,
+    81, 84, 87, 90, 93, 96, 99, 102, 104, 107, 109, 112, 114, 117, 119, 122, 124, 127, 129, 132,
+    134, 137, 139, 142, 144, 147, 149, 152, 154, 157, 159, 162, 164, 167, 169, 172, 174, 176, 178,
+    180, 182, 184, 186, 188, 190, 192, 194, 196, 198, 200, 202, 204, 206, 208, 210, 212, 214, 216,
+    218, 220, 222, 224, 226, 228, 230, 232, 234, 236, 238, 240, 242, 244, 246, 248, 250, 251, 253,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+];
+
+/// Multiply a dice average by the integer damage percentage for a deadliness bonus.
+/// The result has an additional factor of 100 for the caller's averaging calculation.
+/// Port of `src/player-attack.c:apply_deadliness:261-287`.
+pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
+    let cap = DEADLINESS_CONVERSION.len() as i32 - 1;
+    let deadliness = deadliness.clamp(-cap, cap);
+    let adjustment = i32::from(DEADLINESS_CONVERSION[deadliness.unsigned_abs() as usize]);
+    let percent = if deadliness >= 0 {
+        100 + adjustment
+    } else {
+        (100 - adjustment).max(0)
+    };
+    *die_average *= percent;
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Determine if a hit roll is successful against the target AC.
@@ -104,19 +131,6 @@ pub fn test_hit(rng: &mut crate::types::state::Rng, to_hit: i32, ac: i32) -> boo
 /// \param ac The AC to roll against
 /// Port of `src/player-attack.c:hit_chance:196-220`.
 pub fn hit_chance(chance: Option<&mut crate::base::rand::RandomChance>, to_hit: i32, ac: i32) {
-    todo!()
-}
-/// Deadliness multiplies the damage done by a percentage, which varies
-/// from 0% (no damage done at all) to at most 355% (damage is multiplied
-/// by more than three and a half times!).
-///
-/// We use the table "deadliness_conversion" to translate internal plusses
-/// to deadliness to percentage values.
-///
-/// This function multiplies damage by 100.
-/// Rust ownership signature.
-/// Port of `src/player-attack.c:apply_deadliness:261-287`.
-pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
     todo!()
 }
 /// Attack the monster at the given location with a single blow.
