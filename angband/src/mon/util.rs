@@ -25,6 +25,32 @@ use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
 
+/// Synchronously relocate a monster one square when its shape can no longer occupy its grid.
+/// The operation is called after the new race is visible in the arena.
+pub type ShapeRelocation<'a> = dyn FnMut(
+        &mut GameData,
+        &mut Player,
+        &mut Rng,
+        &mut EventBus,
+        &mut GameState,
+        ChunkId,
+        MonsterId,
+        Loc,
+    ) + 'a;
+
+/// Live inputs shared by shape and timed-effect transitions.
+pub struct MonsterTransition<'a> {
+    pub data: &'a mut GameData,
+    pub player: &'a mut Player,
+    pub rng: &'a mut Rng,
+    pub events: &'a mut EventBus,
+    pub state: &'a mut GameState,
+    pub chunk: ChunkId,
+    pub monster: MonsterId,
+    pub panel_contains: &'a dyn Fn(Loc) -> bool,
+    pub relocate: &'a mut ShapeRelocation<'a>,
+}
+
 /// Return the monster base matching the given name.
 /// Port of `src/mon-util.c:lookup_monster_base:149-160`.
 pub fn lookup_monster_base(
@@ -1078,34 +1104,17 @@ pub fn steal_monster_item(
 ) {
     todo!()
 }
-/// Monster shapechange
+/// Apply the next selected shape to an occupied arena slot.
 /// Port of `src/mon-util.c:monster_change_shape:1594-1693`.
 pub fn monster_change_shape(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    mon: Option<&mut crate::mon::types::Monster>,
+    transition: &mut MonsterTransition<'_>,
+    seasonal_allowed: bool,
 ) -> bool {
     todo!()
 }
-/// Monster reverse shapechange
+/// Restore the original shape of an occupied arena slot.
 /// Port of `src/mon-util.c:monster_revert_shape:1698-1726`.
-pub fn monster_revert_shape(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    mon: Option<&mut crate::mon::types::Monster>,
-) -> bool {
+pub fn monster_revert_shape(transition: &mut MonsterTransition<'_>) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
