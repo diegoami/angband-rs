@@ -5,6 +5,17 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::flag_has;
+use crate::list::object_flags::OF_TRAP_IMMUNE;
+use crate::list::player_timed::TMD_TRAPSAFE;
+use crate::player::types::Player;
+use crate::types::misc::OF_SIZE;
+
+/// Conditional rest modes (`src/player-util.h:51-56`).
+pub const REST_COMPLETE: i16 = -2;
+pub const REST_ALL_POINTS: i16 = -1;
+pub const REST_SOME_POINTS: i16 = -3;
+
 /// Port of `src/player-util.c:lookup_player_shape:971-982`.
 pub fn lookup_player_shape<'a>(
     shapes: &'a [crate::player::types::PlayerShape],
@@ -59,6 +70,98 @@ pub fn modify_stat_value(value: i32, amount: i32) -> i16 {
         }
     }
     value as i16
+}
+
+/// Return true for a conditional rest count.
+/// Port of `src/player-util.c:player_resting_is_special:1382-1392`.
+pub fn player_resting_is_special(count: i16) -> bool {
+    matches!(count, REST_COMPLETE | REST_ALL_POINTS | REST_SOME_POINTS)
+}
+
+/// Return true while the player has a positive or conditional rest count.
+/// Port of `src/player-util.c:player_is_resting:1397-1401`.
+pub fn player_is_resting(p: Option<&Player>) -> bool {
+    p.is_some_and(|p| {
+        let count = p.upkeep.resting;
+        count > 0 || player_resting_is_special(count as i16)
+    })
+}
+
+/// Read the remaining rest count or the active rest mode.
+/// Port of `src/player-util.c:player_resting_count:1406-1409`.
+pub fn player_resting_count(p: Option<&Player>) -> i16 {
+    p.map_or(0, |p| p.upkeep.resting as i16)
+}
+
+/// Check the player's actual object flags.
+/// Port of `src/player-util.c:player_of_has:1545-1549`.
+pub fn player_of_has(p: Option<&Player>, flag: i32) -> bool {
+    p.is_some_and(|p| flag_has(&p.state.flags, OF_SIZE, flag))
+}
+
+/// Check active trap protection and the player's trap immunity flag.
+/// Port of `src/player-util.c:player_is_trapsafe:1073-1078`.
+pub fn player_is_trapsafe(p: Option<&Player>) -> bool {
+    p.and_then(|p| p.timed.get(TMD_TRAPSAFE as usize))
+        .is_some_and(|&duration| duration != 0)
+        || player_of_has(p, OF_TRAP_IMMUNE)
+}
+
+#[test]
+fn resting_queries_keep_conditional_modes_and_the_count_width() {
+    let mut player = Player::default();
+    for (count, special, resting) in [
+        (-4, false, false),
+        (-3, true, true),
+        (-2, true, true),
+        (-1, true, true),
+        (0, false, false),
+        (1, false, true),
+        (9999, false, true),
+    ] {
+        player.upkeep.resting = i32::from(count);
+        assert_eq!(player_resting_is_special(count), special, "count {count}");
+        assert_eq!(player_is_resting(Some(&player)), resting, "count {count}");
+        assert_eq!(player_resting_count(Some(&player)), count);
+    }
+
+    player.upkeep.resting = 1 << 16;
+    assert!(player_is_resting(Some(&player)));
+    assert_eq!(player_resting_count(Some(&player)), 0);
+    assert!(!player_is_resting(None));
+    assert_eq!(player_resting_count(None), 0);
+}
+
+#[test]
+fn trap_protection_reads_timers_and_actual_object_flags() {
+    use crate::base::bitflag::flag_on;
+    use crate::list::object_flags::{OF_FREE_ACT, OF_NONE};
+
+    let mut player = Player::default();
+    flag_on(&mut player.known_state.flags, OF_SIZE, OF_TRAP_IMMUNE);
+    flag_on(&mut player.state.flags, OF_SIZE, OF_FREE_ACT);
+    assert!(player_of_has(Some(&player), OF_FREE_ACT));
+    assert!(!player_of_has(Some(&player), OF_NONE));
+    assert!(!player_of_has(Some(&player), OF_TRAP_IMMUNE));
+    assert!(!player_is_trapsafe(Some(&player)));
+    assert!(!player_is_trapsafe(None));
+    assert!(!player_of_has(None, OF_FREE_ACT));
+
+    let trap_timer = TMD_TRAPSAFE as usize;
+    player.timed.resize(trap_timer + 1, 0);
+    assert!(!player_is_trapsafe(Some(&player)));
+    for duration in [1, -1] {
+        player.timed[trap_timer] = duration;
+        assert!(player_is_trapsafe(Some(&player)));
+        assert!(!player_of_has(Some(&player), OF_TRAP_IMMUNE));
+    }
+
+    player.timed[trap_timer] = 0;
+    flag_on(&mut player.state.flags, OF_SIZE, OF_TRAP_IMMUNE);
+    assert!(player_of_has(Some(&player), OF_TRAP_IMMUNE));
+    assert!(player_is_trapsafe(Some(&player)));
+    player.timed.clear();
+    assert!(player_is_trapsafe(Some(&player)));
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -415,11 +518,6 @@ pub fn player_resume_normal_shape(
 pub fn player_is_shapechanged(p: Option<&crate::player::types::Player>) -> bool {
     todo!()
 }
-/// Check if the player is immune from traps
-/// Port of `src/player-util.c:player_is_trapsafe:1073-1078`.
-pub fn player_is_trapsafe(p: Option<&crate::player::types::Player>) -> bool {
-    todo!()
-}
 /// Return true if the player can cast a spell.
 ///
 /// \param p is the player
@@ -584,21 +682,6 @@ pub fn player_confuse_dir(
 ) -> bool {
     todo!()
 }
-/// Return true if the provided count is one of the conditional REST_ flags.
-/// Port of `src/player-util.c:player_resting_is_special:1382-1392`.
-pub fn player_resting_is_special(count: i16) -> bool {
-    todo!()
-}
-/// Return true if the player is resting.
-/// Port of `src/player-util.c:player_is_resting:1397-1401`.
-pub fn player_is_resting(p: Option<&crate::player::types::Player>) -> bool {
-    todo!()
-}
-/// Return the remaining number of resting turns.
-/// Port of `src/player-util.c:player_resting_count:1406-1409`.
-pub fn player_resting_count(p: Option<&crate::player::types::Player>) -> i16 {
-    todo!()
-}
 /// Set the number of resting turns.
 ///
 /// \param p is the player trying to rest.
@@ -672,11 +755,6 @@ pub fn player_set_resting_repeat_count(
     p: Option<&mut crate::player::types::Player>,
     count: i16,
 ) {
-    todo!()
-}
-/// Check if the player state has the given OF_ flag.
-/// Port of `src/player-util.c:player_of_has:1545-1549`.
-pub fn player_of_has(p: Option<&crate::player::types::Player>, flag: i32) -> bool {
     todo!()
 }
 /// Check if the player resists (or better) an element
