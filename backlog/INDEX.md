@@ -386,12 +386,14 @@ Open: 3 items, about 9 lane-days.
 | T6.40 | task | 9 | monster | 1d | T6.28, T6.38 | open | [#767](https://github.com/diegoami/angband-rs/issues/767) Implement reusable monster timed-effect rules |
 | T6.37 | task | 10 | monster | 1d | T6.34, T6.36 | open | [#756](https://github.com/diegoami/angband-rs/issues/756) Implement summon-based race selection for shape changes |
 | T6.45 | task | 10 | types | 1h | T6.35 | open | [#777](https://github.com/diegoami/angband-rs/issues/777) Store player rest interruption and elapsed turns |
+| T6.48 | task | 10 | types | 1h | T6.34 | open | [#784](https://github.com/diegoami/angband-rs/issues/784) Type monster slot allocation and drop counts |
 | T6.8 | task | 10 | monster | 1d | T6.3, T6.4, T6.35 | open | [#705](https://github.com/diegoami/angband-rs/issues/705) Monster list collection and ordering |
-| T6.9 | task | 10 | monster | 4d | T6.3, T6.4, T6.5, T6.6, T6.34, T5.15, T3.12 | open | [#706](https://github.com/diegoami/angband-rs/issues/706) Monster construction and placement |
 | T6.41 | task | 11 | monster | 1d | T6.3, T6.34, T6.37, T6.38 | open | [#768](https://github.com/diegoami/angband-rs/issues/768) Select preferred and summon-based monster shapes |
 | T6.46 | task | 11 | player | 1d | T6.26, T6.42, T6.45 | open | [#778](https://github.com/diegoami/angband-rs/issues/778) Implement player rest cancellation and disturbance |
 | T6.47 | task | 11 | types | 1h | T6.45, T6.12 | open | [#782](https://github.com/diegoami/angband-rs/issues/782) Type live player timed-effect inputs |
+| T6.49 | task | 11 | monster | 1d | T6.48 | open | [#785](https://github.com/diegoami/angband-rs/issues/785) Implement monster construction counts and slot allocation |
 | T6.43 | task | 12 | types | 1h | T6.40, T6.41 | open | [#773](https://github.com/diegoami/angband-rs/issues/773) Type live monster shape and timer inputs |
+| T6.9 | task | 12 | monster | 4d | T6.3, T6.4, T6.5, T6.6, T6.34, T5.15, T3.12, T6.49 | open | [#706](https://github.com/diegoami/angband-rs/issues/706) Monster construction and placement |
 | T6.44 | task | 13 | monster | 1d | T6.4, T6.43 | open | [#774](https://github.com/diegoami/angband-rs/issues/774) Apply and revert live monster shapes |
 | T6.7 | task | 14 | monster | 2d | T6.2, T6.28, T6.3, T6.4, T6.6, T6.31, T6.37, T6.38, T6.40, T6.41, T6.43, T6.44 | open | [#702](https://github.com/diegoami/angband-rs/issues/702) Monster timed effects |
 | T6.13 | task | 15 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
@@ -415,7 +417,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 48 items, about 55 lane-days.
+Open: 50 items, about 56 lane-days.
 
 ## M7. The dungeon generates
 
@@ -525,4 +527,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 280 lane-days.
+All open work: about 281 lane-days.
