@@ -5,20 +5,42 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::util::create_mon_flag_mask;
+use crate::base::bitflag::{
+    flag_copy, flag_has, flag_inter, flag_is_equal, flag_is_subset, flag_on, flag_setall,
+    flag_union, flag_wipe,
+};
+use crate::base::textblock::{textblock_append, Textblock};
+use crate::base::util::TextHooks;
+use crate::data::lore::LoreTable;
+use crate::list::mon_race_flags::RF_MAX;
+use crate::mon::types::{MonsterLore, MonsterRace};
+use crate::player::types::Player;
+use crate::types::misc::{AngbandConstants, Bitflag, MonsterRaceId, RF_SIZE, RSF_SIZE};
+use crate::types::state::{GameData, GameState, VariadicArg};
+
+/// Request a recall redraw when the player is tracking this race.
+fn mark_lore_redraw(player: Option<&mut Player>, race: &MonsterRace) {
+    // src/player-calcs.h:PR_MONSTER:72.
+    const PR_MONSTER: u32 = 0x00200000;
+    if let Some(player) = player {
+        if player.upkeep.monster_race == Some(MonsterRaceId(race.ridx)) {
+            player.upkeep.redraw |= PR_MONSTER;
+        }
+    }
+}
+
 /// Refresh the properties inferred from recorded monster observations.
 /// Port of `src/mon-lore.c:lore_update:598-700`.
 pub fn lore_update(
-    constants: &crate::types::misc::AngbandConstants,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    p: Option<&mut crate::player::types::Player>,
-    race: Option<&crate::mon::types::MonsterRace>,
+    constants: &AngbandConstants,
+    lore: Option<&mut MonsterLore>,
+    p: Option<&mut Player>,
+    race: Option<&MonsterRace>,
 ) {
-    use super::util::create_mon_flag_mask;
-    use crate::base::bitflag::{flag_copy, flag_is_equal, flag_is_subset, flag_setall, flag_union};
     use crate::mon::types::MonsterFlagType::{
         RFT_DISP, RFT_DROP, RFT_GEN, RFT_MAX, RFT_OBV, RFT_RACE_A, RFT_RACE_N,
     };
-    use crate::types::misc::{Bitflag, MonsterRaceId, RF_SIZE, RSF_SIZE};
     use crate::types::state::VariadicArg::Signed;
     use std::sync::OnceLock;
 
@@ -114,13 +136,483 @@ pub fn lore_update(
         lore.spell_freq_known = true;
     }
 
-    if let Some(player) = p {
-        if player.upkeep.monster_race == Some(MonsterRaceId(race.ridx)) {
-            // src/player-calcs.h:PR_MONSTER:72.
-            const PR_MONSTER: u32 = 0x00200000;
-            player.upkeep.redraw |= PR_MONSTER;
+    mark_lore_redraw(p, race);
+}
+
+/// Learn about a monster's flag.
+///
+/// \param lore points to the lore record to be updated for what is learned.
+/// \param p points to the player doing the learning.
+/// \param race points to the struct monster_race describing the monster the
+/// player is learning about.
+/// \param flag is the race flag, from list-mon-race-flags.h, that the player
+/// is learning.
+///
+/// Handles any side effects on the derived known fields in lore and marks
+/// what needs to be redrawn in the user interface.
+/// Port of `src/mon-lore.c:lore_learn_flag:362-379`.
+pub fn lore_learn_flag(
+    constants: &AngbandConstants,
+    lore: Option<&mut MonsterLore>,
+    p: Option<&mut Player>,
+    race: Option<&MonsterRace>,
+    flag: i32,
+) {
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return;
+    };
+    if flag_on(&mut lore.flags, RF_SIZE, flag) && flag_has(&race.flags, RF_SIZE, flag) {
+        update_after_flag_learned(constants, lore, p, race);
+    }
+}
+
+/// Learn about flags for a monster.
+///
+/// \param lore points to the lore record to be updated for what is learned.
+/// \param p points to the player doing the learning.
+/// \param race points to the struct monster_race describing the monster the
+/// player is learning about.
+///
+/// The flags, from list-mon-race-flags.h, to be learned appear after race,
+/// separated by commas and terminated with RF_MAX.  This can be a bit more
+/// efficient than separate calls to lore_learn_flag().
+///
+/// Handles any side effects on the derived known fields in lore and marks
+/// what needs to be redrawn in the user interface.
+/// Port of `src/mon-lore.c:lore_learn_flags:396-420`.
+pub fn lore_learn_flags(
+    game_data: &GameData,
+    _game_state: &mut GameState,
+    lore: Option<&mut MonsterLore>,
+    p: Option<&mut Player>,
+    race: Option<&MonsterRace>,
+    args: &[VariadicArg],
+) {
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return;
+    };
+    let mut learned = false;
+    for arg in args {
+        let flag = match arg {
+            VariadicArg::Signed(value) => *value as i32,
+            VariadicArg::Unsigned(value) => *value as i32,
+            _ => panic!("a monster race flag argument must be an integer"),
+        };
+        if flag == RF_MAX {
+            break;
+        }
+        learned |= flag_on(&mut lore.flags, RF_SIZE, flag) && flag_has(&race.flags, RF_SIZE, flag);
+    }
+    if learned {
+        update_after_flag_learned(&game_data.constants, lore, p, race);
+    }
+}
+
+/// Record in the lore that a player observed a monster's melee attack.
+///
+/// \param lore is the lore record for the type of monster that attacked.
+/// \param blow_index is the index for the blow.  It must be greater than
+/// or equal to zero and less than z_info->mon_blows_max.
+/// \return true if something was learned and lore_update() should be called
+/// on the lore record.  Otherwise, return false.
+/// Port of `src/mon-lore.c:lore_record_blow:495-507`.
+pub fn lore_record_blow(
+    game_data: &GameData,
+    lore: Option<&mut MonsterLore>,
+    blow_index: i32,
+) -> bool {
+    assert!((0..i32::from(game_data.constants.mon_blows_max)).contains(&blow_index));
+    let Some(lore) = lore else {
+        return false;
+    };
+    let seen = &mut lore.blows[blow_index as usize].times_seen;
+    let first = *seen == 0;
+    *seen = seen.saturating_add(1);
+    first
+}
+
+/// Record in the lore that a player died due to a monster.
+///
+/// \param lore is the lore record for the type of monster that killed the
+/// player.
+/// \param p is the player that was killed.
+/// \param race points to the race record for the monster that was killed.
+/// Port of `src/mon-lore.c:lore_record_player_death:518-527`.
+pub fn lore_record_player_death(
+    lore: Option<&mut MonsterLore>,
+    p: Option<&mut Player>,
+    race: Option<&MonsterRace>,
+) {
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return;
+    };
+    if lore.deaths < u16::MAX {
+        lore.deaths += 1;
+        mark_lore_redraw(p, race);
+    }
+}
+
+/// Record in the lore that a player killed a monster.
+///
+/// \param lore is the lore record for the type of monster that was killed
+/// by the player.
+/// \param p is the player that killed the monster.
+/// \param race points to the race record for the monster that was killed.
+/// Port of `src/mon-lore.c:lore_record_player_victory:538-566`.
+pub fn lore_record_player_victory(
+    game_data: &GameData,
+    _game_state: &mut GameState,
+    lore: Option<&mut MonsterLore>,
+    p: Option<&mut Player>,
+    race: Option<&MonsterRace>,
+) {
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return;
+    };
+    let personal_kill_count_changed = lore.pkills < u16::MAX;
+    let total_kill_count_changed = lore.tkills < u16::MAX;
+    lore.pkills = lore.pkills.saturating_add(1);
+    if lore.tkills == 0 {
+        lore.tkills = 1;
+        lore_update(&game_data.constants, Some(lore), p, Some(race));
+    } else {
+        lore.tkills = lore.tkills.saturating_add(1);
+        if personal_kill_count_changed || total_kill_count_changed {
+            mark_lore_redraw(p, race);
         }
     }
+}
+
+/// Record in the lore that a player sighted a monster.
+///
+/// \param lore is the lore record for the type of monster seen by the player.
+/// \param p is the player of interest.
+/// \param race points to the race record for the monster seen.
+/// Port of `src/mon-lore.c:lore_record_sighting:576-586`.
+pub fn lore_record_sighting(
+    constants: &AngbandConstants,
+    lore: Option<&mut MonsterLore>,
+    p: Option<&mut Player>,
+    race: Option<&MonsterRace>,
+) {
+    let Some(lore) = lore else {
+        return;
+    };
+    lore.sights = lore.sights.saturating_add(1);
+    if lore.sights == 1 {
+        lore_update(constants, Some(lore), p, race);
+    }
+}
+
+/// Determine whether the monster is fully known
+///
+/// \param lore points to the lore record to inspect for the monster.
+/// \param race points to the race of the monster.
+/// Port of `src/mon-lore.c:lore_is_fully_known:794-836`.
+pub fn lore_is_fully_known(
+    constants: &AngbandConstants,
+    lore: Option<&MonsterLore>,
+    race: Option<&MonsterRace>,
+) -> bool {
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return false;
+    };
+    if lore.all_known {
+        return true;
+    }
+    if !lore.armour_known
+        || (!lore.spell_freq_known && race.freq_spell != 0)
+        || (!lore.innate_freq_known && race.freq_innate != 0)
+        || !lore.drop_known
+        || !lore.sleep_known
+    {
+        return false;
+    }
+    for (index, _) in race
+        .blow
+        .iter()
+        .take(usize::from(constants.mon_blows_max))
+        .take_while(|blow| blow.method.is_some())
+        .enumerate()
+    {
+        if !lore.blow_known.get(index).copied().unwrap_or(false) {
+            return false;
+        }
+    }
+    flag_is_subset(&lore.flags, &race.flags, RF_SIZE)
+        && flag_is_equal(&lore.spell_flags, &race.spell_flags, RSF_SIZE)
+}
+
+/// Copies into `flags` the flags of the given monster race that are known
+/// to the given lore structure (usually the player's knowledge).
+///
+/// Known flags will be 1 for present, or 0 for not present. Unknown flags
+/// will always be 0.
+/// Port of `src/mon-lore.c:monster_flags_known:903-908`.
+pub fn monster_flags_known(
+    lore: Option<&MonsterLore>,
+    race: Option<&MonsterRace>,
+    flags: &mut [Bitflag],
+) {
+    let (Some(lore), Some(race)) = (lore, race) else {
+        flag_wipe(flags, RF_SIZE);
+        return;
+    };
+    flag_copy(flags, &race.flags, RF_SIZE);
+    flag_inter(flags, &lore.flags, RF_SIZE);
+}
+
+/// Append the monster race description to a textblock.
+///
+/// \param tb is the textblock we are adding to.
+/// \param race is the monster race we are describing.
+/// Port of `src/mon-lore.c:lore_append_flavor:1306-1311`.
+pub fn lore_append_flavor(tb: Option<&mut Textblock>, race: Option<&MonsterRace>) {
+    let (Some(tb), Some(race)) = (tb, race) else {
+        return;
+    };
+    let flavor = race.text.as_ref().map_or(VariadicArg::Pointer(0), |text| {
+        VariadicArg::Text(text.clone())
+    });
+    textblock_append(tb, &TextHooks::default(), c"%s\n", &[flavor]);
+}
+
+/// Get the lore record for this monster race, if its slot exists.
+/// Port of `src/mon-lore.c:get_lore:2137-2141`.
+pub fn get_lore(lore: &mut LoreTable, race: MonsterRaceId) -> Option<&mut MonsterLore> {
+    lore.records.get_mut(race.0 as usize)
+}
+
+fn update_after_flag_learned(
+    constants: &AngbandConstants,
+    lore: &mut MonsterLore,
+    p: Option<&mut Player>,
+    race: &MonsterRace,
+) {
+    if flag_is_subset(&lore.flags, &race.flags, RF_SIZE)
+        && lore_is_fully_known(constants, Some(lore), Some(race))
+    {
+        lore.all_known = true;
+        lore_update(constants, Some(lore), p, Some(race));
+    } else {
+        mark_lore_redraw(p, race);
+    }
+}
+
+#[cfg(test)]
+use crate::base::color::COLOUR_WHITE;
+#[cfg(test)]
+use crate::base::textblock::{textblock_attrs, textblock_new, textblock_text};
+#[cfg(test)]
+use crate::list::mon_race_flags::{RF_COLD_BLOOD, RF_INVISIBLE, RF_MULTIPLY, RF_UNIQUE};
+#[cfg(test)]
+use crate::list::mon_spells::RSF_BLINK;
+#[cfg(test)]
+use crate::mon::types::{BlowMethodId, MonsterBlow};
+
+#[test]
+fn lore_lookup_mutates_the_selected_slot() {
+    let mut table = LoreTable {
+        records: vec![MonsterLore::default(); 2],
+        ..LoreTable::default()
+    };
+    get_lore(&mut table, MonsterRaceId(1)).unwrap().sights = 12;
+
+    assert_eq!(table.records[0].sights, 0);
+    assert_eq!(table.records[1].sights, 12);
+    assert!(get_lore(&mut table, MonsterRaceId(2)).is_none());
+}
+
+#[test]
+fn first_sighting_refreshes_obvious_knowledge_and_saturates() {
+    let constants = AngbandConstants::default();
+    let mut race = MonsterRace {
+        ridx: 2,
+        ..MonsterRace::default()
+    };
+    flag_on(&mut race.flags, RF_SIZE, RF_UNIQUE);
+    flag_on(&mut race.flags, RF_SIZE, RF_INVISIBLE);
+    let mut lore = MonsterLore::default();
+    let mut player = Player::default();
+    player.upkeep.monster_race = Some(MonsterRaceId(race.ridx));
+
+    lore_record_sighting(&constants, Some(&mut lore), Some(&mut player), Some(&race));
+    assert_eq!(lore.sights, 1);
+    assert!(flag_has(&lore.flags, RF_SIZE, RF_UNIQUE));
+    assert!(!flag_has(&lore.flags, RF_SIZE, RF_INVISIBLE));
+    assert_eq!(player.upkeep.redraw, 0x00200000);
+
+    player.upkeep.redraw = 0;
+    lore.sights = u16::MAX - 1;
+    for _ in 0..2 {
+        lore_record_sighting(&constants, Some(&mut lore), Some(&mut player), Some(&race));
+    }
+    assert_eq!(lore.sights, u16::MAX);
+    assert_eq!(player.upkeep.redraw, 0);
+}
+
+#[test]
+fn observed_absence_does_not_disclose_a_flag_or_request_redraw() {
+    let constants = AngbandConstants::default();
+    let mut race = MonsterRace {
+        ridx: 2,
+        ..MonsterRace::default()
+    };
+    flag_on(&mut race.flags, RF_SIZE, RF_INVISIBLE);
+    flag_on(&mut race.flags, RF_SIZE, RF_MULTIPLY);
+    let mut lore = MonsterLore::default();
+    let mut player = Player::default();
+    player.upkeep.monster_race = Some(MonsterRaceId(race.ridx));
+
+    lore_learn_flag(
+        &constants,
+        Some(&mut lore),
+        Some(&mut player),
+        Some(&race),
+        RF_COLD_BLOOD,
+    );
+    assert!(flag_has(&lore.flags, RF_SIZE, RF_COLD_BLOOD));
+    assert_eq!(player.upkeep.redraw, 0);
+
+    for expected_redraw in [0x00200000, 0] {
+        player.upkeep.redraw = 0;
+        lore_learn_flag(
+            &constants,
+            Some(&mut lore),
+            Some(&mut player),
+            Some(&race),
+            RF_INVISIBLE,
+        );
+        assert_eq!(player.upkeep.redraw, expected_redraw);
+    }
+
+    let mut known = [0; RF_SIZE];
+    monster_flags_known(Some(&lore), Some(&race), &mut known);
+    assert!(flag_has(&known, RF_SIZE, RF_INVISIBLE));
+    assert!(!flag_has(&known, RF_SIZE, RF_COLD_BLOOD));
+    assert!(!flag_has(&known, RF_SIZE, RF_MULTIPLY));
+}
+
+#[test]
+fn learning_multiple_flags_applies_the_whole_list_before_refreshing() {
+    let mut data = GameData::default();
+    data.constants.mon_blows_max = 0;
+    let mut race = MonsterRace::default();
+    flag_on(&mut race.flags, RF_SIZE, RF_INVISIBLE);
+    flag_on(&mut race.flags, RF_SIZE, RF_MULTIPLY);
+    let mut lore = MonsterLore {
+        armour_known: true,
+        drop_known: true,
+        sleep_known: true,
+        ..MonsterLore::default()
+    };
+
+    lore_learn_flags(
+        &data,
+        &mut GameState::default(),
+        Some(&mut lore),
+        None,
+        Some(&race),
+        &[
+            VariadicArg::Signed(i64::from(RF_INVISIBLE)),
+            VariadicArg::Signed(i64::from(RF_MULTIPLY)),
+            VariadicArg::Signed(i64::from(RF_MAX)),
+            VariadicArg::Signed(i64::from(i32::MAX)),
+        ],
+    );
+
+    assert!(lore.all_known);
+    assert!(flag_has(&lore.flags, RF_SIZE, RF_INVISIBLE));
+    assert!(flag_has(&lore.flags, RF_SIZE, RF_MULTIPLY));
+}
+
+#[test]
+fn full_knowledge_requires_observed_blows_and_casting() {
+    let constants = AngbandConstants {
+        mon_blows_max: 2,
+        ..AngbandConstants::default()
+    };
+    let mut race = MonsterRace {
+        freq_spell: 20,
+        blow: vec![
+            MonsterBlow {
+                method: Some(BlowMethodId(1)),
+                ..MonsterBlow::default()
+            },
+            MonsterBlow::default(),
+        ],
+        ..MonsterRace::default()
+    };
+    flag_on(&mut race.flags, RF_SIZE, RF_INVISIBLE);
+    flag_on(&mut race.spell_flags, RSF_SIZE, RSF_BLINK);
+    let mut lore = MonsterLore {
+        armour_known: true,
+        drop_known: true,
+        sleep_known: true,
+        blow_known: vec![false; 2],
+        ..MonsterLore::default()
+    };
+    assert!(!lore_is_fully_known(&constants, Some(&lore), Some(&race)));
+
+    lore.spell_freq_known = true;
+    flag_on(&mut lore.spell_flags, RSF_SIZE, RSF_BLINK);
+    flag_on(&mut lore.flags, RF_SIZE, RF_INVISIBLE);
+    assert!(!lore_is_fully_known(&constants, Some(&lore), Some(&race)));
+
+    lore.blow_known[0] = true;
+    assert!(lore_is_fully_known(&constants, Some(&lore), Some(&race)));
+    assert!(!lore.blow_known[1]);
+    assert!(!lore.innate_freq_known);
+}
+
+#[test]
+fn combat_observations_preserve_numeric_bounds() {
+    let mut data = GameData::default();
+    data.constants.mon_blows_max = 1;
+    let race = MonsterRace::default();
+    let mut lore = MonsterLore {
+        blows: vec![MonsterBlow::default()],
+        ..MonsterLore::default()
+    };
+    assert!(lore_record_blow(&data, Some(&mut lore), 0));
+    assert_eq!(lore.blows[0].times_seen, 1);
+    lore.blows[0].times_seen = i32::MAX;
+    assert!(!lore_record_blow(&data, Some(&mut lore), 0));
+    assert_eq!(lore.blows[0].times_seen, i32::MAX);
+
+    lore.deaths = u16::MAX - 1;
+    for _ in 0..2 {
+        lore_record_player_death(Some(&mut lore), None, Some(&race));
+    }
+    assert_eq!(lore.deaths, u16::MAX);
+
+    let mut state = GameState::default();
+    lore_record_player_victory(&data, &mut state, Some(&mut lore), None, Some(&race));
+    assert_eq!((lore.pkills, lore.tkills), (1, 1));
+    assert!(lore.armour_known && lore.drop_known);
+    lore.pkills = u16::MAX;
+    lore.tkills = u16::MAX;
+    lore_record_player_victory(&data, &mut state, Some(&mut lore), None, Some(&race));
+    assert_eq!((lore.pkills, lore.tkills), (u16::MAX, u16::MAX));
+}
+
+#[test]
+fn synthetic_flavor_uses_the_captured_textblock_structure() {
+    let race = MonsterRace {
+        text: Some(c"Synthetic field note.".to_owned()),
+        ..MonsterRace::default()
+    };
+    let mut text = textblock_new();
+    lore_append_flavor(Some(&mut text), Some(&race));
+
+    let wide = textblock_text(&text);
+    assert_eq!(wide.iter().position(|&ch| ch == 0), Some(22));
+    for (&ch, &byte) in wide.iter().zip(b"Synthetic field note.\n") {
+        assert_eq!(ch, i32::from(byte));
+    }
+    assert!(textblock_attrs(&text)[..22]
+        .iter()
+        .all(|&attr| attr == COLOUR_WHITE));
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -170,52 +662,6 @@ pub fn lore_learn_spell_if_visible(
 ) {
     todo!()
 }
-/// Learn about a monster's flag.
-///
-/// \param lore points to the lore record to be updated for what is learned.
-/// \param p points to the player doing the learning.
-/// \param race points to the struct monster_race describing the monster the
-/// player is learning about.
-/// \param flag is the race flag, from list-mon-race-flags.h, that the player
-/// is learning.
-///
-/// Handles any side effects on the derived known fields in lore and marks
-/// what needs to be redrawn in the user interface.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_learn_flag:362-379`.
-pub fn lore_learn_flag(
-    constants: &crate::types::misc::AngbandConstants,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    p: Option<&mut crate::player::types::Player>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    flag: i32,
-) {
-    todo!()
-}
-/// Learn about flags for a monster.
-///
-/// \param lore points to the lore record to be updated for what is learned.
-/// \param p points to the player doing the learning.
-/// \param race points to the struct monster_race describing the monster the
-/// player is learning about.
-///
-/// The flags, from list-mon-race-flags.h, to be learned appear after race,
-/// separated by commas and terminated with RF_MAX.  This can be a bit more
-/// efficient than separate calls to lore_learn_flag().
-///
-/// Handles any side effects on the derived known fields in lore and marks
-/// what needs to be redrawn in the user interface.
-/// Port of `src/mon-lore.c:lore_learn_flags:396-420`.
-pub fn lore_learn_flags(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    p: Option<&mut crate::player::types::Player>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    args: &[crate::types::state::VariadicArg],
-) {
-    todo!()
-}
 /// Learn about a monster's flag if the monster is visible.
 ///
 /// \param lore points to the lore record to be updated for what is learned.
@@ -260,66 +706,6 @@ pub fn lore_learn_flags_if_visible(
 ) {
     todo!()
 }
-/// Record in the lore that a player observed a monster's melee attack.
-///
-/// \param lore is the lore record for the type of monster that attacked.
-/// \param blow_index is the index for the blow.  It must be greater than
-/// or equal to zero and less than z_info->mon_blows_max.
-/// \return true if something was learned and lore_update() should be called
-/// on the lore record.  Otherwise, return false.
-/// Port of `src/mon-lore.c:lore_record_blow:495-507`.
-pub fn lore_record_blow(
-    game_data: &crate::types::state::GameData,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    blow_index: i32,
-) -> bool {
-    todo!()
-}
-/// Record in the lore that a player died due to a monster.
-///
-/// \param lore is the lore record for the type of monster that killed the
-/// player.
-/// \param p is the player that was killed.
-/// \param race points to the race record for the monster that was killed.
-/// Port of `src/mon-lore.c:lore_record_player_death:518-527`.
-pub fn lore_record_player_death(
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    p: Option<&mut crate::player::types::Player>,
-    race: Option<&crate::mon::types::MonsterRace>,
-) {
-    todo!()
-}
-/// Record in the lore that a player killed a monster.
-///
-/// \param lore is the lore record for the type of monster that was killed
-/// by the player.
-/// \param p is the player that killed the monster.
-/// \param race points to the race record for the monster that was killed.
-/// Port of `src/mon-lore.c:lore_record_player_victory:538-566`.
-pub fn lore_record_player_victory(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    p: Option<&mut crate::player::types::Player>,
-    race: Option<&crate::mon::types::MonsterRace>,
-) {
-    todo!()
-}
-/// Record in the lore that a player sighted a monster.
-///
-/// \param lore is the lore record for the type of monster seen by the player.
-/// \param p is the player of interest.
-/// \param race points to the race record for the monster seen.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_record_sighting:576-586`.
-pub fn lore_record_sighting(
-    constants: &crate::types::misc::AngbandConstants,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    p: Option<&mut crate::player::types::Player>,
-    race: Option<&crate::mon::types::MonsterRace>,
-) {
-    todo!()
-}
 /// Learn everything about a monster.
 ///
 /// Sets the all_known variable, all flags and all relevant spell flags.  Does
@@ -358,19 +744,6 @@ pub fn lore_do_probe(
 ) {
     todo!()
 }
-/// Determine whether the monster is fully known
-///
-/// \param lore points to the lore record to inspect for the monster.
-/// \param race points to the race of the monster.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_is_fully_known:794-836`.
-pub fn lore_is_fully_known(
-    constants: &crate::types::misc::AngbandConstants,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    race: Option<&crate::mon::types::MonsterRace>,
-) -> bool {
-    todo!()
-}
 /// Take note that the given monster just dropped some treasure
 ///
 /// Note that learning the "GOOD"/"GREAT" flags gives information
@@ -394,19 +767,6 @@ pub fn lore_treasure(
 ) {
     todo!()
 }
-/// Copies into `flags` the flags of the given monster race that are known
-/// to the given lore structure (usually the player's knowledge).
-///
-/// Known flags will be 1 for present, or 0 for not present. Unknown flags
-/// will always be 0.
-/// Port of `src/mon-lore.c:monster_flags_known:903-908`.
-pub fn monster_flags_known(
-    lore: Option<&crate::mon::types::MonsterLore>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    flags: &mut [crate::types::misc::Bitflag],
-) {
-    todo!()
-}
 /// Append the kill history to a texblock for a given monster race.
 ///
 /// Known race flags are passed in for simplicity/efficiency.
@@ -422,17 +782,6 @@ pub fn lore_append_kills(
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &[crate::types::misc::Bitflag],
-) {
-    todo!()
-}
-/// Append the monster race description to a textblock.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// Port of `src/mon-lore.c:lore_append_flavor:1306-1311`.
-pub fn lore_append_flavor(
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
 ) {
     todo!()
 }
@@ -614,15 +963,6 @@ pub fn lore_append_attack(
     lore: Option<&crate::mon::types::MonsterLore>,
     known_flags: &mut [crate::types::misc::Bitflag],
 ) {
-    todo!()
-}
-/// Get the lore record for this monster race.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:get_lore:2137-2141`.
-pub fn get_lore(
-    lore: &mut crate::data::lore::LoreTable,
-    race: crate::types::misc::MonsterRaceId,
-) -> Option<&mut crate::mon::types::MonsterLore> {
     todo!()
 }
 /// Save the lore to a file in the user directory.
