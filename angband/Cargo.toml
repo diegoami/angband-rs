@@ -192,6 +192,10 @@ path = "tests/upstream/player_gear.rs"
 harness = false
 
 [[test]]
+name = "upstream_player_playerstat"
+path = "tests/upstream/player_playerstat.rs"
+
+[[test]]
 name = "upstream_object_alloc"
 path = "tests/upstream/object_alloc.rs"
 harness = false

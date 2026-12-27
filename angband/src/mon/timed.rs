@@ -5,6 +5,10 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::player::types::{ChunkId, Player};
+use crate::types::misc::MonsterId;
+use crate::types::state::{EventBus, GameData, GameState, Log, Rng, Ui};
+
 /// Port of `src/mon-timed.c:mon_timed_name_to_idx:61-69`.
 pub fn mon_timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
     use crate::list::mon_timed::{MON_TMD_COUNT, MON_TMD_MAX};
@@ -51,19 +55,18 @@ fn monster_timed_name_lookup_matches_the_pinned_list() {
 /// that cap instead.
 ///
 /// Returns true if the monster's timer changed.
+/// Rust ownership signature.
 /// Port of `src/mon-timed.c:mon_inc_timed:243-279`.
 pub fn mon_inc_timed(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
     effect_type: i32,
     timer: i32,
     flag: i32,
@@ -77,19 +80,18 @@ pub fn mon_inc_timed(
 /// Note that decreasing a timed effect should never fail.
 ///
 /// Returns true if the monster's timer changed.
+/// Rust ownership signature.
 /// Port of `src/mon-timed.c:mon_dec_timed:290-302`.
 pub fn mon_dec_timed(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
     effect_type: i32,
     timer: i32,
     flag: i32,
@@ -99,19 +101,18 @@ pub fn mon_dec_timed(
 /// Clears the timed effect `effect_type`.
 ///
 /// Returns true if the monster's timer was changed.
+/// Rust ownership signature.
 /// Port of `src/mon-timed.c:mon_clear_timed:309-319`.
 pub fn mon_clear_timed(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
     effect_type: i32,
     flag: i32,
 ) -> bool {
