@@ -6,25 +6,32 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::base::util::quit;
+use crate::cave::cave_monster;
 use crate::list::mon_message::{
     MON_MSG_COMMAND, MON_MSG_CONFUSED, MON_MSG_DAZED, MON_MSG_DISEN, MON_MSG_FALL_ASLEEP,
     MON_MSG_FLEE_IN_TERROR, MON_MSG_HASTED, MON_MSG_HELD, MON_MSG_MORE_AFRAID,
     MON_MSG_MORE_CONFUSED, MON_MSG_MORE_DAZED, MON_MSG_MORE_HASTED, MON_MSG_MORE_SLOWED,
     MON_MSG_NOT_AFRAID, MON_MSG_NOT_COMMAND, MON_MSG_NOT_CONFUSED, MON_MSG_NOT_DAZED,
-    MON_MSG_NOT_DISEN, MON_MSG_NOT_HASTED, MON_MSG_NOT_HELD, MON_MSG_NOT_SLOWED, MON_MSG_SLOWED,
-    MON_MSG_WAKES_UP,
+    MON_MSG_NOT_DISEN, MON_MSG_NOT_HASTED, MON_MSG_NOT_HELD, MON_MSG_NOT_SLOWED,
+    MON_MSG_SHAPE_FAIL, MON_MSG_SLOWED, MON_MSG_UNAFFECTED, MON_MSG_WAKES_UP,
 };
 use crate::list::mon_race_flags::{
     RF_IM_DISEN, RF_NO_CONF, RF_NO_FEAR, RF_NO_HOLD, RF_NO_SLEEP, RF_NO_SLOW, RF_NO_STUN,
 };
-use crate::list::mon_timed::{MON_TMD_COUNT, MON_TMD_MAX};
-use crate::mon::predicate::monster_is_unique;
+use crate::list::mon_timed::{MON_TMD_CHANGED, MON_TMD_COMMAND, MON_TMD_COUNT, MON_TMD_MAX};
+use crate::mon::lore::{get_lore, lore_learn_flag};
+use crate::mon::msg::add_monster_message;
+use crate::mon::predicate::{monster_is_obvious, monster_is_unique, monster_is_visible};
 use crate::mon::types::{Monster, MonsterRace, RF_SIZE};
-use crate::mon::util::MonsterTransition;
+use crate::mon::util::{monster_change_shape, monster_revert_shape, MonsterTransition};
+use crate::types::slots;
 use crate::types::state::{Log, Rng};
 
-// `src/mon-timed.h:MON_TMD_FLG_NOFAIL:48`.
-const MON_TMD_FLG_NOFAIL: i32 = 0x08;
+// Notification and resistance flags from `src/mon-timed.h:45-48`.
+pub const MON_TMD_FLG_NOTIFY: i32 = 0x01;
+pub const MON_TMD_FLG_NOMESSAGE: i32 = 0x04;
+pub const MON_TMD_FLG_NOFAIL: i32 = 0x08;
 
 #[derive(Clone, Copy)]
 enum Stacking {
@@ -389,57 +396,417 @@ fn monster_resistance_matches_pinned_decisions_and_rng_states() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+fn timed_effect_index(effect_type: i32) -> usize {
+    assert!((0..MON_TMD_MAX).contains(&effect_type));
+    effect_type as usize
+}
 
-/// Increases the timed effect `effect_type` by `timer`.
-///
-/// Calculates the new timer, then passes that to mon_set_timed().
-/// Note that each effect has a maximum number of turns it can be active for.
-/// If this function would put an effect timer over that cap, it sets it for
-/// that cap instead.
-///
-/// Returns true if the monster's timer changed.
-/// Rust ownership signature.
+/// Apply the duration rule, resistance, shape side effects, and visuals in that order.
+/// Port of `src/mon-timed.c:mon_set_timed:134-234`.
+fn set_monster_timed(
+    transition: &mut MonsterTransition<'_>,
+    log: &mut dyn Log,
+    effect: usize,
+    requested: i32,
+    flags: i32,
+    seasonal_allowed: bool,
+) -> bool {
+    let Some((monster, race)) = transition
+        .state
+        .chunk(transition.chunk)
+        .and_then(|chunk| cave_monster(chunk, i32::from(transition.monster.0)))
+        .and_then(|monster| monster.race.map(|race| (monster, race)))
+    else {
+        return false;
+    };
+    let current = i32::from(monster.m_timed[effect]);
+    let rule = TIMED_RULES[effect];
+    let Some(change) = rule.plan_change(current, requested) else {
+        return false;
+    };
+    let records = &transition.data.monsters.records;
+    let resistance = if change.check_resistance {
+        rule.resistance(transition.rng, records, monster, change.timer, flags)
+    } else {
+        TimedResistance::None
+    };
+    if let TimedResistance::Flag(flag) = resistance {
+        if monster_is_visible(Some(monster)) {
+            lore_learn_flag(
+                &transition.data.constants,
+                get_lore(&mut transition.state.lore, race),
+                Some(transition.player),
+                records.get(race.0 as usize),
+                flag,
+            );
+        }
+    }
+
+    let resisted = resistance != TimedResistance::None;
+    let mut message = if resisted {
+        MON_MSG_UNAFFECTED
+    } else {
+        let monster = transition.monster_mut().expect("live monster");
+        if effect == MON_TMD_COMMAND as usize && change.timer == 0 {
+            monster.target.midx = 0;
+        }
+        monster.m_timed[effect] = change.timer as i16;
+        change.message
+    };
+
+    if effect == MON_TMD_CHANGED as usize {
+        if change.timer > current && !monster_change_shape(transition, seasonal_allowed) {
+            message = MON_MSG_SHAPE_FAIL;
+            transition.monster_mut().expect("live monster").m_timed[effect] = current as i16;
+        } else if change.timer == 0 && !monster_revert_shape(transition) {
+            std::panic::panic_any(quit(log, Some(c"Monster shapechange reversion failed!")));
+        }
+    }
+
+    if message != 0
+        && flags & MON_TMD_FLG_NOMESSAGE == 0
+        && (change.notify || flags & MON_TMD_FLG_NOTIFY != 0)
+    {
+        let state = &mut *transition.state;
+        let monster = slots::get(&state.chunks, transition.chunk.0)
+            .and_then(|chunk| cave_monster(chunk, i32::from(transition.monster.0)))
+            .filter(|monster| monster_is_obvious(Some(monster)));
+        if let Some(monster) = monster {
+            add_monster_message(
+                &mut transition.player.upkeep,
+                &mut state.monster_messages,
+                transition.chunk,
+                monster,
+                (transition.panel_contains)(monster.grid),
+                message,
+                true,
+            );
+        }
+    }
+
+    if !resisted {
+        transition.redraw_monster();
+    }
+    !resisted
+}
+
+/// Increase a live monster's timer using its stacking rule and duration cap.
+/// A failed shape selection restores the timer and retains the resistance result.
 /// Port of `src/mon-timed.c:mon_inc_timed:243-279`.
 pub fn mon_inc_timed(
     transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
     effect_type: i32,
     timer: i32,
-    flag: i32,
+    flags: i32,
     seasonal_allowed: bool,
 ) -> bool {
-    todo!()
+    let effect = timed_effect_index(effect_type);
+    assert!(timer > 0);
+    let Some(monster) = transition.monster() else {
+        return false;
+    };
+    let requested =
+        TIMED_RULES[effect].timer_after_increase(i32::from(monster.m_timed[effect]), timer);
+    set_monster_timed(transition, log, effect, requested, flags, seasonal_allowed)
 }
-/// Decreases the timed effect `effect_type` by `timer`.
-///
-/// Calculates the new timer, then passes that to mon_set_timed().
-/// If a timer would be set to a negative number, it is set to 0 instead.
-/// Note that decreasing a timed effect should never fail.
-///
-/// Returns true if the monster's timer changed.
-/// Rust ownership signature.
+
+/// Decrease a live monster's timer, flooring the duration at zero.
 /// Port of `src/mon-timed.c:mon_dec_timed:290-302`.
 pub fn mon_dec_timed(
     transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
     effect_type: i32,
     timer: i32,
-    flag: i32,
+    flags: i32,
 ) -> bool {
-    todo!()
+    let effect = timed_effect_index(effect_type);
+    assert!(timer > 0);
+    let Some(monster) = transition.monster() else {
+        return false;
+    };
+    let requested = i32::from(monster.m_timed[effect])
+        .saturating_sub(timer)
+        .max(0);
+    set_monster_timed(transition, log, effect, requested, flags, false)
 }
-/// Clears the timed effect `effect_type`.
-///
-/// Returns true if the monster's timer was changed.
-/// Rust ownership signature.
+
+/// Clear a live monster's timer, running expiry effects when it was active.
 /// Port of `src/mon-timed.c:mon_clear_timed:309-319`.
 pub fn mon_clear_timed(
     transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
     effect_type: i32,
-    flag: i32,
+    flags: i32,
 ) -> bool {
-    todo!()
+    let effect = timed_effect_index(effect_type);
+    set_monster_timed(transition, log, effect, 0, flags, false)
 }
-// END GENERATED SIGNATURE STUBS
+
+#[test]
+fn live_timers_match_pinned_transition_cases() {
+    use std::cell::Cell;
+
+    use crate::base::bitflag::{flag_off, flag_on};
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::mon_race_flags::RF_PASS_WALL;
+    use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VISIBLE};
+    use crate::list::mon_timed::{MON_TMD_SLEEP, MON_TMD_STUN};
+    use crate::list::terrain_flags::TF_PASSABLE;
+    use crate::mon::msg::show_monster_messages;
+    use crate::mon::types::{MonsterLore, MonsterShape, MonsterShapeId, MFLAG_SIZE};
+    use crate::mon::util::get_commanded_monster;
+    use crate::player::types::{ChunkId, Player};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::misc::{Loc, MonsterId, MonsterRaceId};
+    use crate::types::state::{EventBus, GameData, GameState};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 3;
+    data.features = vec![Feature::default(), Feature::default()];
+    flag_on(&mut data.features[1].flags, TF_SIZE, TF_PASSABLE);
+    data.monsters.records = vec![
+        MonsterRace {
+            name: Some(c"source".to_owned()),
+            speed: 105,
+            shapes: Some(MonsterShapeId(0)),
+            num_shapes: 1,
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            name: Some(c"shape".to_owned()),
+            speed: 130,
+            ..MonsterRace::default()
+        },
+    ];
+    data.monsters.shapes.push(MonsterShape {
+        race: Some(MonsterRaceId(1)),
+        ..MonsterShape::default()
+    });
+    let race = &mut data.monsters.records[0];
+    flag_on(&mut race.flags, RF_SIZE, RF_NO_SLEEP);
+    flag_on(&mut race.flags, RF_SIZE, RF_PASS_WALL);
+
+    let wall = Loc { x: 1, y: 1 };
+    let floor = Loc { x: 2, y: 1 };
+    let id = MonsterId(1);
+    let mut player = Player::default();
+    player.upkeep.health_who = Some(id);
+    let mut rng = Rng::default();
+    rng.rand_value = 1234;
+    let mut events = EventBus::default();
+    let mut state = GameState::default();
+    let chunk = cave_new(&data, &mut state, 3, 4).unwrap();
+    state.cave = Some(chunk);
+    state.lore.records.push(MonsterLore::default());
+    messages_init(&mut state.messages);
+
+    let arena = state.chunk_mut(chunk).unwrap();
+    arena.mon_max = 2;
+    arena.mon_cnt = 1;
+    arena.monsters[1] = Some(Monster {
+        midx: 1,
+        grid: wall,
+        race: Some(MonsterRaceId(0)),
+        mspeed: 112,
+        ..Monster::default()
+    });
+    arena.squares[1][1].mon = id.0;
+    arena.squares[1][2].feat = 1;
+
+    let relocated = Cell::new(None);
+    let mut relocate = |_: &mut GameData,
+                        _: &mut Player,
+                        _: &mut Rng,
+                        _: &mut EventBus,
+                        state: &mut GameState,
+                        chunk: ChunkId,
+                        id: MonsterId,
+                        grid: Loc| {
+        assert_eq!(grid, wall);
+        let arena = state.chunk_mut(chunk).unwrap();
+        let monster = arena.monsters[id.0 as usize].as_mut().unwrap();
+        relocated.set(Some((
+            monster.race,
+            monster.m_timed[MON_TMD_CHANGED as usize],
+        )));
+        monster.grid = floor;
+        arena.squares[1][1].mon = 0;
+        arena.squares[1][2].mon = id.0;
+    };
+    let mut transition = MonsterTransition {
+        data: &mut data,
+        player: &mut player,
+        rng: &mut rng,
+        events: &mut events,
+        state: &mut state,
+        chunk,
+        monster: id,
+        panel_contains: &|_| true,
+        relocate: &mut relocate,
+    };
+    let log = &mut TestLog;
+    let flush = |transition: &mut MonsterTransition<'_>| {
+        show_monster_messages(
+            transition.data,
+            transition.player,
+            &mut transition.state.messages,
+            transition.events,
+            &mut transition.state.monster_messages,
+        );
+    };
+
+    // Pinned C applies the timer before calling the shape operation.
+    assert!(mon_inc_timed(
+        &mut transition,
+        log,
+        MON_TMD_CHANGED,
+        1,
+        0,
+        false
+    ));
+    assert_eq!(relocated.get(), Some((Some(MonsterRaceId(1)), 2)));
+    assert_eq!(transition.monster().unwrap().mspeed, 137);
+    assert_eq!(transition.player.upkeep.redraw, 0x0080_0200);
+    assert!(mon_dec_timed(&mut transition, log, MON_TMD_CHANGED, 3, 0));
+    let monster = transition.monster().unwrap();
+    assert_eq!(
+        (monster.race, monster.original_race, monster.mspeed),
+        (Some(MonsterRaceId(0)), None, 112)
+    );
+    assert!(!mon_clear_timed(&mut transition, log, MON_TMD_CHANGED, 0));
+
+    transition.data.monsters.shapes[0].race = None;
+    flag_on(
+        &mut transition.monster_mut().unwrap().mflag,
+        MFLAG_SIZE,
+        MFLAG_VISIBLE,
+    );
+    assert!(mon_inc_timed(
+        &mut transition,
+        log,
+        MON_TMD_CHANGED,
+        1,
+        0,
+        false
+    ));
+    assert_eq!(
+        transition.monster().unwrap().m_timed[MON_TMD_CHANGED as usize],
+        0
+    );
+    flush(&mut transition);
+    assert_eq!(
+        message_str(&transition.state.messages, 0),
+        c"The source shimmers for a moment."
+    );
+
+    let monster = transition.monster_mut().unwrap();
+    monster.target.midx = 12;
+    monster.m_timed[MON_TMD_COMMAND as usize] = 4;
+    assert_eq!(
+        get_commanded_monster(transition.state.chunk(chunk).unwrap()),
+        Some(id)
+    );
+    assert!(mon_clear_timed(&mut transition, log, MON_TMD_COMMAND, 0));
+    assert_eq!(transition.monster().unwrap().target.midx, 0);
+    assert_eq!(
+        get_commanded_monster(transition.state.chunk(chunk).unwrap()),
+        None
+    );
+    flush(&mut transition);
+    assert_eq!(
+        message_str(&transition.state.messages, 0),
+        c"The source is no longer under your control."
+    );
+
+    // A visible, camouflaged monster teaches lore while the timer and message
+    // are both suppressed. NOFAIL bypasses resistance and NOMESSAGE suppresses
+    // the forced notification when starting the effect.
+    let before = messages_num(&transition.state.messages);
+    flag_on(
+        &mut transition.monster_mut().unwrap().mflag,
+        MFLAG_SIZE,
+        MFLAG_CAMOUFLAGE,
+    );
+    assert!(!mon_inc_timed(
+        &mut transition,
+        log,
+        MON_TMD_SLEEP,
+        10,
+        0,
+        false
+    ));
+    assert_eq!(
+        transition.monster().unwrap().m_timed[MON_TMD_SLEEP as usize],
+        0
+    );
+    assert!(flag_has(
+        &transition.state.lore.records[0].flags,
+        RF_SIZE,
+        RF_NO_SLEEP
+    ));
+    flag_off(
+        &mut transition.monster_mut().unwrap().mflag,
+        MFLAG_SIZE,
+        MFLAG_CAMOUFLAGE,
+    );
+    assert!(mon_inc_timed(
+        &mut transition,
+        log,
+        MON_TMD_SLEEP,
+        1,
+        MON_TMD_FLG_NOFAIL | MON_TMD_FLG_NOMESSAGE,
+        false
+    ));
+    assert_eq!(
+        transition.monster().unwrap().m_timed[MON_TMD_SLEEP as usize],
+        2
+    );
+    flush(&mut transition);
+    assert_eq!(messages_num(&transition.state.messages), before);
+
+    assert!(mon_inc_timed(
+        &mut transition,
+        log,
+        MON_TMD_STUN,
+        1,
+        0,
+        false
+    ));
+    flush(&mut transition);
+    assert_eq!(
+        message_str(&transition.state.messages, 0),
+        c"The source is stunned."
+    );
+    assert!(mon_inc_timed(
+        &mut transition,
+        log,
+        MON_TMD_STUN,
+        60,
+        MON_TMD_FLG_NOTIFY,
+        false
+    ));
+    assert_eq!(
+        transition.monster().unwrap().m_timed[MON_TMD_STUN as usize],
+        50
+    );
+    assert!(!mon_inc_timed(
+        &mut transition,
+        log,
+        MON_TMD_STUN,
+        75,
+        0,
+        false
+    ));
+    assert!(mon_clear_timed(&mut transition, log, MON_TMD_STUN, 0));
+    flush(&mut transition);
+    assert_eq!(
+        message_str(&transition.state.messages, 0),
+        c"The source is no longer stunned."
+    );
+    assert_eq!(transition.rng.rand_value, 1234);
+}
