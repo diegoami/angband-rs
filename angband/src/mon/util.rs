@@ -22,11 +22,12 @@ use crate::mon::predicate::{monster_is_obvious, monster_passes_walls};
 use crate::mon::spell::{create_mon_spell_mask, monster_spell_by_index, RST_NONE, RST_SUMMON};
 use crate::mon::summon::{select_shape, summon_name_to_idx};
 use crate::mon::types::{Monster, MonsterBase, MonsterRace, SummonId, RSF_SIZE};
-use crate::obj::types::{DetachedObject, Object};
+use crate::obj::pile::{object_absorb, object_mergeable, pile_insert};
+use crate::obj::types::{DetachedObject, Object, ObjectLocation};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectId};
-use crate::types::slots;
+use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef};
+use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
@@ -1032,6 +1033,184 @@ fn shape_candidates_match_pinned_c_race_ids_and_quick_rng_states() {
     assert_eq!(rng.rand_value, 42);
 }
 
+/// Add a detached object to a live monster's held pile.
+/// A failed arena reservation leaves the caller's object intact.
+/// Rust ownership signature.
+/// Port of `src/mon-util.c:monster_carry:1362-1394`.
+pub fn monster_carry(
+    game_data: &mut GameData,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+    monster: MonsterId,
+    object: &mut Option<DetachedObject>,
+) -> bool {
+    // src/obj-pile.h:object_stack_t
+    const OSTACK_MONSTER: u32 = 0x08;
+
+    let (Some(arena), Some(item)) = (game_state.chunk(chunk), object.as_ref()) else {
+        return false;
+    };
+    let Some(holder) = cave_monster(arena, i32::from(monster.0)).filter(|mon| mon.race.is_some())
+    else {
+        return false;
+    };
+    let mut held = LinkCursor::new(holder.held_obj);
+    while let Some(entry) = held.advance(|id| arena.object(id), |obj| obj.next) {
+        let (id, stack) = entry.expect("held pile link must name a listed object");
+        if object_mergeable(
+            game_data,
+            player,
+            stack,
+            None,
+            &item.real,
+            None,
+            OSTACK_MONSTER,
+        ) {
+            object_absorb(
+                game_data,
+                game_state,
+                player,
+                messages,
+                event_bus,
+                Some(chunk),
+                ObjectLocation::Listed(ObjectRef {
+                    container: ObjectContainer::Chunk,
+                    id,
+                }),
+                ObjectLocation::Detached(object),
+            );
+            return true;
+        }
+    }
+
+    let remembered = player.cave.filter(|&known| {
+        game_state.cave == Some(chunk) && known != chunk && game_state.chunk(known).is_some()
+    });
+    if item.known.is_some()
+        && remembered
+            .and_then(|known| game_state.chunk(known))
+            .is_none_or(|known| known.objects.len() < usize::from(arena.obj_max))
+    {
+        return false;
+    }
+    let Some(id) = crate::cave::reserve_object_slot(game_state, player, chunk, None) else {
+        return false;
+    };
+    let DetachedObject { mut real, known } = object.take().expect("detached object");
+    let index = usize::from(id.0);
+    real.grid = Loc::default();
+    real.held_m_idx = monster.0;
+    real.oidx = id.0;
+    real.known = known.as_ref().map(|_| id);
+    if let Some(mut known) = known {
+        known.oidx = id.0;
+        game_state
+            .chunk_mut(remembered.expect("remembered chunk"))
+            .expect("live remembered chunk")
+            .objects[index] = Some(known);
+    }
+    let arena = game_state.chunk_mut(chunk).expect("live holder chunk");
+    let holder = arena.monsters[monster.0 as usize]
+        .as_mut()
+        .expect("live holder");
+    arena.objects[index] = Some(real);
+    pile_insert(&mut arena.objects, &mut holder.held_obj, id);
+    true
+}
+
+#[test]
+fn monster_carry_keeps_list_order_and_pairs_known_objects() {
+    use crate::cave::cave_new;
+    use crate::obj::types::{ObjectBase, ObjectBaseId, ObjectKind};
+    use crate::types::misc::ObjectKindId;
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 2;
+    data.object_bases.push(ObjectBase {
+        max_stack: 8,
+        ..ObjectBase::default()
+    });
+    data.object_kinds.records.push(ObjectKind {
+        base: Some(ObjectBaseId(0)),
+        ..ObjectKind::default()
+    });
+    let mut state = GameState::default();
+    let actual = cave_new(&data, &mut state, 3, 3).unwrap();
+    let memory = cave_new(&data, &mut state, 3, 3).unwrap();
+    state.cave = Some(actual);
+    state.chunk_mut(actual).unwrap().monsters[1] = Some(Monster {
+        midx: 1,
+        race: Some(MonsterRaceId(0)),
+        ..Monster::default()
+    });
+    let grid = Loc { x: 1, y: 1 };
+    let mut player = Player::default();
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let detached = |number| {
+        Some(DetachedObject {
+            real: Object {
+                kind: Some(ObjectKindId(0)),
+                grid,
+                number,
+                ..Object::default()
+            },
+            known: Some(Object {
+                number,
+                ..Object::default()
+            }),
+        })
+    };
+    let mut item = detached(6);
+    assert!(!monster_carry(
+        &mut data,
+        &mut player,
+        &mut messages,
+        &mut events,
+        &mut state,
+        actual,
+        MonsterId(1),
+        &mut item,
+    ));
+    assert_eq!(item.as_ref().unwrap().real.grid, grid);
+    player.cave = Some(memory);
+
+    for mut item in [item, detached(6), detached(2)] {
+        assert!(monster_carry(
+            &mut data,
+            &mut player,
+            &mut messages,
+            &mut events,
+            &mut state,
+            actual,
+            MonsterId(1),
+            &mut item,
+        ));
+        assert!(item.is_none());
+    }
+
+    let arena = state.chunk(actual).unwrap();
+    let remembered = state.chunk(memory).unwrap();
+    let first = ObjectId(1);
+    let second = ObjectId(2);
+    assert_eq!(arena.monsters[1].as_ref().unwrap().held_obj, Some(second));
+    assert_eq!(arena.object(second).unwrap().next, Some(first));
+    assert_eq!(arena.object(first).unwrap().prev, Some(second));
+    assert_eq!(arena.object(first).unwrap().number, 6);
+    assert_eq!(arena.object(second).unwrap().number, 8);
+    assert!(arena.object(ObjectId(3)).is_none());
+    for id in [first, second] {
+        let held = arena.object(id).unwrap();
+        let known = remembered.object(id).unwrap();
+        assert_eq!((held.grid, held.held_m_idx), (Loc::default(), 1));
+        assert_eq!((held.oidx, held.known, known.oidx), (id.0, Some(id), id.0));
+        assert_eq!(known.number, 6);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a description for the given monster race flag.
@@ -1365,24 +1544,6 @@ pub fn monster_taking_terrain_damage(
         &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     >,
     mon: Option<&mut crate::mon::types::Monster>,
-) -> bool {
-    todo!()
-}
-/// Add the given object to the given monster's inventory.
-///
-/// Currently always returns true - it is left as a bool rather than
-/// void in case a limit on monster inventory size is proposed in future.
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:monster_carry:1362-1394`.
-pub fn monster_carry(
-    game_data: &mut GameData,
-    player: &mut Player,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    chunk: ChunkId,
-    monster: MonsterId,
-    object: &mut Option<DetachedObject>,
 ) -> bool {
     todo!()
 }
