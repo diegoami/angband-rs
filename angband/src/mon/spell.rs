@@ -19,7 +19,7 @@ const RST_TACTIC: i32 = 0x0100;
 const RST_ESCAPE: i32 = 0x0200;
 const RST_SUMMON: i32 = 0x0400;
 pub(crate) const RST_INNATE: i32 = 0x0800;
-const RST_ARCHERY: i32 = 0x1000;
+pub(crate) const RST_ARCHERY: i32 = 0x1000;
 
 /// Set the flags whose spell type intersects a type in `args` before `RST_NONE`.
 /// Port of `src/mon-spell.c:create_mon_spell_mask:660-682`.
