@@ -10,7 +10,13 @@ use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
 use crate::game::event::{event_signal, event_signal_point};
 use crate::list::object_flags::OF_TRAP_IMMUNE;
 use crate::list::player_timed::TMD_TRAPSAFE;
-use crate::player::types::Player;
+use crate::obj::gear::equipped_item_by_slot_name;
+use crate::obj::pile::object_copy;
+use crate::obj::tval::tval_is_melee_weapon;
+use crate::obj::types::Object;
+use crate::obj::util::obj_can_takeoff;
+use crate::player::calcs::calc_bonuses;
+use crate::player::types::{Player, PlayerState, SKILL_DIGGING};
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
 use crate::types::misc::{ObjectId, OF_SIZE};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState};
@@ -82,6 +88,183 @@ fn movement_energy_matches_the_pinned_signed_scaling() {
             player.state.num_moves = rate;
             assert_eq!(energy_per_move(&data, Some(&mut player)), expected);
         }
+    }
+}
+
+/// Find the first eligible melee weapon with the highest known digging skill.
+/// Port of `src/player-util.c:player_best_digger:744-789`.
+pub fn player_best_digger(
+    game_data: &GameData,
+    game_state: &GameState,
+    p: Option<&mut Player>,
+    forbid_stack: bool,
+) -> Option<ObjectId> {
+    let player = p?;
+    player.body.slots?;
+    let equipped = equipped_item_by_slot_name(&game_data.bodies.slots, player, c"weapon");
+    let mut next = player.gear;
+    let mut best = None;
+    let mut best_score = -1;
+    while let Some(id) = next {
+        let object = player.gear_object(id).expect("live player gear");
+        next = object.next;
+        if !tval_is_melee_weapon(Some(object))
+            || object.number == 0
+            || (forbid_stack && object.number > 1)
+            || !obj_can_takeoff(game_data, Some(object))
+        {
+            continue;
+        }
+
+        let mut candidate = Object::default();
+        let mut known_candidate = Object::default();
+        let replacement = if Some(id) == equipped {
+            None
+        } else {
+            // The C evaluates a single item without splitting the original stack.
+            object_copy(&mut candidate, object);
+            candidate.number = 1;
+            let known = object
+                .known
+                .and_then(|id| player.known_gear_slots.get(usize::from(id.0)))
+                .and_then(Option::as_ref)
+                .map(|record| {
+                    object_copy(&mut known_candidate, record);
+                    &known_candidate
+                });
+            Some((&candidate, known))
+        };
+
+        let mut state = PlayerState::default();
+        calc_bonuses(
+            game_data,
+            game_state,
+            replacement,
+            player,
+            &mut state,
+            true,
+            false,
+        );
+        let score = state.skills[SKILL_DIGGING];
+        if score > best_score {
+            best = Some(id);
+            best_score = score;
+        }
+    }
+    best
+}
+
+#[test]
+fn best_digger_matches_pinned_gear_order_and_stack_filters() {
+    use crate::base::bitflag::flag_on;
+    use crate::list::equip_slots::{EQUIP_BOW, EQUIP_WEAPON};
+    use crate::list::object_flags::OF_STICKY;
+    use crate::list::object_modifiers::OBJ_MOD_TUNNEL;
+    use crate::list::tvals::{TV_BOW, TV_SWORD};
+    use crate::player::types::{
+        EquipSlot, EquipSlotId, PlayerBody, PlayerClass, PlayerClassId, PlayerRace, PlayerRaceId,
+    };
+
+    let mut data = GameData::default();
+    data.player_races.push(PlayerRace::default());
+    data.classes.records.push(PlayerClass {
+        max_attacks: 5,
+        min_weight: 10,
+        att_multiply: 5,
+        ..PlayerClass::default()
+    });
+    data.bodies.slots.push(EquipSlot {
+        r#type: EQUIP_WEAPON as u16,
+        name: Some(c"weapon".to_owned()),
+        obj: Some(ObjectId(0)),
+        ..EquipSlot::default()
+    });
+    data.bodies.slots.push(EquipSlot {
+        r#type: EQUIP_BOW as u16,
+        name: Some(c"shooting".to_owned()),
+        ..EquipSlot::default()
+    });
+    let state = GameState::default();
+
+    let mut player = Player {
+        race: Some(PlayerRaceId(0)),
+        r#class: Some(PlayerClassId(0)),
+        body: PlayerBody {
+            slots: Some(EquipSlotId(0)),
+            count: 2,
+            ..PlayerBody::default()
+        },
+        gear: Some(ObjectId(0)),
+        ..Player::default()
+    };
+    player.stat_cur.fill(18);
+    player.stat_max.fill(18);
+    let mut runes = Box::<Object>::default();
+    runes.modifiers[OBJ_MOD_TUNNEL as usize] = 1;
+    player.obj_k = Some(runes);
+
+    let quantities = [1, 3, 1, 1, 1, 0, 1];
+    let tunneling = [4, 11, 8, 8, 100, 101, 102];
+    for (index, (&number, bonus)) in quantities.iter().zip(tunneling).enumerate() {
+        let id = ObjectId(index as u16);
+        let mut object = Object {
+            next: (index + 1 < quantities.len()).then_some(ObjectId(id.0 + 1)),
+            known: Some(id),
+            number,
+            tval: if index == 6 {
+                TV_BOW as u8
+            } else {
+                TV_SWORD as u8
+            },
+            ..Object::default()
+        };
+        object.modifiers[OBJ_MOD_TUNNEL as usize] = bonus;
+        if index == 4 {
+            flag_on(&mut object.flags, OF_SIZE, OF_STICKY);
+        }
+        player.gear_slots.push(Some(object));
+        player.known_gear_slots.push(Some(Object {
+            number,
+            ..Object::default()
+        }));
+    }
+
+    // The pinned C ranking probe chose the stack when allowed, then the
+    // first tied single item when stacks were excluded.
+    assert_eq!(
+        player_best_digger(&data, &state, Some(&mut player), false),
+        Some(ObjectId(1))
+    );
+    assert_eq!(
+        player_best_digger(&data, &state, Some(&mut player), true),
+        Some(ObjectId(2))
+    );
+    player.gear_slots[1].as_mut().unwrap().next = Some(ObjectId(3));
+    player.gear_slots[3].as_mut().unwrap().next = Some(ObjectId(2));
+    player.gear_slots[2].as_mut().unwrap().next = Some(ObjectId(4));
+    assert_eq!(
+        player_best_digger(&data, &state, Some(&mut player), true),
+        Some(ObjectId(3))
+    );
+
+    // An unknown tunneling rune contributes nothing to the known-only score.
+    player.obj_k.as_mut().unwrap().modifiers[OBJ_MOD_TUNNEL as usize] = 0;
+    assert_eq!(
+        player_best_digger(&data, &state, Some(&mut player), false),
+        Some(ObjectId(0))
+    );
+    player.gear = Some(ObjectId(4));
+    assert_eq!(
+        player_best_digger(&data, &state, Some(&mut player), false),
+        None
+    );
+    assert_eq!(data.bodies.slots[0].obj, Some(ObjectId(0)));
+    for (index, expected) in quantities.into_iter().enumerate() {
+        assert_eq!(player.gear_slots[index].as_ref().unwrap().number, expected);
+        assert_eq!(
+            player.known_gear_slots[index].as_ref().unwrap().number,
+            expected
+        );
     }
 }
 
@@ -521,18 +704,6 @@ pub fn player_update_light(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Find the player's best digging tool.  If forbid_stack is true, ignores
-/// stacks of more than one item.
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_best_digger:744-789`.
-pub fn player_best_digger(
-    game_data: &GameData,
-    game_state: &GameState,
-    p: Option<&mut Player>,
-    forbid_stack: bool,
-) -> Option<ObjectId> {
     todo!()
 }
 /// Melee a random adjacent monster
