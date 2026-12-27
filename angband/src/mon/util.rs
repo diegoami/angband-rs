@@ -5,9 +5,14 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::{flag_count, flag_inter, flag_next, FLAG_END, FLAG_START};
+use crate::base::bitflag::{
+    flag_count, flag_has, flag_inter, flag_next, flag_off, flag_on, FLAG_END, FLAG_START,
+};
 use crate::cave::map::square_light_spot;
-use crate::cave::square::{square_in_bounds, square_is_monster_walkable};
+use crate::cave::square::{
+    square, square_allowslos, square_forget, square_in_bounds, square_is_monster_walkable,
+    square_isno_esp, square_isseen, square_isview,
+};
 use crate::cave::{
     cave_monster, cave_monster_max,
     square::square_monster,
@@ -15,22 +20,42 @@ use crate::cave::{
 };
 use crate::game::message::msgt;
 use crate::list::message::MSG_GENERIC;
+use crate::list::mon_race_flags::{
+    RF_COLD_BLOOD, RF_EMPTY_MIND, RF_INVISIBLE, RF_SMART, RF_STUPID, RF_WEIRD_MIND,
+};
+use crate::list::mon_temp_flags::{MFLAG_MARK, MFLAG_VIEW, MFLAG_VISIBLE};
 use crate::list::mon_timed::MON_TMD_COMMAND;
+use crate::list::object_flags::{OF_SEE_INVIS, OF_TELEPATHY};
+use crate::list::options::OPT_DISTURB_NEAR;
+use crate::list::player_timed::TMD_BLIND;
+use crate::list::square_flags::SQUARE_SEEN;
 use crate::mon::desc::{monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_PRO_HID};
+use crate::mon::lore::{get_lore, lore_learn_flag, lore_record_sighting};
 use crate::mon::make::{get_mon_num, get_mon_num_prep};
-use crate::mon::predicate::{monster_is_obvious, monster_passes_walls};
+use crate::mon::predicate::{
+    monster_is_camouflaged, monster_is_esp_detectable, monster_is_in_view, monster_is_invisible,
+    monster_is_mimicking, monster_is_obvious, monster_is_visible, monster_passes_walls,
+};
 use crate::mon::spell::{create_mon_spell_mask, monster_spell_by_index, RST_NONE, RST_SUMMON};
 use crate::mon::summon::{select_shape, summon_name_to_idx};
-use crate::mon::types::{Monster, MonsterBase, MonsterRace, SummonId, RSF_SIZE};
+use crate::mon::types::{
+    Monster, MonsterBase, MonsterRace, SummonId, MFLAG_SIZE, RF_SIZE, RSF_SIZE,
+};
+use crate::obj::ignore::ignore_item_ok;
 use crate::obj::pile::{object_absorb, object_mergeable, pile_insert};
 use crate::obj::types::{DetachedObject, Object, ObjectLocation};
 use crate::player::types::{ChunkId, Player};
-use crate::types::cave::Chunk;
+use crate::player::util::{disturb, player_of_has};
+use crate::rules::project::{project_path, PROJECT_NONE};
+use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
+
+const PR_HEALTH: u32 = 0x0000_0200;
+const PR_MONLIST: u32 = 0x0080_0000;
 
 /// Synchronously request distance-one relocation when a shape cannot occupy its grid.
 /// The operation is called after the new race is visible in the arena.
@@ -74,9 +99,6 @@ impl MonsterTransition<'_> {
     }
 
     pub(crate) fn redraw_monster(&mut self) {
-        const PR_HEALTH: u32 = 0x0000_0200;
-        const PR_MONLIST: u32 = 0x0080_0000;
-
         if self.state.cave == Some(self.chunk)
             && self.player.upkeep.health_who == Some(self.monster)
         {
@@ -1211,73 +1233,46 @@ fn monster_carry_keeps_list_order_and_pairs_known_objects() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Return a description for the given monster race flag.
-///
-/// Returns an empty string for an out-of-range flag.
-///
-/// \param flag is one of the RF_ flags.
-/// Port of `src/mon-util.c:describe_race_flag:69-77`.
-pub fn describe_race_flag<'a>(flag: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
+/// Forget remembered obstacles before the monster at the end of the path.
+/// `src/mon-util.c:path_analyse:212-233` (static).
+fn path_analyse(
+    game_data: &GameData,
+    player: &mut Player,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+    grid: Loc,
+) {
+    let Some(known_chunk) = player.cave else {
+        return;
+    };
+    let mut path = [Loc::default(); 256];
+    let len = project_path(
+        game_data,
+        game_state,
+        player,
+        chunk,
+        &mut path,
+        i32::from(game_data.constants.max_range),
+        player.grid,
+        grid,
+        PROJECT_NONE,
+    ) as usize;
+    for &step in &path[..len.saturating_sub(1)] {
+        let blocked = game_state.chunk(known_chunk).is_some_and(|known| {
+            square(known, step).is_some() && !square_allowslos(game_data, known, step)
+        });
+        if blocked {
+            let arena = game_state.chunk_mut(chunk).expect("live monster chunk");
+            let info = &mut arena.squares[step.y as usize][step.x as usize].info;
+            flag_off(info, SQUARE_SIZE, SQUARE_SEEN);
+            square_forget(game_state, player, chunk, step);
+            square_light_spot(game_state, player, event_bus, chunk, step);
+        }
+    }
 }
-/// This function updates the monster record of the given monster
-///
-/// This involves extracting the distance to the player (if requested),
-/// and then checking for visibility (natural, infravision, see-invis,
-/// telepathy), updating the monster visibility flag, redrawing (or
-/// erasing) the monster when its visibility changes, and taking note
-/// of any interesting monster flags (cold-blooded, invisible, etc).
-///
-/// Note the new "mflag" field which encodes several monster state flags,
-/// including "view" for when the monster is currently in line of sight,
-/// and "mark" for when the monster is currently visible via detection.
-///
-/// The only monster fields that are changed here are "cdis" (the
-/// distance from the player), "ml" (visible to the player), and
-/// "mflag" (to maintain the "MFLAG_VIEW" flag).
-///
-/// Note the special "update_monsters()" function which can be used to
-/// call this function once for every monster.
-///
-/// Note the "full" flag which requests that the "cdis" field be updated;
-/// this is only needed when the monster (or the player) has moved.
-///
-/// Every time a monster moves, we must call this function for that
-/// monster, and update the distance, and the visibility.  Every time
-/// the player moves, we must call this function for every monster, and
-/// update the distance, and the visibility.  Whenever the player "state"
-/// changes in certain ways ("blindness", "infravision", "telepathy",
-/// and "see invisible"), we must call this function for every monster,
-/// and update the visibility.
-///
-/// Routines that change the "illumination" of a grid must also call this
-/// function for any monster in that grid, since the "visibility" of some
-/// monsters may be based on the illumination of their grid.
-///
-/// Note that this function is called once per monster every time the
-/// player moves.  When the player is running, this function is one
-/// of the primary bottlenecks, along with "update_view()" and the
-/// "process_monsters()" code, so efficiency is important.
-///
-/// Note the optimized "inline" version of the "distance()" function.
-///
-/// A monster is "visible" to the player if (1) it has been detected
-/// by the player, (2) it is close to the player and the player has
-/// telepathy, or (3) it is close to the player, and in line of sight
-/// of the player, and it is "illuminated" by some combination of
-/// infravision, torch light, or permanent light (invisible monsters
-/// are only affected by "light" if the player can see invisible).
-///
-/// Monsters which are not on the current panel may be "visible" to
-/// the player, and their descriptions will include an "offscreen"
-/// reference.  Currently, offscreen monsters cannot be targeted
-/// or viewed directly, but old targets will remain set.  XXX XXX
-///
-/// The player can choose to be disturbed by several things, including
-/// "OPT(player, disturb_near)" (monster which is "easily" viewable moves in some
-/// way).  Note that "moves" includes "appears" and "disappears".
+
+/// Update distance, visibility, learned flags and changes in sight.
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:update_mon:294-480`.
 pub fn update_mon(
@@ -1290,9 +1285,135 @@ pub fn update_mon(
     chunk: ChunkId,
     full: bool,
 ) {
-    todo!()
+    if game_state.cave != Some(chunk) {
+        return;
+    }
+    let Some(arena) = game_state.chunk(chunk) else {
+        return;
+    };
+    let Some(mon) = cave_monster(arena, i32::from(monster.0)) else {
+        return;
+    };
+    let Some(race_id) = mon.race else {
+        return;
+    };
+    let races = &game_data.monsters.records;
+    let Some(race) = races.get(race_id.0 as usize) else {
+        return;
+    };
+    let grid = mon.grid;
+    let origin = if game_state.character_dungeon {
+        player.grid
+    } else {
+        Loc {
+            x: arena.width / 2,
+            y: arena.height / 2,
+        }
+    };
+    let d = if full {
+        distance(origin, grid).min(255) as u8
+    } else {
+        mon.cdis
+    };
+    let in_bounds = square(arena, grid).is_some();
+    let telepathy = player_of_has(Some(player), OF_TELEPATHY)
+        && in_bounds
+        && !square_isno_esp(arena, grid)
+        && square(arena, origin).is_some()
+        && !square_isno_esp(arena, origin);
+    let nearby = u16::from(d) <= game_data.constants.max_sight;
+    let in_los = nearby && in_bounds && square_isview(arena, grid);
+    let sensed = nearby && telepathy && monster_is_esp_detectable(races, Some(mon));
+    let can_see = in_los && player.timed.get(TMD_BLIND as usize).copied().unwrap_or(0) == 0;
+    let infra = can_see && i32::from(d) <= player.state.see_infra;
+    let lit = can_see && square_isseen(arena, grid);
+    let warm = infra && !flag_has(&race.flags, RF_SIZE, RF_COLD_BLOOD);
+    let illuminated = lit
+        && (!monster_is_invisible(races, Some(mon)) || player_of_has(Some(player), OF_SEE_INVIS));
+    let mut easy = (sensed && in_los) || warm || illuminated;
+    let mut visible = flag_has(&mon.mflag, MFLAG_SIZE, MFLAG_MARK) || sensed || easy;
+    let was_visible = monster_is_visible(Some(mon));
+    let was_easy = monster_is_in_view(Some(mon));
+    let camouflaged = monster_is_camouflaged(Some(mon));
+    let mimicking = monster_is_mimicking(Some(mon));
+    let disguise = mon.mimicked_obj;
+    let index = monster.0 as usize;
+
+    if full {
+        let arena = game_state.chunk_mut(chunk).expect("live monster chunk");
+        arena.monsters[index].as_mut().expect("live monster").cdis = d;
+    }
+    for (eligible, flag) in [(infra, RF_COLD_BLOOD), (lit, RF_INVISIBLE)] {
+        if eligible {
+            lore_learn_flag(
+                &game_data.constants,
+                get_lore(&mut game_state.lore, race_id),
+                Some(player),
+                Some(race),
+                flag,
+            );
+        }
+    }
+    if can_see {
+        path_analyse(game_data, player, event_bus, game_state, chunk, grid);
+    }
+
+    let ignored = disguise.is_some_and(|id| {
+        let real = game_state.chunk(chunk).and_then(|arena| arena.object(id));
+        let known = player
+            .cave
+            .and_then(|id| game_state.chunk(id))
+            .and_then(|arena| arena.object(real?.known?));
+        ignore_item_ok(game_data, game_state, Some(player), real, known)
+    });
+    if mimicking && ignored {
+        visible = false;
+        easy = false;
+    }
+    if let Some(lore) = get_lore(&mut game_state.lore, race_id).filter(|_| visible && telepathy) {
+        for flag in [RF_EMPTY_MIND, RF_WEIRD_MIND, RF_SMART, RF_STUPID] {
+            flag_on(&mut lore.flags, RF_SIZE, flag);
+        }
+    }
+
+    if visible != was_visible && (visible || disguise.is_none() || ignored) {
+        let arena = game_state.chunk_mut(chunk).expect("live monster chunk");
+        let flags = &mut arena.monsters[index].as_mut().expect("live monster").mflag;
+        if visible {
+            flag_on(flags, MFLAG_SIZE, MFLAG_VISIBLE);
+        } else {
+            flag_off(flags, MFLAG_SIZE, MFLAG_VISIBLE);
+        }
+        square_light_spot(game_state, player, event_bus, chunk, grid);
+        if player.upkeep.health_who == Some(monster) {
+            player.upkeep.redraw |= PR_HEALTH;
+        }
+        if visible {
+            lore_record_sighting(
+                &game_data.constants,
+                get_lore(&mut game_state.lore, race_id),
+                Some(player),
+                Some(race),
+            );
+        }
+        player.upkeep.redraw |= PR_MONLIST;
+    }
+    if easy != was_easy {
+        let arena = game_state.chunk_mut(chunk).expect("live monster chunk");
+        let flags = &mut arena.monsters[index].as_mut().expect("live monster").mflag;
+        if easy {
+            flag_on(flags, MFLAG_SIZE, MFLAG_VIEW);
+        } else {
+            flag_off(flags, MFLAG_SIZE, MFLAG_VIEW);
+        }
+        if player.opts.opt[OPT_DISTURB_NEAR as usize] && (easy || !camouflaged) {
+            disturb(command_queue, event_bus, game_state, Some(player));
+        }
+        player.upkeep.redraw |= PR_MONLIST;
+    }
 }
-/// Updates all the (non-dead) monsters via update_mon().
+
+/// Update all live monsters in arena order on the active level.
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:update_monsters:485-497`.
 pub fn update_monsters(
@@ -1303,6 +1424,262 @@ pub fn update_monsters(
     game_state: &mut GameState,
     full: bool,
 ) {
+    let Some(chunk) = game_state.cave else {
+        return;
+    };
+    let Some(arena) = game_state.chunk(chunk) else {
+        return;
+    };
+    let end = cave_monster_max(arena).min(i32::from(i16::MAX) + 1);
+    for midx in 1..end {
+        update_mon(
+            game_data,
+            player,
+            command_queue,
+            event_bus,
+            game_state,
+            MonsterId(midx as i16),
+            chunk,
+            full,
+        );
+    }
+}
+
+#[test]
+fn monster_visibility_preserves_senses_and_transition_side_effects() {
+    use std::cell::Cell;
+
+    use crate::cave::cave_new;
+    use crate::game::event::event_add_handler;
+    use crate::list::mon_temp_flags::MFLAG_CAMOUFLAGE;
+    use crate::list::player_timed::TMD_MAX;
+    use crate::list::square_flags::{SQUARE_NO_ESP, SQUARE_VIEW};
+    use crate::list::terrain_flags::{TF_LOS, TF_PROJECT};
+    use crate::mon::types::MonsterLore;
+    use crate::obj::types::{OBJ_NOTICE_IGNORE, OF_SIZE};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::event::{
+        GameEventData, GameEventType,
+        GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP},
+    };
+    use crate::types::misc::HostDataId;
+
+    thread_local! {
+        static COUNTS: Cell<(u8, u8)> = const { Cell::new((0, 0)) };
+    }
+
+    fn record(event: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        COUNTS.set({
+            let (maps, disturbances) = COUNTS.get();
+            (
+                maps + u8::from(event == EVENT_MAP),
+                disturbances + u8::from(event == EVENT_INPUT_FLUSH),
+            )
+        });
+    }
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 3;
+    data.constants.max_sight = 6;
+    data.constants.max_range = 6;
+    data.features = vec![Feature::default(); 3];
+    for flag in [TF_LOS, TF_PROJECT] {
+        flag_on(&mut data.features[1].flags, TF_SIZE, flag);
+    }
+    data.monsters.records.push(MonsterRace::default());
+    let mut state = GameState::default();
+    state.lore.records.push(MonsterLore::default());
+    let chunk = cave_new(&data, &mut state, 9, 9).unwrap();
+    let memory = cave_new(&data, &mut state, 9, 9).unwrap();
+    state.cave = Some(chunk);
+    let grid = Loc { x: 6, y: 4 };
+    let id = MonsterId(1);
+    let arena = state.chunk_mut(chunk).unwrap();
+    arena.mon_max = 3;
+    arena.monsters[1] = Some(Monster {
+        midx: 1,
+        race: Some(MonsterRaceId(0)),
+        grid,
+        cdis: 99,
+        ..Monster::default()
+    });
+    for square in &mut arena.squares[4][3..=6] {
+        square.feat = 1;
+    }
+    flag_on(&mut arena.squares[4][5].info, SQUARE_SIZE, SQUARE_SEEN);
+    for flag in [SQUARE_VIEW, SQUARE_SEEN] {
+        flag_on(&mut arena.squares[4][6].info, SQUARE_SIZE, flag);
+    }
+    let known = state.chunk_mut(memory).unwrap();
+    known.squares[4][4].feat = 1;
+    known.squares[4][5].feat = 2;
+    let mut player = Player {
+        cave: Some(memory),
+        timed: vec![0; TMD_MAX as usize],
+        ..Player::default()
+    };
+    player.upkeep.health_who = Some(id);
+    player.state.see_infra = 2;
+    player.opts.opt[OPT_DISTURB_NEAR as usize] = true;
+    let mut commands = CommandQueue::default();
+    let mut events = EventBus::default();
+    event_add_handler(&mut events, EVENT_MAP, record, None);
+    event_add_handler(&mut events, EVENT_INPUT_FLUSH, record, None);
+    COUNTS.set((0, 0));
+
+    // Pinned C rows: distance, visibility, line of sight, map events, disturbance,
+    // sightings, health redraw, monster-list redraw, and learned blood/mind flags.
+    for (phase, expected) in [
+        (
+            "off-level",
+            (99, false, false, (0, 0), 0, false, false, false, false),
+        ),
+        (
+            "generated-light",
+            (2, true, true, (2, 1), 1, true, true, true, false),
+        ),
+        (
+            "blind-marked",
+            (2, true, false, (2, 2), 1, false, true, true, false),
+        ),
+        (
+            "esp-through-blindness",
+            (2, true, true, (2, 3), 1, false, true, true, true),
+        ),
+        (
+            "esp-blocked",
+            (2, false, false, (3, 4), 1, true, true, true, true),
+        ),
+        (
+            "esp-restored",
+            (2, true, true, (4, 5), 2, true, true, true, true),
+        ),
+        (
+            "retained-mimic",
+            (2, true, false, (4, 5), 2, false, true, true, true),
+        ),
+        (
+            "ignored-mimic",
+            (2, false, false, (5, 5), 2, true, true, true, true),
+        ),
+        (
+            "cold-invisible",
+            (2, false, false, (6, 5), 2, false, false, true, true),
+        ),
+        (
+            "see-invisible",
+            (2, true, true, (8, 6), 3, true, true, true, true),
+        ),
+    ] {
+        let arena = state.chunk_mut(chunk).unwrap();
+        let flags = &mut arena.monsters[1].as_mut().unwrap().mflag;
+        match phase {
+            "off-level" => (),
+            "generated-light" => player.grid = Loc { x: 3, y: 4 },
+            "blind-marked" => {
+                flag_on(flags, MFLAG_SIZE, MFLAG_MARK);
+                state.character_dungeon = true;
+                player.grid = Loc { x: 4, y: 4 };
+                player.timed[TMD_BLIND as usize] = 2;
+            }
+            "esp-through-blindness" => {
+                flag_off(flags, MFLAG_SIZE, MFLAG_MARK);
+                flag_on(&mut player.state.flags, OF_SIZE, OF_TELEPATHY);
+            }
+            "esp-blocked" => {
+                flag_on(&mut arena.squares[4][4].info, SQUARE_SIZE, SQUARE_NO_ESP);
+            }
+            "esp-restored" => {
+                flag_off(&mut arena.squares[4][4].info, SQUARE_SIZE, SQUARE_NO_ESP);
+            }
+            "retained-mimic" => {
+                flag_on(flags, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+                arena.monsters[1].as_mut().unwrap().mimicked_obj = Some(ObjectId(1));
+                arena.objects[1] = Some(Object {
+                    known: Some(ObjectId(1)),
+                    ..Object::default()
+                });
+                flag_on(&mut arena.squares[4][4].info, SQUARE_SIZE, SQUARE_NO_ESP);
+                state.chunk_mut(memory).unwrap().objects[1] = Some(Object::default());
+            }
+            "ignored-mimic" => {
+                let known = state.chunk_mut(memory).unwrap().objects[1]
+                    .as_mut()
+                    .unwrap();
+                known.notice |= OBJ_NOTICE_IGNORE as u8;
+            }
+            "cold-invisible" => {
+                flag_off(flags, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+                arena.monsters[1].as_mut().unwrap().mimicked_obj = None;
+                player.timed[TMD_BLIND as usize] = 0;
+                for flag in [RF_COLD_BLOOD, RF_INVISIBLE] {
+                    flag_on(&mut data.monsters.records[0].flags, RF_SIZE, flag);
+                }
+            }
+            "see-invisible" => {
+                flag_on(&mut player.state.flags, OF_SIZE, OF_SEE_INVIS);
+            }
+            _ => unreachable!(),
+        }
+
+        if phase == "off-level" {
+            update_mon(
+                &data,
+                &mut player,
+                &mut commands,
+                &mut events,
+                &mut state,
+                id,
+                memory,
+                true,
+            );
+        } else {
+            update_monsters(
+                &data,
+                &mut player,
+                &mut commands,
+                &mut events,
+                &mut state,
+                phase == "generated-light",
+            );
+        }
+        let arena = state.chunk(chunk).unwrap();
+        let mon = arena.monsters[1].as_ref().unwrap();
+        let lore = &state.lore.records[0];
+        assert_eq!(
+            (
+                mon.cdis,
+                monster_is_visible(Some(mon)),
+                monster_is_in_view(Some(mon)),
+                COUNTS.get(),
+                lore.sights,
+                player.upkeep.redraw & PR_HEALTH != 0,
+                player.upkeep.redraw & PR_MONLIST != 0,
+                flag_has(&lore.flags, RF_SIZE, RF_COLD_BLOOD),
+                flag_has(&lore.flags, RF_SIZE, RF_EMPTY_MIND),
+            ),
+            expected,
+            "{phase}",
+        );
+        assert_eq!(arena.monsters[2].as_ref().unwrap().cdis, 0);
+        if phase == "generated-light" {
+            assert!(!square_isseen(arena, Loc { x: 5, y: 4 }));
+            assert_eq!(state.chunk(memory).unwrap().squares[4][5].feat, 0);
+            assert!(flag_has(&lore.flags, RF_SIZE, RF_INVISIBLE));
+        }
+        player.upkeep.redraw = 0;
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Return a description for the given monster race flag.
+///
+/// Returns an empty string for an out-of-range flag.
+///
+/// \param flag is one of the RF_ flags.
+/// Port of `src/mon-util.c:describe_race_flag:69-77`.
+pub fn describe_race_flag<'a>(flag: i32) -> Option<&'a std::ffi::CStr> {
     todo!()
 }
 /// Swap the players/monsters (if any) at two locations.
