@@ -27,7 +27,7 @@ use crate::list::terrain::FEAT_MAX;
 use crate::list::terrain::FEAT_PERM;
 use crate::list::trap_flags::{TRF_GLYPH, TRF_TRAP, TRF_WEB};
 use crate::mon::predicate::{monster_is_smart, monster_is_stupid, monster_is_visible};
-use crate::mon::types::Monster;
+use crate::mon::types::{Monster, MonsterRace};
 use crate::obj::ignore::ignore_known_item_ok;
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
@@ -380,6 +380,7 @@ pub fn square_light_spot(
 /// STUPID monsters wake up 1/10 the time when illuminated
 /// (`src/cave-map.c:cave_light:273-306`, static.)
 fn cave_light(
+    races: &[MonsterRace],
     game_state: &mut GameState,
     player: &mut Player,
     rng: &mut Rng,
@@ -410,12 +411,12 @@ fn cave_light(
             let mon = square_monster(level(game_state, cave_id), point).expect("a monster");
 
             /* Stupid monsters rarely wake up */
-            if monster_is_stupid(Some(mon)) {
+            if monster_is_stupid(races, Some(mon)) {
                 chance = 10;
             }
 
             /* Smart monsters always wake up */
-            if monster_is_smart(Some(mon)) {
+            if monster_is_smart(races, Some(mon)) {
                 chance = 100;
             }
 
@@ -535,7 +536,14 @@ pub fn light_room(
 
     /* Now, lighten or darken them all at once */
     if light {
-        cave_light(game_state, player, rng, event_bus, &ps);
+        cave_light(
+            &game_data.monsters.records,
+            game_state,
+            player,
+            rng,
+            event_bus,
+            &ps,
+        );
     } else {
         cave_unlight(game_data, game_state, player, event_bus, &ps);
     }
