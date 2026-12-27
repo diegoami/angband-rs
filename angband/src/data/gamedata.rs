@@ -34,6 +34,7 @@ use super::vault::Vaults;
 use super::world::WorldLevel;
 use crate::base::quark::Quarks;
 use crate::game::message::Messages;
+use crate::mon::make::MonsterAllocationEntry;
 use crate::mon::msg::MonsterMessageQueue;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
 use crate::obj::ignore::IgnorePolicy;
@@ -110,6 +111,9 @@ pub struct GameState {
     /// Ego allocation rows ordered by minimum depth, then loaded ego index.
     /// Empty before allocation setup (`src/obj-make.c:alloc_init_egos:127-180`).
     pub ego_allocations: Vec<EgoAllocationEntry>,
+    /// Race allocation rows in depth and loaded race index order.
+    /// Empty before allocation setup (`src/mon-make.c:init_race_allocs:59-137`).
+    pub monster_allocations: Vec<MonsterAllocationEntry>,
     pub stores: Vec<Store>,
     /// Every chunk of the game, each in the slot its `ChunkId` names: the level
     /// in play, what the player knows of it (`Player::cave`) and the persisted
