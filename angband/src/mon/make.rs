@@ -8,7 +8,7 @@
 use crate::base::bitflag::flag_has;
 use crate::base::util::{quit, Quit};
 use crate::list::mon_race_flags::{RF_FORCE_DEPTH, RF_SEASONAL, RF_UNIQUE};
-use crate::mon::types::{Monster, MonsterGroupInfo, MonsterRace, RF_SIZE};
+use crate::mon::types::{Monster, MonsterDrop, MonsterGroupInfo, MonsterRace, RF_SIZE};
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
@@ -474,7 +474,6 @@ pub fn wipe_mon_list(
 /// Port of `src/mon-make.c:mon_pop:646-684`.
 pub fn mon_pop(
     game_data: &GameData,
-    messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
     chunk: ChunkId,
@@ -491,10 +490,12 @@ pub fn mon_pop(
 /// \param specific_count if not NULL, *specific_count will be set to the
 /// number of specific objects (either a random value or the maximum if maximize
 /// is true).
+/// Rust ownership signature.
 /// Port of `src/mon-make.c:mon_create_drop_count:699-743`.
 pub fn mon_create_drop_count(
-    rng: &mut crate::types::state::Rng,
-    race: Option<&crate::mon::types::MonsterRace>,
+    rng: &mut Rng,
+    race: &MonsterRace,
+    drops: &[MonsterDrop],
     maximize: bool,
     specific: bool,
     specific_count: Option<&mut i32>,
