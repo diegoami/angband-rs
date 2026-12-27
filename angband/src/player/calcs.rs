@@ -21,9 +21,9 @@ use crate::list::object_modifiers::{
 use crate::list::options::OPT_BIRTH_PERCENT_DAMAGE;
 use crate::list::player_flags::{PF_BLESS_WEAPON, PF_EVIL, PF_FAST_SHOT, PF_NO_MANA, PF_UNLIGHT};
 use crate::list::player_timed::{
-    TMD_AMNESIA, TMD_ATT_VAMP, TMD_BLESSED, TMD_BLOODLUST, TMD_CONFUSED, TMD_COUNT, TMD_FAST,
-    TMD_FASTCAST, TMD_FOOD, TMD_HERO, TMD_IMAGE, TMD_INVULN, TMD_POISONED, TMD_SHERO, TMD_SHIELD,
-    TMD_SINFRA, TMD_SLOW, TMD_SPRINT, TMD_STEALTH, TMD_STONESKIN, TMD_STUN, TMD_TERROR,
+    TMD_AMNESIA, TMD_ATT_VAMP, TMD_BLESSED, TMD_BLIND, TMD_BLOODLUST, TMD_CONFUSED, TMD_COUNT,
+    TMD_FAST, TMD_FASTCAST, TMD_FOOD, TMD_HERO, TMD_IMAGE, TMD_INVULN, TMD_POISONED, TMD_SHERO,
+    TMD_SHIELD, TMD_SINFRA, TMD_SLOW, TMD_SPRINT, TMD_STEALTH, TMD_STONESKIN, TMD_STUN, TMD_TERROR,
 };
 use crate::list::stats::{STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::list::tvals::{TV_ARROW, TV_BOLT, TV_HAFTED, TV_SHOT};
@@ -63,6 +63,56 @@ pub fn calc_digging_chances(state: &PlayerState, chances: &mut [i32]) {
         (skill * 4 - 119) / 3,
     ];
     chances[..values.len()].copy_from_slice(&values.map(|value| value.max(0)));
+}
+
+/// Calculate the unlocking chance before the caller rolls a percentage.
+/// Port of `src/player-calcs.c:calc_unlocking_chance:1676-1690`.
+pub fn calc_unlocking_chance(p: Option<&Player>, lock_power: i32, lock_unseen: bool) -> i32 {
+    let player = p.expect("unlocking requires a player");
+    let timed = |effect: i32| {
+        player
+            .timed
+            .get(effect as usize)
+            .is_some_and(|&duration| duration != 0)
+    };
+    let mut skill = i64::from(player.state.skills[SKILL_DISARM_PHYS]);
+    if lock_unseen || timed(TMD_BLIND) {
+        skill /= 10;
+    }
+    if timed(TMD_CONFUSED) || timed(TMD_IMAGE) {
+        skill /= 10;
+    }
+    (skill - 4 * i64::from(lock_power)).clamp(2, i64::from(i32::MAX)) as i32
+}
+
+#[test]
+fn unlocking_chance_matches_the_pinned_visibility_and_status_penalties() {
+    let mut player = Player::default();
+    player.timed.resize(TMD_COUNT, 0);
+
+    // From the pinned C routine. Each pair of conditions applies one penalty.
+    for (skill, power, unseen, blind, confused, image, expected) in [
+        (71, 7, false, false, false, false, 43),
+        (183, 1, true, false, false, false, 14),
+        (183, 1, true, true, false, false, 14),
+        (183, 1, false, false, true, true, 14),
+        (183, 1, false, false, true, false, 14),
+        (183, 1, false, false, false, true, 14),
+        (491, 0, false, true, true, false, 4),
+        (491, 1, true, false, false, true, 2),
+        (4, 9, false, false, false, false, 2),
+        (435, 0, false, false, false, false, 435),
+        (-15, 0, false, true, true, true, 2),
+    ] {
+        player.state.skills[SKILL_DISARM_PHYS] = skill;
+        player.timed[TMD_BLIND as usize] = i16::from(blind);
+        player.timed[TMD_CONFUSED as usize] = i16::from(confused);
+        player.timed[TMD_IMAGE as usize] = i16::from(image);
+        assert_eq!(
+            calc_unlocking_chance(Some(&player), power, unseen),
+            expected
+        );
+    }
 }
 
 // Strength and dexterity adjustments by stat index (player-calcs.c:548-634).
@@ -1093,21 +1143,6 @@ pub fn equipped_item_slot(slots: &[EquipSlot], body: &PlayerBody, item: Option<O
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Return the chance, out of 100, for unlocking a locked door with the given
-/// lock power.
-///
-/// \param p is the player trying to unlock the door.
-/// \param lock_power is the power of the lock.
-/// \param lock_unseen, if true, assumes the player does not have sufficient
-/// light to work with the lock.
-/// Port of `src/player-calcs.c:calc_unlocking_chance:1676-1690`.
-pub fn calc_unlocking_chance(
-    p: Option<&crate::player::types::Player>,
-    lock_power: i32,
-    lock_unseen: bool,
-) -> i32 {
-    todo!()
-}
 /// Computes weight remaining before burdened.
 /// Port of `src/player-calcs.c:weight_remaining:1756-1766`.
 pub fn weight_remaining(p: Option<&mut crate::player::types::Player>) -> i32 {

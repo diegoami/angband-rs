@@ -13,7 +13,7 @@ use crate::list::player_timed::TMD_TRAPSAFE;
 use crate::player::types::Player;
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
 use crate::types::misc::OF_SIZE;
-use crate::types::state::{CommandQueue, EventBus, GameState};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState};
 
 /// Conditional rest modes (`src/player-util.h:51-56`).
 pub const REST_COMPLETE: i16 = -2;
@@ -53,6 +53,36 @@ pub fn shape_name_to_idx(
     name: Option<&std::ffi::CStr>,
 ) -> i32 {
     lookup_player_shape(shapes, messages, event_bus, name).map_or(-1, |shape| shape.sidx)
+}
+
+/// Apply the player's movement-rate adjustment to the configured energy cost.
+/// Port of `src/player-util.c:energy_per_move:323-328`.
+pub fn energy_per_move(game_data: &GameData, p: Option<&mut Player>) -> i32 {
+    let player = p.expect("movement energy requires a player");
+    let moves = i64::from(player.state.num_moves);
+    let scale = 1 + moves.abs();
+    let energy = i64::from(game_data.constants.move_energy);
+    (energy * (scale - moves) / scale) as i32
+}
+
+#[test]
+fn movement_energy_matches_the_pinned_signed_scaling() {
+    let mut data = GameData::default();
+    let mut player = Player::default();
+    let moves = [-15, -3, -1, 0, 1, 3, 7, 21];
+
+    // Pinned C results for slowed, normal, and accelerated movement.
+    for (energy, outcomes) in [
+        (100, [193, 175, 150, 100, 50, 25, 12, 4]),
+        (110, [213, 192, 165, 110, 55, 27, 13, 5]),
+        (1, [1, 1, 1, 1, 0, 0, 0, 0]),
+    ] {
+        data.constants.move_energy = energy;
+        for (rate, expected) in moves.into_iter().zip(outcomes) {
+            player.state.num_moves = rate;
+            assert_eq!(energy_per_move(&data, Some(&mut player)), expected);
+        }
+    }
 }
 
 /// Apply stat steps, using ten points per increase from the 18 threshold.
@@ -415,14 +445,6 @@ pub fn death_knowledge(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Energy per move, taking extra moves into account
-/// Port of `src/player-util.c:energy_per_move:323-328`.
-pub fn energy_per_move(
-    game_data: &crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
-) -> i32 {
     todo!()
 }
 /// Swap player's stats at random, retaining information so they can be
