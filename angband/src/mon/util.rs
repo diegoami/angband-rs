@@ -1104,7 +1104,8 @@ pub fn steal_monster_item(
 ) {
     todo!()
 }
-/// Apply the next selected shape to an occupied arena slot.
+/// Monster shapechange
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_change_shape:1594-1693`.
 pub fn monster_change_shape(
     transition: &mut MonsterTransition<'_>,
@@ -1112,7 +1113,8 @@ pub fn monster_change_shape(
 ) -> bool {
     todo!()
 }
-/// Restore the original shape of an occupied arena slot.
+/// Monster reverse shapechange
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_revert_shape:1698-1726`.
 pub fn monster_revert_shape(transition: &mut MonsterTransition<'_>) -> bool {
     todo!()
