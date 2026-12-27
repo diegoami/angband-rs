@@ -232,6 +232,13 @@ pub fn player_of_has(p: Option<&Player>, flag: i32) -> bool {
     p.is_some_and(|p| flag_has(&p.state.flags, OF_SIZE, flag))
 }
 
+/// Check whether the player is immune to an element.
+/// Port of `src/player-util.c:player_is_immune:1562-1565`.
+pub fn player_is_immune(p: Option<&Player>, element: i32) -> bool {
+    p.and_then(|player| player.state.el_info.get(element as usize))
+        .is_some_and(|info| info.res_level == 3)
+}
+
 /// Check active trap protection and the player's trap immunity flag.
 /// Port of `src/player-util.c:player_is_trapsafe:1073-1078`.
 pub fn player_is_trapsafe(p: Option<&Player>) -> bool {
@@ -872,11 +879,6 @@ pub fn player_set_resting_repeat_count(
 /// Check if the player resists (or better) an element
 /// Port of `src/player-util.c:player_resists:1554-1557`.
 pub fn player_resists(p: Option<&crate::player::types::Player>, element: i32) -> bool {
-    todo!()
-}
-/// Check if the player resists (or better) an element
-/// Port of `src/player-util.c:player_is_immune:1562-1565`.
-pub fn player_is_immune(p: Option<&crate::player::types::Player>, element: i32) -> bool {
     todo!()
 }
 /// Places the player at the given coordinates in the cave.

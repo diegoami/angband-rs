@@ -1073,10 +1073,27 @@ pub fn print_custom_message(
     describe: &mut dyn FnMut(&mut [u8], Option<&Object>, u32, Option<&Player>) -> usize,
     kind_name: &mut dyn FnMut(&mut [u8], &Object),
 ) {
-    let Some(string) = string else {
-        return;
-    };
-    let mut rest = string.to_bytes();
+    if let Some(text) = format_custom_message(obj, string, p, describe, kind_name) {
+        msgt(
+            player,
+            messages,
+            event_bus,
+            msg_type as u32,
+            Some(c"%s"),
+            &[VariadicArg::Text(text)],
+        );
+    }
+}
+
+/// Expand the object-specific substitutions in a custom message.
+pub(crate) fn format_custom_message(
+    obj: Option<&Object>,
+    string: Option<&CStr>,
+    p: Option<&Player>,
+    describe: &mut dyn FnMut(&mut [u8], Option<&Object>, u32, Option<&Player>) -> usize,
+    kind_name: &mut dyn FnMut(&mut [u8], &Object),
+) -> Option<std::ffi::CString> {
+    let mut rest = string?.to_bytes();
     let mut buf = [0; 1024];
     let mut end = 0;
     while let Some(open) = rest.iter().position(|&byte| byte == b'{') {
@@ -1123,14 +1140,7 @@ pub fn print_custom_message(
         }
     }
     append_message_bytes(&mut buf, &mut end, rest);
-    msgt(
-        player,
-        messages,
-        event_bus,
-        msg_type as u32,
-        Some(c"%s"),
-        &[VariadicArg::Text(read_message_buffer(&buf).to_owned())],
-    );
+    Some(read_message_buffer(&buf).to_owned())
 }
 
 /// Return if the given artifact has been created.
