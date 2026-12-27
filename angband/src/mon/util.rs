@@ -6,14 +6,19 @@
 )]
 
 use crate::base::bitflag::{flag_count, flag_inter, flag_next, FLAG_END, FLAG_START};
-use crate::cave::square::square_in_bounds;
+use crate::cave::map::square_light_spot;
+use crate::cave::square::{square_in_bounds, square_is_monster_walkable};
 use crate::cave::{
     cave_monster, cave_monster_max,
     square::square_monster,
     view::{distance, los},
 };
+use crate::game::message::msgt;
+use crate::list::message::MSG_GENERIC;
 use crate::list::mon_timed::MON_TMD_COMMAND;
+use crate::mon::desc::{monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_PRO_HID};
 use crate::mon::make::{get_mon_num, get_mon_num_prep};
+use crate::mon::predicate::{monster_is_obvious, monster_passes_walls};
 use crate::mon::spell::{create_mon_spell_mask, monster_spell_by_index, RST_NONE, RST_SUMMON};
 use crate::mon::summon::{select_shape, summon_name_to_idx};
 use crate::mon::types::{Monster, MonsterBase, MonsterRace, SummonId, RSF_SIZE};
@@ -21,11 +26,12 @@ use crate::obj::types::{DetachedObject, Object};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectId};
+use crate::types::slots;
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
 
-/// Synchronously relocate a monster one square when its shape can no longer occupy its grid.
+/// Synchronously request distance-one relocation when a shape cannot occupy its grid.
 /// The operation is called after the new race is visible in the arena.
 pub type ShapeRelocation<'a> = dyn FnMut(
         &mut GameData,
@@ -49,6 +55,316 @@ pub struct MonsterTransition<'a> {
     pub monster: MonsterId,
     pub panel_contains: &'a dyn Fn(Loc) -> bool,
     pub relocate: &'a mut ShapeRelocation<'a>,
+}
+
+impl MonsterTransition<'_> {
+    pub(crate) fn monster(&self) -> Option<&Monster> {
+        cave_monster(self.state.chunk(self.chunk)?, i32::from(self.monster.0))
+            .filter(|monster| monster.race.is_some())
+    }
+
+    pub(crate) fn monster_mut(&mut self) -> Option<&mut Monster> {
+        let index = usize::try_from(self.monster.0).ok()?;
+        if index == 0 {
+            return None;
+        }
+        let chunk = self.state.chunk_mut(self.chunk)?;
+        slots::get_mut(&mut chunk.monsters, index).filter(|monster| monster.race.is_some())
+    }
+
+    pub(crate) fn redraw_monster(&mut self) {
+        const PR_HEALTH: u32 = 0x0000_0200;
+        const PR_MONLIST: u32 = 0x0080_0000;
+
+        if self.state.cave == Some(self.chunk)
+            && self.player.upkeep.health_who == Some(self.monster)
+        {
+            self.player.upkeep.redraw |= PR_HEALTH;
+        }
+        self.player.upkeep.redraw |= PR_MONLIST;
+    }
+}
+
+/// Print an obvious monster's shape message and redraw its old location.
+/// Port of `src/mon-util.c:monster_change_shape:1665-1675`.
+fn notify_shape_change(transition: &mut MonsterTransition<'_>) {
+    let Some(monster) = transition
+        .monster()
+        .filter(|monster| monster_is_obvious(Some(monster)))
+    else {
+        return;
+    };
+    let grid = monster.grid;
+    let mut name = [0; 80];
+    monster_desc(
+        &transition.data.monsters.records,
+        (transition.panel_contains)(grid),
+        &mut name,
+        80,
+        Some(monster),
+        MDESC_CAPITAL | MDESC_IND_HID | MDESC_PRO_HID | MDESC_COMMA,
+    );
+    let name = std::ffi::CStr::from_bytes_until_nul(&name).expect("monster description");
+    msgt(
+        transition.player,
+        &mut transition.state.messages,
+        transition.events,
+        MSG_GENERIC as u32,
+        Some(c"%s shimmers and changes!"),
+        &[VariadicArg::Text(name.to_owned())],
+    );
+    transition.redraw_monster();
+    square_light_spot(
+        transition.state,
+        transition.player,
+        transition.events,
+        transition.chunk,
+        grid,
+    );
+}
+
+/// Request emergency relocation with the resulting race already in the arena.
+/// Port of `src/mon-util.c:monster_change_shape:1684-1689`.
+fn relocate_blocked_shape(transition: &mut MonsterTransition<'_>) {
+    let monster = transition.monster().expect("live monster");
+    let grid = monster.grid;
+    let chunk = transition
+        .state
+        .chunk(transition.chunk)
+        .expect("live chunk");
+    if !monster_passes_walls(&transition.data.monsters.records, Some(monster))
+        && !square_is_monster_walkable(transition.data, chunk, grid)
+    {
+        (transition.relocate)(
+            transition.data,
+            transition.player,
+            transition.rng,
+            transition.events,
+            transition.state,
+            transition.chunk,
+            transition.monster,
+            grid,
+        );
+    }
+}
+
+/// Apply the selected race to a live monster.
+/// Port of `src/mon-util.c:monster_change_shape:1594-1693`.
+pub fn monster_change_shape(
+    transition: &mut MonsterTransition<'_>,
+    seasonal_allowed: bool,
+) -> bool {
+    let Some(current) = transition.monster().and_then(|monster| monster.race) else {
+        return false;
+    };
+    let records = &transition.data.monsters.records;
+    let race = select_shape_candidate(
+        transition.data,
+        transition.rng,
+        transition.state,
+        &records[current.0 as usize],
+        i32::from(transition.player.depth),
+        seasonal_allowed,
+    );
+
+    notify_shape_change(transition);
+    if let Some(race) = race {
+        let original = transition
+            .monster()
+            .expect("live monster")
+            .original_race
+            .unwrap_or(current);
+        let records = &transition.data.monsters.records;
+        // A later shape change still uses the original race's base speed.
+        let speed_delta = records[race.0 as usize].speed - records[original.0 as usize].speed;
+        let monster = transition.monster_mut().expect("live monster");
+        monster.original_race = Some(original);
+        monster.race = Some(race);
+        monster.mspeed = (i32::from(monster.mspeed) + speed_delta) as u8;
+    }
+
+    relocate_blocked_shape(transition);
+    transition
+        .monster()
+        .is_some_and(|monster| monster.original_race.is_some())
+}
+
+/// Restore the monster's original race and remove the current shape's speed adjustment.
+/// Port of `src/mon-util.c:monster_revert_shape:1698-1726`.
+pub fn monster_revert_shape(transition: &mut MonsterTransition<'_>) -> bool {
+    let Some((current, original)) = transition
+        .monster()
+        .and_then(|monster| Some((monster.race?, monster.original_race?)))
+    else {
+        return false;
+    };
+
+    notify_shape_change(transition);
+    let records = &transition.data.monsters.records;
+    let speed_delta = records[original.0 as usize].speed - records[current.0 as usize].speed;
+    let monster = transition.monster_mut().expect("live monster");
+    monster.mspeed = (i32::from(monster.mspeed) + speed_delta) as u8;
+    monster.race = Some(original);
+    monster.original_race = None;
+    relocate_blocked_shape(transition);
+    true
+}
+
+#[test]
+fn live_shapes_preserve_the_pinned_speed_messages_and_relocation_order() {
+    use std::cell::RefCell;
+
+    use crate::base::bitflag::{flag_off, flag_on};
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init};
+    use crate::list::mon_race_flags::RF_PASS_WALL;
+    use crate::list::mon_temp_flags::MFLAG_VISIBLE;
+    use crate::list::terrain_flags::TF_PASSABLE;
+    use crate::mon::types::{MonsterShape, MonsterShapeId, MFLAG_SIZE, RF_SIZE};
+    use crate::types::cave::{Feature, TF_SIZE};
+
+    let original = MonsterRaceId(0);
+    let shape = MonsterRaceId(1);
+    let wall = Loc { x: 1, y: 1 };
+    let floor = Loc { x: 2, y: 1 };
+    let id = MonsterId(1);
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 3;
+    data.features = vec![Feature::default(), Feature::default()];
+    flag_on(&mut data.features[1].flags, TF_SIZE, TF_PASSABLE);
+    data.monsters.records = [(c"source", 105), (c"shape", 130)]
+        .into_iter()
+        .map(|(name, speed)| MonsterRace {
+            name: Some(name.to_owned()),
+            speed,
+            shapes: Some(MonsterShapeId(0)),
+            num_shapes: 1,
+            ..MonsterRace::default()
+        })
+        .collect();
+    data.monsters.shapes.push(MonsterShape {
+        race: Some(shape),
+        ..MonsterShape::default()
+    });
+    flag_on(&mut data.monsters.records[0].flags, RF_SIZE, RF_PASS_WALL);
+
+    let mut player = Player::default();
+    player.upkeep.health_who = Some(id);
+    let mut rng = Rng::default();
+    rng.rand_value = 1234;
+    let mut events = EventBus::default();
+    let mut state = GameState::default();
+    let chunk = cave_new(&data, &mut state, 3, 4).unwrap();
+    state.cave = Some(chunk);
+    messages_init(&mut state.messages);
+
+    let mut monster = Monster {
+        midx: 1,
+        grid: wall,
+        race: Some(original),
+        mspeed: 112,
+        ..Monster::default()
+    };
+    flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+    let arena = state.chunk_mut(chunk).unwrap();
+    arena.monsters[1] = Some(monster);
+    arena.squares[1][1].mon = id.0;
+    arena.squares[1][2].feat = 1;
+
+    let relocated = RefCell::new(Vec::new());
+    let mut relocate = |_: &mut GameData,
+                        _: &mut Player,
+                        _: &mut Rng,
+                        _: &mut EventBus,
+                        state: &mut GameState,
+                        chunk: ChunkId,
+                        id: MonsterId,
+                        from: Loc| {
+        assert_eq!(from, wall);
+        assert_eq!(id, MonsterId(1));
+        let message = message_str(&state.messages, 0).to_owned();
+        let arena = state.chunk_mut(chunk).unwrap();
+        let monster = arena.monsters[1].as_mut().unwrap();
+        relocated
+            .borrow_mut()
+            .push((monster.race, monster.original_race, monster.mspeed, message));
+        arena.squares[1][1].mon = 0;
+        arena.squares[1][2].mon = id.0;
+        monster.grid = floor;
+    };
+    let mut transition = MonsterTransition {
+        data: &mut data,
+        player: &mut player,
+        rng: &mut rng,
+        events: &mut events,
+        state: &mut state,
+        chunk,
+        monster: id,
+        panel_contains: &|_| true,
+        relocate: &mut relocate,
+    };
+
+    // The pinned C probe observes the description before application and
+    // relocation after application. A repeated selection keeps race zero as
+    // the speed baseline even though it adds the same adjustment twice.
+    assert!(monster_change_shape(&mut transition, false));
+    assert_eq!(transition.monster().unwrap().grid, floor);
+    assert_eq!(transition.player.upkeep.redraw, 0x0080_0200);
+    assert!(monster_change_shape(&mut transition, false));
+    assert_eq!(transition.monster().unwrap().mspeed, 162);
+    assert!(monster_revert_shape(&mut transition));
+    let monster = transition.monster().unwrap();
+    assert_eq!(
+        (monster.race, monster.original_race, monster.mspeed),
+        (Some(original), None, 137)
+    );
+    assert_eq!(
+        message_str(&transition.state.messages, 0),
+        c"The shape shimmers and changes!"
+    );
+    assert!(!monster_revert_shape(&mut transition));
+
+    // Reversion can also need relocation. This monster is hidden and the
+    // resulting original race can no longer occupy the wall.
+    flag_off(
+        &mut transition.data.monsters.records[0].flags,
+        RF_SIZE,
+        RF_PASS_WALL,
+    );
+    let arena = transition.state.chunk_mut(chunk).unwrap();
+    let monster = arena.monsters[1].as_mut().unwrap();
+    flag_off(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+    monster.race = Some(shape);
+    monster.original_race = Some(original);
+    monster.grid = wall;
+    arena.squares[1][1].mon = id.0;
+    arena.squares[1][2].mon = 0;
+    transition.player.upkeep.redraw = 0;
+    assert!(monster_revert_shape(&mut transition));
+    assert_eq!(transition.monster().unwrap().grid, floor);
+    assert_eq!(transition.player.upkeep.redraw, 0);
+    assert_eq!(transition.rng.rand_value, 1234);
+    assert_eq!(
+        *relocated.borrow(),
+        [
+            (
+                Some(shape),
+                Some(original),
+                137,
+                c"The source shimmers and changes!".to_owned()
+            ),
+            (
+                Some(original),
+                None,
+                112,
+                c"The shape shimmers and changes!".to_owned()
+            ),
+        ]
+    );
+
+    transition.monster = MonsterId(2);
+    assert!(!monster_change_shape(&mut transition, false));
+    assert!(!monster_revert_shape(&mut transition));
 }
 
 /// Return the monster base matching the given name.
@@ -1102,21 +1418,6 @@ pub fn steal_monster_item(
     mon: Option<&mut crate::mon::types::Monster>,
     midx: i32,
 ) {
-    todo!()
-}
-/// Monster shapechange
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:monster_change_shape:1594-1693`.
-pub fn monster_change_shape(
-    transition: &mut MonsterTransition<'_>,
-    seasonal_allowed: bool,
-) -> bool {
-    todo!()
-}
-/// Monster reverse shapechange
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:monster_revert_shape:1698-1726`.
-pub fn monster_revert_shape(transition: &mut MonsterTransition<'_>) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
