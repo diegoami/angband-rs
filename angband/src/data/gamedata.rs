@@ -34,6 +34,7 @@ use super::vault::Vaults;
 use super::world::WorldLevel;
 use crate::base::quark::Quarks;
 use crate::game::message::Messages;
+use crate::mon::msg::MonsterMessageQueue;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
 use crate::obj::ignore::IgnorePolicy;
 use crate::obj::knowledge::Rune;
@@ -101,6 +102,7 @@ pub struct GameState {
     pub runes: Vec<Rune>,
     pub ignore_policy: IgnorePolicy,
     pub messages: Messages,
+    pub monster_messages: MonsterMessageQueue,
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,
     /// Kind allocation rows indexed by dungeon depth. Empty before allocation setup.
