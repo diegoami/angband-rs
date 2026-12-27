@@ -5,13 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::mon::types::Monster;
+use crate::cave::square::square_in_bounds;
+use crate::cave::{
+    cave_monster, cave_monster_max,
+    square::square_monster,
+    view::{distance, los},
+};
+use crate::list::mon_timed::MON_TMD_COMMAND;
+use crate::mon::types::{Monster, MonsterBase};
 use crate::obj::types::{DetachedObject, Object};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{Loc, MonsterId, ObjectId};
 use crate::types::state::{
-    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui,
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
 
 /// Return the monster base matching the given name.
@@ -145,6 +152,256 @@ fn monster_flag_mask_clears_old_flags_and_stops_at_the_sentinel() {
     assert!(!flag_has(&flags, RF_SIZE, RF_FORCE_DEPTH));
 }
 
+/// Return whether the given base matches any of the names given.
+///
+/// Accepts a variable-length list of name strings. The list must end with NULL.
+///
+/// This function is currently unused, except in a test... -NRM-
+/// Port of `src/mon-util.c:match_monster_bases:169-181`.
+pub fn match_monster_bases(
+    game_data: &GameData,
+    base: Option<&MonsterBase>,
+    args: &[VariadicArg],
+) -> bool {
+    args.iter()
+        .take_while(|arg| !matches!(arg, VariadicArg::Pointer(0)))
+        .any(|arg| {
+            let VariadicArg::Text(name) = arg else {
+                return false;
+            };
+            let candidate = lookup_monster_base(&game_data.monster_bases, Some(name))
+                .and_then(|id| game_data.monster_bases.get(id.0 as usize));
+            match (base, candidate) {
+                (Some(base), Some(candidate)) => std::ptr::eq(base, candidate),
+                (None, None) => true,
+                _ => false,
+            }
+        })
+}
+
+/// Returns the monster currently commanded, or NULL
+/// Port of `src/mon-util.c:get_commanded_monster:186-202`.
+pub fn get_commanded_monster(chunk: &Chunk<Object, Monster>) -> Option<MonsterId> {
+    (1..cave_monster_max(chunk)).find_map(|index| {
+        let monster = cave_monster(chunk, index)?;
+        if monster.race.is_some() && monster.m_timed[MON_TMD_COMMAND as usize] != 0 {
+            i16::try_from(index).ok().map(MonsterId)
+        } else {
+            None
+        }
+    })
+}
+
+/// Monster can see a grid
+/// Port of `src/mon-util.c:monster_can_see:702-705`.
+pub fn monster_can_see(
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+    grid: Loc,
+) -> bool {
+    square_in_bounds(chunk, grid)
+        && cave_monster(chunk, i32::from(monster.0))
+            .filter(|monster| monster.race.is_some() && square_in_bounds(chunk, monster.grid))
+            .is_some_and(|monster| los(game_data, chunk, monster.grid, grid))
+}
+
+/// Find out if there are any injured monsters nearby.
+///
+/// See get_injured_kin() above for more details on what monsters qualify.
+/// Port of `src/mon-util.c:find_any_nearby_injured_kin:887-901`.
+pub fn find_any_nearby_injured_kin(
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> bool {
+    injured_kin(game_data, chunk, monster).next().is_some()
+}
+
+/// Choose one injured monster of the same base in LOS of the provided monster.
+///
+/// Scan MAX_KIN_RADIUS grids around the monster to find potential grids,
+/// using reservoir sampling with k = 1 to find a random one.
+/// Port of `src/mon-util.c:choose_nearby_injured_kin:909-930`.
+pub fn choose_nearby_injured_kin(
+    game_data: &GameData,
+    rng: &mut Rng,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> Option<MonsterId> {
+    let mut chosen = None;
+    for (index, candidate) in injured_kin(game_data, chunk, monster).enumerate() {
+        if rng.randint0((index + 1) as i32) == 0 {
+            chosen = Some(candidate);
+        }
+    }
+    chosen
+}
+
+/// Locate injured kin in the C scan order.
+/// Port of `src/mon-util.c:get_injured_kin:851-880`.
+fn injured_kin<'a>(
+    game_data: &'a GameData,
+    chunk: &'a Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> impl Iterator<Item = MonsterId> + 'a {
+    const MAX_KIN_RADIUS: i32 = 5;
+    const MAX_KIN_DISTANCE: i32 = 5;
+
+    let origin = cave_monster(chunk, i32::from(monster.0))
+        .filter(|mon| square_in_bounds(chunk, mon.grid))
+        .and_then(|mon| {
+            let race = game_data.monsters.records.get(mon.race?.0 as usize)?;
+            Some((mon.grid, race.base))
+        });
+    origin.into_iter().flat_map(move |(center, base)| {
+        (center.y - MAX_KIN_RADIUS..=center.y + MAX_KIN_RADIUS)
+            .flat_map(move |y| {
+                (center.x - MAX_KIN_RADIUS..=center.x + MAX_KIN_RADIUS).map(move |x| Loc { x, y })
+            })
+            .filter_map(move |grid| {
+                if grid == center {
+                    return None;
+                }
+                let candidate = square_monster(chunk, grid)?;
+                let race = game_data.monsters.records.get(candidate.race?.0 as usize)?;
+                if race.base != base
+                    || !los(game_data, chunk, center, grid)
+                    || candidate.hp == candidate.maxhp
+                    || distance(center, grid) > MAX_KIN_DISTANCE
+                {
+                    return None;
+                }
+                i16::try_from(candidate.midx).ok().map(MonsterId)
+            })
+    })
+}
+
+#[test]
+fn injured_monster_queries_preserve_base_and_line_of_sight_checks() {
+    use crate::base::bitflag::flag_on;
+    use crate::cave::{cave_new, square::square_set_mon};
+    use crate::list::terrain_flags::TF_PROJECT;
+    use crate::mon::types::MonsterRace;
+    use crate::types::cave::Feature;
+    use crate::types::misc::{MonsterBaseId, MonsterRaceId};
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 4;
+    data.features = vec![Feature::default(), Feature::default()];
+    let floor_flags = &mut data.features[0].flags;
+    let floor_flag_count = floor_flags.len();
+    flag_on(floor_flags, floor_flag_count, TF_PROJECT);
+    data.monsters.records = vec![
+        MonsterRace {
+            base: Some(MonsterBaseId(0)),
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            base: Some(MonsterBaseId(0)),
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            base: Some(MonsterBaseId(1)),
+            ..MonsterRace::default()
+        },
+    ];
+    let mut state = GameState::default();
+    let chunk = cave_new(&data, &mut state, 7, 7).unwrap();
+    let chunk = state.chunk_mut(chunk).unwrap();
+    for (slot, race, grid) in [
+        (1, 0, Loc { x: 2, y: 2 }),
+        (2, 1, Loc { x: 4, y: 2 }),
+        (3, 2, Loc { x: 2, y: 3 }),
+    ] {
+        chunk.monsters[slot] = Some(Monster {
+            race: Some(MonsterRaceId(race)),
+            midx: slot as i32,
+            grid,
+            hp: if slot == 1 { 5 } else { 4 },
+            maxhp: 5,
+            ..Monster::default()
+        });
+        square_set_mon(chunk, grid, slot as i32);
+    }
+    let mut rng = Rng::default();
+    assert!(find_any_nearby_injured_kin(&data, chunk, MonsterId(1)));
+    assert_eq!(
+        choose_nearby_injured_kin(&data, &mut rng, chunk, MonsterId(1)),
+        Some(MonsterId(2))
+    );
+
+    chunk.squares[2][3].feat = 1;
+    assert!(!monster_can_see(
+        &data,
+        chunk,
+        MonsterId(1),
+        Loc { x: 4, y: 2 }
+    ));
+    assert!(!find_any_nearby_injured_kin(&data, chunk, MonsterId(1)));
+    assert_eq!(
+        choose_nearby_injured_kin(&data, &mut rng, chunk, MonsterId(1)),
+        None
+    );
+    assert!(!find_any_nearby_injured_kin(&data, chunk, MonsterId(0)));
+}
+
+#[test]
+fn commanded_query_ignores_dead_slots_and_follows_slot_order() {
+    use crate::cave::cave_new;
+    use crate::types::misc::MonsterRaceId;
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 4;
+    let mut state = GameState::default();
+    let chunk = cave_new(&data, &mut state, 1, 1).unwrap();
+    let chunk = state.chunk_mut(chunk).unwrap();
+    chunk.mon_max = 4;
+    for (slot, entry) in chunk.monsters.iter_mut().enumerate().skip(1) {
+        let monster = entry.as_mut().unwrap();
+        monster.m_timed[MON_TMD_COMMAND as usize] = 2;
+        if slot != 1 {
+            monster.race = Some(MonsterRaceId(0));
+        }
+    }
+
+    assert_eq!(get_commanded_monster(chunk), Some(MonsterId(2)));
+    chunk.monsters[2].as_mut().unwrap().m_timed[MON_TMD_COMMAND as usize] = 0;
+    assert_eq!(get_commanded_monster(chunk), Some(MonsterId(3)));
+}
+
+#[test]
+fn matching_monster_bases_resolves_catalogue_records_in_order() {
+    let data = GameData {
+        monster_bases: vec![
+            MonsterBase {
+                name: Some(c"sample primary".to_owned()),
+                ..MonsterBase::default()
+            },
+            MonsterBase {
+                name: Some(c"sample alternate".to_owned()),
+                ..MonsterBase::default()
+            },
+        ],
+        ..GameData::default()
+    };
+    let args = [
+        VariadicArg::Text(c"sample alternate".to_owned()),
+        VariadicArg::Pointer(0),
+        VariadicArg::Text(c"sample primary".to_owned()),
+    ];
+    assert!(match_monster_bases(
+        &data,
+        Some(&data.monster_bases[1]),
+        &args
+    ));
+    assert!(!match_monster_bases(
+        &data,
+        Some(&data.monster_bases[0]),
+        &args
+    ));
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a description for the given monster race flag.
@@ -154,25 +411,6 @@ fn monster_flag_mask_clears_old_flags_and_stops_at_the_sentinel() {
 /// \param flag is one of the RF_ flags.
 /// Port of `src/mon-util.c:describe_race_flag:69-77`.
 pub fn describe_race_flag<'a>(flag: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Return whether the given base matches any of the names given.
-///
-/// Accepts a variable-length list of name strings. The list must end with NULL.
-///
-/// This function is currently unused, except in a test... -NRM-
-/// Port of `src/mon-util.c:match_monster_bases:169-181`.
-pub fn match_monster_bases(
-    game_data: &crate::types::state::GameData,
-    base: Option<&crate::mon::types::MonsterBase>,
-    args: &[crate::types::state::VariadicArg],
-) -> bool {
-    todo!()
-}
-/// Returns the monster currently commanded, or NULL
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:get_commanded_monster:186-202`.
-pub fn get_commanded_monster(chunk: &Chunk<Object, Monster>) -> Option<MonsterId> {
     todo!()
 }
 /// This function updates the monster record of the given monster
@@ -295,17 +533,6 @@ pub fn monster_wake(
 ) {
     todo!()
 }
-/// Monster can see a grid
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:monster_can_see:702-705`.
-pub fn monster_can_see(
-    game_data: &GameData,
-    chunk: &Chunk<Object, Monster>,
-    monster: MonsterId,
-    grid: Loc,
-) -> bool {
-    todo!()
-}
 /// Make player fully aware of the given mimic.
 ///
 /// \param c Is the chunk with the monster.
@@ -349,32 +576,6 @@ pub fn update_smart_learn(
     pflag: i32,
     element: i32,
 ) {
-    todo!()
-}
-/// Find out if there are any injured monsters nearby.
-///
-/// See get_injured_kin() above for more details on what monsters qualify.
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:find_any_nearby_injured_kin:887-901`.
-pub fn find_any_nearby_injured_kin(
-    game_data: &GameData,
-    chunk: &Chunk<Object, Monster>,
-    monster: MonsterId,
-) -> bool {
-    todo!()
-}
-/// Choose one injured monster of the same base in LOS of the provided monster.
-///
-/// Scan MAX_KIN_RADIUS grids around the monster to find potential grids,
-/// using reservoir sampling with k = 1 to find a random one.
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:choose_nearby_injured_kin:909-930`.
-pub fn choose_nearby_injured_kin(
-    game_data: &GameData,
-    rng: &mut Rng,
-    chunk: &Chunk<Object, Monster>,
-    monster: MonsterId,
-) -> Option<MonsterId> {
     todo!()
 }
 /// Handles the "death" of a monster.
