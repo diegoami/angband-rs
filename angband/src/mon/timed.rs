@@ -20,9 +20,8 @@ use crate::list::mon_race_flags::{
 use crate::list::mon_timed::{MON_TMD_COUNT, MON_TMD_MAX};
 use crate::mon::predicate::monster_is_unique;
 use crate::mon::types::{Monster, MonsterRace, RF_SIZE};
-use crate::player::types::{ChunkId, Player};
-use crate::types::misc::MonsterId;
-use crate::types::state::{EventBus, GameData, GameState, Log, Rng, Ui};
+use crate::mon::util::MonsterTransition;
+use crate::types::state::{Log, Rng};
 
 // `src/mon-timed.h:MON_TMD_FLG_NOFAIL:48`.
 const MON_TMD_FLG_NOFAIL: i32 = 0x08;
@@ -403,18 +402,12 @@ fn monster_resistance_matches_pinned_decisions_and_rng_states() {
 /// Rust ownership signature.
 /// Port of `src/mon-timed.c:mon_inc_timed:243-279`.
 pub fn mon_inc_timed(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
     effect_type: i32,
     timer: i32,
     flag: i32,
+    seasonal_allowed: bool,
 ) -> bool {
     todo!()
 }
@@ -428,15 +421,8 @@ pub fn mon_inc_timed(
 /// Rust ownership signature.
 /// Port of `src/mon-timed.c:mon_dec_timed:290-302`.
 pub fn mon_dec_timed(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
     effect_type: i32,
     timer: i32,
     flag: i32,
@@ -449,15 +435,8 @@ pub fn mon_dec_timed(
 /// Rust ownership signature.
 /// Port of `src/mon-timed.c:mon_clear_timed:309-319`.
 pub fn mon_clear_timed(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
     effect_type: i32,
     flag: i32,
 ) -> bool {
