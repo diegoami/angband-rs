@@ -5,24 +5,38 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::types::misc::Loc;
+
+/// Convert a location into a row-major index for the given width.
+/// Port of `src/gen-util.c:grid_to_i:115-118`.
+pub fn grid_to_i(grid: Loc, w: i32) -> i32 {
+    grid.y * w + grid.x
+}
+
+/// Recover a location from a row-major index for the given width.
+/// Port of `src/gen-util.c:i_to_grid:126-130`.
+pub fn i_to_grid(i: i32, w: i32, grid: Option<&mut Loc>) {
+    if let Some(grid) = grid {
+        *grid = Loc { x: i % w, y: i / w };
+    }
+}
+
+#[test]
+fn grid_indices_round_trip_on_rectangular_grids() {
+    for (width, height) in [(7, 3), (2, 5), (1, 4)] {
+        for i in 0..width * height {
+            let mut grid = Loc::default();
+            i_to_grid(i, width, Some(&mut grid));
+            assert!((0..width).contains(&grid.x));
+            assert!((0..height).contains(&grid.y));
+            assert_eq!(grid_to_i(grid, width), i);
+        }
+    }
+    assert_eq!(grid_to_i(Loc { x: 3, y: 2 }, 7), 17);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Used to convert grid into an array index (i) in a chunk of width w.
-/// \param grid location
-/// \param w area width
-/// \return index
-/// Port of `src/gen-util.c:grid_to_i:115-118`.
-pub fn grid_to_i(grid: crate::types::misc::Loc, w: i32) -> i32 {
-    todo!()
-}
-/// Used to convert an array index (i) into grid in a chunk of width w.
-/// \param i grid index
-/// \param w area width
-/// \param grid location
-/// Port of `src/gen-util.c:i_to_grid:126-130`.
-pub fn i_to_grid(i: i32, w: i32, grid: Option<&mut crate::types::misc::Loc>) {
-    todo!()
-}
 /// Shuffle an array using Knuth's shuffle.
 /// \param arr array
 /// \param n number of shuffle moves
