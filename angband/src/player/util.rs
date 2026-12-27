@@ -12,7 +12,7 @@ use crate::list::object_flags::OF_TRAP_IMMUNE;
 use crate::list::player_timed::TMD_TRAPSAFE;
 use crate::player::types::Player;
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
-use crate::types::misc::OF_SIZE;
+use crate::types::misc::{ObjectId, OF_SIZE};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState};
 
 /// Conditional rest modes (`src/player-util.h:51-56`).
@@ -525,13 +525,14 @@ pub fn player_update_light(
 }
 /// Find the player's best digging tool.  If forbid_stack is true, ignores
 /// stacks of more than one item.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_best_digger:744-789`.
-pub fn player_best_digger<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    game_state: &'a mut crate::types::state::GameState,
-    p: Option<&'a mut crate::player::types::Player>,
+pub fn player_best_digger(
+    game_data: &GameData,
+    game_state: &GameState,
+    p: Option<&mut Player>,
     forbid_stack: bool,
-) -> Option<&'a mut crate::obj::types::Object> {
+) -> Option<ObjectId> {
     todo!()
 }
 /// Melee a random adjacent monster
