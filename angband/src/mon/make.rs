@@ -6,17 +6,263 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::base::rand::{rand_normal, rand_range};
 use crate::base::util::{quit, Quit};
-use crate::list::mon_race_flags::{RF_FORCE_DEPTH, RF_SEASONAL, RF_UNIQUE};
+use crate::game::message::msg;
+use crate::list::mon_race_flags::{
+    RF_DROP_1, RF_DROP_2, RF_DROP_20, RF_DROP_3, RF_DROP_4, RF_DROP_40, RF_DROP_60, RF_FORCE_DEPTH,
+    RF_SEASONAL, RF_UNIQUE,
+};
 use crate::mon::types::{Monster, MonsterDrop, MonsterGroupInfo, MonsterRace, RF_SIZE};
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Loc, MonsterId, MonsterRaceId};
+use crate::types::misc::{Aspect, Loc, MonsterId, MonsterRaceId};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui,
 };
 use crate::types::target::Target;
+
+/// Reserve the next high-water slot, or the first dead slot once at capacity.
+/// Port of `src/mon-make.c:mon_pop:646-684`.
+pub fn mon_pop(
+    game_data: &GameData,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+) -> Option<MonsterId> {
+    let arena = game_state.chunk_mut(chunk)?;
+    let addressable = arena.monsters.len().min(i16::MAX as usize + 1);
+    let limit = usize::from(game_data.constants.level_monster_max).min(addressable);
+    let next = usize::from(arena.mon_max);
+    let index = if (1..limit).contains(&next) {
+        arena.mon_max += 1;
+        Some(next)
+    } else {
+        (1..next.min(addressable)).find(|&index| {
+            arena.monsters[index]
+                .as_ref()
+                .is_none_or(|monster| monster.race.is_none())
+        })
+    };
+    if let Some(index) = index {
+        arena.mon_cnt += 1;
+        return Some(MonsterId(index as i16));
+    }
+    if game_state.character_dungeon {
+        msg(
+            &mut game_state.messages,
+            event_bus,
+            Some(c"Too many monsters!"),
+            &[],
+        );
+    }
+    None
+}
+
+/// Count general drops and walk the race's linked specified drops in order.
+/// Port of `src/mon-make.c:mon_create_drop_count:699-743`.
+pub fn mon_create_drop_count(
+    rng: &mut Rng,
+    race: &MonsterRace,
+    drops: &[MonsterDrop],
+    maximize: bool,
+    specific: bool,
+    specific_count: Option<&mut i32>,
+) -> i32 {
+    let mut total = 0;
+    for (flag, chance) in [(RF_DROP_20, 20), (RF_DROP_40, 40), (RF_DROP_60, 60)] {
+        if flag_has(&race.flags, RF_SIZE, flag) && (maximize || rng.randint0(100) < chance) {
+            total += 1;
+        }
+    }
+    for (flag, min, max) in [(RF_DROP_4, 2, 6), (RF_DROP_3, 2, 4), (RF_DROP_2, 1, 3)] {
+        if flag_has(&race.flags, RF_SIZE, flag) {
+            total += if maximize {
+                max
+            } else {
+                rand_range(rng, min, max)
+            };
+        }
+    }
+    if flag_has(&race.flags, RF_SIZE, RF_DROP_1) {
+        total += 1;
+    }
+
+    let mut specified = 0;
+    let mut next = race.drops;
+    while let Some(id) = next {
+        let drop = &drops[id.0];
+        if maximize {
+            specified += drop.max as i32;
+        } else if (rng.randint0(100) as u32) < drop.percent_chance {
+            // The pinned specified range excludes its maximum unless it is fixed.
+            specified += rng.randint0((drop.max - drop.min) as i32) + drop.min as i32;
+        }
+        next = drop.next;
+    }
+    if let Some(count) = specific_count {
+        *count = specified;
+    }
+    if specific {
+        total += specified;
+    }
+    total
+}
+
+/// Return the race's hit-point distribution at the requested aspect.
+/// Port of `src/mon-make.c:mon_hp:956-976`.
+pub fn mon_hp(rng: &mut Rng, race: Option<&MonsterRace>, hp_aspect: Aspect) -> i32 {
+    let average = race.expect("monster hit points require a race").avg_hp;
+    let deviation = (((average * 10) / 8) + 5) / 10 + i32::from(average > 1);
+    match hp_aspect {
+        Aspect::MINIMISE => average - 4 * deviation,
+        Aspect::MAXIMISE | Aspect::EXTREMIFY => average + 4 * deviation,
+        Aspect::AVERAGE => average,
+        Aspect::RANDOMISE => i32::from(rand_normal(rng, average, deviation)),
+    }
+}
+
+/// Add to the level's monster rating, saturating at its storage limit.
+/// Port of `src/mon-make.c:add_to_monster_rating:1528-1534`.
+pub fn add_to_monster_rating(chunk: &mut Chunk<Object, Monster>, part: u32) {
+    chunk.mon_rating = chunk.mon_rating.saturating_add(part);
+}
+
+#[test]
+fn construction_draws_match_pinned_hit_points_and_drop_counts() {
+    use crate::base::bitflag::flag_on;
+    use crate::mon::types::MonsterDropId;
+
+    // 100 hit-point results from the pinned C mon_hp and Rand_normal.
+    let seeds = [1, 3, 1234, 2026];
+    let random_states = [2_524_885_223, 465_823_161, 128_476_320, 783_686_008];
+    for (average, min, max, random) in [
+        (1, 1, 1, [1, 1, 1, 1]),
+        (2, -2, 6, [2, 1, 2, 2]),
+        (17, 5, 29, [17, 14, 17, 15]),
+        (100, 44, 156, [104, 84, 100, 90]),
+        (3000, 1496, 4504, [3123, 2548, 2977, 2718]),
+    ] {
+        let race = MonsterRace {
+            avg_hp: average,
+            ..MonsterRace::default()
+        };
+        for (index, seed) in seeds.into_iter().enumerate() {
+            for (aspect, expected) in [
+                (Aspect::MINIMISE, min),
+                (Aspect::MAXIMISE, max),
+                (Aspect::EXTREMIFY, max),
+                (Aspect::AVERAGE, average),
+                (Aspect::RANDOMISE, random[index]),
+            ] {
+                let mut rng = Rng::default();
+                rng.rand_value = seed;
+                assert_eq!(mon_hp(&mut rng, Some(&race), aspect), expected);
+                let state = if aspect == Aspect::RANDOMISE && average > 1 {
+                    random_states[index]
+                } else {
+                    seed
+                };
+                assert_eq!(rng.rand_value, state);
+            }
+        }
+    }
+
+    let mut race = MonsterRace {
+        drops: Some(MonsterDropId(0)),
+        ..MonsterRace::default()
+    };
+    for flag in [
+        RF_DROP_20, RF_DROP_40, RF_DROP_60, RF_DROP_4, RF_DROP_3, RF_DROP_2, RF_DROP_1,
+    ] {
+        flag_on(&mut race.flags, RF_SIZE, flag);
+    }
+    let drops = [
+        MonsterDrop {
+            next: Some(MonsterDropId(1)),
+            min: 1,
+            max: 6,
+            percent_chance: 45,
+            ..MonsterDrop::default()
+        },
+        MonsterDrop {
+            min: 2,
+            max: 2,
+            percent_chance: 100,
+            ..MonsterDrop::default()
+        },
+    ];
+    // 24 count, specified-count, and RNG results from the pinned C drop helper.
+    for (seed, random_total, random_specific, rng_after) in [
+        (1, 13, 2, 2_633_739_833),
+        (3, 13, 4, 3_746_093_720),
+        (7, 11, 2, 2_083_449_087),
+        (42, 13, 2, 3_884_214_914),
+        (1234, 13, 6, 2_998_352_411),
+        (2026, 13, 2, 3_741_690_434),
+    ] {
+        for (maximize, general, specified, state) in [
+            (false, random_total, random_specific, rng_after),
+            (true, 17, 8, seed),
+        ] {
+            for include in [false, true] {
+                let mut rng = Rng::default();
+                rng.rand_value = seed;
+                let mut count = 0;
+                let total = mon_create_drop_count(
+                    &mut rng,
+                    &race,
+                    &drops,
+                    maximize,
+                    include,
+                    Some(&mut count),
+                );
+                assert_eq!(total, general + if include { specified } else { 0 });
+                assert_eq!(count, specified);
+                assert_eq!(rng.rand_value, state);
+            }
+        }
+    }
+}
+
+#[test]
+fn construction_reuses_dead_slots_and_saturates_the_level_rating() {
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init, messages_num};
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 4;
+    let mut state = GameState::default();
+    let mut event_bus = EventBus::default();
+    messages_init(&mut state.messages);
+    let chunk = cave_new(&data, &mut state, 3, 3).unwrap();
+    state.chunk_mut(chunk).unwrap().mon_max = 2;
+
+    // The pinned C probe extends before recycling slot one.
+    for (slot, high_water, count) in [(2, 3, 1), (3, 4, 2), (1, 4, 3)] {
+        assert_eq!(
+            mon_pop(&data, &mut event_bus, &mut state, chunk),
+            Some(MonsterId(slot))
+        );
+        let arena = state.chunk_mut(chunk).unwrap();
+        assert_eq!((arena.mon_max, arena.mon_cnt), (high_water, count));
+        arena.monsters[slot as usize].as_mut().unwrap().race = Some(MonsterRaceId(0));
+    }
+    assert_eq!(mon_pop(&data, &mut event_bus, &mut state, chunk), None);
+    assert_eq!(messages_num(&state.messages), 0);
+    state.character_dungeon = true;
+    assert_eq!(mon_pop(&data, &mut event_bus, &mut state, chunk), None);
+    assert_eq!(message_str(&state.messages, 0), c"Too many monsters!");
+
+    let arena = state.chunk_mut(chunk).unwrap();
+    assert_eq!((arena.mon_max, arena.mon_cnt), (4, 3));
+    arena.mon_rating = u32::MAX - 20;
+    for (add, expected) in [(19, u32::MAX - 1), (1, u32::MAX), (19, u32::MAX)] {
+        add_to_monster_rating(arena, add);
+        assert_eq!(arena.mon_rating, expected);
+    }
+}
 
 /// One monster race allocation row (`src/alloc.h:alloc_entry:29-37`).
 pub struct MonsterAllocationEntry {
@@ -466,42 +712,6 @@ pub fn wipe_mon_list(
 ) {
     todo!()
 }
-/// Returns the index of a "free" monster, or 0 if no slot is available.
-///
-/// This routine should almost never fail, but it *can* happen.
-/// The calling code must check for and handle a 0 return.
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:mon_pop:646-684`.
-pub fn mon_pop(
-    game_data: &GameData,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    chunk: ChunkId,
-) -> Option<MonsterId> {
-    todo!()
-}
-/// Return the number of things dropped by a monster.
-///
-/// \param race is the monster race.
-/// \param maximize should be set to false for a random number, true to find
-/// out the maximum count.
-/// \param specific if true, specific drops will be included in the total
-/// returned; otherwise they are excluded from that value.
-/// \param specific_count if not NULL, *specific_count will be set to the
-/// number of specific objects (either a random value or the maximum if maximize
-/// is true).
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:mon_create_drop_count:699-743`.
-pub fn mon_create_drop_count(
-    rng: &mut Rng,
-    race: &MonsterRace,
-    drops: &[MonsterDrop],
-    maximize: bool,
-    specific: bool,
-    specific_count: Option<&mut i32>,
-) -> i32 {
-    todo!()
-}
 /// Creates the onbject a mimic is imitating.
 /// Rust ownership signature.
 /// Port of `src/mon-make.c:mon_create_mimicked_object:899-946`.
@@ -517,20 +727,6 @@ pub fn mon_create_mimicked_object(
     chunk: ChunkId,
     monster: MonsterId,
 ) {
-    todo!()
-}
-/// Calculates hp for a monster. This function assumes that the Rand_normal
-/// function has limits of +/- 4x std_dev. If that changes, this function
-/// will become inaccurate.
-///
-/// \param race is the race of the monster in question.
-/// \param hp_aspect is the hp calc we want (min, max, avg, random).
-/// Port of `src/mon-make.c:mon_hp:956-976`.
-pub fn mon_hp(
-    rng: &mut crate::types::state::Rng,
-    race: Option<&crate::mon::types::MonsterRace>,
-    hp_aspect: crate::types::misc::Aspect,
-) -> i32 {
     todo!()
 }
 /// Attempts to place a copy of the given monster at the given position in
@@ -662,15 +858,6 @@ pub fn pick_and_place_distant_monster(
     depth: i32,
     seasonal_allowed: bool,
 ) -> bool {
-    todo!()
-}
-/// Add to the monster rating for the given chunk.
-///
-/// \param c is the chunk to manipulate
-/// \param part is the amount to add to the rating.
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:add_to_monster_rating:1528-1534`.
-pub fn add_to_monster_rating(chunk: &mut Chunk<Object, Monster>, part: u32) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
