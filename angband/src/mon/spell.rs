@@ -17,7 +17,7 @@ const RST_HEAL: i32 = 0x0040;
 const RST_HEAL_OTHER: i32 = 0x0080;
 const RST_TACTIC: i32 = 0x0100;
 const RST_ESCAPE: i32 = 0x0200;
-const RST_SUMMON: i32 = 0x0400;
+pub(crate) const RST_SUMMON: i32 = 0x0400;
 pub(crate) const RST_INNATE: i32 = 0x0800;
 pub(crate) const RST_ARCHERY: i32 = 0x1000;
 
@@ -86,15 +86,65 @@ fn monster_spell_mask_matches_any_bit_and_stops_at_the_sentinel() {
     assert!(!flag_has(&flags, RSF_SIZE, RSF_HASTE));
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Port of `src/mon-spell.c:monster_spell_by_index:276-285`.
 pub fn monster_spell_by_index(
     game_data: &crate::types::state::GameData,
     index: i32,
 ) -> Option<&crate::mon::types::MonsterSpell> {
-    todo!()
+    let catalogue = &game_data.monster_spells;
+    let mut next = catalogue.head;
+    while let Some(id) = next {
+        let spell = catalogue.records.get(id.0)?;
+        if i32::from(spell.index) == index {
+            return Some(spell);
+        }
+        next = spell.next;
+    }
+    None
 }
+
+#[test]
+fn monster_spell_lookup_follows_catalogue_links_and_keeps_first_match() {
+    use crate::mon::types::{MonsterSpell, MonsterSpellId};
+    use crate::types::state::GameData;
+
+    let mut game_data = GameData::default();
+    assert!(monster_spell_by_index(&game_data, 41).is_none());
+    game_data.monster_spells.records = vec![
+        MonsterSpell {
+            index: 41,
+            ..MonsterSpell::default()
+        },
+        MonsterSpell {
+            index: 29,
+            next: Some(MonsterSpellId(0)),
+            ..MonsterSpell::default()
+        },
+        MonsterSpell {
+            index: 41,
+            next: Some(MonsterSpellId(1)),
+            ..MonsterSpell::default()
+        },
+        MonsterSpell {
+            index: 73,
+            ..MonsterSpell::default()
+        },
+    ];
+    game_data.monster_spells.head = Some(MonsterSpellId(2));
+
+    for (index, id) in [(41, 2), (29, 1)] {
+        assert!(std::ptr::eq(
+            monster_spell_by_index(&game_data, index).unwrap(),
+            &game_data.monster_spells.records[id]
+        ));
+    }
+    for index in [-1, 73, 65_577] {
+        assert!(monster_spell_by_index(&game_data, index).is_none());
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Process a monster spell
 ///
 /// \param index is the monster spell flag (RSF_FOO)
