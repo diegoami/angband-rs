@@ -8,16 +8,24 @@
 use crate::base::bitflag::flag_has;
 use crate::base::rand::{rand_normal, rand_range};
 use crate::base::util::{quit, Quit};
+use crate::cave::{cave_monster, square::square_object};
 use crate::game::message::msg;
 use crate::list::mon_race_flags::{
     RF_DROP_1, RF_DROP_2, RF_DROP_20, RF_DROP_3, RF_DROP_4, RF_DROP_40, RF_DROP_60, RF_FORCE_DEPTH,
-    RF_SEASONAL, RF_UNIQUE,
+    RF_MIMIC_INV, RF_SEASONAL, RF_UNIQUE,
 };
+use crate::list::origins::ORIGIN_DROP_MIMIC;
 use crate::mon::types::{Monster, MonsterDrop, MonsterGroupInfo, MonsterRace, RF_SIZE};
-use crate::obj::types::Object;
+use crate::mon::util::monster_carry;
+use crate::obj::make::{apply_magic, make_gold, object_prep};
+use crate::obj::pile::floor_carry;
+use crate::obj::tval::tval_is_money_k;
+use crate::obj::types::{DetachedObject, Object};
+use crate::obj::util::convert_depth_to_origin;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{Aspect, Loc, MonsterId, MonsterRaceId};
+use crate::types::slots::follow_links;
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui,
 };
@@ -602,6 +610,246 @@ fn race_selection_matches_pinned_c_ids_and_quick_rng_states() {
     }
 }
 
+/// Create the floor object a monster imitates.
+/// Rust ownership signature.
+/// Port of `src/mon-make.c:mon_create_mimicked_object:899-946`.
+pub fn mon_create_mimicked_object(
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
+) {
+    let Some(arena) = game_state.chunk(chunk) else {
+        return;
+    };
+    let Some(mon) = cave_monster(arena, i32::from(monster.0)) else {
+        return;
+    };
+    let Some(race) = mon
+        .race
+        .and_then(|id| game_data.monsters.records.get(id.0 as usize))
+    else {
+        return;
+    };
+    let (grid, depth, level) = (mon.grid, arena.depth, race.level);
+    let carry = flag_has(&race.flags, RF_SIZE, RF_MIMIC_INV);
+
+    let kinds = follow_links(
+        race.mimic_kinds,
+        |id| game_data.monsters.mimics.get(id.0),
+        |mimic| mimic.next,
+    );
+    let mut selected = None;
+    for (index, mimic) in kinds.enumerate() {
+        let mimic = mimic.expect("listed mimic kind");
+        if rng.one_in_(index as i32 + 1) {
+            selected = mimic.kind;
+        }
+    }
+    let Some(kind) = selected.and_then(|id| game_data.object_kinds.records.get(id.0 as usize))
+    else {
+        return;
+    };
+
+    let mut real = if tval_is_money_k(Some(kind)) {
+        make_gold(
+            game_data,
+            player,
+            rng,
+            messages,
+            event_bus,
+            depth,
+            kind.name.as_deref(),
+        )
+    } else {
+        let mut object = Object::default();
+        object_prep(game_data, rng, &mut object, kind, level, Aspect::RANDOMISE);
+        apply_magic(
+            game_data,
+            player,
+            rng,
+            messages,
+            event_bus,
+            game_state,
+            &mut object,
+            level,
+            true,
+            false,
+            false,
+            false,
+        );
+        object.number = 1;
+        object.origin = ORIGIN_DROP_MIMIC as u8;
+        object.origin_depth = convert_depth_to_origin(depth);
+        object
+    };
+    real.mimicking_m_idx = monster.0;
+    let mut object = Some(DetachedObject { real, known: None });
+    let placed = floor_carry(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        chunk,
+        grid,
+        &mut object,
+        None,
+    );
+    let arena = game_state.chunk_mut(chunk).expect("live mimic chunk");
+    // An object with a mimic backlink cannot stack with another floor object.
+    let disguise = placed.then(|| square_object(arena, grid).expect("placed disguise"));
+    arena.monsters[monster.0 as usize]
+        .as_mut()
+        .expect("live mimic")
+        .mimicked_obj = disguise;
+    if !placed && carry {
+        object
+            .as_mut()
+            .expect("rejected disguise")
+            .real
+            .mimicking_m_idx = 0;
+        monster_carry(
+            game_data,
+            player,
+            messages,
+            event_bus,
+            game_state,
+            chunk,
+            monster,
+            &mut object,
+        );
+    }
+}
+
+#[test]
+fn seeded_mimic_disguises_use_floor_inventory_and_discard() {
+    use crate::base::bitflag::{flag_off, flag_on};
+    use crate::cave::cave_new;
+    use crate::list::terrain_flags::TF_OBJECT;
+    use crate::list::tvals::{TV_FOOD, TV_GOLD};
+    use crate::mon::types::{MonsterMimic, MonsterMimicId};
+    use crate::obj::types::{ObjectBase, ObjectBaseId, ObjectKind};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::misc::ObjectKindId;
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 2;
+    data.constants.max_depth = 40;
+    data.constants.great_ego = 20;
+    data.constants.floor_size = 8;
+    data.features = vec![Feature::default(), Feature::default()];
+    flag_on(&mut data.features[1].flags, TF_SIZE, TF_OBJECT);
+    data.object_bases.push(ObjectBase {
+        max_stack: 8,
+        ..ObjectBase::default()
+    });
+    data.object_kinds.records = [
+        (0, TV_FOOD, c"first"),
+        (1, TV_FOOD, c"second"),
+        (2, TV_GOLD, c"copper"),
+    ]
+    .map(|(kidx, tval, name)| ObjectKind {
+        kidx,
+        tval,
+        sval: kidx as i32 + 1,
+        name: Some(name.to_owned()),
+        base: Some(ObjectBaseId(0)),
+        ..ObjectKind::default()
+    })
+    .into();
+    data.monsters.records.push(MonsterRace {
+        level: 8,
+        mimic_kinds: Some(MonsterMimicId(0)),
+        ..MonsterRace::default()
+    });
+    data.monsters.mimics = (0..3)
+        .map(|index| MonsterMimic {
+            next: (index < 2).then_some(MonsterMimicId(index + 1)),
+            kind: Some(ObjectKindId(index as u32)),
+        })
+        .collect();
+    let grid = Loc { x: 2, y: 3 };
+    // Pinned C fixture with controlled floor acceptance. F = floor, H = held, D = discarded.
+    for (seed, kind, destination) in [
+        (1, 1, 'F'),
+        (2, 0, 'H'),
+        (3, 2, 'D'),
+        (4, 1, 'F'),
+        (5, 1, 'H'),
+        (6, 0, 'D'),
+        (7, 2, 'F'),
+        (8, 1, 'H'),
+        (9, 1, 'D'),
+    ] {
+        let flags = &mut data.monsters.records[0].flags;
+        if destination == 'H' {
+            flag_on(flags, RF_SIZE, RF_MIMIC_INV);
+        } else {
+            flag_off(flags, RF_SIZE, RF_MIMIC_INV);
+        }
+        let mut state = GameState::default();
+        let chunk = cave_new(&data, &mut state, 5, 5).unwrap();
+        let arena = state.chunk_mut(chunk).unwrap();
+        arena.depth = 12;
+        arena.squares[3][2].feat = u8::from(destination == 'F');
+        arena.monsters[1] = Some(Monster {
+            midx: 1,
+            race: Some(MonsterRaceId(0)),
+            grid,
+            ..Monster::default()
+        });
+        let mut rng = Rng::default();
+        rng.rand_value = seed;
+        mon_create_mimicked_object(
+            &Paths::default(),
+            &mut data,
+            &mut Player::default(),
+            &mut rng,
+            &mut Messages::default(),
+            &mut EventBus::default(),
+            &mut state,
+            &mut TestLog,
+            chunk,
+            MonsterId(1),
+        );
+        let arena = state.chunk(chunk).unwrap();
+        let monster = arena.monsters[1].as_ref().unwrap();
+        let fixed = square_object(arena, grid);
+        assert_eq!(fixed.is_some(), destination == 'F', "seed {seed}");
+        assert_eq!(monster.mimicked_obj, fixed, "seed {seed}");
+        assert_eq!(
+            monster.held_obj.is_some(),
+            destination == 'H',
+            "seed {seed}"
+        );
+        if let Some(id) = fixed.or(monster.held_obj) {
+            let object = arena.object(id).unwrap();
+            let floor = destination == 'F';
+            assert_eq!(object.kind, Some(ObjectKindId(kind)), "seed {seed}");
+            assert_eq!(object.number, 1);
+            assert_eq!(object.mimicking_m_idx, i16::from(floor));
+            assert_eq!(object.held_m_idx, i16::from(!floor));
+            assert_eq!(object.grid, if floor { grid } else { Loc::default() });
+            let origin = if kind == 2 {
+                (0, 0)
+            } else {
+                (ORIGIN_DROP_MIMIC as u8, 12)
+            };
+            assert_eq!((object.origin, object.origin_depth), origin);
+        } else {
+            assert!(arena.objects.iter().all(Option::is_none));
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Deletes a monster by index.
@@ -709,23 +957,6 @@ pub fn wipe_mon_list(
     game_state: &mut GameState,
     chunk: ChunkId,
     player: Option<&mut Player>,
-) {
-    todo!()
-}
-/// Creates the onbject a mimic is imitating.
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:mon_create_mimicked_object:899-946`.
-pub fn mon_create_mimicked_object(
-    paths: &Paths,
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
 ) {
     todo!()
 }
