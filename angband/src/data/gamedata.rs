@@ -34,6 +34,7 @@ use super::vault::Vaults;
 use super::world::WorldLevel;
 use crate::base::quark::Quarks;
 use crate::game::message::Messages;
+use crate::mon::list::MonsterList;
 use crate::mon::make::MonsterAllocationEntry;
 use crate::mon::msg::MonsterMessageQueue;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
@@ -47,7 +48,6 @@ use crate::types::cave::{Chunk, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
 use crate::types::slots;
-use crate::types::state::OpaqueMonsterListT;
 use crate::types::store::Store;
 
 /// The tables read by the M3 initialization sequence.
@@ -130,7 +130,7 @@ pub struct GameState {
     /// `square_set_feat` maintains the character's map only then
     /// (`cave-square.c:1255`).
     pub character_dungeon: bool,
-    pub monster_list_subwindow: Option<OpaqueMonsterListT>,
+    pub monster_list_subwindow: Option<MonsterList>,
     pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,
     pub seed_randart: u32,

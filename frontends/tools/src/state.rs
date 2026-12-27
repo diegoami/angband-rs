@@ -58,10 +58,6 @@ pub struct OpaqueLevel;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueMonMessages;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueMonsterListEntryT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueMonsterListT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueNeighborCounterPred;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueObjectFloorT;
