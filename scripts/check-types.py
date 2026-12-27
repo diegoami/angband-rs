@@ -566,6 +566,10 @@ def expected_type(record, field, base, pointers, array):
     overrides = {
         ("Chunk", "objects"): "Vec<Option<O>>",
         ("Chunk", "monsters"): "Vec<Option<M>>",
+        # T6.30: each chunk owns its groups at their original indices. The
+        # head-first member list owns the monster slot IDs of its C nodes.
+        ("Chunk", "monster_groups"): "Vec<Option<MonsterGroup>>",
+        ("MonsterGroup", "member_list"): "Vec<MonsterId>",
         ("Store", "owners"): "Option<Box<Owner>>",
         ("Store", "owner"): "Option<OwnerId>",
         ("Owner", "next"): "Option<Box<Owner>>",

@@ -215,6 +215,9 @@ pub fn cave_find_decoy(c: &Chunk<Object, Monster>) -> Loc {
 
 #[test]
 fn cave_allocation_creates_independent_rectangular_storage() {
+    use crate::mon::types::MonsterGroup;
+    use crate::types::misc::MonsterId;
+
     let mut data = GameData::default();
     data.constants.level_monster_max = 4;
     let mut state = GameState {
@@ -250,6 +253,18 @@ fn cave_allocation_creates_independent_rectangular_storage() {
         .iter()
         .all(|slot| slot.as_ref().is_some_and(|monster| monster.race.is_none())));
     assert_eq!(first.monster_groups, vec![None; 4]);
+    first.monster_groups[1] = Some(MonsterGroup {
+        index: 1,
+        leader: 3,
+        member_list: vec![MonsterId(3)],
+    });
+    let adjacent_group = MonsterGroup {
+        index: 2,
+        leader: 1,
+        member_list: vec![MonsterId(2), MonsterId(1)],
+    };
+    first.monster_groups[2] = Some(adjacent_group.clone());
+    assert_eq!(first.monster_groups[1].take().unwrap().index, 1);
     assert_eq!(first.mon_current, -1);
     assert_eq!(cave_monster_max(first), 1);
     assert_eq!(cave_monster_count(first), 0);
@@ -264,11 +279,16 @@ fn cave_allocation_creates_independent_rectangular_storage() {
     assert_eq!(second.squares[0][1].light, 0);
     assert_eq!(second.noise.grids[0][1], 0);
     assert_eq!(second.scent.grids[0][1], 0);
+    assert_eq!(second.monster_groups, vec![None; 4]);
     assert_eq!(cave_find_decoy(second), Loc::default());
     let first = state.chunk_mut(ChunkId(0)).unwrap();
     assert_eq!(first.squares[0][1].light, 7);
     assert_eq!(first.noise.grids[0][1], 3);
     assert_eq!(first.scent.grids[0][1], 0);
+    assert_eq!(
+        first.monster_groups,
+        vec![None, None, Some(adjacent_group), None]
+    );
     assert_eq!(cave_find_decoy(first), Loc { x: 1, y: 1 });
 }
 
