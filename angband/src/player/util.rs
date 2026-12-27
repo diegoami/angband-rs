@@ -6,10 +6,14 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
+use crate::game::event::{event_signal, event_signal_point};
 use crate::list::object_flags::OF_TRAP_IMMUNE;
 use crate::list::player_timed::TMD_TRAPSAFE;
 use crate::player::types::Player;
+use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
 use crate::types::misc::OF_SIZE;
+use crate::types::state::{CommandQueue, EventBus, GameState};
 
 /// Conditional rest modes (`src/player-util.h:51-56`).
 pub const REST_COMPLETE: i16 = -2;
@@ -91,6 +95,135 @@ pub fn player_is_resting(p: Option<&Player>) -> bool {
 /// Port of `src/player-util.c:player_resting_count:1406-1409`.
 pub fn player_resting_count(p: Option<&Player>) -> i16 {
     p.map_or(0, |p| p.upkeep.resting as i16)
+}
+
+/// Set a rest count or conditional rest mode, consuming an interruption first.
+/// Port of `src/player-util.c:player_resting_set_count:1425-1445`.
+pub fn player_resting_set_count(game_state: &mut GameState, p: Option<&mut Player>, count: i16) {
+    let Some(player) = p else {
+        return;
+    };
+    player.upkeep.resting = if std::mem::take(&mut game_state.player_rest_disturb)
+        || (count < 0 && !player_resting_is_special(count))
+    {
+        0
+    } else {
+        i32::from(count.min(9999))
+    };
+}
+
+/// Cancel the current rest and record whether it was interrupted.
+/// Port of `src/player-util.c:player_resting_cancel:1450-1455`.
+pub fn player_resting_cancel(game_state: &mut GameState, p: Option<&mut Player>, disturbed: bool) {
+    let Some(player) = p else {
+        return;
+    };
+    player_resting_set_count(game_state, Some(player), 0);
+    game_state.player_turns_rested = 0;
+    game_state.player_rest_disturb = disturbed;
+}
+
+/// Cancel automatic repetition, resting, and running, then flush input.
+/// Port of `src/player-util.c:disturb:1641-1671`.
+pub fn disturb(
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: Option<&mut Player>,
+) {
+    const PU_TORCH: u32 = 0x0000_0002;
+    const PR_STATE: u32 = 0x0000_8000;
+
+    let Some(player) = p else {
+        return;
+    };
+    cmd_cancel_repeat(player, command_queue, game_state);
+
+    if player_is_resting(Some(player)) {
+        player_resting_cancel(game_state, Some(player), true);
+        player.upkeep.redraw |= PR_STATE;
+    }
+
+    if player.upkeep.running != 0 {
+        player.upkeep.running = 0;
+        player.upkeep.steps = Vec::new();
+        cmdq_flush(command_queue);
+        event_signal(event_bus, EVENT_PLAYERMOVED);
+        player.upkeep.update |= PU_TORCH;
+        event_signal_point(event_bus, EVENT_MAP, -1, -1);
+    }
+
+    event_signal(event_bus, EVENT_INPUT_FLUSH);
+}
+
+#[test]
+fn disturbance_cancels_rest_and_running_and_preserves_event_order() {
+    use std::cell::RefCell;
+
+    use crate::game::event::event_add_handler;
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::{HostDataId, Loc};
+
+    thread_local! {
+        static EVENTS: RefCell<Vec<(GameEventType, Option<Loc>)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+
+    fn record(event: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        let grid = match data {
+            Some(GameEventData::Point(grid)) => Some(*grid),
+            _ => None,
+        };
+        EVENTS.with_borrow_mut(|events| events.push((event, grid)));
+    }
+
+    let mut player = Player::default();
+    player.upkeep.resting = 15;
+    player.upkeep.running = 4;
+    player.upkeep.steps = vec![1, 2, 3, 4];
+    let mut state = GameState {
+        player_turns_rested: 13,
+        ..GameState::default()
+    };
+    let mut commands = CommandQueue::default();
+    let mut events = EventBus::default();
+    for event in [EVENT_PLAYERMOVED, EVENT_MAP, EVENT_INPUT_FLUSH] {
+        event_add_handler(&mut events, event, record, None);
+    }
+
+    disturb(&mut commands, &mut events, &mut state, Some(&mut player));
+    assert_eq!(player.upkeep.resting, 0);
+    assert_eq!(player.upkeep.running, 0);
+    assert!(player.upkeep.steps.is_empty());
+    assert_eq!(state.player_turns_rested, 0);
+    assert!(state.player_rest_disturb);
+    assert_eq!(player.upkeep.update, 2);
+    assert_eq!(player.upkeep.redraw, 32768);
+    assert_eq!(
+        EVENTS.with_borrow_mut(std::mem::take),
+        [
+            (EVENT_PLAYERMOVED, None),
+            (EVENT_MAP, Some(Loc { x: -1, y: -1 })),
+            (EVENT_INPUT_FLUSH, None),
+        ]
+    );
+
+    for (count, expected) in [(12, 0), (20000, 9999), (REST_SOME_POINTS, -3), (-11, 0)] {
+        player_resting_set_count(&mut state, Some(&mut player), count);
+        assert_eq!(player.upkeep.resting, expected);
+        assert!(!state.player_rest_disturb);
+    }
+
+    player.upkeep.update = 0;
+    player.upkeep.redraw = 0;
+    disturb(&mut commands, &mut events, &mut state, Some(&mut player));
+    assert_eq!(player.upkeep.update, 0);
+    assert_eq!(player.upkeep.redraw, 0);
+    assert!(!state.player_rest_disturb);
+    assert_eq!(
+        EVENTS.with_borrow_mut(std::mem::take),
+        [(EVENT_INPUT_FLUSH, None)]
+    );
 }
 
 /// Check the player's actual object flags.
@@ -682,27 +815,6 @@ pub fn player_confuse_dir(
 ) -> bool {
     todo!()
 }
-/// Set the number of resting turns.
-///
-/// \param p is the player trying to rest.
-/// \param count is the number of turns to rest or one of the REST_ constants.
-/// Port of `src/player-util.c:player_resting_set_count:1425-1445`.
-pub fn player_resting_set_count(
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    count: i16,
-) {
-    todo!()
-}
-/// Cancel current rest.
-/// Port of `src/player-util.c:player_resting_cancel:1450-1455`.
-pub fn player_resting_cancel(
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    disturb: bool,
-) {
-    todo!()
-}
 /// Return true if the player should get a regeneration bonus for the current
 /// rest.
 /// Port of `src/player-util.c:player_resting_can_regenerate:1461-1465`.
@@ -802,21 +914,6 @@ pub fn player_handle_post_move(
     p: Option<&mut crate::player::types::Player>,
     eval_trap: bool,
     is_involuntary: bool,
-) {
-    todo!()
-}
-/// Something has happened to disturb the player.
-///
-/// All disturbance cancels repeated commands, resting, and running.
-///
-/// XXX-AS: Make callers either pass in a command
-/// or call cmd_cancel_repeat inside the function calling this
-/// Port of `src/player-util.c:disturb:1641-1671`.
-pub fn disturb(
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
 ) {
     todo!()
 }
