@@ -87,7 +87,6 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/gen/room.rs` | `src/gen-room.c` (T7.3, T7.4) |
 | `angband/src/gen/util.rs` | `src/gen-util.c` (P6.12, T6.18, T7.2); `src/tests/cave/find.c` (T7.2) |
 | `angband/src/list/` | `src/list-dun-profiles.h` (T1.10); `src/list-effects.h` (T1.10); `src/list-elements.h` (T1.10); `src/list-equip-slots.h` (T1.10); `src/list-history-types.h` (T1.10); `src/list-ignore-types.h` (T1.10); `src/list-kind-flags.h` (T1.10); `src/list-message.h` (T1.10); `src/list-mon-message.h` (T1.10); `src/list-mon-race-flags.h` (T1.10); `src/list-mon-spells.h` (T1.10); `src/list-mon-temp-flags.h` (T1.10); `src/list-mon-timed.h` (T1.10); `src/list-object-flags.h` (T1.10); `src/list-object-modifiers.h` (T1.10); `src/list-options.h` (T1.10); `src/list-origins.h` (T1.10); `src/list-parser-errors.h` (T1.10); `src/list-player-flags.h` (T1.10); `src/list-player-timed.h` (T1.10); `src/list-projections.h` (T1.10); `src/list-randart-properties.h` (T1.10); `src/list-room-flags.h` (T1.10); `src/list-rooms.h` (T1.10); `src/list-square-flags.h` (T1.10); `src/list-stats.h` (T1.10); `src/list-terrain-flags.h` (T1.10); `src/list-terrain.h` (T1.10); `src/list-trap-flags.h` (T1.10); `src/list-tvals.h` (T1.10); `src/list-ui-entry-renderers.h` (T1.10) |
-| `angband/src/mon/group.rs` | `src/mon-group.c` (T6.5); `src/mon-group.h` (T6.5) |
 | `angband/src/mon/list.rs` | `src/mon-list.c` (T3.10, T6.8); `src/mon-list.h` (T6.8) |
 | `angband/src/mon/lore.rs` | `src/mon-lore.c` (T3.7, P6.4, T6.6); `src/mon-lore.h` (P6.4, T6.6) |
 | `angband/src/mon/make.rs` | `src/mon-make.c` (P6.6, T6.9); `src/mon-make.h` (P6.6, T6.9) |
@@ -169,6 +168,7 @@ Items with several modules and several C files but no `modules:` pairs (add them
 - T6.11: `src/player-class.c`, `src/player-race.c`
 - T6.12: `src/player-properties.c`, `src/player-properties.h`, `src/player.c`
 - T6.4: `src/mon-desc.c`, `src/mon-desc.h`, `src/mon-msg.c`, `src/mon-msg.h`, `src/tests/monster/desc.c`
+- T6.5: `src/mon-group.c`, `src/mon-group.h`
 - P8.1: `src/effects-info.c`, `src/effects-info.h`, `src/effects.c`, `src/effects.h`, `src/tests/effects/chain.c`, `src/tests/effects/info.c`
 - P8.4: `src/project-feat.c`, `src/project-obj.c`, `src/project.c`, `src/project.h`
 - P8.5: `src/project-mon.c`, `src/project-player.c`

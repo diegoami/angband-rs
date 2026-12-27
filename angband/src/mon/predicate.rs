@@ -315,15 +315,12 @@ fn spell_queries_distinguish_breaths_and_archery_frequency() {
     assert!(monster_loves_archery(&races, Some(&mon)));
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Monster can be frightened
 ///
 /// Note that differing group roles imply a chance of avoiding fear:
 /// - bodyguards are fearless
 /// - servants have a one in 3 chance
 /// - others have a chance depending on the size of the group
-/// Rust ownership signature.
 /// Port of `src/mon-predicate.c:monster_can_be_scared:328-342`.
 pub fn monster_can_be_scared(
     races: &[crate::mon::types::MonsterRace],
@@ -331,6 +328,26 @@ pub fn monster_can_be_scared(
     rng: &mut crate::types::state::Rng,
     mon: Option<&crate::mon::types::Monster>,
 ) -> bool {
-    todo!()
+    use crate::mon::group::monster_primary_group_size;
+    use crate::mon::types::MonsterGroupRole::{MON_GROUP_BODYGUARD, MON_GROUP_SERVANT};
+    use crate::mon::types::MonsterGroupType::PRIMARY_GROUP;
+    use crate::types::misc::MonsterId;
+
+    let Some(monster) = mon else {
+        return false;
+    };
+    if !monster_is_fearful(races, Some(monster)) {
+        return false;
+    }
+    match monster.group_info[PRIMARY_GROUP as usize].role {
+        MON_GROUP_BODYGUARD => false,
+        MON_GROUP_SERVANT => !rng.one_in_(3),
+        _ => {
+            let Ok(slot) = i16::try_from(monster.midx) else {
+                return false;
+            };
+            let count = monster_primary_group_size(chunk, MonsterId(slot));
+            (1..count).all(|_| !rng.one_in_(20))
+        }
+    }
 }
-// END GENERATED SIGNATURE STUBS
