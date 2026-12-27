@@ -5,6 +5,51 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::obj::source::EffectSource;
+use crate::player::types::{ChunkId, Player};
+use crate::types::misc::{EffectId, MonsterId};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Rng};
+
+/// The mutable game and player inputs used by timed effects.
+pub struct PlayerTimedContext<'a> {
+    pub data: &'a mut GameData,
+    pub state: &'a mut GameState,
+    pub player: &'a mut Player,
+    pub rng: &'a mut Rng,
+    pub commands: &'a mut CommandQueue,
+    pub events: &'a mut EventBus,
+}
+
+/// Operations outside the timed-effect module that execute during a transition.
+pub trait PlayerTimedHooks {
+    /// Dispatch an onset or expiry chain from the player timed-effect table.
+    /// The player's timer still holds its prior value during the call.
+    fn run_effect(
+        &mut self,
+        context: &mut PlayerTimedContext<'_>,
+        effect: EffectId,
+        source: EffectSource<'static>,
+    );
+
+    /// Process pending player updates after the new duration and flags are set.
+    fn handle_stuff(&mut self, context: &mut PlayerTimedContext<'_>);
+
+    /// Expose the object property tested by a live resistance check.
+    fn learn_flag(&mut self, context: &mut PlayerTimedContext<'_>, flag: i32);
+
+    /// Expose the elemental property tested by a live resistance check.
+    fn learn_element(&mut self, context: &mut PlayerTimedContext<'_>, element: i32);
+
+    /// Let the acting monster learn about the tested object flag.
+    fn smart_learn_flag(
+        &mut self,
+        context: &mut PlayerTimedContext<'_>,
+        chunk: ChunkId,
+        monster: MonsterId,
+        flag: i32,
+    );
+}
+
 /// Port of `src/player-timed.c:timed_name_to_idx:69-78`.
 pub fn timed_name_to_idx(name: Option<&std::ffi::CStr>) -> i32 {
     use crate::list::player_timed::TMD_COUNT;
@@ -75,21 +120,11 @@ pub fn player_timed_grade_eq(
 /// \param can_disturb allows, if true, for setting the effect to disturb the
 /// player.
 /// \return whether setting the effect caused the player to be notified.
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:player_set_timed:789-913`.
 pub fn player_set_timed(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
     idx: i32,
     v: i32,
     notify: bool,
@@ -105,16 +140,11 @@ pub fn player_set_timed(
 /// \param lore modifies, if true, the check so it is appropriate for filling
 /// in details of monster recall.
 /// \return whether the player can be affected by the effect.
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:player_inc_check:925-1031`.
 pub fn player_inc_check(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
     idx: i32,
     lore: bool,
 ) -> bool {
@@ -137,21 +167,11 @@ pub fn player_inc_check(
 /// \param check allows, if true, for the player to resist the effect if
 /// player_inc_check(p, idx, false) is true.
 /// \return whether increasing the duration caused the player to be notified.
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:player_inc_timed:1052-1075`.
 pub fn player_inc_timed(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
     idx: i32,
     v: i32,
     notify: bool,
@@ -176,21 +196,11 @@ pub fn player_inc_timed(
 /// \param can_disturb allows, if true, for the change to the duration to disturb
 /// the player.
 /// \return whether changing the duration caused the player to be notified.
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:player_dec_timed:1095-1108`.
 pub fn player_dec_timed(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
     idx: i32,
     v: i32,
     notify: bool,
@@ -211,21 +221,11 @@ pub fn player_dec_timed(
 /// \param can_disturb allows, if true, for setting the effect to disturb the
 /// player.
 /// \return whether clearing the effect caused the player to be notified.
+/// Rust ownership signature.
 /// Port of `src/player-timed.c:player_clear_timed:1125-1132`.
 pub fn player_clear_timed(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
     idx: i32,
     notify: bool,
     can_disturb: bool,
