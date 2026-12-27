@@ -5,6 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::data::summon::SummonTable;
+use crate::mon::types::{MonsterRace, SummonId};
+use crate::types::misc::{MonsterBaseId, MonsterRaceId};
+use crate::types::state::{GameData, GameState, Rng};
+
 /// Port of `src/mon-summon.c:summon_name_to_idx:227-237`.
 pub fn summon_name_to_idx(
     summons: &[crate::mon::types::Summon],
@@ -55,10 +60,13 @@ pub fn summon_fallback_type(game_data: &crate::types::state::GameData, summon_ty
 /// Compares the given monster to the monster type specified by
 /// summon_specific_type. Returns true if the monster is eligible to
 /// be summoned, false otherwise.
+/// Rust ownership signature.
 /// Port of `src/mon-summon.c:summon_specific_okay:273-303`.
 pub fn summon_specific_okay(
-    game_data: &mut crate::types::state::GameData,
-    race: Option<&mut crate::mon::types::MonsterRace>,
+    summons: &SummonTable,
+    summon: SummonId,
+    kin_base: Option<MonsterBaseId>,
+    race: &MonsterRace,
 ) -> bool {
     todo!()
 }
@@ -106,15 +114,17 @@ pub fn summon_specific(
     todo!()
 }
 /// Select a race for a monster shapechange from its possible summons
+/// Rust ownership signature.
 /// Port of `src/mon-summon.c:select_shape:488-505`.
-pub fn select_shape<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    player: &'a crate::player::types::Player,
-    rng: &'a mut crate::types::state::Rng,
-    game_state: &'a mut crate::types::state::GameState,
-    mon: Option<&'a mut crate::mon::types::Monster>,
-    r#type: i32,
-) -> Option<&'a mut crate::mon::types::MonsterRace> {
+pub fn select_shape(
+    game_data: &GameData,
+    rng: &mut Rng,
+    game_state: &mut GameState,
+    depth: i32,
+    summon: SummonId,
+    kin_base: Option<MonsterBaseId>,
+    seasonal_allowed: bool,
+) -> Option<MonsterRaceId> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
