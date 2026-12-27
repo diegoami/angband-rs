@@ -5,6 +5,15 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::{DetachedObject, Object};
+use crate::player::types::{ChunkId, Player};
+use crate::types::cave::Chunk;
+use crate::types::misc::{Loc, MonsterId, ObjectId};
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui,
+};
+
 /// Return the monster base matching the given name.
 /// Port of `src/mon-util.c:lookup_monster_base:149-160`.
 pub fn lookup_monster_base(
@@ -161,10 +170,9 @@ pub fn match_monster_bases(
     todo!()
 }
 /// Returns the monster currently commanded, or NULL
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:get_commanded_monster:186-202`.
-pub fn get_commanded_monster(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-) -> Option<&mut crate::mon::types::Monster> {
+pub fn get_commanded_monster(chunk: &Chunk<Object, Monster>) -> Option<MonsterId> {
     todo!()
 }
 /// This function updates the monster record of the given monster
@@ -223,88 +231,78 @@ pub fn get_commanded_monster(
 /// The player can choose to be disturbed by several things, including
 /// "OPT(player, disturb_near)" (monster which is "easily" viewable moves in some
 /// way).  Note that "moves" includes "appears" and "disappears".
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:update_mon:294-480`.
 pub fn update_mon(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    mon: Option<&mut crate::mon::types::Monster>,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    game_data: &GameData,
+    player: &mut Player,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    monster: MonsterId,
+    chunk: ChunkId,
     full: bool,
 ) {
     todo!()
 }
 /// Updates all the (non-dead) monsters via update_mon().
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:update_monsters:485-497`.
 pub fn update_monsters(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    game_data: &GameData,
+    player: &mut Player,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
     full: bool,
 ) {
     todo!()
 }
 /// Swap the players/monsters (if any) at two locations.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_swap:570-681`.
 pub fn monster_swap(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    grid1: crate::types::misc::Loc,
-    grid2: crate::types::misc::Loc,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    grid1: Loc,
+    grid2: Loc,
 ) {
     todo!()
 }
 /// Monster wakes up and possibly becomes aware of the player
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_wake:690-697`.
 pub fn monster_wake(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
     notify: bool,
     aware_chance: i32,
 ) {
     todo!()
 }
 /// Monster can see a grid
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_can_see:702-705`.
 pub fn monster_can_see(
-    game_data: &crate::types::state::GameData,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    mon: Option<&mut crate::mon::types::Monster>,
-    grid: crate::types::misc::Loc,
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+    grid: Loc,
 ) -> bool {
     todo!()
 }
@@ -314,24 +312,20 @@ pub fn monster_can_see(
 /// \param mon Is the monster.
 /// When a player becomes aware of a mimic, we update the monster memory
 /// and delete the "fake item" that the monster was mimicking.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:become_aware:715-781`.
 pub fn become_aware(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    mon: Option<&mut crate::mon::types::Monster>,
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
     todo!()
 }
@@ -360,13 +354,12 @@ pub fn update_smart_learn(
 /// Find out if there are any injured monsters nearby.
 ///
 /// See get_injured_kin() above for more details on what monsters qualify.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:find_any_nearby_injured_kin:887-901`.
 pub fn find_any_nearby_injured_kin(
-    game_data: &crate::types::state::GameData,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    mon: Option<&crate::mon::types::Monster>,
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
 ) -> bool {
     todo!()
 }
@@ -374,15 +367,14 @@ pub fn find_any_nearby_injured_kin(
 ///
 /// Scan MAX_KIN_RADIUS grids around the monster to find potential grids,
 /// using reservoir sampling with k = 1 to find a random one.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:choose_nearby_injured_kin:909-930`.
-pub fn choose_nearby_injured_kin<'a>(
-    game_data: &'a crate::types::state::GameData,
-    rng: &'a mut crate::types::state::Rng,
-    c: Option<
-        &'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    mon: Option<&'a crate::mon::types::Monster>,
-) -> Option<&'a mut crate::mon::types::Monster> {
+pub fn choose_nearby_injured_kin(
+    game_data: &GameData,
+    rng: &mut Rng,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> Option<MonsterId> {
     todo!()
 }
 /// Handles the "death" of a monster.
@@ -549,31 +541,28 @@ pub fn monster_taking_terrain_damage(
 ///
 /// Currently always returns true - it is left as a bool rather than
 /// void in case a limit on monster inventory size is proposed in future.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_carry:1362-1394`.
 pub fn monster_carry(
-    paths: &crate::types::state::Paths,
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    mon: Option<&mut crate::mon::types::Monster>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+    monster: MonsterId,
+    object: &mut Option<DetachedObject>,
 ) -> bool {
     todo!()
 }
 /// Get a random object from a monster's inventory
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
-pub fn get_random_monster_object<'a>(
-    rng: &'a mut crate::types::state::Rng,
-    mon: Option<&'a mut crate::mon::types::Monster>,
-) -> Option<&'a mut crate::obj::types::Object> {
+pub fn get_random_monster_object(
+    rng: &mut Rng,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> Option<ObjectId> {
     todo!()
 }
 /// Player or monster midx steals an item from a monster
