@@ -5,7 +5,10 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::mon::types::{Monster, MonsterGroupInfo, MonsterRace};
+use crate::base::bitflag::flag_has;
+use crate::base::util::{quit, Quit};
+use crate::list::mon_race_flags::{RF_FORCE_DEPTH, RF_SEASONAL, RF_UNIQUE};
+use crate::mon::types::{Monster, MonsterGroupInfo, MonsterRace, RF_SIZE};
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
@@ -27,57 +30,334 @@ pub struct MonsterAllocationEntry {
     pub eligible_weight: i32,
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Build the nonzero-rarity allocation rows.
+/// Port of `src/mon-make.c:init_race_allocs:59-137`.
+pub(crate) fn init_race_allocations(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    let race_end = usize::from(game_data.constants.r_max).saturating_sub(1);
+    let mut entries: Vec<_> = game_data
+        .monsters
+        .records
+        .iter()
+        .enumerate()
+        .take(race_end)
+        .skip(1)
+        .filter(|(_, race)| race.rarity != 0)
+        .map(|(index, race)| {
+            let weight = (100 / race.rarity) * (1 + race.level / 10);
+            MonsterAllocationEntry {
+                race: MonsterRaceId(index as u32),
+                min_depth: race.level,
+                base_weight: weight,
+                prepared_weight: weight,
+                eligible_weight: weight,
+            }
+        })
+        .collect();
+    if !entries.iter().any(|entry| entry.min_depth == 0) {
+        return Err(quit(log, Some(c"No town monsters!")));
+    }
 
-/// Apply a monster restriction function to the monster allocation table.
-/// This way, we can use get_mon_num() to get a level-appropriate monster that
-/// satisfies certain conditions (such as belonging to a particular monster
-/// family).
-/// Rust ownership signature.
+    // At equal depth the C places rows in loaded race index order.
+    entries.sort_by_key(|entry| entry.min_depth);
+    game_state.monster_allocations = entries;
+    Ok(())
+}
+
+/// Release a game's race allocation rows.
+/// Port of `src/mon-make.c:cleanup_race_allocs:139-141`.
+pub(crate) fn cleanup_race_allocations(game_state: &mut GameState) {
+    game_state.monster_allocations = Vec::new();
+}
+
+/// Prepare the allocation weights with an optional race filter.
 /// Port of `src/mon-make.c:get_mon_num_prep:150-168`.
 pub fn get_mon_num_prep(
     game_data: &GameData,
     game_state: &mut GameState,
     get_mon_num_hook: Option<&dyn Fn(&MonsterRace) -> bool>,
 ) {
-    todo!()
+    for entry in &mut game_state.monster_allocations {
+        let race = &game_data.monsters.records[entry.race.0 as usize];
+        entry.prepared_weight = if get_mon_num_hook.is_none_or(|hook| hook(race)) {
+            entry.base_weight
+        } else {
+            0
+        };
+    }
 }
-/// Chooses a monster race that seems appropriate to the given level
-///
-/// \param generated_level is the level to use when choosing the race.
-/// \param current_level is the level where the monster will be placed - used
-/// for checks on an out-of-depth monster.
-///
-/// This function uses the "prob2" field of the monster allocation table,
-/// and various local information, to calculate the "prob3" field of the
-/// same table, which is then used to choose an appropriate monster, in
-/// a relatively efficient manner.
-///
-/// Note that town monsters will *only* be created in the town, and
-/// "normal" monsters will *never* be created in the town, unless the
-/// level is modified, for example, by polymorph or summoning.
-///
-/// There is a small chance (1/25) of boosting the given depth by
-/// a small amount (up to four levels), except in the town.
-///
-/// It is (slightly) more likely to acquire a monster of the given level
-/// than one of a lower level.  This is done by choosing several monsters
-/// appropriate to the given level and keeping the deepest one.
-///
-/// Note that if no monsters are appropriate, then this function will
-/// fail, and return zero, but this should *almost* never happen.
-/// Rust ownership signature.
+
+/// Draw from the eligible weights in table order.
+/// Port of `src/mon-make.c:get_mon_race_aux:175-193`.
+fn get_mon_race_aux(
+    rng: &mut Rng,
+    total: i64,
+    entries: &[MonsterAllocationEntry],
+) -> MonsterRaceId {
+    let mut value = i64::from(rng.randint0(total as i32));
+    for entry in entries {
+        if value < i64::from(entry.eligible_weight) {
+            return entry.race;
+        }
+        value -= i64::from(entry.eligible_weight);
+    }
+    unreachable!("positive race allocation weight has no row");
+}
+
+/// Select a race by generated depth, actual depth, and seasonal eligibility.
 /// Port of `src/mon-make.c:get_mon_num:221-303`.
 pub fn get_mon_num(
     game_data: &GameData,
     rng: &mut Rng,
     game_state: &mut GameState,
-    generated_level: i32,
+    mut generated_level: i32,
     current_level: i32,
     seasonal_allowed: bool,
 ) -> Option<MonsterRaceId> {
-    todo!()
+    if generated_level > 0 && rng.one_in_(i32::from(game_data.constants.ood_monster_chance)) {
+        generated_level +=
+            (generated_level / 4 + 2).min(i32::from(game_data.constants.ood_monster_amount));
+    }
+
+    let mut total = 0i64;
+    let races = &game_data.monsters.records;
+    let entries = &mut game_state.monster_allocations;
+    for entry in entries
+        .iter_mut()
+        .take_while(|entry| entry.min_depth <= generated_level)
+    {
+        entry.eligible_weight = 0;
+        if generated_level > 0 && entry.min_depth <= 0 {
+            continue;
+        }
+
+        let race = &races[entry.race.0 as usize];
+        if (!seasonal_allowed && flag_has(&race.flags, RF_SIZE, RF_SEASONAL))
+            || (race.cur_num >= i32::from(race.max_num)
+                && flag_has(&race.flags, RF_SIZE, RF_UNIQUE))
+            || (race.level > current_level && flag_has(&race.flags, RF_SIZE, RF_FORCE_DEPTH))
+        {
+            continue;
+        }
+        entry.eligible_weight = entry.prepared_weight;
+        total += i64::from(entry.eligible_weight);
+    }
+
+    if total <= 0 {
+        return None;
+    }
+
+    let mut selected = get_mon_race_aux(rng, total, entries);
+    let reroll = rng.randint0(100);
+    for cutoff in [60, 10] {
+        if reroll < cutoff {
+            let next = get_mon_race_aux(rng, total, entries);
+            if races[next.0 as usize].level >= races[selected.0 as usize].level {
+                selected = next;
+            }
+        }
+    }
+    Some(selected)
 }
+
+#[cfg(test)]
+struct TestLog;
+
+#[cfg(test)]
+impl Log for TestLog {
+    fn plog_aux(&mut self, _: &std::ffi::CStr) -> bool {
+        true
+    }
+}
+
+#[cfg(test)]
+fn allocation_data() -> GameData {
+    use crate::base::bitflag::flag_on;
+
+    let mut data = GameData::default();
+    data.constants.max_depth = 40;
+    data.constants.ood_monster_amount = 5;
+    // Rows 0 and 9 are excluded by index, and row 6 by rarity.
+    data.monsters.records = [
+        (0, 1),
+        (0, 2),
+        (20, 4),
+        (4, 3),
+        (4, 4),
+        (10, 1),
+        (4, 0),
+        (20, 8),
+        (4, 5),
+        (0, 1),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (level, rarity))| MonsterRace {
+        ridx: index as u32,
+        level,
+        rarity,
+        ..MonsterRace::default()
+    })
+    .collect();
+    data.constants.r_max = data.monsters.records.len() as u16;
+    let races = &mut data.monsters.records;
+    flag_on(&mut races[2].flags, RF_SIZE, RF_FORCE_DEPTH);
+    flag_on(&mut races[4].flags, RF_SIZE, RF_UNIQUE);
+    races[4].max_num = 1;
+    races[4].cur_num = 1;
+    flag_on(&mut races[5].flags, RF_SIZE, RF_SEASONAL);
+    data
+}
+
+#[test]
+fn race_allocation_rows_follow_loaded_order_at_equal_depth() {
+    let data = allocation_data();
+    let mut state = GameState::default();
+    let mut other = GameState::default();
+    cleanup_race_allocations(&mut state);
+    init_race_allocations(&data, &mut state, &mut TestLog).unwrap();
+    init_race_allocations(&data, &mut other, &mut TestLog).unwrap();
+    let rows: Vec<_> = state
+        .monster_allocations
+        .iter()
+        .map(|entry| {
+            assert_eq!(entry.prepared_weight, entry.base_weight);
+            assert_eq!(entry.eligible_weight, entry.base_weight);
+            (entry.race.0, entry.min_depth, entry.base_weight)
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (1, 0, 50),
+            (3, 4, 33),
+            (4, 4, 25),
+            (8, 4, 20),
+            (5, 10, 200),
+            (2, 20, 75),
+            (7, 20, 36)
+        ]
+    );
+
+    cleanup_race_allocations(&mut state);
+    assert!(state.monster_allocations.is_empty());
+    assert_eq!(other.monster_allocations.len(), rows.len());
+    init_race_allocations(&data, &mut state, &mut TestLog).unwrap();
+    assert_eq!(state.monster_allocations.len(), rows.len());
+}
+
+#[test]
+fn race_allocation_requires_a_town_race() {
+    let mut data = allocation_data();
+    data.monsters.records[1].rarity = 0;
+    let mut state = GameState::default();
+    assert!(matches!(
+        init_race_allocations(&data, &mut state, &mut TestLog),
+        Err(Quit::Fatal(_))
+    ));
+    assert!(state.monster_allocations.is_empty());
+}
+
+#[test]
+fn race_selection_matches_pinned_c_ids_and_quick_rng_states() {
+    let mut data = allocation_data();
+    let mut state = GameState::default();
+    init_race_allocations(&data, &mut state, &mut TestLog).unwrap();
+    let deny_all = |_: &MonsterRace| false;
+    let only_seasonal = |race: &MonsterRace| race.ridx == 5;
+    let only_forced = |race: &MonsterRace| race.ridx == 2;
+    let scenarios: [(i32, i32, bool, u16, Option<&dyn Fn(&MonsterRace) -> bool>); 10] = [
+        (0, 0, false, 3, None),
+        (0, 0, false, 3, Some(&deny_all)),
+        (4, 4, false, 3, None),
+        (18, 5, false, 1, None),
+        (10, 10, true, 3, None),
+        (20, 20, false, 3, None),
+        (10, 10, false, 3, Some(&only_seasonal)),
+        (10, 10, true, 3, Some(&only_seasonal)),
+        (20, 19, false, 3, Some(&only_forced)),
+        (20, 20, false, 3, Some(&only_forced)),
+    ];
+    let seeds = [1, 3, 1234, 2026, 195_911_405];
+    // Captured by calling the pinned mon-make.c and z-rand.c with this fixture.
+    let expected_races = [
+        [1, 1, 1, 1, 1],
+        [0, 0, 0, 0, 0],
+        [8, 8, 8, 3, 8],
+        [3, 7, 3, 8, 3],
+        [5, 5, 5, 5, 5],
+        [2, 2, 7, 2, 7],
+        [0, 0, 0, 0, 0],
+        [5, 5, 5, 5, 5],
+        [0, 0, 0, 0, 0],
+        [2, 2, 2, 2, 2],
+    ];
+    let no_boost_draw = [
+        662_824_084,
+        679_304_702,
+        833_985_566,
+        2_317_064_273,
+        336_023_920,
+    ];
+    let sampled = [
+        3_295_386_429,
+        2_692_258_143,
+        3_709_390_079,
+        2_513_352_886,
+        3_669_613_934,
+    ];
+    let boost_only = [
+        1_103_527_590,
+        3_310_558_080,
+        233_191_843,
+        2_338_904_795,
+        1_678_496_034,
+    ];
+    let expected_states = [
+        no_boost_draw,
+        seeds,
+        sampled,
+        no_boost_draw,
+        sampled,
+        sampled,
+        boost_only,
+        sampled,
+        boost_only,
+        sampled,
+    ];
+
+    for (scenario, (generated, current, seasonal, odds, filter)) in
+        scenarios.into_iter().enumerate()
+    {
+        data.constants.ood_monster_chance = odds;
+        get_mon_num_prep(&data, &mut state, filter);
+        for (index, seed) in seeds.into_iter().enumerate() {
+            let mut rng = Rng::default();
+            rng.rand_value = seed;
+            let selected = get_mon_num(&data, &mut rng, &mut state, generated, current, seasonal);
+            assert_eq!(
+                selected.map_or(0, |race| race.0),
+                expected_races[scenario][index],
+                "scenario {scenario}, seed {seed}"
+            );
+            assert_eq!(
+                rng.rand_value, expected_states[scenario][index],
+                "scenario {scenario}, seed {seed}"
+            );
+        }
+        get_mon_num_prep(&data, &mut state, None);
+        assert!(state
+            .monster_allocations
+            .iter()
+            .all(|entry| entry.prepared_weight == entry.base_weight));
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Deletes a monster by index.
 ///
 /// When a monster is deleted, all of its objects are deleted.
