@@ -15,6 +15,18 @@ use crate::types::state::{
 };
 use crate::types::target::Target;
 
+/// One monster race allocation row (`src/alloc.h:alloc_entry:29-37`).
+pub struct MonsterAllocationEntry {
+    pub race: MonsterRaceId,
+    pub min_depth: i32,
+    /// Weight computed when allocation is initialized (`prob1`).
+    pub base_weight: i32,
+    /// Weight after the restriction hook is applied (`prob2`).
+    pub prepared_weight: i32,
+    /// Weight after eligibility is checked for the current selection (`prob3`).
+    pub eligible_weight: i32,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Apply a monster restriction function to the monster allocation table.
