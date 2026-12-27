@@ -130,6 +130,11 @@ pub struct GameState {
     /// `square_set_feat` maintains the character's map only then
     /// (`cave-square.c:1255`).
     pub character_dungeon: bool,
+    /// Turns in the current rest (`src/player-util.c:player_turns_rested`).
+    pub player_turns_rested: i32,
+    /// Whether the next rest request consumes an interruption
+    /// (`src/player-util.c:player_rest_disturb`).
+    pub player_rest_disturb: bool,
     pub monster_list_subwindow: Option<MonsterList>,
     pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,
