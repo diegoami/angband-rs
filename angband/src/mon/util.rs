@@ -5,6 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::{flag_count, flag_inter, flag_next, FLAG_END, FLAG_START};
 use crate::cave::square::square_in_bounds;
 use crate::cave::{
     cave_monster, cave_monster_max,
@@ -12,11 +13,14 @@ use crate::cave::{
     view::{distance, los},
 };
 use crate::list::mon_timed::MON_TMD_COMMAND;
-use crate::mon::types::{Monster, MonsterBase};
+use crate::mon::make::{get_mon_num, get_mon_num_prep};
+use crate::mon::spell::{create_mon_spell_mask, monster_spell_by_index, RST_NONE, RST_SUMMON};
+use crate::mon::summon::{select_shape, summon_name_to_idx};
+use crate::mon::types::{Monster, MonsterBase, MonsterRace, SummonId, RSF_SIZE};
 use crate::obj::types::{DetachedObject, Object};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Loc, MonsterId, ObjectId};
+use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectId};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
@@ -400,6 +404,290 @@ fn matching_monster_bases_resolves_catalogue_records_in_order() {
         Some(&data.monster_bases[0]),
         &args
     ));
+}
+
+/// Choose a race from the linked preferred shapes or the race's summon spells.
+/// Candidate decision from `src/mon-util.c:monster_change_shape:1594-1664`.
+pub(crate) fn select_shape_candidate(
+    game_data: &GameData,
+    rng: &mut Rng,
+    game_state: &mut GameState,
+    race: &MonsterRace,
+    depth: i32,
+    seasonal_allowed: bool,
+) -> Option<MonsterRaceId> {
+    if let Some(mut shape_id) = race.shapes {
+        let shapes = &game_data.monsters.shapes;
+        let choice = rng.randint0(race.num_shapes);
+        for _ in 0..choice {
+            shape_id = shapes.get(shape_id.0)?.next?;
+        }
+        let shape = shapes.get(shape_id.0)?;
+        if let Some(selected) = shape.race {
+            return Some(selected);
+        }
+
+        // The base comparison is from src/mon-util.c:monster_base_shape_okay:1581-1589.
+        let filter = |candidate: &MonsterRace| candidate.base == shape.base;
+        get_mon_num_prep(game_data, game_state, Some(&filter));
+        let selected = get_mon_num(
+            game_data,
+            rng,
+            game_state,
+            depth + 5,
+            depth,
+            seasonal_allowed,
+        );
+        get_mon_num_prep(game_data, game_state, None);
+        return selected;
+    }
+
+    let mut summon_mask = [0; RSF_SIZE];
+    create_mon_spell_mask(
+        &mut summon_mask,
+        &[
+            VariadicArg::Signed(i64::from(RST_SUMMON)),
+            VariadicArg::Signed(i64::from(RST_NONE)),
+        ],
+    );
+    let mut summon_spells = race.spell_flags;
+    flag_inter(&mut summon_spells, &summon_mask, RSF_SIZE);
+    // The rank draw still occurs. The C's inclusive rsf_next at line 1652
+    // repeatedly finds the current flag, so selection uses the first summon flag.
+    let _ = rng.randint0(flag_count(&summon_spells, RSF_SIZE));
+    let index = flag_next(&summon_spells, RSF_SIZE, FLAG_START);
+    if index == FLAG_END {
+        return None;
+    }
+    let spell = monster_spell_by_index(game_data, index)?;
+    let effect = game_data.monster_spells.effects.effect(spell.effect?)?;
+    let summon = SummonId(effect.subtype);
+    let kin_base = if summon.0 == summon_name_to_idx(&game_data.summons.records, Some(c"KIN")) {
+        race.base
+    } else {
+        None
+    };
+    select_shape(
+        game_data,
+        rng,
+        game_state,
+        depth,
+        summon,
+        kin_base,
+        seasonal_allowed,
+    )
+}
+
+#[test]
+fn shape_candidates_match_pinned_c_race_ids_and_quick_rng_states() {
+    use crate::base::bitflag::flag_on;
+    use crate::list::effects::EF_SUMMON;
+    use crate::list::mon_race_flags::{RF_FORCE_DEPTH, RF_SEASONAL, RF_UNIQUE};
+    use crate::list::mon_spells::{RSF_HASTE, RSF_S_KIN, RSF_S_MONSTER};
+    use crate::mon::make::init_race_allocations;
+    use crate::mon::types::{MonsterShape, MonsterShapeId, MonsterSpell, MonsterSpellId, Summon};
+    use crate::obj::types::Effect;
+    use crate::types::misc::{MonsterBaseId, RF_SIZE};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut data = GameData::default();
+    data.constants.max_depth = 40;
+    data.constants.ood_monster_chance = 3;
+    data.constants.ood_monster_amount = 5;
+    let base_a = Some(MonsterBaseId(0));
+    let base_b = Some(MonsterBaseId(1));
+    let base_c = Some(MonsterBaseId(2));
+    data.monsters.records = [
+        (0, 0, None),
+        (0, 2, base_a),
+        (6, 3, base_a),
+        (9, 2, base_b),
+        (9, 2, base_b),
+        (9, 1, base_c),
+        (12, 1, base_a),
+        (11, 2, base_a),
+        (5, 1, base_a),
+        (0, 0, None),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (level, rarity, base))| MonsterRace {
+        ridx: index as u32,
+        level,
+        rarity,
+        base,
+        ..MonsterRace::default()
+    })
+    .collect();
+    data.constants.r_max = data.monsters.records.len() as u16;
+    let races = &mut data.monsters.records;
+    flag_on(&mut races[4].flags, RF_SIZE, RF_UNIQUE);
+    races[4].max_num = 1;
+    flag_on(&mut races[6].flags, RF_SIZE, RF_FORCE_DEPTH);
+    flag_on(&mut races[8].flags, RF_SIZE, RF_SEASONAL);
+
+    data.monsters.shapes = vec![
+        MonsterShape {
+            race: Some(MonsterRaceId(5)),
+            ..MonsterShape::default()
+        },
+        MonsterShape {
+            next: Some(MonsterShapeId(0)),
+            base: base_b,
+            ..MonsterShape::default()
+        },
+        MonsterShape {
+            base: Some(MonsterBaseId(3)),
+            ..MonsterShape::default()
+        },
+        MonsterShape {
+            base: base_a,
+            ..MonsterShape::default()
+        },
+    ];
+    data.summons.records = vec![
+        Summon {
+            name: Some(c"KIN".to_owned()),
+            unique_allowed: true,
+            ..Summon::default()
+        },
+        Summon {
+            name: Some(c"unrestricted".to_owned()),
+            unique_allowed: true,
+            ..Summon::default()
+        },
+    ];
+    let spells = &mut data.monster_spells;
+    let kin = spells.effects.insert_effect(Effect {
+        index: EF_SUMMON as u16,
+        subtype: 0,
+        ..Effect::default()
+    });
+    let open = spells.effects.insert_effect(Effect {
+        index: EF_SUMMON as u16,
+        subtype: 1,
+        ..Effect::default()
+    });
+    spells.records = vec![
+        MonsterSpell {
+            index: RSF_S_KIN as u16,
+            effect: kin,
+            ..MonsterSpell::default()
+        },
+        MonsterSpell {
+            next: Some(MonsterSpellId(0)),
+            index: RSF_S_MONSTER as u16,
+            effect: open,
+            ..MonsterSpell::default()
+        },
+    ];
+    spells.head = Some(MonsterSpellId(1));
+
+    let mut state = GameState::default();
+    init_race_allocations(&data, &mut state, &mut TestLog).unwrap();
+    let scenarios = [
+        (Some(MonsterShapeId(0)), 1, 8, false, [0, 0]),
+        (
+            Some(MonsterShapeId(1)),
+            2,
+            8,
+            false,
+            [RSF_S_KIN, RSF_S_MONSTER],
+        ),
+        (Some(MonsterShapeId(2)), 1, 8, false, [RSF_S_KIN, 0]),
+        (Some(MonsterShapeId(3)), 1, 0, true, [0, 0]),
+        (None, 0, 8, false, [RSF_S_KIN, RSF_S_MONSTER]),
+        (None, 0, 8, false, [RSF_S_MONSTER, 0]),
+    ];
+    let seeds = [1, 3, 1234, 2026, 195_911_405];
+    // The pinned C candidate decision produced these IDs and Rand_value states.
+    // Seeds 3 and 2026 produce a nonzero rank in the two-summon scenario.
+    let expected_races = [
+        [5, 5, 5, 5, 5],
+        [3, 5, 4, 5, 4],
+        [0, 0, 0, 0, 0],
+        [2, 8, 2, 8, 8],
+        [3, 3, 3, 3, 3],
+        [7, 5, 7, 5, 7],
+    ];
+    let one_draw = [
+        1_103_527_590,
+        3_310_558_080,
+        233_191_843,
+        2_338_904_795,
+        1_678_496_034,
+    ];
+    let sampled = [
+        3_295_386_429,
+        2_692_258_143,
+        3_709_390_079,
+        2_513_352_886,
+        3_669_613_934,
+    ];
+    let expected_states = [
+        seeds,
+        [sampled[0], one_draw[1], sampled[2], one_draw[3], sampled[4]],
+        one_draw,
+        sampled,
+        [
+            sampled[0],
+            sampled[1],
+            sampled[2],
+            3_624_946_103,
+            sampled[4],
+        ],
+        sampled,
+    ];
+    for (scenario, (shapes, num_shapes, depth, seasonal, spell_flags)) in
+        scenarios.into_iter().enumerate()
+    {
+        let mut current = MonsterRace {
+            base: base_b,
+            shapes,
+            num_shapes,
+            ..MonsterRace::default()
+        };
+        flag_on(&mut current.spell_flags, RSF_SIZE, RSF_HASTE);
+        for flag in spell_flags.into_iter().filter(|&flag| flag != FLAG_END) {
+            flag_on(&mut current.spell_flags, RSF_SIZE, flag);
+        }
+        for (index, seed) in seeds.into_iter().enumerate() {
+            let mut rng = Rng::default();
+            rng.rand_value = seed;
+            let selected =
+                select_shape_candidate(&data, &mut rng, &mut state, &current, depth, seasonal);
+            assert_eq!(
+                selected.map_or(0, |race| race.0),
+                expected_races[scenario][index],
+                "scenario {scenario}, seed {seed}"
+            );
+            assert_eq!(
+                rng.rand_value, expected_states[scenario][index],
+                "scenario {scenario}, seed {seed}"
+            );
+            assert!(state
+                .monster_allocations
+                .iter()
+                .all(|entry| entry.prepared_weight == entry.base_weight));
+        }
+    }
+
+    let mut rng = Rng::default();
+    rng.rand_value = 42;
+    assert_eq!(
+        select_shape_candidate(
+            &data,
+            &mut rng,
+            &mut state,
+            &MonsterRace::default(),
+            8,
+            false,
+        ),
+        None
+    );
+    assert_eq!(rng.rand_value, 42);
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
