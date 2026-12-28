@@ -8,11 +8,11 @@ use angband::base::file::StdHost;
 use angband::base::rand::{rand_state_init, Rng};
 use angband::base::util::{Log, Quit, TextHooks};
 use angband::data::datafile::{FileParseError, FileParserContext};
-use angband::data::gamedata::{GameData, GameSeeds};
+use angband::data::gamedata::{GameData, GameSeeds, GameState};
 use angband::data::option::options_init_defaults;
 use angband::game::cmd::core::CommandQueue;
 use angband::game::event::EventBus;
-use angband::game::message::messages_init;
+use angband::game::message::{messages_init, Messages};
 use angband::game::paths::Paths;
 use angband::list::options::{
     OPT_BIRTH_KNOW_FLAVORS, OPT_BIRTH_KNOW_RUNES, OPT_BIRTH_RANDARTS, OPT_BIRTH_START_KIT,
@@ -63,6 +63,27 @@ pub fn write_stock_birth_dump(
     profile: StockBirth<'_>,
     log: &mut dyn Log,
 ) -> Result<(), StockBirthError> {
+    let character = create_stock_character(paths, profile, log)?;
+    write_player_dump(out, &character.data, &character.state, &character.player)
+        .map_err(StockBirthError::Output)
+}
+
+/// The live engine state at the stock birth acceptance boundary.
+pub struct StockCharacter {
+    pub data: GameData,
+    pub state: GameState,
+    pub player: Player,
+    pub rng: Rng,
+    pub messages: Messages,
+    pub commands: CommandQueue,
+    pub events: EventBus,
+}
+
+pub fn create_stock_character(
+    paths: &Paths,
+    profile: StockBirth<'_>,
+    log: &mut dyn Log,
+) -> Result<StockCharacter, StockBirthError> {
     let (mut data, mut state) =
         GameData::load(paths, GameSeeds::default()).map_err(StockBirthError::Data)?;
     let race = data
@@ -134,5 +155,13 @@ pub fn write_stock_birth_dump(
         },
     )
     .map_err(StockBirthError::Birth)?;
-    write_player_dump(out, &data, &state, &player).map_err(StockBirthError::Output)
+    Ok(StockCharacter {
+        data,
+        state,
+        player,
+        rng,
+        messages,
+        commands,
+        events,
+    })
 }
