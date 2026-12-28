@@ -400,20 +400,20 @@ Open: 3 items, about 9 lane-days.
 | T6.54 | task | 14 | monster | 1d | T6.3, T5.17, T6.44, T6.48 | open | [#796](https://github.com/diegoami/angband-rs/issues/796) Carry objects in monster inventory |
 | T6.58 | task | 14 | types | 1h | T6.51 | open | [#805](https://github.com/diegoami/angband-rs/issues/805) Type player upkeep and redraw inputs |
 | T6.7 | task | 14 | monster | 2d | T6.2, T6.28, T6.3, T6.4, T6.6, T6.31, T6.37, T6.38, T6.40, T6.41, T6.43, T6.44 | open | [#702](https://github.com/diegoami/angband-rs/issues/702) Monster timed effects |
-| T6.14 | task | 15 | player | 2d | T6.7, T6.12, T6.46, T6.47, T6.50 | open | [#704](https://github.com/diegoami/angband-rs/issues/704) Player timed state and status updates |
 | T6.53 | task | 15 | player | 1d | T6.52 | open | [#793](https://github.com/diegoami/angband-rs/issues/793) Select the best available digging tool |
 | T6.55 | task | 15 | monster | 1d | T6.54, T6.6, T6.46 | open | [#797](https://github.com/diegoami/angband-rs/issues/797) Update monster visibility and sightings |
 | T6.56 | task | 15 | monster | 1d | T6.54, T6.49, T5.15 | open | [#798](https://github.com/diegoami/angband-rs/issues/798) Create and place mimicked objects |
-| T6.59 | task | 15 | player | 1d | T6.58, T6.50 | open | [#806](https://github.com/diegoami/angband-rs/issues/806) Apply player upkeep and redraw rules |
-| T6.13 | task | 16 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.59 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
-| T6.15 | task | 16 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
 | T6.57 | task | 16 | monster | 1d | T6.56, T5.15 | open | [#802](https://github.com/diegoami/angband-rs/issues/802) Generate monster placement drops |
-| T6.10 | task | 17 | player | 4d | T6.11, T6.12, T6.13, T5.17, T5.19, T3.12 | open | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
-| T6.18 | task | 17 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
+| T6.59 | task | 16 | player | 1d | T6.58, T6.50, T6.55 | open | [#806](https://github.com/diegoami/angband-rs/issues/806) Apply player upkeep and redraw rules |
+| T6.13 | task | 17 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.59 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
+| T6.14 | task | 17 | player | 2d | T6.7, T6.12, T6.46, T6.47, T6.50, T6.59 | open | [#704](https://github.com/diegoami/angband-rs/issues/704) Player timed state and status updates |
 | T6.9 | task | 17 | monster | 4d | T6.3, T6.4, T6.5, T6.6, T6.34, T5.15, T3.12, T6.49, T6.54, T6.55, T6.56, T6.57 | open | [#706](https://github.com/diegoami/angband-rs/issues/706) Monster construction and placement |
-| T6.16 | task | 18 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
-| T6.17 | task | 18 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
-| T6.19 | task | 19 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
+| T6.10 | task | 18 | player | 4d | T6.11, T6.12, T6.13, T5.17, T5.19, T3.12 | open | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
+| T6.15 | task | 18 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
+| T6.16 | task | 19 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
+| T6.17 | task | 19 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
+| T6.18 | task | 19 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
+| T6.19 | task | 20 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
 | P6.8 | package | 0 | player | 2d | T4.6 | broken | [#76](https://github.com/diegoami/angband-rs/issues/76) Port player.c, player-race.c, player-class.c and player-properties.c |
