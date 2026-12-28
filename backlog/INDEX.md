@@ -413,13 +413,14 @@ Open: 3 items, about 9 lane-days.
 | T6.61 | task | 18 | player | 1d | T6.60, T6.4, T6.20 | open | [#810](https://github.com/diegoami/angband-rs/issues/810) Process inventory notices and queue ignored drops |
 | T6.13 | task | 19 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.53, T6.59, T6.61 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
 | T6.66 | task | 19 | player | 1d | T6.61, T6.63, T6.65 | open | [#822](https://github.com/diegoami/angband-rs/issues/822) Observe equipment resistances and learn monster counters |
-| T6.14 | task | 20 | player | 2d | T6.7, T6.12, T6.46, T6.47, T6.50, T6.59, T6.63, T6.66 | open | [#704](https://github.com/diegoami/angband-rs/issues/704) Player timed state and status updates |
 | T6.64 | task | 20 | player | 1d | T6.62, T6.13 | open | [#816](https://github.com/diegoami/angband-rs/issues/816) Generate numeric character profiles and history |
-| T6.15 | task | 21 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
+| T6.69 | task | 20 | player | 1d | T6.66 | open | [#826](https://github.com/diegoami/angband-rs/issues/826) Bind timed-state hooks to learning and upkeep |
+| T6.14 | task | 21 | player | 2d | T6.7, T6.12, T6.46, T6.47, T6.50, T6.59, T6.63, T6.66, T6.69 | open | [#704](https://github.com/diegoami/angband-rs/issues/704) Player timed state and status updates |
 | T6.67 | task | 21 | types | 1h | T6.12, T6.30, T6.64 | open | [#823](https://github.com/diegoami/angband-rs/issues/823) Type player reset and lifecycle inputs |
-| T6.18 | task | 22 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
+| T6.15 | task | 22 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
 | T6.68 | task | 22 | player | 1d | T6.67, T4.6 | open | [#824](https://github.com/diegoami/angband-rs/issues/824) Reset player lifecycle and private quest records |
 | T6.10 | task | 23 | player | 4d | T6.11, T6.12, T6.13, T6.64, T6.68, T5.17, T5.19, T3.12 | open | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
+| T6.18 | task | 23 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
 | T6.16 | task | 24 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 24 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
 | T6.19 | task | 25 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
@@ -436,7 +437,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 69 items, about 69 lane-days.
+Open: 70 items, about 70 lane-days.
 
 ## M7. The dungeon generates
 
@@ -546,4 +547,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 294 lane-days.
+All open work: about 295 lane-days.
