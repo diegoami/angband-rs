@@ -11,7 +11,7 @@ use crate::base::bitflag::{flag_has, flag_on};
 use crate::base::color::Colors;
 use crate::base::file::StdHost;
 use crate::base::rand::{rand_normal, rand_range};
-use crate::base::util::{my_strcpy, string_append, Log, TextHooks};
+use crate::base::util::{my_strcpy, string_append, Log, Quit, TextHooks};
 use crate::data::artifact::{load_artifacts, ArtifactLookups};
 use crate::data::datafile::{FileParseError, FileParserContext};
 use crate::data::history::HistoryTable;
@@ -525,6 +525,7 @@ pub struct BirthContext<'a> {
 pub enum BirthError {
     UnknownRace,
     UnknownClass,
+    StoreReset(Quit),
     ArtifactTable(FileParseError),
     Randarts,
 }
@@ -900,15 +901,29 @@ impl PlayerBirth {
         player.history = Some(history.to_string_lossy().into_owned());
     }
 
-    /// Complete birth. The host supplies store reset at its original place in
-    /// the draw sequence. Artifact generation uses the loaded records in memory.
-    /// Port of `src/player-birth.c:do_cmd_accept_character:1232-1319`.
+    /// Complete birth with an infallible store reset.
     pub fn accept(
         &mut self,
         ctx: &mut BirthContext<'_>,
         paths: &Paths,
         log: &mut dyn Log,
         reset_stores: impl FnOnce(&mut BirthContext<'_>),
+    ) -> Result<(), BirthError> {
+        self.try_accept(ctx, paths, log, |ctx, _| {
+            reset_stores(ctx);
+            Ok(())
+        })
+    }
+
+    /// Complete birth with store reset at its original place in the draw sequence.
+    /// A reset failure returns its quit outcome before birth finalization.
+    /// Port of `src/player-birth.c:do_cmd_accept_character:1232-1319`.
+    pub fn try_accept(
+        &mut self,
+        ctx: &mut BirthContext<'_>,
+        paths: &Paths,
+        log: &mut dyn Log,
+        reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
     ) -> Result<(), BirthError> {
         options_init_cheat(ctx.player);
         roll_hitpoints(ctx.player, ctx.rng);
@@ -945,7 +960,7 @@ impl PlayerBirth {
         knowledge.to_h = 1;
         knowledge.to_d = 1;
 
-        reset_stores(ctx);
+        reset_stores(ctx, log).map_err(BirthError::StoreReset)?;
         for (index, chunk) in ctx.state.chunks.iter_mut().enumerate() {
             if ![ctx.state.cave, ctx.player.cave]
                 .into_iter()
@@ -998,8 +1013,7 @@ impl PlayerBirth {
     }
 }
 
-/// Set up a character using catalogue names and the birth event sequence.
-/// Port of `src/player-birth.c:player_make_simple:522-576` for direct callers.
+/// Set up a character with an infallible store reset.
 pub fn make_simple_player(
     ctx: &mut BirthContext<'_>,
     paths: &Paths,
@@ -1008,6 +1022,23 @@ pub fn make_simple_player(
     class: Option<&CStr>,
     name: Option<&CStr>,
     reset_stores: impl FnOnce(&mut BirthContext<'_>),
+) -> Result<(), BirthError> {
+    try_make_simple_player(ctx, paths, log, race, class, name, |ctx, _| {
+        reset_stores(ctx);
+        Ok(())
+    })
+}
+
+/// Set up a character by catalogue names, propagating any store reset failure.
+/// Port of `src/player-birth.c:player_make_simple:522-576` for direct callers.
+pub fn try_make_simple_player(
+    ctx: &mut BirthContext<'_>,
+    paths: &Paths,
+    log: &mut dyn Log,
+    race: Option<&CStr>,
+    class: Option<&CStr>,
+    name: Option<&CStr>,
+    reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
 ) -> Result<(), BirthError> {
     let race = match race {
         None => race_id(ctx.data, 0).and_then(|id| ctx.data.player_races.get(id.0 as usize)),
@@ -1037,7 +1068,7 @@ pub fn make_simple_player(
     birth.choose_race(ctx, race);
     birth.choose_class(ctx, class);
     PlayerBirth::choose_name(ctx.player, name.unwrap_or(c"Simple"));
-    birth.accept(ctx, paths, log, reset_stores)
+    birth.try_accept(ctx, paths, log, reset_stores)
 }
 
 fn race_id(data: &GameData, guid: u32) -> Option<PlayerRaceId> {
