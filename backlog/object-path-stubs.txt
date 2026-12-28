@@ -28,7 +28,6 @@ src/obj-knowledge.c:player_learn_flag        P8.2
 src/obj-knowledge.c:rune_desc               P10.6
 src/obj-knowledge.c:shape_learn_on_assume    P8.2
 src/obj-pile.c:floor_item_charges            P9.3
-src/obj-pile.c:push_object                   T6.17
 src/obj-randart.c:do_randart                 T5.19         M5
 src/obj-slays.c:learn_brand_slay_from_launch P8.6
 src/obj-slays.c:learn_brand_slay_from_melee  P8.6
