@@ -30,8 +30,10 @@ static void capture(int sleep, int hearing, int sex, bool sleep_known,
 
 	printf("%d\t%d\t%d\t%d\t%d\t%d\t", sleep, hearing, sex, sleep_known,
 		companions, group_known);
+	if (!text[0]) putchar('-');
 	for (size_t i = 0; text[i]; i++) printf("%02x", (unsigned)text[i]);
 	putchar('\t');
+	if (!text[0]) putchar('-');
 	for (size_t i = 0; text[i]; i++) printf("%02x", (unsigned)attrs[i]);
 	putchar('\n');
 	textblock_free(tb);

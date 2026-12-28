@@ -60,6 +60,9 @@ fn awareness_and_companions_match_oracle_text_and_colors() {
     use angband::types::misc::RF_SIZE;
 
     fn decode_hex(encoded: &str) -> Vec<u8> {
+        if encoded == "-" {
+            return Vec::new();
+        }
         assert_eq!(encoded.len() % 2, 0);
         (0..encoded.len())
             .step_by(2)
