@@ -2118,6 +2118,49 @@ fn rune_index(game_state: &GameState, variety: RuneVariety, index: i32) -> Optio
         .position(|rune| rune.variety == variety && rune.index == index)
 }
 
+/// Learn the selected race's innate properties before equipping starting gear.
+/// Port of `src/obj-knowledge.c:player_learn_innate:1449-1467`.
+pub(crate) fn learn_innate_runes(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    player: &mut Player,
+) {
+    let race = &game_data.player_races[player.race.expect("selected race").0 as usize];
+    let elements = race.el_info;
+    let flags = race.flags;
+    for (element, info) in elements.iter().enumerate() {
+        if info.res_level != 0 {
+            if let Some(rune) = rune_index(game_state, RuneVariety::Resistance, element as i32) {
+                player_learn_rune(game_data, game_state, messages, events, player, rune, false);
+            }
+        }
+    }
+    for flag in 1..OF_MAX {
+        if flag_has(&flags, OF_SIZE, flag) {
+            if let Some(rune) = rune_index(game_state, RuneVariety::Flag, flag) {
+                player_learn_rune(game_data, game_state, messages, events, player, rune, false);
+            }
+        }
+    }
+    update_player_object_knowledge(game_data, game_state, messages, events, player);
+}
+
+/// Apply the birth option that reveals every rune, in catalogue order.
+/// Port of `src/obj-knowledge.c:player_learn_all_runes:1474-1480`.
+pub(crate) fn learn_all_runes(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    player: &mut Player,
+) {
+    for rune in 0..game_state.runes.len() {
+        player_learn_rune(game_data, game_state, messages, events, player, rune, false);
+    }
+}
+
 fn learn_observed_rune(
     game_data: &mut GameData,
     game_state: &mut GameState,
@@ -2587,6 +2630,44 @@ fn equipment_observations_match_pinned_direct_curse_and_shape_cases() {
     );
 }
 
+/// Learn all innate runes
+///
+/// \param p is the player
+/// Port of `src/obj-knowledge.c:player_learn_innate:1449-1467`.
+pub fn player_learn_innate(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    if let Some(player) = p {
+        learn_innate_runes(game_data, game_state, messages, event_bus, player);
+    }
+}
+
+/// Learn absolutely everything
+///
+/// \param p is the player
+/// Port of `src/obj-knowledge.c:player_learn_all_runes:1474-1480`.
+pub fn player_learn_all_runes(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    if let Some(player) = p {
+        learn_all_runes(game_data, game_state, messages, event_bus, player);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The description of a rune
@@ -2622,38 +2703,6 @@ pub fn player_learn_curse(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
     curse: Option<&mut crate::obj::types::Curse>,
-) {
-    todo!()
-}
-/// Learn all innate runes
-///
-/// \param p is the player
-/// Port of `src/obj-knowledge.c:player_learn_innate:1449-1467`.
-pub fn player_learn_innate(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Learn absolutely everything
-///
-/// \param p is the player
-/// Port of `src/obj-knowledge.c:player_learn_all_runes:1474-1480`.
-pub fn player_learn_all_runes(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
 ) {
     todo!()
 }
