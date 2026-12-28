@@ -46,6 +46,31 @@ pub fn is_daytime(
     cycle != 0 && i64::from(game_state.turn) % cycle < cycle / 2
 }
 
+/// Play an ambient sound dependent on dungeon level, and day or night in town
+/// Port of `src/game-world.c:play_ambient_sound:257-275`.
+pub fn play_ambient_sound(
+    game_data: &crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &crate::types::state::GameState,
+) {
+    use crate::game::message::sound;
+    use crate::list::message::{
+        MSG_AMBIENT_DAY, MSG_AMBIENT_DNG1, MSG_AMBIENT_DNG2, MSG_AMBIENT_DNG3, MSG_AMBIENT_DNG4,
+        MSG_AMBIENT_DNG5, MSG_AMBIENT_NITE,
+    };
+
+    let message = match player.depth {
+        0 if is_daytime(game_data, game_state) => MSG_AMBIENT_DAY,
+        0 => MSG_AMBIENT_NITE,
+        ..=20 => MSG_AMBIENT_DNG1,
+        21..=40 => MSG_AMBIENT_DNG2,
+        41..=60 => MSG_AMBIENT_DNG3,
+        61..=80 => MSG_AMBIENT_DNG4,
+        _ => MSG_AMBIENT_DNG5,
+    };
+    sound(player, event_bus, message);
+}
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Find a level by its name
@@ -62,16 +87,6 @@ pub fn level_by_depth(
     game_state: &crate::types::state::GameState,
     depth: i32,
 ) -> Option<&mut crate::types::state::OpaqueLevel> {
-    todo!()
-}
-/// Play an ambient sound dependent on dungeon level, and day or night in town
-/// Port of `src/game-world.c:play_ambient_sound:257-275`.
-pub fn play_ambient_sound(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-) {
     todo!()
 }
 /// Handle things that need updating once every 10 game turns
@@ -228,3 +243,67 @@ pub fn age_scent(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
+
+#[cfg(test)]
+mod tests {
+    use super::play_ambient_sound;
+    use crate::game::event::event_add_handler;
+    use crate::list::options::OPT_USE_SOUND;
+    use crate::player::types::Player;
+    use crate::types::event::{GameEventData, EVENT_SOUND};
+    use crate::types::state::{EventBus, GameData, GameState};
+    use std::cell::Cell;
+
+    #[test]
+    fn level_entry_emits_the_pinned_ambient_sound() {
+        thread_local! {
+            static SOUND: Cell<Option<i32>> = const { Cell::new(None) };
+        }
+
+        let mut data = GameData::default();
+        data.constants.day_length = 100;
+        let mut state = GameState::default();
+        let mut player = Player::default();
+        player.opts.opt[OPT_USE_SOUND as usize] = true;
+        let mut bus = EventBus::default();
+        event_add_handler(
+            &mut bus,
+            EVENT_SOUND,
+            |_, data, _| {
+                let Some(GameEventData::Message(message)) = data else {
+                    panic!("expected a sound message");
+                };
+                assert!(message.msg.is_none());
+                assert_eq!(SOUND.replace(Some(message.r#type)), None);
+            },
+            None,
+        );
+
+        // Depth, turn, and message from game-world.c and list-message.h at the pin.
+        for (depth, turn, message) in [
+            (0, 0, 131),
+            (0, 499, 131),
+            (0, 500, 132),
+            (0, 999, 132),
+            (0, 1000, 131),
+            (1, 500, 133),
+            (20, 0, 133),
+            (21, 0, 134),
+            (40, 0, 134),
+            (41, 0, 135),
+            (60, 0, 135),
+            (61, 0, 136),
+            (80, 0, 136),
+            (81, 0, 137),
+        ] {
+            player.depth = depth;
+            state.turn = turn;
+            play_ambient_sound(&data, &mut player, &mut bus, &state);
+            assert_eq!(SOUND.take(), Some(message), "depth {depth}, turn {turn}");
+        }
+
+        player.opts.opt[OPT_USE_SOUND as usize] = false;
+        play_ambient_sound(&data, &mut player, &mut bus, &state);
+        assert_eq!(SOUND.take(), None);
+    }
+}
