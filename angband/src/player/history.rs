@@ -6,18 +6,19 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::{flag_copy, flag_off, flag_on};
+use crate::base::bitflag::{flag_copy, flag_has, flag_off, flag_on};
 use crate::base::form::strnfmt;
 use crate::base::util::my_strcpy;
-use crate::list::history_types::{HIST_ARTIFACT_KNOWN, HIST_ARTIFACT_UNKNOWN};
+use crate::list::history_types::{HIST_ARTIFACT_KNOWN, HIST_ARTIFACT_LOST, HIST_ARTIFACT_UNKNOWN};
 use crate::obj::desc::{object_desc, ODESC_BASE, ODESC_PREFIX, ODESC_SPOIL};
 use crate::obj::make::make_fake_artifact;
 use crate::obj::pile::object_copy;
 use crate::obj::types::{Artifact, ArtifactId, Object};
 use crate::player::types::{HistoryInfo, Player, PlayerHistory, HIST_SIZE};
 use crate::types::misc::Bitflag;
+use crate::types::option::PLAYER_NAME_LEN;
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 
 // Ledger allocation increments (`src/player-history.c:30-31`).
 const HISTORY_LEN_INIT: usize = 20;
@@ -101,15 +102,21 @@ pub fn history_add(p: Option<&mut Player>, text: Option<&CStr>, r#type: i32) -> 
 /// Reveal the latest history entry for an artifact.
 /// `src/player-history.c:history_mark_artifact_known:158-173`.
 pub(crate) fn history_mark_artifact_known(h: &mut PlayerHistory, artifact: &Artifact) -> bool {
-    let Some(entry) = h.entries[..h.next]
-        .iter_mut()
-        .rfind(|entry| u32::from(entry.a_idx) == artifact.aidx)
-    else {
+    let Some(entry) = latest_artifact_entry(h, artifact) else {
         return false;
     };
     flag_off(&mut entry.r#type, HIST_SIZE, HIST_ARTIFACT_UNKNOWN);
     flag_on(&mut entry.r#type, HIST_SIZE, HIST_ARTIFACT_KNOWN);
     true
+}
+
+fn latest_artifact_entry<'a>(
+    h: &'a mut PlayerHistory,
+    artifact: &Artifact,
+) -> Option<&'a mut HistoryInfo> {
+    h.entries[..h.next]
+        .iter_mut()
+        .rfind(|entry| u32::from(entry.a_idx) == artifact.aidx)
 }
 
 /// Describe the artifact with a temporary object and its fully known record.
@@ -162,16 +169,41 @@ pub fn history_find_artifact(
     p: &mut Player,
     artifact: ArtifactId,
 ) {
-    let index = artifact.0 as usize;
     let record = game_data
         .artifacts
         .records
-        .get(index)
+        .get(artifact.0 as usize)
         .expect("a loaded artifact");
     if history_mark_artifact_known(&mut p.hist, record) {
         return;
     }
 
+    let mut flags = [0; HIST_SIZE];
+    flag_on(&mut flags, HIST_SIZE, HIST_ARTIFACT_KNOWN);
+    add_artifact_event(
+        game_data,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        p,
+        artifact,
+        c"Found %s",
+        &mut flags,
+    );
+}
+
+fn add_artifact_event(
+    game_data: &mut GameData,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &GameState,
+    p: &mut Player,
+    artifact: ArtifactId,
+    template: &CStr,
+    flags: &mut [Bitflag],
+) {
     let mut o_name = [0; 80];
     let mut text = [0; 80];
     get_artifact_name(
@@ -188,18 +220,16 @@ pub fn history_find_artifact(
     strnfmt(
         &mut text,
         max,
-        Some(c"Found %s"),
+        Some(template),
         &[VariadicArg::Text(o_name.to_owned())],
     );
     let text = CStr::from_bytes_until_nul(&text).expect("a terminated history entry");
 
-    let mut flags = [0; HIST_SIZE];
-    flag_on(&mut flags, HIST_SIZE, HIST_ARTIFACT_KNOWN);
     history_add_with_flags(
         p,
         text,
-        &mut flags,
-        Some(&game_data.artifacts.records[index]),
+        flags,
+        Some(&game_data.artifacts.records[artifact.0 as usize]),
     );
 }
 
@@ -337,75 +367,151 @@ fn ledger_grows_records_the_player_and_reveals_the_latest_duplicate() {
     assert_eq!(player.hist.next, 41);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Clear any existing history.
 /// Port of `src/player-history.c:history_clear:56-67`.
-pub fn history_clear(p: Option<&mut crate::player::types::Player>) {
-    todo!()
+pub fn history_clear(p: Option<&mut Player>) {
+    p.expect("the player whose history is cleared").hist = PlayerHistory::default();
 }
-/// Returns true if the artifact is KNOWN in the history log.
+
+/// Whether any entry records the artifact as known.
 /// Port of `src/player-history.c:history_is_artifact_known:139-153`.
-pub fn history_is_artifact_known(
-    p: Option<&mut crate::player::types::Player>,
-    artifact: Option<&crate::obj::types::Artifact>,
-) -> bool {
-    todo!()
+pub fn history_is_artifact_known(p: Option<&mut Player>, artifact: Option<&Artifact>) -> bool {
+    let p = p.expect("the player whose history is queried");
+    let artifact = artifact.expect("the artifact being queried");
+    history_entries(p).iter().rev().any(|entry| {
+        flag_has(&entry.r#type, HIST_SIZE, HIST_ARTIFACT_KNOWN)
+            && u32::from(entry.a_idx) == artifact.aidx
+    })
 }
-/// Mark artifact number `id` as lost forever.
+
+/// Mark the latest matching entry as lost, or append an unknown lost entry.
 /// Port of `src/player-history.c:history_lose_artifact:246-266`.
 pub fn history_lose_artifact(
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    artifact: Option<&crate::obj::types::Artifact>,
+    game_data: &mut GameData,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: Option<&mut Player>,
+    artifact: Option<&Artifact>,
 ) {
-    todo!()
+    let p = p.expect("the player whose history records the loss");
+    let artifact = artifact.expect("the lost artifact");
+    if let Some(entry) = latest_artifact_entry(&mut p.hist, artifact) {
+        flag_on(&mut entry.r#type, HIST_SIZE, HIST_ARTIFACT_LOST);
+        return;
+    }
+    let mut flags = [0; HIST_SIZE];
+    flag_on(&mut flags, HIST_SIZE, HIST_ARTIFACT_UNKNOWN);
+    flag_on(&mut flags, HIST_SIZE, HIST_ARTIFACT_LOST);
+    add_artifact_event(
+        game_data,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        p,
+        ArtifactId(artifact.aidx),
+        c"Missed %s",
+        &mut flags,
+    );
 }
-/// Convert all ARTIFACT_UNKNOWN history items to HIST_ARTIFACT_KNOWN.
-/// Use only after player retirement/death for the final character dump.
+
+/// Reveal unknown artifacts for the final character dump.
 /// Port of `src/player-history.c:history_unmask_unknown:272-283`.
-pub fn history_unmask_unknown(p: Option<&mut crate::player::types::Player>) {
-    todo!()
+pub fn history_unmask_unknown(p: Option<&mut Player>) {
+    let h = &mut p.expect("the player whose history is revealed").hist;
+    for entry in h.entries[..h.next].iter_mut().rev() {
+        if flag_has(&entry.r#type, HIST_SIZE, HIST_ARTIFACT_UNKNOWN) {
+            flag_off(&mut entry.r#type, HIST_SIZE, HIST_ARTIFACT_UNKNOWN);
+            flag_on(&mut entry.r#type, HIST_SIZE, HIST_ARTIFACT_KNOWN);
+        }
+    }
 }
-/// Present a copy of the history fot UI use
+
+/// Borrow the populated history entries in insertion order.
 /// Port of `src/player-history.c:history_get_list:288-294`.
-pub fn history_get_list(
-    p: Option<&mut crate::player::types::Player>,
-    list: &mut Vec<crate::player::types::HistoryInfo>,
-) -> usize {
-    todo!()
+pub fn history_entries(p: &Player) -> &[HistoryInfo] {
+    &p.hist.entries[..p.hist.next]
 }
-/// Expand a user-supplied note in the history.
-///
-/// \param note is the text of the note.
-/// \param p points to the player who made the note.
-/// \param buf is the buffer to hold the expanded note.  May be NULL, in which
-/// case a static buffer will be used.
-/// \param len is the length of buf.  It is ignored if buf is NULL.  For a note
-/// which is at most n (currently 80 for struct history_info's event field)
-/// character long, a buffer with at least PLAYER_NAME_LEN + 6 + n characters
-/// including the terminating NULL will hold the expanded note without
-/// truncation.
-/// \param use_prefix will, if true, prepend the expanded note with "-- ".
-/// \return to the pointer to the beginning of the expanded note.
-///
-/// Notes that begin with "/say " will have that replaced by 'x says: "' where
-/// x is p->full_name and will have a double quote appended to the end of the
-/// note.  Notes that begin with "/me" will have that replaced by p->full_name.
-/// All others will have the text of the note prepended with "Note: ".
+
+/// Replace the caller's copy with the currently populated history entries.
+/// Port of `src/player-history.c:history_get_list:288-294`.
+pub fn history_get_list(p: Option<&mut Player>, list: &mut Vec<HistoryInfo>) -> usize {
+    let entries = history_entries(p.expect("the player whose history is listed"));
+    list.clear();
+    list.extend_from_slice(entries);
+    entries.len()
+}
+
+/// Format a note with the original default capacity and return owned text.
+/// Port of `src/player-history.c:history_expand_user_input:316-335`.
+pub fn expand_history_note(note: &CStr, p: &Player, use_prefix: bool) -> CString {
+    let mut buf = [0; PLAYER_NAME_LEN + 86];
+    write_history_note(note, p, &mut buf, use_prefix).to_owned()
+}
+
+/// Format a note in the caller's buffer and return a view of the written text.
+/// Use [`expand_history_note`] for an owned result without a supplied buffer.
 /// Port of `src/player-history.c:history_expand_user_input:316-335`.
 pub fn history_expand_user_input<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    note: Option<&'a std::ffi::CStr>,
-    p: Option<&'a crate::player::types::Player>,
+    _game_state: &'a mut GameState,
+    note: Option<&'a CStr>,
+    p: Option<&'a Player>,
     buf: Option<&'a mut [u8]>,
     len: usize,
     use_prefix: bool,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
+) -> Option<&'a CStr> {
+    let buf = buf?;
+    let note = note?;
+    let p = p?;
+    let limit = buf.len().min(len);
+    (limit > 0).then(|| write_history_note(note, p, &mut buf[..limit], use_prefix))
 }
-// END GENERATED SIGNATURE STUBS
+
+fn write_history_note<'a>(
+    note: &CStr,
+    p: &Player,
+    buf: &'a mut [u8],
+    use_prefix: bool,
+) -> &'a CStr {
+    let prefix = VariadicArg::Text(if use_prefix { c"-- " } else { c"" }.to_owned());
+    let name = CStr::from_bytes_until_nul(&p.full_name.0).expect("a terminated player name");
+    let bytes = note.to_bytes_with_nul();
+    let speech = bytes.strip_prefix(b"/say ");
+    let action = bytes.strip_prefix(b"/me");
+    let max = buf.len();
+    if let Some(speech) = speech {
+        let text = CStr::from_bytes_with_nul(speech).expect("a terminated note suffix");
+        strnfmt(
+            buf,
+            max,
+            Some(c"%s%s says: \"%s\""),
+            &[
+                prefix,
+                VariadicArg::Text(name.to_owned()),
+                VariadicArg::Text(text.to_owned()),
+            ],
+        );
+    } else if let Some(action) = action {
+        let text = CStr::from_bytes_with_nul(action).expect("a terminated note suffix");
+        strnfmt(
+            buf,
+            max,
+            Some(c"%s%s%s"),
+            &[
+                prefix,
+                VariadicArg::Text(name.to_owned()),
+                VariadicArg::Text(text.to_owned()),
+            ],
+        );
+    } else {
+        strnfmt(
+            buf,
+            max,
+            Some(c"%sNote: %s"),
+            &[prefix, VariadicArg::Text(note.to_owned())],
+        );
+    }
+    CStr::from_bytes_until_nul(buf).expect("a terminated formatted note")
+}
