@@ -8,6 +8,8 @@
 use std::ffi::CStr;
 
 use crate::base::bitflag::{flag_has, flag_union};
+use crate::base::dice::dice_roll;
+use crate::base::rand::damroll;
 use crate::base::util::my_strcpy;
 use crate::cave::cave_monster;
 use crate::data::player_timed::{
@@ -15,6 +17,7 @@ use crate::data::player_timed::{
     TMD_FAIL_FLAG_TIMED_EFFECT, TMD_FAIL_FLAG_VULN, TMD_FLAG_COMPLETE_REST, TMD_FLAG_NONSTACKING,
 };
 use crate::game::message::{msg, msgt};
+use crate::list::effects::{EF_SCRAMBLE_STATS, EF_TIMED_INC_NO_RES, EF_UNSCRAMBLE_STATS};
 use crate::list::message::MSG_RECOVER;
 use crate::list::object_flags::OF_NONE;
 use crate::list::player_timed::TMD_MAX;
@@ -28,8 +31,10 @@ use crate::player::calcs::{handle_stuff, PlayerDisplay};
 use crate::player::player_flags;
 use crate::player::types::{ChunkId, Player};
 use crate::player::types::{TimedGrade, TimedGradeId};
-use crate::player::util::{disturb, player_is_immune, player_of_has};
-use crate::types::misc::{EffectId, MonsterId};
+use crate::player::util::{
+    disturb, player_fix_scramble, player_is_immune, player_of_has, player_scramble_stats,
+};
+use crate::types::misc::{EffectId, MonsterId, RandomValue};
 use crate::types::misc::{OF_SIZE, PF_SIZE};
 use crate::types::slots;
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
@@ -75,10 +80,10 @@ pub trait PlayerTimedHooks {
 }
 
 /// Bind timed transitions to equipment learning, monster learning, and player upkeep.
-/// The caller supplies the display policy and executes any onset or expiry chain.
+/// Use the built-in handlers for the pinned table or supply an effect interpreter.
 pub struct LivePlayerTimedHooks<'a, F> {
     display: PlayerDisplay<'a>,
-    dispatch_effect: F,
+    dispatch_effect: Option<F>,
 }
 
 impl<'a, F> LivePlayerTimedHooks<'a, F>
@@ -88,7 +93,19 @@ where
     pub fn new(display: PlayerDisplay<'a>, dispatch_effect: F) -> Self {
         Self {
             display,
-            dispatch_effect,
+            dispatch_effect: Some(dispatch_effect),
+        }
+    }
+}
+
+type TimedEffectDispatch = fn(&mut PlayerTimedContext<'_>, EffectId, EffectSource<'static>);
+
+impl<'a> LivePlayerTimedHooks<'a, TimedEffectDispatch> {
+    /// Execute the onset and expiry effects used by the pinned player timed table.
+    pub fn for_timed_table(display: PlayerDisplay<'a>) -> Self {
+        Self {
+            display,
+            dispatch_effect: None,
         }
     }
 }
@@ -114,7 +131,11 @@ where
         effect: EffectId,
         source: EffectSource<'static>,
     ) {
-        (self.dispatch_effect)(context, effect, source);
+        if let Some(dispatch_effect) = self.dispatch_effect.as_mut() {
+            dispatch_effect(context, effect, source);
+        } else {
+            run_timed_table_effects(context, self, effect, source);
+        }
     }
 
     fn handle_stuff(&mut self, context: &mut PlayerTimedContext<'_>) {
@@ -180,6 +201,55 @@ where
                 -1,
             );
         });
+    }
+}
+
+/// Dispatch the effects used by the pinned timer table with `aware` true.
+/// `src/effects.c:effect_do:382-507` and
+/// `src/effect-handler-general.c:effect_handler_TIMED_INC_NO_RES:647-662`,
+/// `effect_handler_SCRAMBLE_STATS:3647-3651` and
+/// `effect_handler_UNSCRAMBLE_STATS:3659-3663`.
+fn run_timed_table_effects(
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
+    first: EffectId,
+    source: EffectSource<'static>,
+) {
+    let mut next = Some(first);
+    let mut value = RandomValue::default();
+    let can_disturb = !matches!(source, EffectSource::Player);
+    while let Some(id) = next {
+        let store = &context.data.timed_effects.effects;
+        let effect = store.effect(id).expect("timed effect chain node");
+        next = effect.next;
+        if let Some(dice) = effect.dice {
+            dice_roll(
+                context.rng,
+                store.dice(dice).expect("timed effect dice"),
+                Some(&mut value),
+            );
+        }
+        match i32::from(effect.index) {
+            EF_TIMED_INC_NO_RES => {
+                // effect_calculate_value rolls again using the value from effect_do.
+                let amount = if value.base > 0 || (value.dice > 0 && value.sides > 0) {
+                    value.base + damroll(context.rng, value.dice, value.sides)
+                } else {
+                    0
+                };
+                let index = effect.subtype;
+                let increase = if context.player.timed[timed_index(index)] == 0 || effect.other == 0
+                {
+                    amount.max(0)
+                } else {
+                    effect.other
+                };
+                player_inc_timed(context, hooks, index, increase, true, can_disturb, false);
+            }
+            EF_SCRAMBLE_STATS => player_scramble_stats(context.rng, Some(context.player)),
+            EF_UNSCRAMBLE_STATS => player_fix_scramble(Some(context.player)),
+            index => panic!("effect {index} requires an effect interpreter"),
+        }
     }
 }
 

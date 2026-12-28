@@ -8,19 +8,21 @@ use angband::data::gamedata::GameSeeds;
 use angband::game::{event::event_add_handler, message::messages_init};
 use angband::list::{
     elements::{ELEM_ACID, ELEM_POIS},
-    message::MSG_RECOVER,
+    message::{MSG_RECOVER, MSG_SCRAMBLE, MSG_SLOW, MSG_SPEED},
     object_flags::{OF_FREE_ACT, OF_SEE_INVIS},
     player_flags::PF_ROCK,
     player_timed::{
         TMD_COUNT, TMD_CUT, TMD_FAST, TMD_FOOD, TMD_OPP_ACID, TMD_OPP_POIS, TMD_POISONED,
-        TMD_SINVIS, TMD_SLOW,
+        TMD_SCRAMBLE, TMD_SINVIS, TMD_SLOW, TMD_SPRINT,
     },
 };
 use angband::obj::{source::EffectSource, types::Object};
 use angband::player::{
+    calcs::PlayerDisplay,
     timed::{
         player_clear_timed, player_dec_timed, player_inc_check, player_inc_timed, player_set_timed,
-        player_timed_grade_eq, timed_name_to_idx, PlayerTimedContext, PlayerTimedHooks,
+        player_timed_grade_eq, timed_name_to_idx, LivePlayerTimedHooks, PlayerTimedContext,
+        PlayerTimedHooks,
     },
     types::{
         ChunkId, EquipSlot, EquipSlotId, Player, PlayerClassId, PlayerRaceId, TimedEffectData,
@@ -46,6 +48,138 @@ enum Observation {
     },
     LearnFlag(i32),
     LearnElement(i32),
+}
+
+#[test]
+fn pinned_sprint_and_scramble_transitions_run_the_loaded_effects() {
+    let mut data = load_data();
+    let mut fixture = Fixture::new(&data);
+    fixture.rng.rand_value = 0x631815;
+    let original_cur = [10, 11, 12, 13, 14];
+    let original_max = [15, 16, 17, 18, 19];
+    let original_map = [0, 1, 2, 3, 4];
+    fixture.player.stat_cur = original_cur;
+    fixture.player.stat_max = original_max;
+    fixture.player.stat_map = original_map;
+    let mut hooks = LivePlayerTimedHooks::for_timed_table(PlayerDisplay {
+        character_generated: false,
+        map_is_visible: &|| false,
+    });
+
+    // Pinned test_set_timed6, with a fixed RNG and distinct current/max stats.
+    type TimerCase = (i32, i16, i16, bool, &'static [(i32, &'static str)]);
+    let cases: &[TimerCase] = &[
+        (TMD_SPRINT, 0, 0, false, &[]),
+        (TMD_SPRINT, 10, 10, false, &[]),
+        (TMD_SPRINT, 50, 68, true, &[]),
+        (
+            TMD_SPRINT,
+            0,
+            35,
+            true,
+            &[(MSG_SPEED, "You start sprinting.")],
+        ),
+        (
+            TMD_SPRINT,
+            75,
+            0,
+            true,
+            &[
+                (MSG_RECOVER, "You suddenly stop sprinting."),
+                (MSG_SLOW, "You feel yourself moving slower!"),
+            ],
+        ),
+        (TMD_SCRAMBLE, 0, 0, false, &[]),
+        (TMD_SCRAMBLE, 18, 18, false, &[]),
+        (
+            TMD_SCRAMBLE,
+            80,
+            85,
+            true,
+            &[(MSG_SCRAMBLE, "You are more scrambled!")],
+        ),
+        (
+            TMD_SCRAMBLE,
+            0,
+            9,
+            true,
+            &[(MSG_SCRAMBLE, "Your body starts to scramble...")],
+        ),
+        (
+            TMD_SCRAMBLE,
+            8,
+            0,
+            true,
+            &[(MSG_RECOVER, "Your body reasserts its true nature.")],
+        ),
+    ];
+    for (case, &(idx, initial, target, notify, messages)) in cases.iter().enumerate() {
+        fixture.player.timed[idx as usize] = initial;
+        let context = &mut fixture.context(&mut data);
+        assert_eq!(
+            player_set_timed(context, &mut hooks, idx, i32::from(target), true, true),
+            notify,
+            "case {case}",
+        );
+        assert_eq!(context.player.timed[idx as usize], target, "case {case}");
+        let slow = if case >= 4 { 100 } else { 0 };
+        assert_eq!(context.player.timed[TMD_SLOW as usize], slow, "case {case}");
+        let expected_seed = if case >= 8 { 4_110_719_672 } else { 0x631815 };
+        assert_eq!(context.rng.rand_value, expected_seed, "case {case}");
+
+        let expected_stats = if case == 8 {
+            ([13, 10, 14, 12, 11], [18, 15, 19, 17, 16], [3, 0, 4, 2, 1])
+        } else {
+            (original_cur, original_max, original_map)
+        };
+        assert_eq!(
+            (
+                context.player.stat_cur,
+                context.player.stat_max,
+                context.player.stat_map
+            ),
+            expected_stats,
+            "case {case}",
+        );
+        let observed = take_observations();
+        let mut expected = messages
+            .iter()
+            .map(|&(kind, text)| Observation::Message(kind, text.to_owned()))
+            .collect::<Vec<_>>();
+        if notify {
+            expected.push(Observation::InputFlush);
+        }
+        if case == 4 {
+            expected.push(Observation::InputFlush);
+        }
+        assert_eq!(observed, expected, "case {case}");
+    }
+}
+
+#[test]
+fn sprint_expiry_ignores_free_action_and_preserves_no_disturb() {
+    let mut data = load_data();
+    let mut fixture = Fixture::new(&data);
+    fixture.player.timed[TMD_SPRINT as usize] = 75;
+    fixture.player.timed[TMD_SLOW as usize] = 8;
+    flag_on(&mut fixture.player.state.flags, OF_SIZE, OF_FREE_ACT);
+    let mut hooks = LivePlayerTimedHooks::for_timed_table(PlayerDisplay {
+        character_generated: false,
+        map_is_visible: &|| false,
+    });
+    let context = &mut fixture.context(&mut data);
+    assert!(player_clear_timed(
+        context, &mut hooks, TMD_SPRINT, true, false
+    ));
+    assert_eq!(context.player.timed[TMD_SPRINT as usize], 0);
+    assert_eq!(context.player.timed[TMD_SLOW as usize], 108);
+    assert_eq!(
+        take_observations(),
+        [Observation::Message(
+            MSG_RECOVER,
+            "You suddenly stop sprinting.".to_owned()
+        )],
+    );
 }
 
 thread_local! {

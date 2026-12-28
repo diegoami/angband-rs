@@ -5,6 +5,57 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::{CStr, CString};
+
+use crate::base::bitflag::flag_has;
+use crate::base::util::{my_strcap, my_strcat, my_strcpy};
+use crate::cave::square::{square_feat, square_trap};
+use crate::list::trap_flags::{TRF_GLYPH, TRF_TRAP, TRF_WEB};
+use crate::player::types::Player;
+use crate::types::misc::TRF_SIZE;
+use crate::types::state::{GameData, GameState};
+
+/// Text and colour for the remembered terrain or active trap at the player.
+/// Selection and formatting from `src/ui-display.c:prt_terrain:1184-1216`.
+pub fn terrain_status(data: &GameData, state: &GameState, player: &Player) -> (CString, u8) {
+    let known = state
+        .chunk(player.cave.expect("the player's remembered cave"))
+        .expect("a live remembered cave");
+    let mut next = square_trap(known, player.grid);
+    let (name, attr) = loop {
+        let Some(trap) = next else {
+            let feature = square_feat(data, known, player.grid).expect("remembered feature");
+            let feature = feature
+                .mimic
+                .map_or(feature, |id| &data.features[usize::from(id.0)]);
+            break (
+                feature.name.as_deref().expect("feature name"),
+                feature.d_attr,
+            );
+        };
+        if trap.timeout == 0
+            && (flag_has(&trap.flags, TRF_SIZE, TRF_TRAP)
+                || flag_has(&trap.flags, TRF_SIZE, TRF_GLYPH)
+                || flag_has(&trap.flags, TRF_SIZE, TRF_WEB))
+        {
+            let kind = &data.traps.records[usize::from(trap.kind.expect("trap kind").0)];
+            break (kind.name.as_deref().expect("trap name"), kind.d_attr);
+        }
+        next = trap.next.as_deref();
+    };
+
+    let mut buffer = [0; 31];
+    my_strcpy(&mut buffer, name, 30);
+    my_strcap(Some(&mut buffer));
+    my_strcat(&mut buffer, c" ", 31);
+    (
+        CStr::from_bytes_until_nul(&buffer)
+            .expect("terminated status label")
+            .to_owned(),
+        attr,
+    )
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Converts stat num into a six-char (right justified) string
