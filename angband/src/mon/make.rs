@@ -10,18 +10,21 @@ use crate::base::rand::{rand_normal, rand_range};
 use crate::base::util::{quit, Quit};
 use crate::cave::{cave_monster, square::square_object};
 use crate::game::message::msg;
+use crate::list::kind_flags::KF_QUEST_ART;
 use crate::list::mon_race_flags::{
-    RF_DROP_1, RF_DROP_2, RF_DROP_20, RF_DROP_3, RF_DROP_4, RF_DROP_40, RF_DROP_60, RF_FORCE_DEPTH,
-    RF_MIMIC_INV, RF_SEASONAL, RF_UNIQUE,
+    RF_DROP_1, RF_DROP_2, RF_DROP_20, RF_DROP_3, RF_DROP_4, RF_DROP_40, RF_DROP_60, RF_DROP_GOOD,
+    RF_DROP_GREAT, RF_FORCE_DEPTH, RF_MIMIC_INV, RF_ONLY_GOLD, RF_ONLY_ITEM, RF_QUESTOR,
+    RF_SEASONAL, RF_UNIQUE,
 };
 use crate::list::origins::ORIGIN_DROP_MIMIC;
+use crate::mon::predicate::monster_is_unique;
 use crate::mon::types::{Monster, MonsterDrop, MonsterGroupInfo, MonsterRace, RF_SIZE};
 use crate::mon::util::monster_carry;
-use crate::obj::make::{apply_magic, make_gold, object_prep};
+use crate::obj::make::{apply_magic, copy_artifact_data, make_gold, make_object, object_prep};
 use crate::obj::pile::floor_carry;
 use crate::obj::tval::tval_is_money_k;
-use crate::obj::types::{DetachedObject, Object};
-use crate::obj::util::convert_depth_to_origin;
+use crate::obj::types::{ArtifactId, DetachedObject, Object, KF_SIZE};
+use crate::obj::util::{convert_depth_to_origin, lookup_kind, mark_artifact_created};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{Aspect, Loc, MonsterId, MonsterRaceId};
@@ -607,6 +610,385 @@ fn race_selection_matches_pinned_c_ids_and_quick_rng_states() {
             .monster_allocations
             .iter()
             .all(|entry| entry.prepared_weight == entry.base_weight));
+    }
+}
+
+/// Generate and carry the monster's initial drops.
+/// `src/mon-make.c:mon_create_drop:751-892` (static).
+fn mon_create_drop(
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+    monster: MonsterId,
+    origin: u8,
+) -> bool {
+    let Some(arena) = game_state.chunk(chunk) else {
+        return false;
+    };
+    let Some(mon) = cave_monster(arena, i32::from(monster.0)) else {
+        return false;
+    };
+    let Some(current) = mon.race else {
+        return false;
+    };
+    let effective = mon.original_race.unwrap_or(current);
+    let races = &game_data.monsters.records;
+    let race = &races[effective.0 as usize];
+    let depth = arena.depth;
+    let drop_depth = convert_depth_to_origin(depth);
+    let unique = monster_is_unique(races, Some(mon));
+    let has_flag = |flag| flag_has(&race.flags, RF_SIZE, flag);
+    let great = has_flag(RF_DROP_GREAT);
+    let good = great || has_flag(RF_DROP_GOOD);
+    let gold_ok = !has_flag(RF_ONLY_ITEM);
+    let item_ok = !has_flag(RF_ONLY_GOLD);
+    let quest_artifacts = has_flag(RF_QUESTOR) && race.level == 100;
+    let mut drop = race.drops;
+    let mut number =
+        mon_create_drop_count(rng, race, &game_data.monsters.drops, false, false, None);
+    let mut monster_level = race.level;
+    if unique {
+        let thefts = game_state
+            .lore
+            .records
+            .get(current.0 as usize)
+            .map_or(0, |lore| lore.thefts);
+        number = (number - i32::from(thefts)).max(0);
+        monster_level = (monster_level + 15).min(monster_level * 2);
+    }
+    let level = ((monster_level + depth) / 2).max(monster_level).min(100);
+    let mut any = false;
+
+    if quest_artifacts {
+        let end = usize::from(game_data.constants.a_max).min(game_data.artifacts.records.len());
+        for index in 1..end {
+            let artifact = &game_data.artifacts.records[index];
+            let kind = lookup_kind(
+                &game_data.object_kinds.records,
+                messages,
+                event_bus,
+                artifact.tval,
+                artifact.sval,
+            )
+            .expect("quest artifact's object kind");
+            if !flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART) {
+                continue;
+            }
+            let mut object = Object::default();
+            object_prep(game_data, rng, &mut object, kind, 100, Aspect::RANDOMISE);
+            object.artifact = Some(ArtifactId(artifact.aidx));
+            copy_artifact_data(game_data, rng, &mut object, artifact);
+            mark_artifact_created(&mut game_state.artifact_upkeep, Some(artifact), true);
+            object.origin = origin;
+            object.origin_depth = drop_depth;
+            object.origin_race = Some(current);
+            object.number = 1;
+            let mut object = Some(DetachedObject {
+                real: object,
+                known: None,
+            });
+            if monster_carry(
+                game_data,
+                player,
+                messages,
+                event_bus,
+                game_state,
+                chunk,
+                monster,
+                &mut object,
+            ) {
+                any = true;
+            } else {
+                let artifact = &game_data.artifacts.records[index];
+                mark_artifact_created(&mut game_state.artifact_upkeep, Some(artifact), false);
+            }
+        }
+    }
+
+    while let Some(id) = drop {
+        let spec = game_data.monsters.drops[id.0].clone();
+        drop = spec.next;
+        if rng.randint0(100) as u32 >= spec.percent_chance {
+            continue;
+        }
+        let mut object = if let Some(kind) = spec.kind {
+            let kind = &game_data.object_kinds.records[kind.0 as usize];
+            let mut object = Object::default();
+            object_prep(game_data, rng, &mut object, kind, level, Aspect::RANDOMISE);
+            apply_magic(
+                game_data,
+                player,
+                rng,
+                messages,
+                event_bus,
+                game_state,
+                &mut object,
+                level,
+                true,
+                good,
+                great,
+                unique,
+            );
+            object
+        } else {
+            let Some(object) = make_object(
+                game_data,
+                player,
+                rng,
+                messages,
+                event_bus,
+                game_state,
+                Some(chunk),
+                level,
+                good,
+                great,
+                unique,
+                None,
+                spec.tval as i32,
+            ) else {
+                continue;
+            };
+            object
+        };
+        object.origin = origin;
+        object.origin_depth = drop_depth;
+        object.origin_race = Some(effective);
+        object.number = if object.artifact.is_some() {
+            1
+        } else {
+            (rng.randint0((spec.max - spec.min) as i32) as u32 + spec.min) as u8
+        };
+        let mut object = Some(DetachedObject {
+            real: object,
+            known: None,
+        });
+        any |= monster_carry(
+            game_data,
+            player,
+            messages,
+            event_bus,
+            game_state,
+            chunk,
+            monster,
+            &mut object,
+        );
+    }
+
+    for _ in 0..number {
+        let mut object = if gold_ok && (!item_ok || rng.randint0(100) < 50) {
+            make_gold(
+                game_data,
+                player,
+                rng,
+                messages,
+                event_bus,
+                level,
+                Some(c"any"),
+            )
+        } else {
+            let Some(object) = make_object(
+                game_data,
+                player,
+                rng,
+                messages,
+                event_bus,
+                game_state,
+                Some(chunk),
+                level,
+                good,
+                great,
+                unique,
+                None,
+                0,
+            ) else {
+                continue;
+            };
+            object
+        };
+        object.origin = origin;
+        object.origin_depth = drop_depth;
+        object.origin_race = Some(effective);
+        let mut object = Some(DetachedObject {
+            real: object,
+            known: None,
+        });
+        if monster_carry(
+            game_data,
+            player,
+            messages,
+            event_bus,
+            game_state,
+            chunk,
+            monster,
+            &mut object,
+        ) {
+            any = true;
+        } else if let Some(artifact) = object
+            .and_then(|item| item.real.artifact)
+            .and_then(|id| game_data.artifacts.records.get(id.0 as usize))
+        {
+            mark_artifact_created(&mut game_state.artifact_upkeep, Some(artifact), false);
+        }
+    }
+    any
+}
+
+#[test]
+fn monster_drop_inventory_and_rng_match_the_pinned_fixture() {
+    use crate::base::bitflag::flag_on;
+    use crate::cave::cave_new;
+    use crate::list::origins::ORIGIN_DROP;
+    use crate::list::tvals::{TV_FOOD, TV_GOLD};
+    use crate::mon::types::{MonsterDropId, MonsterLore};
+    use crate::obj::types::{Artifact, ArtifactUpkeep, ObjectBase, ObjectBaseId, ObjectKind};
+    use crate::types::misc::ObjectKindId;
+
+    let mut data = GameData::default();
+    data.constants.a_max = 3;
+    data.constants.great_ego = 20;
+    data.constants.max_depth = 40;
+    data.constants.level_monster_max = 2;
+    data.object_bases.push(ObjectBase {
+        max_stack: 99,
+        ..ObjectBase::default()
+    });
+    data.object_kinds.records = [(TV_FOOD, 1), (TV_FOOD, 2), (TV_GOLD, 1)]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (tval, sval))| ObjectKind {
+            kidx: index as u32,
+            tval,
+            sval,
+            base: Some(ObjectBaseId(0)),
+            ..ObjectKind::default()
+        })
+        .collect();
+    flag_on(
+        &mut data.object_kinds.records[0].kind_flags,
+        KF_SIZE,
+        KF_QUEST_ART,
+    );
+    data.artifacts.records = vec![
+        Artifact::default(),
+        Artifact {
+            aidx: 1,
+            tval: TV_FOOD,
+            sval: 1,
+            ..Artifact::default()
+        },
+        Artifact {
+            aidx: 2,
+            tval: TV_FOOD,
+            sval: 2,
+            ..Artifact::default()
+        },
+    ];
+    let mut ordinary = MonsterRace {
+        level: 6,
+        ..MonsterRace::default()
+    };
+    for flag in [RF_DROP_2, RF_ONLY_GOLD] {
+        flag_on(&mut ordinary.flags, RF_SIZE, flag);
+    }
+    let mut questor = MonsterRace {
+        level: 100,
+        drops: Some(MonsterDropId(0)),
+        ..MonsterRace::default()
+    };
+    for flag in [RF_DROP_1, RF_ONLY_GOLD, RF_UNIQUE, RF_QUESTOR] {
+        flag_on(&mut questor.flags, RF_SIZE, flag);
+    }
+    data.monsters.records = vec![ordinary, questor];
+    data.monsters.drops = vec![
+        MonsterDrop {
+            next: Some(MonsterDropId(1)),
+            kind: Some(ObjectKindId(1)),
+            ..MonsterDrop::default()
+        },
+        MonsterDrop {
+            kind: Some(ObjectKindId(1)),
+            percent_chance: 100,
+            min: 2,
+            max: 5,
+            ..MonsterDrop::default()
+        },
+    ];
+
+    let expected_gold = [(2, 3, 129, 0, false)];
+    let expected_quest = [(1, 3, 0, 1, false), (0, 1, 0, 0, true)];
+    for (shapechanged, allowed, expected_rng, expected) in [
+        (false, true, 812178982, expected_gold.as_slice()),
+        (true, true, 2491909318, expected_quest.as_slice()),
+        (true, false, 2491909318, [].as_slice()),
+    ] {
+        let mut state = GameState::default();
+        state.lore.records = vec![
+            MonsterLore {
+                thefts: 1,
+                ..MonsterLore::default()
+            },
+            MonsterLore::default(),
+        ];
+        state.artifact_upkeep = (0..3)
+            .map(|aidx| ArtifactUpkeep {
+                aidx,
+                ..ArtifactUpkeep::default()
+            })
+            .collect();
+        let chunk = cave_new(&data, &mut state, 3, 3).unwrap();
+        let arena = state.chunk_mut(chunk).unwrap();
+        arena.depth = 12;
+        if !allowed {
+            arena.obj_max = 0;
+        }
+        let monster = MonsterId(1);
+        arena.monsters[1] = Some(Monster {
+            midx: 1,
+            race: Some(MonsterRaceId(0)),
+            original_race: shapechanged.then_some(MonsterRaceId(1)),
+            ..Monster::default()
+        });
+        let mut rng = Rng::default();
+        rng.rand_value = 12345;
+        let any = mon_create_drop(
+            &mut data,
+            &mut Player::default(),
+            &mut rng,
+            &mut Messages::default(),
+            &mut EventBus::default(),
+            &mut state,
+            chunk,
+            monster,
+            ORIGIN_DROP as u8,
+        );
+        assert_eq!(any, allowed);
+        assert_eq!(rng.rand_value, expected_rng);
+        assert_eq!(state.artifact_upkeep[1].created, shapechanged && allowed);
+        assert!(!state.artifact_upkeep[2].created);
+        let arena = state.chunk(chunk).unwrap();
+        let holder = cave_monster(arena, 1).unwrap();
+        let inventory: Vec<_> =
+            follow_links(holder.held_obj, |id| arena.object(id), |obj| obj.next)
+                .map(|obj| {
+                    let obj = obj.unwrap();
+                    assert_eq!(
+                        (obj.origin, obj.origin_depth, obj.held_m_idx),
+                        (ORIGIN_DROP as u8, 12, 1)
+                    );
+                    (
+                        obj.kind.unwrap().0,
+                        obj.number,
+                        obj.pval,
+                        obj.origin_race.unwrap().0,
+                        obj.artifact.is_some(),
+                    )
+                })
+                .collect();
+        assert_eq!(inventory, expected);
     }
 }
 
