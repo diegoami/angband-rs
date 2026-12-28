@@ -7,13 +7,19 @@
 
 use crate::base::bitflag::flag_has;
 use crate::base::rand::Rng;
+use crate::cave::square::{square_monster, square_set_mon};
+use crate::cave::{cave_monster, cave_monster_max, DDD};
 use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
 use crate::game::event::{event_signal, event_signal_point};
+use crate::game::message::msg;
 use crate::list::object_flags::{OF_IMPAIR_HP, OF_IMPAIR_MANA, OF_REGEN, OF_TRAP_IMMUNE};
 use crate::list::player_flags::PF_COMBAT_REGEN;
 use crate::list::player_timed::{
-    TMD_CUT, TMD_FOOD, TMD_PARALYZED, TMD_POISONED, TMD_STUN, TMD_TRAPSAFE,
+    TMD_CONFUSED, TMD_CUT, TMD_FOOD, TMD_INVULN, TMD_PARALYZED, TMD_POISONED, TMD_STUN,
+    TMD_TRAPSAFE,
 };
+use crate::mon::predicate::{monster_is_in_view, monster_is_obvious};
+use crate::mon::types::Monster;
 use crate::obj::gear::equipped_item_by_slot_name;
 use crate::obj::knowledge::equip_learn_flag;
 use crate::obj::pile::object_copy;
@@ -23,8 +29,9 @@ use crate::obj::util::obj_can_takeoff;
 use crate::player::calcs::calc_bonuses;
 use crate::player::timed::player_timed_continues_rest;
 use crate::player::types::{Player, PlayerState, SKILL_DIGGING, STAT_MAX};
+use crate::types::cave::Chunk;
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
-use crate::types::misc::{ObjectId, OF_SIZE, PF_SIZE};
+use crate::types::misc::{Loc, ObjectId, OF_SIZE, PF_SIZE};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages};
 
 /// Conditional rest modes (`src/player-util.h:51-56`).
@@ -774,6 +781,132 @@ pub fn player_resting_complete_special(
     }
 }
 
+/// Apply invulnerability, then flat and percentage damage reduction.
+/// Port of `src/player-util.c:player_apply_damage_reduction:167-178`.
+pub fn player_apply_damage_reduction(p: Option<&mut Player>, dam: i32) -> i32 {
+    let player = p.expect("the player receiving damage");
+    if player.timed[TMD_INVULN as usize] != 0 && dam < 9000 {
+        return 0;
+    }
+    let dam = (i64::from(dam) - i64::from(player.state.dam_red)).max(0);
+    let reduced = dam - dam * i64::from(player.state.perc_dam_red) / 100;
+    reduced.clamp(0, i64::from(i32::MAX)) as i32
+}
+
+/// Apply confusion to a direction and report when the action was affected.
+/// Port of `src/player-util.c:player_confuse_dir:1353-1377`.
+pub fn player_confuse_dir(
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: Option<&mut Player>,
+    dp: Option<&mut i32>,
+    too: bool,
+) -> bool {
+    let player = p.expect("the player choosing a direction");
+    let direction = dp.expect("the chosen direction");
+    if player.timed[TMD_CONFUSED as usize] == 0 {
+        return false;
+    }
+    let chosen = if *direction == 5 || rng.randint0(100) < 75 {
+        i32::from(DDD[rng.randint0(8) as usize])
+    } else {
+        *direction
+    };
+    if too {
+        msg(messages, event_bus, Some(c"You are too confused."), &[]);
+        return true;
+    }
+    if chosen != *direction {
+        msg(messages, event_bus, Some(c"You are confused."), &[]);
+        *direction = chosen;
+        return true;
+    }
+    false
+}
+
+/// Check whether the player resists an element.
+/// Port of `src/player-util.c:player_resists:1554-1557`.
+pub fn player_resists(p: Option<&Player>, element: i32) -> bool {
+    p.and_then(|player| player.state.el_info.get(element as usize))
+        .is_some_and(|info| info.res_level > 0)
+}
+
+/// Place the player on an unoccupied square and consume pending stair creation.
+/// Port of `src/player-util.c:player_place:1570-1583`.
+pub fn player_place(c: Option<&mut Chunk<Object, Monster>>, p: Option<&mut Player>, grid: Loc) {
+    let cave = c.expect("the destination cave");
+    let player = p.expect("the player being placed");
+    assert!(square_monster(cave, grid).is_none());
+    player.grid = grid;
+    square_set_mon(cave, grid, -1);
+    player.upkeep.create_down_stair = false;
+    player.upkeep.create_up_stair = false;
+}
+
+/// Check for a recognisable monster in the player's field of view.
+/// Port of `src/player-util.c:player_has_monster_in_view:1717-1729`.
+pub fn player_has_monster_in_view(chunk: &Chunk<Object, Monster>, p: Option<&Player>) -> bool {
+    (1..cave_monster_max(chunk)).any(|id| {
+        let monster = cave_monster(chunk, id);
+        monster_is_obvious(monster) && monster_is_in_view(monster)
+    })
+}
+
+#[test]
+fn damage_reduction_and_confusion_match_pinned_turns() {
+    use crate::list::player_timed::TMD_COUNT;
+    let mut player = Player {
+        timed: vec![0; TMD_COUNT],
+        ..Player::default()
+    };
+    player.state.dam_red = 6;
+    player.state.perc_dam_red = 25;
+    for (damage, protected, expected) in [
+        (100, false, 71),
+        (4, false, 0),
+        (17, false, 9),
+        (8999, true, 0),
+        (9000, true, 6746),
+    ] {
+        player.timed[TMD_INVULN as usize] = i16::from(protected);
+        assert_eq!(
+            player_apply_damage_reduction(Some(&mut player), damage),
+            expected
+        );
+    }
+
+    let mut rng = Rng::default();
+    rng.rand_value = 0x631815;
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    for (case, (mut direction, changed, expected, state)) in [
+        (2, false, 2, 6_494_229),
+        (5, true, 6, 1_355_142_954),
+        (6, false, 6, 3_225_917_723),
+        (8, true, 8, 4_110_719_672),
+        (2, true, 4, 1_883_388_918),
+        (1, false, 1, 3_502_025_719),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        player.timed[TMD_CONFUSED as usize] = i16::from(case != 0);
+        let actual = player_confuse_dir(
+            &mut rng,
+            &mut messages,
+            &mut events,
+            Some(&mut player),
+            Some(&mut direction),
+            case == 3,
+        );
+        assert_eq!(
+            (actual, direction, rng.rand_value),
+            (changed, expected, state)
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Increment to the next or decrement to the preceeding level
@@ -826,19 +959,6 @@ pub fn dungeon_change_level(
     p: Option<&mut crate::player::types::Player>,
     dlev: i32,
 ) {
-    todo!()
-}
-/// Returns what an incoming damage amount would be after applying a player's
-/// damage reduction.
-///
-/// \param p is the player of interest.
-/// \param dam is the incoming damaage amount.
-/// \return the damage after the player's damage reduction, if any.
-/// Port of `src/player-util.c:player_apply_damage_reduction:167-178`.
-pub fn player_apply_damage_reduction(
-    p: Option<&mut crate::player::types::Player>,
-    dam: i32,
-) -> i32 {
     todo!()
 }
 /// Decreases players hit points and sets death flag if necessary
@@ -1199,20 +1319,6 @@ pub fn player_book_has_unlearned_spells(
 ) -> bool {
     todo!()
 }
-/// Apply confusion, if needed, to a direction
-///
-/// Display a message and return true if direction changes.
-/// Port of `src/player-util.c:player_confuse_dir:1353-1377`.
-pub fn player_confuse_dir(
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
-    dp: Option<&mut i32>,
-    too: bool,
-) -> bool {
-    todo!()
-}
 /// Get the number of resting turns to repeat.
 ///
 /// \param p The current player.
@@ -1232,22 +1338,6 @@ pub fn player_set_resting_repeat_count(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
     count: i16,
-) {
-    todo!()
-}
-/// Check if the player resists (or better) an element
-/// Port of `src/player-util.c:player_resists:1554-1557`.
-pub fn player_resists(p: Option<&crate::player::types::Player>, element: i32) -> bool {
-    todo!()
-}
-/// Places the player at the given coordinates in the cave.
-/// Port of `src/player-util.c:player_place:1570-1583`.
-pub fn player_place(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    p: Option<&mut crate::player::types::Player>,
-    grid: crate::types::misc::Loc,
 ) {
     todo!()
 }
@@ -1293,14 +1383,6 @@ pub fn search(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Test if there are any monsters the player knows about in the field of view.
-/// Port of `src/player-util.c:player_has_monster_in_view:1717-1729`.
-pub fn player_has_monster_in_view(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    p: Option<&crate::player::types::Player>,
-) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
