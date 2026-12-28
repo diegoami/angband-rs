@@ -5,6 +5,9 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::player::types::Player;
+use crate::types::state::GameData;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Check if the given level is a quest level.
@@ -17,11 +20,9 @@ pub fn is_quest(
     todo!()
 }
 /// Copy all the standard quests to the player quest history
+/// Rust ownership signature.
 /// Port of `src/player-quest.c:player_quests_reset:157-171`.
-pub fn player_quests_reset(
-    game_data: &mut crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
-) {
+pub fn player_quests_reset(game_data: &GameData, player: &mut Player) {
     todo!()
 }
 /// Free the player quests
