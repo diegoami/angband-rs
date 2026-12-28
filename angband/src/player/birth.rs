@@ -5,11 +5,21 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::flag_has;
 use crate::base::rand::rand_normal;
 use crate::base::util::string_append;
 use crate::data::history::HistoryTable;
-use crate::list::player_timed::TMD_FOOD;
-use crate::player::types::{HistoryChartId, Player, PlayerClassId, PlayerRaceId};
+use crate::list::mon_race_flags::RF_UNIQUE;
+use crate::list::player_timed::{TMD_COUNT, TMD_FOOD};
+use crate::mon::lore::get_lore;
+use crate::mon::types::RF_SIZE;
+use crate::obj::types::{CurseData, Object};
+use crate::obj::util::{mark_artifact_created, mark_artifact_seen};
+use crate::player::player_cleanup_members;
+use crate::player::quest::player_quests_reset;
+use crate::player::types::{HistoryChartId, Player, PlayerClassId, PlayerRaceId, PlayerShapeId};
+use crate::player::util::lookup_player_shape;
+use crate::types::misc::MonsterRaceId;
 use crate::types::state::{EventBus, GameData, GameState, Rng};
 
 /// Choose one entry per chart and concatenate the selected history phrases.
@@ -181,8 +191,7 @@ fn generation_reuses_current_selections_and_can_replace_history() {
     assert_eq!(player.history, None);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
+/// Reset the character and the game state that belongs to a single life.
 /// Rust ownership signature.
 /// Port of `src/player-birth.c:player_init:395-457`.
 pub fn player_init(
@@ -191,8 +200,61 @@ pub fn player_init(
     events: &mut EventBus,
     player: &mut Player,
 ) {
-    todo!()
+    let opts = std::mem::take(&mut player.opts);
+    player_cleanup_members(game_state, player);
+    *player = Player {
+        opts,
+        ..Player::default()
+    };
+
+    for artifact in &game_data.artifacts.records {
+        mark_artifact_created(&mut game_state.artifact_upkeep, Some(artifact), false);
+        mark_artifact_seen(&mut game_state.artifact_upkeep, Some(artifact), false);
+    }
+    player_quests_reset(game_data, player);
+    for kind in game_data.object_kinds.records.iter_mut().skip(1) {
+        kind.tried = false;
+        kind.aware = false;
+    }
+    for race in game_data.monsters.records.iter_mut().skip(1) {
+        race.cur_num = 0;
+        race.max_num = if flag_has(&race.flags, RF_SIZE, RF_UNIQUE) {
+            1
+        } else {
+            100
+        };
+        if let Some(lore) = get_lore(&mut game_state.lore, MonsterRaceId(race.ridx)) {
+            lore.pkills = 0;
+            lore.thefts = 0;
+        }
+    }
+
+    let constants = &game_data.constants;
+    player.upkeep.inven = vec![None; usize::from(constants.pack_size) + 1];
+    player.upkeep.quiver = vec![None; usize::from(constants.quiver_size)];
+    player.timed = vec![0; TMD_COUNT];
+    player.obj_k = Some(Box::new(Object {
+        brands: vec![false; usize::from(constants.brand_max)],
+        slays: vec![false; usize::from(constants.slay_max)],
+        curses: vec![CurseData::default(); usize::from(constants.curse_max)],
+        ..Object::default()
+    }));
+
+    game_state.turn = 1;
+    player.race = game_data.player_races.first().map(|_| PlayerRaceId(0));
+    player.r#class = game_data.classes.records.first().map(|_| PlayerClassId(0));
+    let shapes = &game_data.shapes.records;
+    let normal = lookup_player_shape(shapes, &mut game_state.messages, events, Some(c"normal"));
+    player.shape = normal.and_then(|selected| {
+        shapes
+            .iter()
+            .position(|shape| std::ptr::eq(shape, selected))
+            .map(|index| PlayerShapeId(index as i32))
+    });
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Try to wield everything wieldable in the inventory.
 /// Port of `src/player-birth.c:wield_all:462-507`.
 pub fn wield_all(

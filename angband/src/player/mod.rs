@@ -249,6 +249,29 @@ fn resource_attr(current: i16, maximum: i16, warning: u8) -> u8 {
     }
 }
 
+/// Release the remembered cave and the records owned by this player.
+/// Rust ownership signature.
+/// Port of `src/player.c:player_cleanup_members:443-483`.
+pub fn player_cleanup_members(game_state: &mut GameState, p: &mut Player) {
+    if let Some(remembered) = p.cave {
+        crate::cave::cave_free(game_state, Some(p), remembered);
+        p.cave = None;
+    }
+    p.hist = Default::default();
+    p.obj_k = None;
+    p.timed = Vec::new();
+    *p.upkeep = Default::default();
+    p.quests = Vec::new();
+    p.spell_flags = Vec::new();
+    p.spell_order = Vec::new();
+    p.gear = None;
+    p.gear_k = None;
+    p.gear_slots = Vec::new();
+    p.known_gear_slots = Vec::new();
+    p.body = Default::default();
+    p.history = None;
+}
+
 pub mod attack;
 pub mod birth;
 pub mod calcs;
@@ -340,12 +363,6 @@ pub fn player_safe_name(
     name: Option<&std::ffi::CStr>,
     strip_suffix: bool,
 ) {
-    todo!()
-}
-/// Release resources allocated for fields in the player structure.
-/// Rust ownership signature.
-/// Port of `src/player.c:player_cleanup_members:443-483`.
-pub fn player_cleanup_members(game_state: &mut GameState, player: &mut Player) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

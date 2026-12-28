@@ -5,8 +5,25 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::player::types::Player;
+use crate::player::types::{Player, Quest};
 use crate::types::state::GameData;
+
+/// Copy the quest definitions into private, unstarted player records.
+/// Rust ownership signature.
+/// Port of `src/player-quest.c:player_quests_reset:157-171`.
+pub fn player_quests_reset(game_data: &GameData, p: &mut Player) {
+    p.quests = game_data
+        .quests
+        .iter()
+        .map(|quest| Quest {
+            name: quest.name.clone(),
+            level: quest.level,
+            race: quest.race,
+            max_num: quest.max_num,
+            ..Quest::default()
+        })
+        .collect();
+}
 
 // BEGIN GENERATED SIGNATURE STUBS
 
@@ -17,12 +34,6 @@ pub fn is_quest(
     p: Option<&mut crate::player::types::Player>,
     level: i32,
 ) -> bool {
-    todo!()
-}
-/// Copy all the standard quests to the player quest history
-/// Rust ownership signature.
-/// Port of `src/player-quest.c:player_quests_reset:157-171`.
-pub fn player_quests_reset(game_data: &GameData, player: &mut Player) {
     todo!()
 }
 /// Free the player quests
