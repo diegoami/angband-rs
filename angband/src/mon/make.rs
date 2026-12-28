@@ -5,34 +5,61 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::flag_has;
-use crate::base::rand::{rand_normal, rand_range};
+use crate::base::bitflag::{flag_has, flag_on};
+use crate::base::color::BASIC_COLORS;
+use crate::base::rand::{damroll, rand_normal, rand_range};
+use crate::base::types::loc_sum;
 use crate::base::util::{quit, Quit};
-use crate::cave::{cave_monster, square::square_object};
+use crate::cave::map::square_light_spot;
+use crate::cave::square::{
+    square, square_delete_object, square_is_monster_walkable, square_isdecoyed, square_isempty,
+    square_ismon_restrict, square_isopen, square_iswarded, square_object, square_set_mon,
+};
+use crate::cave::{cave_monster, scatter_ext, view::distance, DDGRID_DDD};
 use crate::game::message::msg;
+use crate::game::world::turn_energy;
 use crate::list::kind_flags::KF_QUEST_ART;
 use crate::list::mon_race_flags::{
-    RF_DROP_1, RF_DROP_2, RF_DROP_20, RF_DROP_3, RF_DROP_4, RF_DROP_40, RF_DROP_60, RF_DROP_GOOD,
-    RF_DROP_GREAT, RF_FORCE_DEPTH, RF_MIMIC_INV, RF_ONLY_GOLD, RF_ONLY_ITEM, RF_QUESTOR,
-    RF_SEASONAL, RF_UNIQUE,
+    RF_ATTR_RAND, RF_DROP_1, RF_DROP_2, RF_DROP_20, RF_DROP_3, RF_DROP_4, RF_DROP_40, RF_DROP_60,
+    RF_DROP_GOOD, RF_DROP_GREAT, RF_FORCE_DEPTH, RF_FORCE_SLEEP, RF_MIMIC_INV, RF_MULTIPLY,
+    RF_ONLY_GOLD, RF_ONLY_ITEM, RF_QUESTOR, RF_SEASONAL, RF_UNAWARE, RF_UNIQUE,
 };
-use crate::list::origins::ORIGIN_DROP_MIMIC;
+use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_NICE};
+use crate::list::mon_timed::{MON_TMD_COMMAND, MON_TMD_SLEEP};
+use crate::list::options::{OPT_CHEAT_HEAR, OPT_CHEAT_XTRA};
+use crate::list::origins::{ORIGIN_DROP, ORIGIN_DROP_MIMIC};
+use crate::list::player_timed::TMD_COMMAND;
+use crate::mon::group::{
+    monster_group_assign, monster_group_change_index, monster_group_free, monster_group_index_new,
+    monster_remove_from_groups,
+};
 use crate::mon::predicate::monster_is_unique;
-use crate::mon::types::{Monster, MonsterDrop, MonsterGroupInfo, MonsterRace, RF_SIZE};
-use crate::mon::util::monster_carry;
+use crate::mon::types::MonsterGroupType::PRIMARY_GROUP;
+use crate::mon::types::{Monster, MonsterDrop, MonsterGroupInfo, MonsterRace, MFLAG_SIZE, RF_SIZE};
+use crate::mon::util::{monster_carry, update_mon};
 use crate::obj::make::{apply_magic, copy_artifact_data, make_gold, make_object, object_prep};
-use crate::obj::pile::floor_carry;
+use crate::obj::pile::{floor_carry, object_delete};
 use crate::obj::tval::tval_is_money_k;
 use crate::obj::types::{ArtifactId, DetachedObject, Object, KF_SIZE};
-use crate::obj::util::{convert_depth_to_origin, lookup_kind, mark_artifact_created};
+use crate::obj::util::{
+    convert_depth_to_origin, lookup_kind, mark_artifact_created, obj_is_known_artifact,
+};
+use crate::player::timed::{player_clear_timed, PlayerTimedContext, PlayerTimedHooks};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{Aspect, Loc, MonsterId, MonsterRaceId};
+use crate::types::misc::{
+    Aspect, EffectId, Loc, MonsterGroupId, MonsterId, MonsterRaceId, ObjectContainer, ObjectId,
+    ObjectRef,
+};
 use crate::types::slots::follow_links;
 use crate::types::state::{
-    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui,
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
 use crate::types::target::Target;
+
+const PU_UPDATE_VIEW: u32 = 0x20;
+const PU_MONSTERS: u32 = 0x40;
+const PR_HEALTH: u32 = 0x0200;
 
 /// Reserve the next high-water slot, or the first dead slot once at capacity.
 /// Port of `src/mon-make.c:mon_pop:646-684`.
@@ -1232,116 +1259,370 @@ fn seeded_mimic_disguises_use_floor_inventory_and_discard() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+struct Placement<'a> {
+    paths: &'a Paths,
+    data: &'a mut GameData,
+    player: &'a mut Player,
+    rng: &'a mut Rng,
+    messages: &'a mut Messages,
+    commands: &'a mut CommandQueue,
+    events: &'a mut EventBus,
+    state: &'a mut GameState,
+    log: &'a mut dyn Log,
+    chunk: ChunkId,
+    origin: u8,
+}
 
-/// Deletes a monster by index.
-///
-/// When a monster is deleted, all of its objects are deleted.
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:delete_monster_idx:314-397`.
-pub fn delete_monster_idx(
-    paths: &Paths,
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    target: &mut Target,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
-    log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
-) {
-    todo!()
+impl Placement<'_> {
+    fn install(&mut self, grid: Loc, mut mon: Monster) -> Option<MonsterId> {
+        let arena = self.state.chunk(self.chunk)?;
+        if square(arena, grid)?.mon > 0 {
+            return None;
+        }
+        let current = mon.race?;
+        let reproduces = flag_has(
+            &self.data.monsters.records.get(current.0 as usize)?.flags,
+            RF_SIZE,
+            RF_MULTIPLY,
+        );
+        let effective = mon.original_race.unwrap_or(current);
+        self.data.monsters.records.get(effective.0 as usize)?;
+
+        let loading = mon.midx > 0;
+        let id = if loading {
+            let id = MonsterId(i16::try_from(mon.midx).ok()?);
+            if arena
+                .monsters
+                .get(id.0 as usize)?
+                .as_ref()
+                .is_some_and(|slot| slot.race.is_some())
+            {
+                return None;
+            }
+            let arena = self.state.chunk_mut(self.chunk)?;
+            let high_water = arena.mon_max.checked_add(1)?;
+            arena.mon_cnt = arena.mon_cnt.checked_add(1)?;
+            arena.mon_max = high_water;
+            id
+        } else {
+            mon_pop(self.data, self.events, self.state, self.chunk)?
+        };
+
+        mon.midx = i32::from(id.0);
+        mon.grid = grid;
+        let group = mon.group_info;
+        let arena = self
+            .state
+            .chunk_mut(self.chunk)
+            .expect("reserved monster chunk");
+        arena.monsters[id.0 as usize] = Some(mon);
+        square_set_mon(arena, grid, i32::from(id.0));
+        monster_group_assign(self.data, self.log, arena, id, &group, loading);
+        update_mon(
+            self.data,
+            self.player,
+            self.commands,
+            self.events,
+            self.state,
+            id,
+            self.chunk,
+            true,
+        );
+        let arena = self
+            .state
+            .chunk_mut(self.chunk)
+            .expect("placed monster chunk");
+        arena.num_repro += i32::from(reproduces);
+        self.data.monsters.records[effective.0 as usize].cur_num += 1;
+
+        if self.origin != 0 {
+            mon_create_drop(
+                self.data,
+                self.player,
+                self.rng,
+                self.messages,
+                self.events,
+                self.state,
+                self.chunk,
+                id,
+                self.origin,
+            );
+            if self.data.monsters.records[current.0 as usize]
+                .mimic_kinds
+                .is_some()
+            {
+                mon_create_mimicked_object(
+                    self.paths,
+                    self.data,
+                    self.player,
+                    self.rng,
+                    self.messages,
+                    self.events,
+                    self.state,
+                    self.log,
+                    self.chunk,
+                    id,
+                );
+            }
+        }
+        Some(id)
+    }
+
+    /// `src/mon-make.c:place_new_monster_one:1079-1190` (static).
+    fn spawn_one(
+        &mut self,
+        grid: Loc,
+        race_id: MonsterRaceId,
+        sleep: bool,
+        group: MonsterGroupInfo,
+    ) -> bool {
+        let Some(arena) = self.state.chunk(self.chunk) else {
+            return false;
+        };
+        let Some(race) = self.data.monsters.records.get(race_id.0 as usize) else {
+            return false;
+        };
+        let unique = flag_has(&race.flags, RF_SIZE, RF_UNIQUE);
+        if square(arena, grid).is_none_or(|cell| cell.mon > 0)
+            || self.player.grid == grid
+            || !square_is_monster_walkable(self.data, arena, grid)
+            || square_iswarded(self.data, arena, grid)
+            || square_isdecoyed(self.data, arena, grid)
+            || (unique && race.cur_num >= i32::from(race.max_num))
+            || (flag_has(&race.flags, RF_SIZE, RF_FORCE_DEPTH) && arena.depth < race.level)
+        {
+            return false;
+        }
+        let depth = arena.depth;
+        let rank = race.level * race.level;
+        add_to_monster_rating(self.state.chunk_mut(self.chunk).unwrap(), rank as u32);
+        if self.player.opts.opt[OPT_CHEAT_HEAR as usize] {
+            let format = match (race.level > depth, unique) {
+                (true, true) => Some(c"Deep unique (%s)."),
+                (true, false) => Some(c"Deep monster (%s)."),
+                (false, true) => Some(c"Unique (%s)."),
+                (false, false) => None,
+            };
+            if let Some(format) = format {
+                let name = race.name.as_ref().expect("named monster race");
+                msg(
+                    &mut self.state.messages,
+                    self.events,
+                    Some(format),
+                    &[VariadicArg::Text(name.clone())],
+                );
+            }
+        }
+        if race.level > depth {
+            add_to_monster_rating(
+                self.state.chunk_mut(self.chunk).unwrap(),
+                ((race.level - depth) * rank) as u32,
+            );
+        }
+        let mut mon = Monster {
+            race: Some(race_id),
+            mspeed: race.speed as u8,
+            ..Monster::default()
+        };
+        if sleep && race.sleep != 0 {
+            mon.m_timed[MON_TMD_SLEEP as usize] =
+                (race.sleep * 2 + self.rng.randint1(race.sleep * 10)) as i16;
+        }
+        mon.maxhp = if unique {
+            race.avg_hp as i16
+        } else {
+            mon_hp(self.rng, Some(race), Aspect::RANDOMISE).max(1) as i16
+        };
+        mon.hp = mon.maxhp;
+        if !unique {
+            let delta = turn_energy(self.data, race.speed) / 10;
+            if delta != 0 {
+                mon.mspeed = (i32::from(mon.mspeed) + self.rng.rand_spread(0, delta)) as u8;
+            }
+        }
+        mon.energy = self.rng.randint0(50) as u8;
+        if flag_has(&race.flags, RF_SIZE, RF_FORCE_SLEEP) {
+            flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_NICE);
+        }
+        if race.light != 0 {
+            self.player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+        }
+        if flag_has(&race.flags, RF_SIZE, RF_UNAWARE) {
+            flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+        }
+        if flag_has(&race.flags, RF_SIZE, RF_ATTR_RAND) {
+            mon.attr = self.rng.randint1(BASIC_COLORS as i32 - 1) as u8;
+        }
+        mon.group_info[PRIMARY_GROUP as usize] = group;
+        self.install(grid, mon).is_some()
+    }
+
+    /// `src/mon-make.c:place_new_monster_group:1208-1242` (static).
+    fn spread_group(
+        &mut self,
+        grid: Loc,
+        race: MonsterRaceId,
+        sleep: bool,
+        group: MonsterGroupInfo,
+        total: i32,
+    ) {
+        let total = total.min(i32::from(self.data.constants.monster_group_max)) as usize;
+        let mut placed = vec![grid];
+        let mut next = 0;
+        while next < placed.len() && placed.len() < total {
+            let from = placed[next];
+            next += 1;
+            for step in DDGRID_DDD.iter().take(8) {
+                let candidate = loc_sum(from, *step);
+                let arena = self.state.chunk(self.chunk).expect("group's chunk");
+                if square(arena, candidate).is_some()
+                    && square_isempty(self.data, arena, candidate)
+                    && self.spawn_one(candidate, race, sleep, group)
+                {
+                    placed.push(candidate);
+                    if placed.len() == total {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /// `src/mon-make.c:place_friends:1270-1342` (static).
+    fn place_friends(
+        &mut self,
+        grid: Loc,
+        parent: MonsterRaceId,
+        race: MonsterRaceId,
+        mut total: i32,
+        sleep: bool,
+        group: MonsterGroupInfo,
+    ) {
+        let arena = self.state.chunk(self.chunk).expect("group's chunk");
+        let friend = &self.data.monsters.records[race.0 as usize];
+        let offset = arena.depth - friend.level + 5;
+        let unique = flag_has(&friend.flags, RF_SIZE, RF_UNIQUE);
+        if (unique && friend.cur_num >= i32::from(friend.max_num)) || (!unique && offset <= 0) {
+            return;
+        }
+        if !unique && offset < 10 {
+            let scaled = total * offset;
+            total = scaled / 10 + i32::from(self.rng.randint0(10) > scaled % 10);
+        }
+        if total <= 0 {
+            return;
+        }
+        if parent == race {
+            self.spread_group(grid, race, sleep, group, total);
+            return;
+        }
+        let mut nearby = [Loc::default()];
+        let open = |arena: &Chunk<Object, Monster>, grid| square_isopen(self.data, arena, grid);
+        if scatter_ext(
+            self.data,
+            self.rng,
+            arena,
+            &mut nearby,
+            1,
+            grid,
+            i32::from(self.data.constants.monster_group_dist),
+            false,
+            Some(&open),
+        ) > 0
+        {
+            self.spawn_one(nearby[0], race, sleep, group);
+            if total > 1 {
+                self.spread_group(nearby[0], race, sleep, group, total);
+            }
+        }
+    }
+
+    fn spawn_group(
+        &mut self,
+        grid: Loc,
+        race: MonsterRaceId,
+        sleep: bool,
+        include_friends: bool,
+        mut group: MonsterGroupInfo,
+        seasonal_allowed: bool,
+    ) -> bool {
+        let Some(arena) = self.state.chunk(self.chunk) else {
+            return false;
+        };
+        if group.index == 0 {
+            if let Some(index) = monster_group_index_new(self.data, arena) {
+                group.index = i32::from(index.0);
+            }
+        }
+        if !self.spawn_one(grid, race, sleep, group) {
+            return false;
+        }
+        if !include_friends {
+            return true;
+        }
+
+        let record = &self.data.monsters.records[race.0 as usize];
+        let (mut friends, mut bases) = (record.friends, record.friends_base);
+        let generated_level = record.level;
+        let current_level = self.state.chunk(self.chunk).unwrap().depth;
+        while let Some(id) = friends {
+            let friend = &self.data.monsters.friends[id.0];
+            friends = friend.next;
+            if (self.rng.randint0(100) as u32) < friend.percent_chance {
+                let total = damroll(
+                    self.rng,
+                    friend.number_dice as i32,
+                    friend.number_side as i32,
+                );
+                group.role = friend.role;
+                self.place_friends(
+                    grid,
+                    race,
+                    friend.race.expect("resolved friend race"),
+                    total,
+                    sleep,
+                    group,
+                );
+            }
+        }
+        while let Some(id) = bases {
+            let friend = &self.data.monsters.friends_bases[id.0];
+            bases = friend.next;
+            if self.rng.randint0(100) as u32 >= friend.percent_chance {
+                continue;
+            }
+            let total = damroll(
+                self.rng,
+                friend.number_dice as i32,
+                friend.number_side as i32,
+            );
+            group.role = friend.role;
+            let base = friend.base;
+            get_mon_num_prep(
+                self.data,
+                self.state,
+                Some(&|candidate| {
+                    candidate.base == base && !flag_has(&candidate.flags, RF_SIZE, RF_UNIQUE)
+                }),
+            );
+            let escort = get_mon_num(
+                self.data,
+                self.rng,
+                self.state,
+                generated_level,
+                current_level,
+                seasonal_allowed,
+            );
+            get_mon_num_prep(self.data, self.state, None);
+            let Some(escort) = escort else {
+                break;
+            };
+            self.place_friends(grid, race, escort, total, sleep, group);
+        }
+        true
+    }
 }
-/// Deletes the monster, if any, at the given location.
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:delete_monster:403-410`.
-pub fn delete_monster(
-    paths: &Paths,
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    target: &mut Target,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
-    log: &mut dyn Log,
-    chunk: ChunkId,
-    grid: Loc,
-) {
-    todo!()
-}
-/// Move a monster from index i1 to index i2 in the monster list.
-///
-/// This should only be called when there is an actual monster at i1
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:monster_index_move:418-465`.
-pub fn monster_index_move(
-    game_data: &GameData,
-    player: &mut Player,
-    target: &mut Target,
-    game_state: &mut GameState,
-    log: &mut dyn Log,
-    chunk: ChunkId,
-    old: MonsterId,
-    new: MonsterId,
-) {
-    todo!()
-}
-/// Compacts and reorders the monster list.
-///
-/// This function can be very dangerous, use with caution!
-///
-/// When `num_to_compact` is 0, we just reorder the monsters into a more compact
-/// order, eliminating any "holes" left by dead monsters. If `num_to_compact` is
-/// positive, then we delete at least that many monsters and then reorder.
-/// We try not to delete monsters that are high level or close to the player.
-/// Each time we make a full pass through the monster list, if we haven't
-/// deleted enough monsters, we relax our bounds a little to accept
-/// monsters of a slightly higher level, and monsters slightly closer to
-/// the player.
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:compact_monsters:482-550`.
-pub fn compact_monsters(
-    paths: &Paths,
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    target: &mut Target,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
-    log: &mut dyn Log,
-    chunk: ChunkId,
-    num_to_compact: i32,
-) {
-    todo!()
-}
-/// Deletes all the monsters when the player leaves the level.
-///
-/// This is an efficient method of simulating multiple calls to the
-/// "delete_monster()" function, with no visual effects.
-///
-/// Note that we must delete the objects the monsters are carrying, but we
-/// do nothing with mimicked objects.
-/// Rust ownership signature.
-/// Port of `src/mon-make.c:wipe_mon_list:562-631`.
-pub fn wipe_mon_list(
-    game_data: &mut GameData,
-    target: &mut Target,
-    game_state: &mut GameState,
-    chunk: ChunkId,
-    player: Option<&mut Player>,
-) {
-    todo!()
-}
+
 /// Attempts to place a copy of the given monster at the given position in
 /// the dungeon.
 ///
@@ -1372,8 +1653,22 @@ pub fn place_monster(
     monster: Monster,
     origin: u8,
 ) -> Option<MonsterId> {
-    todo!()
+    Placement {
+        paths,
+        data: game_data,
+        player,
+        rng,
+        messages,
+        commands: command_queue,
+        events: event_bus,
+        state: game_state,
+        log,
+        chunk,
+        origin,
+    }
+    .install(grid, monster)
 }
+
 /// Attempts to place a monster of the given race at the given location.
 ///
 /// Note that certain monsters are placed with a large group of
@@ -1406,8 +1701,22 @@ pub fn place_new_monster(
     origin: u8,
     seasonal_allowed: bool,
 ) -> bool {
-    todo!()
+    Placement {
+        paths,
+        data: game_data,
+        player,
+        rng,
+        messages,
+        commands: command_queue,
+        events: event_bus,
+        state: game_state,
+        log,
+        chunk,
+        origin,
+    }
+    .spawn_group(grid, race, sleep, group_ok, group_info, seasonal_allowed)
 }
+
 /// Picks a monster race, makes a new monster of that race, then attempts to
 /// place it in the dungeon. The monster race chosen will be appropriate for
 /// dungeon level equal to `depth`.
@@ -1442,8 +1751,40 @@ pub fn pick_and_place_monster(
     origin: u8,
     seasonal_allowed: bool,
 ) -> bool {
-    todo!()
+    let Some(arena) = game_state.chunk(chunk) else {
+        return false;
+    };
+    let Some(race) = get_mon_num(
+        game_data,
+        rng,
+        game_state,
+        depth,
+        arena.depth,
+        seasonal_allowed,
+    ) else {
+        return false;
+    };
+    place_new_monster(
+        paths,
+        game_data,
+        player,
+        rng,
+        messages,
+        command_queue,
+        event_bus,
+        game_state,
+        log,
+        chunk,
+        grid,
+        race,
+        sleep,
+        group_okay,
+        MonsterGroupInfo::default(),
+        origin,
+        seasonal_allowed,
+    )
 }
+
 /// Picks a monster race, makes a new monster of that race, then attempts to
 /// place it in the dungeon at least `dis` away from the grid, to_avoid. The
 /// monster race chosen will be appropriate for dungeon level equal to `depth`.
@@ -1471,6 +1812,530 @@ pub fn pick_and_place_distant_monster(
     depth: i32,
     seasonal_allowed: bool,
 ) -> bool {
-    todo!()
+    let Some(arena) = game_state.chunk(chunk) else {
+        return false;
+    };
+    for _ in 1..10000 {
+        // The pinned GCC build draws the second argument to loc() first.
+        let y = rng.randint0(arena.height);
+        let grid = Loc {
+            x: rng.randint0(arena.width),
+            y,
+        };
+        if square(arena, grid).is_some()
+            && square_isempty(game_data, arena, grid)
+            && (game_state.character_dungeon || !square_ismon_restrict(arena, grid))
+            && distance(grid, to_avoid) > dis
+        {
+            return pick_and_place_monster(
+                paths,
+                game_data,
+                player,
+                rng,
+                messages,
+                command_queue,
+                event_bus,
+                game_state,
+                log,
+                chunk,
+                grid,
+                depth,
+                sleep,
+                true,
+                ORIGIN_DROP as u8,
+                seasonal_allowed,
+            );
+        }
+    }
+    if player.opts.opt[OPT_CHEAT_XTRA as usize] || player.opts.opt[OPT_CHEAT_HEAR as usize] {
+        msg(
+            &mut game_state.messages,
+            event_bus,
+            Some(c"Warning!  Could not allocate a new monster."),
+            &[],
+        );
+    }
+    false
 }
+
+/// For a command expiry, the pinned timer has a message and no effect chain.
+/// The timer owns its notifications and leaves updates queued for T6.13/T6.14.
+struct CommandExpiry;
+
+impl PlayerTimedHooks for CommandExpiry {
+    fn run_effect(
+        &mut self,
+        _: &mut PlayerTimedContext<'_>,
+        _: EffectId,
+        _: crate::obj::source::EffectSource<'static>,
+    ) {
+        unreachable!("the command timer has no expiry effect chain");
+    }
+
+    fn handle_stuff(&mut self, _: &mut PlayerTimedContext<'_>) {}
+
+    fn learn_flag(&mut self, _: &mut PlayerTimedContext<'_>, _: i32) {
+        unreachable!("clearing a timer makes no resistance check");
+    }
+
+    fn learn_element(&mut self, _: &mut PlayerTimedContext<'_>, _: i32) {
+        unreachable!("clearing a timer makes no resistance check");
+    }
+
+    fn smart_learn_flag(
+        &mut self,
+        _: &mut PlayerTimedContext<'_>,
+        _: ChunkId,
+        _: MonsterId,
+        _: i32,
+    ) {
+        unreachable!("clearing a timer makes no resistance check");
+    }
+}
+
+/// Preserve unknown artifacts and release the held pile in linked order.
+fn discard_held_objects(
+    data: &mut GameData,
+    state: &mut GameState,
+    chunk: ChunkId,
+    remembered: Option<ChunkId>,
+    tracked: &mut Option<ObjectRef>,
+    mut head: Option<ObjectId>,
+    wiping: bool,
+) {
+    while let Some(id) = head {
+        let obj = state
+            .chunk(chunk)
+            .and_then(|arena| arena.object(id))
+            .expect("listed held object");
+        head = obj.next;
+        let mut known_id = obj.known;
+        let known = remembered
+            .and_then(|memory| state.chunk(memory))
+            .and_then(|arena| arena.object(known_id?));
+        let delete_known = !wiping && known.is_some_and(|known| known.grid == Loc::default());
+        if let Some(artifact) = obj
+            .artifact
+            .filter(|_| !obj_is_known_artifact(Some(obj), known))
+        {
+            mark_artifact_created(
+                &mut state.artifact_upkeep,
+                data.artifacts.records.get(artifact.0 as usize),
+                false,
+            );
+        }
+        let index = usize::from(id.0);
+        if !wiping {
+            if let Some([arena, memory]) =
+                remembered.and_then(|memory| state.chunk_pair_mut(chunk, memory))
+            {
+                if delete_known {
+                    object_delete(
+                        ObjectContainer::KnownChunk,
+                        tracked,
+                        &mut memory.objects,
+                        None,
+                        &mut known_id,
+                    );
+                    arena.objects[index]
+                        .as_mut()
+                        .expect("listed held object")
+                        .known = None;
+                }
+                object_delete(
+                    ObjectContainer::Chunk,
+                    tracked,
+                    &mut arena.objects,
+                    Some(&mut memory.objects),
+                    &mut Some(id),
+                );
+                continue;
+            }
+        }
+        let arena = state.chunk_mut(chunk).expect("held object's chunk");
+        object_delete(
+            ObjectContainer::Chunk,
+            tracked,
+            &mut arena.objects,
+            None,
+            &mut Some(id),
+        );
+    }
+}
+
+/// Deletes a monster by index.
+///
+/// When a monster is deleted, all of its objects are deleted.
+/// Rust ownership signature.
+/// Port of `src/mon-make.c:delete_monster_idx:314-397`.
+pub fn delete_monster_idx(
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    target: &mut Target,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    monster: MonsterId,
+) {
+    let Some(arena) = game_state.chunk(chunk) else {
+        return;
+    };
+    let Some(mon) = cave_monster(arena, i32::from(monster.0)) else {
+        return;
+    };
+    let Some(current) = mon.race else {
+        return;
+    };
+    let effective = mon.original_race.unwrap_or(current);
+    let race = &game_data.monsters.records[current.0 as usize];
+    let (grid, head, mimic) = (mon.grid, mon.held_obj, mon.mimicked_obj);
+    let reproduces = flag_has(&race.flags, RF_SIZE, RF_MULTIPLY);
+    let commanded = mon.m_timed[MON_TMD_COMMAND as usize] != 0;
+    let active = game_state.cave == Some(chunk);
+    let remembered = player.cave.filter(|&memory| active && memory != chunk);
+
+    if race.light != 0 {
+        player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+    }
+    game_data.monsters.records[effective.0 as usize].cur_num -= 1;
+    game_state.chunk_mut(chunk).unwrap().num_repro -= i32::from(reproduces);
+    if active && target.midx == i32::from(monster.0) {
+        *target = Target::default();
+    }
+    if active && player.upkeep.health_who == Some(monster) {
+        player.upkeep.health_who = None;
+        player.upkeep.redraw |= PR_HEALTH;
+    }
+    if commanded
+        && player
+            .timed
+            .get(TMD_COMMAND as usize)
+            .is_some_and(|&timer| timer != 0)
+    {
+        player_clear_timed(
+            &mut PlayerTimedContext {
+                data: game_data,
+                state: game_state,
+                player,
+                rng,
+                commands: command_queue,
+                events: event_bus,
+            },
+            &mut CommandExpiry,
+            TMD_COMMAND,
+            true,
+            true,
+        );
+    }
+
+    let arena = game_state.chunk_mut(chunk).expect("live monster chunk");
+    square_set_mon(arena, grid, 0);
+    monster_remove_from_groups(game_data, log, arena, monster);
+    discard_held_objects(
+        game_data,
+        game_state,
+        chunk,
+        remembered,
+        &mut player.upkeep.object,
+        head,
+        false,
+    );
+    if let Some(mimic) = mimic {
+        square_delete_object(
+            game_data, game_state, player, rng, messages, event_bus, chunk, grid, mimic, true,
+            false,
+        );
+    }
+    let arena = game_state.chunk_mut(chunk).expect("live monster chunk");
+    arena.monsters[monster.0 as usize] = Some(Monster::default());
+    arena.mon_cnt -= 1;
+    square_light_spot(game_state, player, event_bus, chunk, grid);
+}
+
+/// Deletes the monster, if any, at the given location.
+/// Rust ownership signature.
+/// Port of `src/mon-make.c:delete_monster:403-410`.
+pub fn delete_monster(
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    target: &mut Target,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    grid: Loc,
+) {
+    let Some(slot) = game_state
+        .chunk(chunk)
+        .and_then(|arena| square(arena, grid))
+        .map(|cell| cell.mon)
+    else {
+        return;
+    };
+    if slot > 0 {
+        delete_monster_idx(
+            paths,
+            game_data,
+            player,
+            rng,
+            messages,
+            command_queue,
+            event_bus,
+            target,
+            game_state,
+            ui,
+            log,
+            chunk,
+            MonsterId(slot),
+        );
+    }
+}
+
+/// Move a monster from index i1 to index i2 in the monster list.
+///
+/// This should only be called when there is an actual monster at i1
+/// Rust ownership signature.
+/// Port of `src/mon-make.c:monster_index_move:418-465`.
+pub fn monster_index_move(
+    game_data: &GameData,
+    player: &mut Player,
+    target: &mut Target,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    old: MonsterId,
+    new: MonsterId,
+) {
+    if old == new || old.0 <= 0 || new.0 <= 0 {
+        return;
+    }
+    let active = game_state.cave == Some(chunk);
+    let Some(arena) = game_state.chunk_mut(chunk) else {
+        return;
+    };
+    let Some(mon) = cave_monster(arena, i32::from(old.0)).filter(|mon| mon.race.is_some()) else {
+        return;
+    };
+    if arena
+        .monsters
+        .get(new.0 as usize)
+        .is_none_or(|slot| slot.as_ref().is_some_and(|mon| mon.race.is_some()))
+    {
+        return;
+    }
+    let (grid, mut held, disguise) = (mon.grid, mon.held_obj, mon.mimicked_obj);
+    if !monster_group_change_index(arena, new, old) {
+        std::panic::panic_any(quit(log, Some(c"Bad monster group info!")));
+    }
+    square_set_mon(arena, grid, i32::from(new.0));
+    while let Some(id) = held {
+        let object = arena.objects[usize::from(id.0)]
+            .as_mut()
+            .expect("listed held object");
+        object.held_m_idx = new.0;
+        held = object.next;
+    }
+    if let Some(id) = disguise {
+        arena.objects[usize::from(id.0)]
+            .as_mut()
+            .expect("listed disguise")
+            .mimicking_m_idx = new.0;
+    }
+    // The pinned code sets the target before the move, while the destination is dead.
+    if active && target.midx == i32::from(old.0) {
+        *target = Target::default();
+    }
+    if active && player.upkeep.health_who == Some(old) {
+        player.upkeep.health_who = Some(new);
+    }
+    let mut mon = arena.monsters[old.0 as usize]
+        .replace(Monster::default())
+        .expect("live monster");
+    mon.midx = i32::from(new.0);
+    arena.monsters[new.0 as usize] = Some(mon);
+}
+
+/// Compacts and reorders the monster list.
+///
+/// This function can be very dangerous, use with caution!
+///
+/// When `num_to_compact` is 0, we just reorder the monsters into a more compact
+/// order, eliminating any "holes" left by dead monsters. If `num_to_compact` is
+/// positive, then we delete at least that many monsters and then reorder.
+/// We try not to delete monsters that are high level or close to the player.
+/// Each time we make a full pass through the monster list, if we haven't
+/// deleted enough monsters, we relax our bounds a little to accept
+/// monsters of a slightly higher level, and monsters slightly closer to
+/// the player.
+/// Rust ownership signature.
+/// Port of `src/mon-make.c:compact_monsters:482-550`.
+pub fn compact_monsters(
+    paths: &Paths,
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    target: &mut Target,
+    game_state: &mut GameState,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    chunk: ChunkId,
+    num_to_compact: i32,
+) {
+    let Some(arena) = game_state.chunk(chunk) else {
+        return;
+    };
+    let goal = num_to_compact.min(i32::from(arena.mon_cnt));
+    let end = arena.mon_max;
+    if num_to_compact != 0 {
+        msg(
+            &mut game_state.messages,
+            event_bus,
+            Some(c"Compacting monsters..."),
+            &[],
+        );
+    }
+    let mut deleted = 0;
+    let mut effort = 1;
+    while deleted < goal {
+        let max_level = 5 * effort;
+        let min_distance = 5 * (20 - effort);
+        for slot in 1..end {
+            let arena = game_state.chunk(chunk).unwrap();
+            let id = MonsterId(slot as i16);
+            let Some(mon) = cave_monster(arena, i32::from(slot)) else {
+                continue;
+            };
+            let Some(race) = mon
+                .race
+                .map(|race| &game_data.monsters.records[race.0 as usize])
+            else {
+                continue;
+            };
+            if race.level > max_level || i32::from(mon.cdis) < min_distance {
+                continue;
+            }
+            let chance = if monster_is_unique(&game_data.monsters.records, Some(mon)) {
+                99
+            } else if flag_has(&race.flags, RF_SIZE, RF_QUESTOR) && effort < 1000 {
+                100
+            } else {
+                90
+            };
+            if rng.randint0(100) >= chance {
+                delete_monster_idx(
+                    paths,
+                    game_data,
+                    player,
+                    rng,
+                    messages,
+                    command_queue,
+                    event_bus,
+                    target,
+                    game_state,
+                    ui,
+                    log,
+                    chunk,
+                    id,
+                );
+                deleted += 1;
+            }
+        }
+        effort += 1;
+    }
+    for slot in (1..end).rev() {
+        let arena = game_state.chunk(chunk).unwrap();
+        if cave_monster(arena, i32::from(slot)).is_some_and(|mon| mon.race.is_some()) {
+            continue;
+        }
+        let last = MonsterId((arena.mon_max - 1) as i16);
+        monster_index_move(
+            game_data,
+            player,
+            target,
+            game_state,
+            log,
+            chunk,
+            last,
+            MonsterId(slot as i16),
+        );
+        game_state.chunk_mut(chunk).unwrap().mon_max -= 1;
+    }
+}
+
+/// Deletes all the monsters when the player leaves the level.
+///
+/// This is an efficient method of simulating multiple calls to the
+/// "delete_monster()" function, with no visual effects.
+///
+/// Note that we must delete the objects the monsters are carrying, but we
+/// do nothing with mimicked objects.
+/// Rust ownership signature.
+/// Port of `src/mon-make.c:wipe_mon_list:562-631`.
+pub fn wipe_mon_list(
+    game_data: &mut GameData,
+    target: &mut Target,
+    game_state: &mut GameState,
+    chunk: ChunkId,
+    player: Option<&mut Player>,
+) {
+    let Some(arena) = game_state.chunk(chunk) else {
+        return;
+    };
+    let end = arena.mon_max;
+    let mut player = player;
+    let remembered = player
+        .as_ref()
+        .and_then(|player| player.cave)
+        .filter(|&memory| game_state.cave == Some(chunk) && memory != chunk);
+    let mut untracked = None;
+    for slot in (1..end).rev() {
+        let arena = game_state.chunk(chunk).unwrap();
+        let Some(mon) = cave_monster(arena, i32::from(slot)) else {
+            continue;
+        };
+        let Some(race) = mon.original_race.or(mon.race) else {
+            continue;
+        };
+        let (grid, held) = (mon.grid, mon.held_obj);
+        let tracked = player
+            .as_deref_mut()
+            .map_or(&mut untracked, |player| &mut player.upkeep.object);
+        discard_held_objects(
+            game_data, game_state, chunk, remembered, tracked, held, true,
+        );
+        game_data.monsters.records[race.0 as usize].cur_num -= 1;
+        let arena = game_state.chunk_mut(chunk).unwrap();
+        square_set_mon(arena, grid, 0);
+        arena.monsters[usize::from(slot)] = Some(Monster::default());
+    }
+    let arena = game_state.chunk_mut(chunk).unwrap();
+    for index in 1..arena.monster_groups.len() {
+        monster_group_free(arena, MonsterGroupId(index as u16));
+    }
+    arena.mon_max = 1;
+    arena.mon_cnt = 0;
+    arena.num_repro = 0;
+    *target = Target::default();
+    if let Some(player) = player {
+        player.upkeep.health_who = None;
+        player.upkeep.redraw |= PR_HEALTH;
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 // END GENERATED SIGNATURE STUBS
