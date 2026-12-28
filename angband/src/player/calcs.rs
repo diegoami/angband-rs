@@ -35,6 +35,7 @@ use crate::obj::gear::{
     equipped_item_by_slot_name, gear_insert_end, object_is_equipped, object_slot, pack_slots_used,
     preferred_quiver_slot, slot_by_name, slot_object, slot_type_is,
 };
+use crate::obj::ignore::ConfirmDrop;
 use crate::obj::knowledge::object_flavor_is_aware;
 use crate::obj::pile::object_split;
 use crate::obj::power::object_value;
@@ -2041,19 +2042,16 @@ mod upkeep_tests {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Handle "player->upkeep->notice"
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:notice_stuff:2536-2560`.
 pub fn notice_stuff(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    confirm: &mut ConfirmDrop<'_>,
 ) {
     todo!()
 }

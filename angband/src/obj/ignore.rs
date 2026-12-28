@@ -26,7 +26,7 @@ use crate::player::types::Player;
 use crate::types::cave::Chunk;
 use crate::types::misc::{Aspect, Bitflag, ObjectContainer, ObjectId, ObjectRef, RandomValue};
 use crate::types::slots;
-use crate::types::state::{EventBus, GameData, GameState, Messages, VariadicArg};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, VariadicArg};
 use std::ffi::CStr;
 
 /// An ignore category index from `list::ignore_types`, including `ITYPE_MAX`
@@ -737,6 +737,9 @@ pub fn autoinscribe_pack(
     }
 }
 
+/// Host confirmation for taking off and dropping an equipped ignored item.
+pub type ConfirmDrop<'a> = dyn FnMut(&GameData, &GameState, &Player, ObjectId, &CStr) -> bool + 'a;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Put a rune autoinscription on all available objects
@@ -773,16 +776,14 @@ pub fn ego_ignore_clear(
     todo!()
 }
 /// Drop all {ignore}able items.
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ignore_drop:651-711`.
 pub fn ignore_drop(
-    paths: &crate::types::state::Paths,
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    command_queue: &mut CommandQueue,
+    p: &mut Player,
+    confirm: &mut ConfirmDrop<'_>,
 ) {
     todo!()
 }
