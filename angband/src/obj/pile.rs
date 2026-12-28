@@ -19,24 +19,31 @@ pub fn object_free(obj: crate::obj::types::Object) {
     drop(obj);
 }
 
-use crate::base::bitflag::{flag_has, flag_is_equal};
+use crate::base::bitflag::{flag_has, flag_is_equal, flag_off};
 use crate::base::rand::randcalc;
 use crate::base::types::{loc_offset, rand_loc};
 use crate::cave::map::{map_info, square_light_spot, square_note_spot};
 use crate::cave::square::{
-    square, square_canputitem, square_delete_object, square_excise_object, square_holds_object,
-    square_in_bounds_fully, square_isfloor, square_isobjectholding, square_istrap, square_isview,
-    square_object, square_pile_mut,
+    square, square_add_door, square_canputitem, square_delete_object, square_destroy_trap,
+    square_excise_object, square_excise_pile, square_force_floor, square_holds_object,
+    square_in_bounds_fully, square_isempty, square_isfloor, square_isobjectholding, square_istrap,
+    square_istrappable, square_isview, square_object, square_pile_mut, square_set_feat,
+    square_set_mon, square_trap,
 };
 use crate::cave::view::los;
-use crate::cave::{delist_object, reserve_object_slot};
+use crate::cave::{cave_monster, delist_object, reserve_object_slot, scatter_ext};
 use crate::game::cmd::core::cmd_disable_repeat;
 use crate::game::message::{msg, sound};
 use crate::list::message::MSG_DROP;
-use crate::list::mon_race_flags::RF_UNIQUE;
+use crate::list::mon_race_flags::{RF_UNAWARE, RF_UNIQUE};
+use crate::list::mon_temp_flags::MFLAG_CAMOUFLAGE;
 use crate::list::options::OPT_BIRTH_STACKING;
 use crate::list::origins::ORIGIN_MIXED;
-use crate::mon::types::Monster;
+use crate::mon::lore::{get_lore, lore_learn_flag};
+use crate::mon::make::delete_monster_idx;
+use crate::mon::predicate::{monster_is_camouflaged, monster_is_in_view};
+use crate::mon::types::{Monster, MFLAG_SIZE};
+use crate::mon::util::update_mon;
 use crate::obj::curse::curses_are_equal;
 use crate::obj::desc::{object_desc, ODESC_BASE, ODESC_FULL, ODESC_PREFIX};
 use crate::obj::gear::{object_is_carried, slot_object};
@@ -55,12 +62,18 @@ use crate::obj::util::{distribute_charges, object_test};
 use crate::player::calcs::{track_object, tracked_object_is};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, GridData, GridLightLevel};
-use crate::types::misc::{Aspect, Loc, ObjectContainer, ObjectId, ObjectRef, RF_SIZE};
+use crate::types::misc::{Aspect, Loc, MonsterId, ObjectContainer, ObjectId, ObjectRef, RF_SIZE};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
-    CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
 };
+use crate::types::target::Target;
 use std::ffi::CStr;
+
+const PU_UPDATE_VIEW: u32 = 0x0000_0020;
+const PU_MONSTERS: u32 = 0x0000_0040;
+const PR_MONLIST: u32 = 0x0080_0000;
+const PR_ITEMLIST: u32 = 0x0100_0000;
 
 // Floor scan modes (`src/obj-pile.h:45-48`).
 pub const OFLOOR_TEST: u32 = 0x01;
@@ -1669,14 +1682,20 @@ pub fn drop_near(
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Runtime inputs required to update or delete a displaced mimic.
+pub(crate) struct PushMimicContext<'a> {
+    pub paths: &'a Paths,
+    pub command_queue: &'a mut CommandQueue,
+    pub target: &'a mut Target,
+    pub ui: &'a mut dyn Ui,
+    pub log: &'a mut dyn Log,
+}
 
-/// This will push objects off a square.
+/// Push ordinary floor objects off a square before restoring its terrain.
 ///
-/// The methodology is to load all objects on the square into a queue. Replace
-/// the previous square with a type that does not allow for objects. Drop the
-/// objects. Last, put the square back to its original type.
-/// Rust ownership signature.
+/// The compatibility entry point has no command or target state. A pile
+/// containing a mimic requires `push_objects` with that state. This entry
+/// rejects such a pile before changing it.
 /// Port of `src/obj-pile.c:push_object:1166-1270`.
 pub fn push_object(
     game_data: &mut GameData,
@@ -1687,8 +1706,267 @@ pub fn push_object(
     event_bus: &mut EventBus,
     grid: Loc,
 ) {
-    todo!()
+    push_objects(
+        game_data, game_state, player, rng, messages, event_bus, grid, None,
+    );
 }
+
+pub(crate) fn push_objects(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    grid: Loc,
+    mut mimics: Option<PushMimicContext<'_>>,
+) {
+    let Some(c) = game_state.cave else {
+        return;
+    };
+    let chunk = game_state.chunk(c).expect("a current level");
+    let old_feat = i32::from(square(chunk, grid).expect("an in-bounds grid").feat);
+    let had_trap = square_trap(chunk, grid).is_some();
+    let memory = player.cave.and_then(|id| game_state.chunk(id));
+
+    let detached_copy = |source: &Object| {
+        let mut copy = Object::default();
+        object_copy(&mut copy, source);
+        copy.known = None;
+        copy.oidx = 0;
+        copy.grid = Loc::default();
+        copy
+    };
+    let queue: Vec<_> = floor_pile(chunk, grid)
+        .map(|(_, object)| {
+            assert!(
+                object.mimicking_m_idx == 0 || mimics.is_some(),
+                "pushing a mimic requires command and target state"
+            );
+            DetachedObject {
+                real: detached_copy(object),
+                known: object.known.map(|id| {
+                    detached_copy(
+                        memory
+                            .and_then(|memory| memory.object(id))
+                            .expect("a remembered object"),
+                    )
+                }),
+            }
+        })
+        .collect();
+    square_excise_pile(game_state, player, c, grid);
+
+    square_force_floor(
+        game_data, player, rng, messages, event_bus, game_state, c, grid,
+    );
+    square_add_door(
+        game_data, player, rng, messages, event_bus, game_state, c, grid, false,
+    );
+
+    for object in queue {
+        let mimic = MonsterId(object.real.mimicking_m_idx);
+        let mut dropped = Some(object);
+        if mimic.0 == 0 {
+            drop_near(
+                game_data,
+                game_state,
+                player,
+                rng,
+                messages,
+                event_bus,
+                c,
+                &mut dropped,
+                0,
+                grid,
+                false,
+                false,
+            );
+        } else {
+            push_mimic(
+                game_data,
+                game_state,
+                player,
+                rng,
+                messages,
+                event_bus,
+                c,
+                grid,
+                mimic,
+                &mut dropped,
+                mimics.as_mut().expect("mimic runtime was checked"),
+            );
+        }
+    }
+
+    square_set_feat(
+        game_data, player, rng, messages, event_bus, game_state, c, grid, old_feat,
+    );
+    if had_trap && !square_istrappable(game_data, game_state.chunk(c).unwrap(), grid) {
+        square_destroy_trap(game_state, player, event_bus, c, grid);
+    }
+}
+
+fn push_mimic(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    mimic: MonsterId,
+    dropped: &mut Option<DetachedObject>,
+    ctx: &mut PushMimicContext<'_>,
+) {
+    let index = usize::try_from(mimic.0).expect("a positive monster index");
+    let chunk = game_state.chunk_mut(c).expect("the current level");
+    let monster = slots::get_mut(&mut chunk.monsters, index).expect("a live mimic");
+    assert_eq!(monster.grid, grid);
+    monster.mimicked_obj = None;
+
+    for distance in 1..4 {
+        let mut destination = [Loc::default()];
+        let found = scatter_ext(
+            game_data,
+            rng,
+            game_state.chunk(c).unwrap(),
+            &mut destination,
+            1,
+            grid,
+            distance,
+            true,
+            Some(&|chunk, position| square_isempty(game_data, chunk, position)),
+        );
+        let [destination] = destination;
+        let mut note = true;
+        if found > 0
+            && floor_carry(
+                game_data,
+                game_state,
+                player,
+                rng,
+                messages,
+                event_bus,
+                c,
+                destination,
+                dropped,
+                Some(&mut note),
+            )
+        {
+            move_pushed_mimic(
+                game_data,
+                game_state,
+                player,
+                rng,
+                messages,
+                event_bus,
+                c,
+                grid,
+                destination,
+                mimic,
+                ctx.command_queue,
+            );
+            return;
+        }
+    }
+
+    delete_monster_idx(
+        ctx.paths,
+        game_data,
+        player,
+        rng,
+        messages,
+        ctx.command_queue,
+        event_bus,
+        ctx.target,
+        game_state,
+        ctx.ui,
+        ctx.log,
+        c,
+        mimic,
+    );
+    dropped.take();
+}
+
+/// The push path of `src/mon-util.c:monster_swap:570-681` swaps a mimic
+/// with an unoccupied square after clearing its disguise link.
+fn move_pushed_mimic(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    origin: Loc,
+    destination: Loc,
+    mimic: MonsterId,
+    command_queue: &mut CommandQueue,
+) {
+    let chunk = game_state.chunk_mut(c).expect("the current level");
+    let index = i32::from(mimic.0);
+    assert_eq!(square(chunk, origin).unwrap().mon, index as i16);
+    assert_eq!(square(chunk, destination).unwrap().mon, 0);
+    square_set_mon(chunk, origin, 0);
+    square_set_mon(chunk, destination, index);
+    let monster = cave_monster(chunk, index).expect("the live mimic");
+    let race_id = monster.race.expect("the live mimic's race");
+    let race = &game_data.monsters.records[race_id.0 as usize];
+    let has_light = race.light != 0;
+    let reveal = monster_is_camouflaged(Some(monster))
+        && (monster_is_in_view(Some(monster)) || los(game_data, chunk, player.grid, destination));
+    if reveal {
+        // With the disguise link cleared, become_aware has no object to delete.
+        let monster = slots::get_mut(&mut chunk.monsters, index as usize).unwrap();
+        flag_off(&mut monster.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+        lore_learn_flag(
+            &game_data.constants,
+            get_lore(&mut game_state.lore, race_id),
+            Some(player),
+            Some(race),
+            RF_UNAWARE,
+        );
+        if has_light {
+            player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+        }
+        player.upkeep.redraw |= PR_MONLIST | PR_ITEMLIST;
+        square_note_spot(
+            game_data, game_state, player, rng, messages, event_bus, c, origin,
+        );
+        square_light_spot(game_state, player, event_bus, c, origin);
+    }
+
+    let chunk = game_state.chunk_mut(c).unwrap();
+    let monster = slots::get_mut(&mut chunk.monsters, index as usize).unwrap();
+    monster.grid = destination;
+    update_mon(
+        game_data,
+        player,
+        command_queue,
+        event_bus,
+        game_state,
+        mimic,
+        c,
+        true,
+    );
+    if has_light {
+        player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+    }
+    player.upkeep.redraw |= PR_MONLIST;
+    square_light_spot(game_state, player, event_bus, c, origin);
+    square_light_spot(game_state, player, event_bus, c, destination);
+
+    let chunk = game_state.chunk_mut(c).unwrap();
+    let disguise = square_object(chunk, destination).expect("the newly carried disguise");
+    slots::get_mut(&mut chunk.monsters, index as usize)
+        .unwrap()
+        .mimicked_obj = Some(disguise);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Describe the charges on an item on the floor.
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:floor_item_charges:1275-1286`.
