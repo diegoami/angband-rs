@@ -6,6 +6,7 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::base::rand::Rng;
 use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
 use crate::game::event::{event_signal, event_signal_point};
 use crate::list::object_flags::OF_TRAP_IMMUNE;
@@ -16,7 +17,7 @@ use crate::obj::tval::tval_is_melee_weapon;
 use crate::obj::types::Object;
 use crate::obj::util::obj_can_takeoff;
 use crate::player::calcs::calc_bonuses;
-use crate::player::types::{Player, PlayerState, SKILL_DIGGING};
+use crate::player::types::{Player, PlayerState, SKILL_DIGGING, STAT_MAX};
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
 use crate::types::misc::{ObjectId, OF_SIZE};
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState};
@@ -25,6 +26,8 @@ use crate::types::state::{CommandQueue, EventBus, GameData, GameState};
 pub const REST_COMPLETE: i16 = -2;
 pub const REST_ALL_POINTS: i16 = -1;
 pub const REST_SOME_POINTS: i16 = -3;
+
+const PU_BONUS: u32 = 0x0000_0001;
 
 /// Port of `src/player-util.c:lookup_player_shape:971-982`.
 pub fn lookup_player_shape<'a>(
@@ -517,6 +520,37 @@ fn trap_protection_reads_timers_and_actual_object_flags() {
     assert!(player_is_trapsafe(Some(&player)));
 }
 
+/// Swap the current and maximum stats, recording their original positions.
+/// Port of `src/player-util.c:player_scramble_stats:375-403`.
+pub fn player_scramble_stats(rng: &mut Rng, p: Option<&mut Player>) {
+    let p = p.expect("the player whose stats are scrambled");
+    for i in (1..STAT_MAX).rev() {
+        // The C draws from 0..i, excluding i itself.
+        let j = rng.randint0(i as i32) as usize;
+        p.stat_cur.swap(i, j);
+        p.stat_max.swap(i, j);
+        p.stat_map.swap(i, j);
+    }
+    p.upkeep.update |= PU_BONUS;
+}
+
+/// Restore the current and maximum stats to their original positions.
+/// Port of `src/player-util.c:player_fix_scramble:409-431`.
+pub fn player_fix_scramble(p: Option<&mut Player>) {
+    let p = p.expect("the player whose stats are restored");
+    let mut current = [0; STAT_MAX];
+    let mut maximum = [0; STAT_MAX];
+    for (i, &original) in p.stat_map.iter().enumerate() {
+        let original = original as usize;
+        current[original] = p.stat_cur[i];
+        maximum[original] = p.stat_max[i];
+    }
+    p.stat_cur = current;
+    p.stat_max = maximum;
+    p.stat_map = std::array::from_fn(|i| i as i16);
+    p.upkeep.update |= PU_BONUS;
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Increment to the next or decrement to the preceeding level
@@ -628,21 +662,6 @@ pub fn death_knowledge(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Swap player's stats at random, retaining information so they can be
-/// reverted to their original state.
-/// Port of `src/player-util.c:player_scramble_stats:375-403`.
-pub fn player_scramble_stats(
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Revert all prior swaps to the player's stats.  Has no effect if the
-/// stats have not been swapped.
-/// Port of `src/player-util.c:player_fix_scramble:409-431`.
-pub fn player_fix_scramble(p: Option<&mut crate::player::types::Player>) {
     todo!()
 }
 /// Regenerate one turn's worth of hit points
