@@ -410,7 +410,7 @@ Open: 3 items, about 9 lane-days.
 | T6.9 | task | 17 | monster | 4d | T6.3, T6.4, T6.5, T6.6, T6.34, T5.15, T3.12, T6.49, T6.54, T6.55, T6.56, T6.57 | open | [#706](https://github.com/diegoami/angband-rs/issues/706) Monster construction and placement |
 | T6.15 | task | 18 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
 | T6.61 | task | 18 | player | 1d | T6.60, T6.4, T6.20 | open | [#810](https://github.com/diegoami/angband-rs/issues/810) Process inventory notices and queue ignored drops |
-| T6.13 | task | 19 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.59, T6.61 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
+| T6.13 | task | 19 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.53, T6.59, T6.61 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
 | T6.10 | task | 20 | player | 4d | T6.11, T6.12, T6.13, T5.17, T5.19, T3.12 | open | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
 | T6.18 | task | 20 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
 | T6.16 | task | 21 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
