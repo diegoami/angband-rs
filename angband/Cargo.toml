@@ -224,3 +224,7 @@ path = "tests/upstream/game_status.rs"
 [[test]]
 name = "upstream_player_util"
 path = "tests/upstream/player_util.rs"
+
+[[test]]
+name = "upstream_player_pathfind"
+path = "tests/upstream/player_pathfind.rs"
