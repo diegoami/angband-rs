@@ -6,6 +6,7 @@
 )]
 #![allow(dead_code, unused_variables)]
 
+pub mod player_dump;
 pub mod state;
 
 // BEGIN GENERATED SIGNATURE STUBS
