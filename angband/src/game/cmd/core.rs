@@ -81,6 +81,76 @@ pub fn cmd_cancel_repeat(
     }
 }
 
+/// Borrow the last inserted slot, even if it is no longer pending.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmdq_peek:264-267`.
+pub fn cmdq_peek(command_queue: &mut CommandQueue) -> &mut QueuedCommand {
+    let previous = (command_queue.head + CMD_QUEUE_SIZE - 1) % CMD_QUEUE_SIZE;
+    &mut command_queue.slots[previous]
+}
+
+/// Insert a command or a copy of the last non-background command.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmdq_push_copy:276-323`.
+pub fn cmdq_push_copy(command_queue: &mut CommandQueue, cmd: QueuedCommand) -> Errr {
+    let head = command_queue.head;
+    let next = (head + 1) % CMD_QUEUE_SIZE;
+    if next == command_queue.tail {
+        return 1;
+    }
+
+    if cmd.code != CmdCode::CMD_REPEAT {
+        if command_queue.last_command_idx == Some(head) {
+            command_queue.last_command = std::mem::take(&mut command_queue.slots[head]);
+            command_queue.last_command_idx = None;
+        }
+        command_queue.slots[head] = cmd;
+    } else if !command_queue.repeat_prev_allowed {
+        return 1;
+    } else if let Some(previous) = command_queue.last_command_idx {
+        if previous != head {
+            command_queue.slots[head] = command_queue.slots[previous].clone();
+        }
+    } else if command_queue.last_command.code != CmdCode::CMD_NULL {
+        command_queue.slots[head] = command_queue.last_command.clone();
+    } else {
+        return 1;
+    }
+
+    command_queue.head = next;
+    0
+}
+
+/// Set an existing argument or use the first available slot.
+/// Port of `src/cmd-core.c:cmd_set_arg:588-625`.
+fn cmd_set_arg(cmd: &mut QueuedCommand, name: &CStr, value: CommandArgumentValue) {
+    const NAME_MAX: usize = 19; // cmd-core.h reserves byte 20 for the terminator.
+    let bytes = name.to_bytes();
+    assert!(!bytes.is_empty(), "a nonempty command argument name");
+    let index = cmd
+        .args
+        .iter()
+        .position(|arg| arg.as_ref().is_some_and(|arg| arg.name.as_c_str() == name))
+        .or_else(|| cmd.args.iter().position(Option::is_none))
+        .expect("an available command argument slot");
+    let name = CString::new(&bytes[..bytes.len().min(NAME_MAX)]).expect("a C string prefix");
+    cmd.args[index] = Some(CommandArgument { name, value });
+}
+
+/// Set the named item argument.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmd_set_arg_item:1032-1037`.
+pub fn cmd_set_arg_item(cmd: &mut QueuedCommand, arg: &CStr, item: Option<ObjectRef>) {
+    cmd_set_arg(cmd, arg, CommandArgumentValue::Item(item));
+}
+
+/// Set the named numeric argument.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmd_set_arg_number:1084-1089`.
+pub fn cmd_set_arg_number(cmd: &mut QueuedCommand, arg: &CStr, amount: i32) {
+    cmd_set_arg(cmd, arg, CommandArgumentValue::Number(amount));
+}
+
 #[test]
 fn floor_stack_use_disables_repeat_only_when_it_removes_the_stack() {
     use crate::cave::cave_new;
@@ -200,6 +270,249 @@ fn cancel_repeat_uses_the_wrapped_predecessor_and_preserves_other_redraw_bits() 
     }
 }
 
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)] // Generated signatures remain at the end.
+mod notice_queue_tests {
+    use super::*;
+    use crate::base::bitflag::flag_on;
+    use crate::base::quark::{quark_add, quark_str, quarks_init};
+    use crate::cave::cave_new;
+    use crate::list::terrain_flags::TF_SHOP;
+    use crate::obj::gear::gear_insert_end;
+    use crate::obj::ignore::ignore_drop;
+    use crate::obj::types::{DetachedObject, Object, OBJ_NOTICE_IGNORE};
+    use crate::player::calcs::{PN_COMBINE, PU_INVEN};
+    use crate::player::types::{EquipSlot, EquipSlotId, Player};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::misc::{ObjectContainer, ObjectId, ObjectKindId};
+    use crate::types::state::{GameData, GameState};
+
+    fn walk() -> QueuedCommand {
+        QueuedCommand {
+            code: CmdCode::CMD_WALK,
+            ..QueuedCommand::default()
+        }
+    }
+
+    fn item(id: ObjectId) -> ObjectRef {
+        ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        }
+    }
+
+    fn ignored_gear(player: &mut Player, quantity: u8) -> ObjectId {
+        let real = Object {
+            kind: Some(ObjectKindId(0)),
+            number: quantity,
+            ..Object::default()
+        };
+        let known = Object {
+            notice: OBJ_NOTICE_IGNORE as _,
+            kind: real.kind,
+            number: quantity,
+            ..Object::default()
+        };
+        gear_insert_end(
+            player,
+            &mut Some(DetachedObject {
+                real,
+                known: Some(known),
+            }),
+        )
+        .unwrap()
+    }
+
+    fn level() -> (GameData, GameState) {
+        let data = GameData {
+            features: vec![Feature::default()],
+            ..GameData::default()
+        };
+        let mut state = GameState::default();
+        quarks_init(&mut state.quarks);
+        state.cave = cave_new(&data, &mut state, 3, 3);
+        assert!(state.cave.is_some());
+        (data, state)
+    }
+
+    #[test]
+    fn repeat_insertion_copies_owned_arguments_across_ring_wrap() {
+        let mut queue = CommandQueue::default();
+        let repeat = QueuedCommand {
+            code: CmdCode::CMD_REPEAT,
+            ..QueuedCommand::default()
+        };
+        assert_eq!(cmdq_push_copy(&mut queue, repeat.clone()), 1);
+        assert_eq!(queue.head, 0);
+        queue.repeat_prev_allowed = true;
+        assert_eq!(cmdq_push_copy(&mut queue, repeat.clone()), 1);
+
+        queue.head = 19;
+        queue.tail = 1;
+        queue.last_command_idx = Some(19);
+        let mut previous = walk();
+        previous.nrepeats = 7;
+        cmd_set_arg_number(&mut previous, c"quantity", 5);
+        queue.slots[19] = previous.clone();
+        let mut drop = walk();
+        drop.code = CmdCode::CMD_DROP;
+        drop.background_command = 2;
+        assert_eq!(cmdq_push_copy(&mut queue, drop), 0);
+        assert_eq!(queue.head, 0);
+        assert_eq!(queue.last_command_idx, None);
+        assert_eq!(queue.last_command, previous);
+        queue.tail = 2;
+        assert_eq!(cmdq_push_copy(&mut queue, repeat.clone()), 0);
+        assert_eq!(cmdq_peek(&mut queue), &previous);
+
+        queue.tail = 4;
+        queue.last_command_idx = Some(0);
+        assert_eq!(cmdq_push_copy(&mut queue, repeat.clone()), 0);
+        cmd_set_arg_item(cmdq_peek(&mut queue), c"quantity", Some(item(ObjectId(8))));
+        assert_eq!(queue.slots[0], previous);
+        queue.last_command_idx = Some(2);
+        queue.slots[2] = previous.clone();
+        assert_eq!(cmdq_push_copy(&mut queue, repeat), 0);
+        assert_eq!(cmdq_peek(&mut queue), &previous);
+    }
+
+    #[test]
+    fn command_arguments_replace_by_name_and_keep_c_name_length() {
+        let mut cmd = walk();
+        cmd_set_arg_number(&mut cmd, c"quantity", 5);
+        cmd_set_arg_item(&mut cmd, c"quantity", None);
+        cmd_set_arg_number(&mut cmd, c"abcdefghijklmnopqrstlong", 8);
+        let item = cmd.args[0].as_ref().unwrap();
+        assert_eq!(item.name.as_c_str(), c"quantity");
+        assert_eq!(item.value, CommandArgumentValue::Item(None));
+        let number = cmd.args[1].as_ref().unwrap();
+        assert_eq!(number.name.as_c_str(), c"abcdefghijklmnopqrs");
+        assert_eq!(number.value, CommandArgumentValue::Number(8));
+        assert!(cmd.args[2].is_none());
+    }
+
+    #[test]
+    fn ignored_drops_walk_backwards_and_respect_equipment_and_shop_rules() {
+        let (mut data, mut state) = level();
+        let mut player = Player::default();
+        let first = ignored_gear(&mut player, 3);
+        let equipped = ignored_gear(&mut player, 1);
+        let final_item = ignored_gear(&mut player, 6);
+        for inscription in [c"!d", c"!*"] {
+            let protected = ignored_gear(&mut player, 2);
+            player.gear_slots[usize::from(protected.0)]
+                .as_mut()
+                .unwrap()
+                .note = quark_add(&mut state.quarks, inscription);
+        }
+        player.gear_slots[usize::from(equipped.0)]
+            .as_mut()
+            .unwrap()
+            .note = quark_add(&mut state.quarks, c"keep");
+        player.body.count = 1;
+        player.body.slots = Some(EquipSlotId(0));
+        data.bodies.slots.push(EquipSlot {
+            obj: Some(equipped),
+            ..EquipSlot::default()
+        });
+
+        let mut queue = CommandQueue::default();
+        ignore_drop(
+            &data,
+            &mut state,
+            &mut queue,
+            &mut player,
+            &mut |_, _, _, id, prompt| {
+                assert_eq!(id, equipped);
+                assert_eq!(prompt, c"Really take off and drop");
+                false
+            },
+        );
+        assert_eq!(queue.head, 2);
+        for (command, (id, quantity)) in queue.slots.iter().zip([(final_item, 6), (first, 3)]) {
+            assert_eq!(command.code, CmdCode::CMD_DROP);
+            assert_eq!(command.background_command, 2);
+            assert_eq!(command.args[0].as_ref().unwrap().name.as_c_str(), c"item");
+            assert_eq!(
+                command.args[0].as_ref().unwrap().value,
+                CommandArgumentValue::Item(Some(item(id)))
+            );
+            assert_eq!(
+                command.args[1].as_ref().unwrap().name.as_c_str(),
+                c"quantity"
+            );
+            assert_eq!(
+                command.args[1].as_ref().unwrap().value,
+                CommandArgumentValue::Number(quantity)
+            );
+        }
+        let note = player.gear_object(equipped).unwrap().note;
+        assert_eq!(quark_str(&state.quarks, note), Some(c"keep!d"));
+        assert!(player.upkeep.dropping);
+        assert_eq!(player.upkeep.update, PU_INVEN);
+        assert_eq!(player.upkeep.notice, PN_COMBINE);
+
+        flag_on(&mut data.features[0].flags, TF_SIZE, TF_SHOP);
+        ignore_drop(
+            &data,
+            &mut state,
+            &mut queue,
+            &mut player,
+            &mut |_, _, _, _, _| {
+                panic!("protected equipment stays protected");
+            },
+        );
+        assert_eq!(queue.head, 2);
+
+        data.features[0] = Feature::default();
+        player.unignoring = 1;
+        ignore_drop(
+            &data,
+            &mut state,
+            &mut queue,
+            &mut player,
+            &mut |_, _, _, _, _| {
+                panic!("unignoring must not prompt");
+            },
+        );
+        assert_eq!(queue.head, 2);
+    }
+
+    #[test]
+    fn ignored_drop_at_capacity_annotates_the_previous_slot() {
+        let (data, mut state) = level();
+        let mut player = Player::default();
+        let object = ignored_gear(&mut player, 3);
+        let mut queue = CommandQueue::default();
+        for _ in 0..CMD_QUEUE_SIZE - 1 {
+            assert_eq!(cmdq_push_copy(&mut queue, walk()), 0);
+        }
+        assert_eq!(cmdq_push_copy(&mut queue, walk()), 1);
+        ignore_drop(
+            &data,
+            &mut state,
+            &mut queue,
+            &mut player,
+            &mut |_, _, _, _, _| {
+                panic!("a pack item needs no confirmation");
+            },
+        );
+        assert_eq!(queue.head, 19);
+        let previous = cmdq_peek(&mut queue);
+        assert_eq!(previous.code, CmdCode::CMD_WALK);
+        assert_eq!(previous.background_command, 2);
+        assert_eq!(
+            previous.args[0].as_ref().unwrap().value,
+            CommandArgumentValue::Item(Some(item(object)))
+        );
+        assert_eq!(
+            previous.args[1].as_ref().unwrap().value,
+            CommandArgumentValue::Number(3)
+        );
+        assert!(player.upkeep.dropping);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Make a deep copy of a command and its arguments.
@@ -218,21 +531,6 @@ pub fn cmd_release(cmd: Option<&mut crate::types::state::OpaqueCommand>) {
 /// Return the verb that goes alongside the given command.
 /// Port of `src/cmd-core.c:cmd_verb:209-217`.
 pub fn cmd_verb<'a>(cmd: crate::types::cmd::CmdCode) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Returns the top command on the queue.
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmdq_peek:264-267`.
-pub fn cmdq_peek(command_queue: &mut CommandQueue) -> &mut QueuedCommand {
-    todo!()
-}
-/// Insert the given command into the command queue.
-///
-/// Makes a shallow copy of the command.  If the command has string arguments,
-/// the queue assumes ownership of those arguments.
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmdq_push_copy:276-323`.
-pub fn cmdq_push_copy(command_queue: &mut CommandQueue, cmd: QueuedCommand) -> Errr {
     todo!()
 }
 /// Get the next game command from the queue and process it.
@@ -551,12 +849,6 @@ pub fn cmd_get_point(
 ) -> i32 {
     todo!()
 }
-/// Set argument 'n' to 'item'
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_set_arg_item:1032-1037`.
-pub fn cmd_set_arg_item(cmd: &mut QueuedCommand, arg: &CStr, item: Option<ObjectRef>) {
-    todo!()
-}
 /// Retrieve argument 'n' as an item
 /// Port of `src/cmd-core.c:cmd_get_arg_item:1042-1051`.
 pub fn cmd_get_arg_item(
@@ -578,12 +870,6 @@ pub fn cmd_get_item(
     filter: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
     mode: i32,
 ) -> i32 {
-    todo!()
-}
-/// Set argument 'n' to 'number'
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_set_arg_number:1084-1089`.
-pub fn cmd_set_arg_number(cmd: &mut QueuedCommand, arg: &CStr, amount: i32) {
     todo!()
 }
 /// Get argument 'n' as a number

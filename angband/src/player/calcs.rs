@@ -30,12 +30,13 @@ use crate::list::player_timed::{
 };
 use crate::list::stats::{STAT_CON, STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::list::tvals::{TV_ARROW, TV_BOLT, TV_HAFTED, TV_SHOT};
+use crate::mon::msg::{show_monster_messages, PN_MON_MESSAGE};
 use crate::mon::util::update_monsters;
 use crate::obj::gear::{
-    equipped_item_by_slot_name, gear_insert_end, object_is_equipped, object_slot, pack_slots_used,
-    preferred_quiver_slot, slot_by_name, slot_object, slot_type_is,
+    combine_pack, equipped_item_by_slot_name, gear_insert_end, object_is_equipped, object_slot,
+    pack_slots_used, preferred_quiver_slot, slot_by_name, slot_object, slot_type_is,
 };
-use crate::obj::ignore::ConfirmDrop;
+use crate::obj::ignore::{ignore_drop, ConfirmDrop, PN_IGNORE};
 use crate::obj::knowledge::object_flavor_is_aware;
 use crate::obj::pile::object_split;
 use crate::obj::power::object_value;
@@ -259,6 +260,7 @@ const ADJ_MAG_STUDY: [i32; 38] = [
 ];
 
 // Upkeep masks from src/player-calcs.h.
+pub(crate) const PN_COMBINE: u32 = 0x0000_0001;
 const PU_BONUS: u32 = 0x00000001;
 const PU_TORCH: u32 = 0x00000002;
 const PU_HP: u32 = 0x00000004;
@@ -268,7 +270,7 @@ const PU_UPDATE_VIEW: u32 = 0x00000020;
 const PU_MONSTERS: u32 = 0x00000040;
 const PU_DISTANCE: u32 = 0x00000080;
 const PU_PANEL: u32 = 0x00000100;
-const PU_INVEN: u32 = 0x00000200;
+pub(crate) const PU_INVEN: u32 = 0x00000200;
 const PR_MISC: u32 = 0x00000001;
 const PR_TITLE: u32 = 0x00000002;
 const PR_LEV: u32 = 0x00000004;
@@ -1535,6 +1537,38 @@ pub fn track_object_cancel(upkeep: &mut PlayerUpkeep) {
     track_object(upkeep, None);
 }
 
+/// Process inventory, pack, and monster-message notices in order.
+/// Rust ownership signature.
+/// Port of `src/player-calcs.c:notice_stuff:2536-2560`.
+pub fn notice_stuff(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    confirm: &mut ConfirmDrop<'_>,
+) {
+    if p.upkeep.notice & PN_IGNORE != 0 {
+        p.upkeep.notice &= !PN_IGNORE;
+        ignore_drop(game_data, game_state, command_queue, p, confirm);
+    }
+    if p.upkeep.notice & PN_COMBINE != 0 {
+        p.upkeep.notice &= !PN_COMBINE;
+        combine_pack(game_data, game_state, messages, command_queue, event_bus, p);
+    }
+    if p.upkeep.notice & PN_MON_MESSAGE != 0 {
+        p.upkeep.notice &= !PN_MON_MESSAGE;
+        show_monster_messages(
+            game_data,
+            p,
+            messages,
+            event_bus,
+            &mut game_state.monster_messages,
+        );
+    }
+}
+
 /// Handle "player->upkeep->update"
 /// Rust ownership signature.
 /// Port of `src/player-calcs.c:update_stuff:2565-2630`.
@@ -1681,7 +1715,6 @@ pub fn handle_stuff(
 }
 
 #[cfg(test)]
-#[allow(clippy::items_after_test_module)] // Generated signatures remain at the end of the file.
 mod upkeep_tests {
     use std::cell::{Cell, RefCell};
     use std::ffi::CStr;
@@ -1724,6 +1757,119 @@ mod upkeep_tests {
             event_add_handler(&mut bus, event, record, None);
         }
         bus
+    }
+
+    #[test]
+    fn notice_dispatches_ignore_then_new_combine_then_monster_messages() {
+        use crate::base::quark::{quark_str, quarks_init};
+        use crate::game::cmd::core::cmdq_peek;
+        use crate::list::mon_message::MON_MSG_FLEE_IN_TERROR;
+        use crate::list::mon_temp_flags::MFLAG_VISIBLE;
+        use crate::mon::msg::add_monster_message;
+        use crate::mon::types::{Monster, MonsterRace, MFLAG_SIZE};
+        use crate::obj::types::{DetachedObject, OBJ_NOTICE_IGNORE};
+        use crate::player::types::{ChunkId, EquipSlotId};
+        use crate::types::cmd::CmdCode;
+        use crate::types::event::{EVENT_EQUIPMENT, EVENT_INVENTORY};
+
+        let mut bus = recording_bus();
+        for event in [EVENT_INVENTORY, EVENT_EQUIPMENT] {
+            event_add_handler(&mut bus, event, record, None);
+        }
+        let mut data = GameData::default();
+        data.monsters.records.push(MonsterRace {
+            name: Some(c"mole".into()),
+            ..MonsterRace::default()
+        });
+
+        const OTHER_NOTICE: u32 = 1 << 31;
+        let mut state = GameState::default();
+        quarks_init(&mut state.quarks);
+        let mut player = Player::default();
+        player.upkeep.notice = PN_IGNORE | OTHER_NOTICE;
+        let mut obj = Some(DetachedObject {
+            real: Object {
+                kind: Some(ObjectKindId(0)),
+                number: 1,
+                ..Object::default()
+            },
+            known: Some(Object {
+                kind: Some(ObjectKindId(0)),
+                number: 1,
+                notice: OBJ_NOTICE_IGNORE as _,
+                ..Object::default()
+            }),
+        });
+        let item = gear_insert_end(&mut player, &mut obj).unwrap();
+        player.body.count = 1;
+        player.body.slots = Some(EquipSlotId(0));
+        data.bodies.slots.push(EquipSlot {
+            obj: Some(item),
+            ..EquipSlot::default()
+        });
+
+        let mut monster = Monster {
+            race: Some(MonsterRaceId(0)),
+            midx: 1,
+            ..Monster::default()
+        };
+        flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        assert!(add_monster_message(
+            &mut player.upkeep,
+            &mut state.monster_messages,
+            ChunkId(0),
+            &monster,
+            true,
+            MON_MSG_FLEE_IN_TERROR,
+            true,
+        ));
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut queue = CommandQueue::default();
+        notice_stuff(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut queue,
+            &mut bus,
+            &mut player,
+            &mut |_, _, player, id, prompt| {
+                EVENTS.with_borrow(|events| assert!(events.is_empty()));
+                assert_eq!(player.upkeep.notice, PN_MON_MESSAGE | OTHER_NOTICE);
+                assert_eq!((id, prompt), (item, c"Really take off and drop"));
+                false
+            },
+        );
+        let object = player.gear_object(item).unwrap();
+        assert_eq!(quark_str(&state.quarks, object.note), Some(c"!d"));
+        assert_eq!(player.upkeep.notice, OTHER_NOTICE);
+        assert_eq!(player.upkeep.update, PU_INVEN);
+        assert_eq!(cmdq_peek(&mut queue).code, CmdCode::CMD_NULL);
+        assert_eq!(messages_num(&messages), 1);
+        assert_eq!(message_str(&messages, 0), c"The mole flees in terror!");
+        EVENTS.with_borrow_mut(|events| {
+            assert_eq!(
+                events.as_slice(),
+                &[
+                    (EVENT_INVENTORY, None),
+                    (EVENT_EQUIPMENT, None),
+                    (EVENT_MESSAGE, None)
+                ]
+            );
+            events.clear();
+        });
+
+        notice_stuff(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut queue,
+            &mut bus,
+            &mut player,
+            &mut |_, _, _, _, _| panic!("the ignore flag has been cleared"),
+        );
+        assert_eq!(messages_num(&messages), 1);
+        EVENTS.with_borrow(|events| assert!(events.is_empty()));
     }
 
     #[test]
@@ -2038,21 +2184,3 @@ mod upkeep_tests {
         );
     }
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Handle "player->upkeep->notice"
-/// Rust ownership signature.
-/// Port of `src/player-calcs.c:notice_stuff:2536-2560`.
-pub fn notice_stuff(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    confirm: &mut ConfirmDrop<'_>,
-) {
-    todo!()
-}
-// END GENERATED SIGNATURE STUBS
