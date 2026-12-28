@@ -48,20 +48,16 @@ pub fn generate_mark(
 /// \param x2 inclusive room boundaries
 /// \param feat the terrain feature
 /// \param flag the SQUARE_* flag we are marking with
+/// Rust ownership signature.
 /// Port of `src/gen-room.c:fill_rectangle:188-196`.
 pub fn fill_rectangle(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     y1: i32,
     x1: i32,
     y2: i32,
@@ -81,20 +77,16 @@ pub fn fill_rectangle(
 /// \param flag the SQUARE_* flag we are marking with
 /// \param overwrite_perm whether to overwrite features already marked as
 /// permanent
+/// Rust ownership signature.
 /// Port of `src/gen-room.c:draw_rectangle:210-239`.
 pub fn draw_rectangle(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     y1: i32,
     x1: i32,
     y2: i32,
