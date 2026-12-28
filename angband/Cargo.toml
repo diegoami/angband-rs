@@ -212,3 +212,7 @@ path = "tests/upstream/monster_monster.rs"
 [[test]]
 name = "upstream_player_calcs"
 path = "tests/upstream/player_calcs.rs"
+
+[[test]]
+name = "upstream_player_timed"
+path = "tests/upstream/player_timed.rs"
