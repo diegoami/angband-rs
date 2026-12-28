@@ -5,22 +5,40 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::flag_has;
-use crate::base::rand::rand_normal;
+use crate::base::bitflag::{flag_has, flag_on};
+use crate::base::rand::{rand_normal, rand_range};
 use crate::base::util::string_append;
 use crate::data::history::HistoryTable;
 use crate::list::mon_race_flags::RF_UNIQUE;
+use crate::list::object_flags::OF_MAX;
+use crate::list::options::OPT_BIRTH_START_KIT;
+use crate::list::origins::ORIGIN_BIRTH;
 use crate::list::player_timed::{TMD_COUNT, TMD_FOOD};
 use crate::mon::lore::get_lore;
 use crate::mon::types::RF_SIZE;
-use crate::obj::types::{CurseData, Object};
-use crate::obj::util::{mark_artifact_created, mark_artifact_seen};
+use crate::obj::gear::{gear_insert_end, inven_carry, wield_slot};
+use crate::obj::knowledge::{
+    object_flavor_aware, object_learn_on_wield, object_set_base_known,
+    update_player_object_knowledge,
+};
+use crate::obj::make::object_prep;
+use crate::obj::pile::object_split;
+use crate::obj::power::object_value_real;
+use crate::obj::properties::lookup_obj_property;
+use crate::obj::tval::{tval_is_food_k, tval_is_light_k};
+use crate::obj::types::{
+    CurseData, DetachedObject, Object, ObjectLocation, OBJ_NOTICE_ASSESSED, OBJ_PROPERTY_FLAG,
+    OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_THROW, OF_SIZE,
+};
+use crate::obj::util::{lookup_kind, mark_artifact_created, mark_artifact_seen};
+use crate::player::calcs::{update_stuff, PlayerDisplay};
 use crate::player::player_cleanup_members;
 use crate::player::quest::player_quests_reset;
 use crate::player::types::{HistoryChartId, Player, PlayerClassId, PlayerRaceId, PlayerShapeId};
 use crate::player::util::lookup_player_shape;
-use crate::types::misc::MonsterRaceId;
-use crate::types::state::{EventBus, GameData, GameState, Rng};
+use crate::types::misc::{Aspect, MonsterRaceId, ObjectContainer, ObjectRef};
+use crate::types::slots::LinkCursor;
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 
 /// Choose one entry per chart and concatenate the selected history phrases.
 /// Rust ownership signature.
@@ -253,7 +271,117 @@ pub fn player_init(
     });
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Buy the selected class's starting gear and equip it before play.
+/// Port of `src/player-birth.c:player_outfit:584-670`.
+pub fn player_outfit(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    commands: &mut CommandQueue,
+    events: &mut EventBus,
+    player: &mut Player,
+) {
+    player.upkeep.total_weight = 0;
+    let learned = player.obj_k.as_mut().expect("starting object knowledge");
+    learned.dd = 1;
+    learned.ds = 1;
+    learned.ac = 1;
+    for flag in 1..OF_MAX {
+        let property = lookup_obj_property(game_data, OBJ_PROPERTY_FLAG as i32, flag)
+            .expect("an object property for every flag");
+        if [OFT_LIGHT, OFT_DIG, OFT_THROW, OFT_CURSE_ONLY]
+            .iter()
+            .any(|&subtype| subtype as i32 == property.subtype)
+        {
+            flag_on(&mut learned.flags, OF_SIZE, flag);
+        }
+    }
+
+    let class = player.r#class.expect("the selected class");
+    let mut next = game_data.classes.records[class.0 as usize].start_items;
+    let display = PlayerDisplay {
+        character_generated: false,
+        map_is_visible: &|| false,
+    };
+    while let Some(id) = next {
+        let start = &game_data.classes.start_items[id.0];
+        next = start.next;
+        let mut count = rand_range(rng, start.min, start.max);
+        let kind = lookup_kind(
+            &game_data.object_kinds.records,
+            messages,
+            events,
+            start.tval,
+            start.sval,
+        )
+        .expect("a starting object kind");
+        if !player.opts.opt[OPT_BIRTH_START_KIT as usize] {
+            if !tval_is_food_k(Some(kind)) && !tval_is_light_k(Some(kind)) {
+                continue;
+            }
+            count = 1;
+        }
+        if !start
+            .eopts
+            .iter()
+            .take_while(|&&option| option != 0)
+            .all(|&option| player.opts.opt[option.unsigned_abs() as usize] == (option < 0))
+        {
+            continue;
+        }
+
+        let mut real = Object::default();
+        object_prep(game_data, rng, &mut real, kind, 0, Aspect::MINIMISE);
+        real.number = count as u8;
+        real.origin = ORIGIN_BIRTH as u8;
+        let kind = real.kind.expect("the prepared starting kind");
+        let mut known = Object::default();
+        object_set_base_known(
+            game_data,
+            player.obj_k.as_deref().expect("starting object knowledge"),
+            &real,
+            &mut known,
+        );
+        let mut object = Some(DetachedObject {
+            real,
+            known: Some(known),
+        });
+        object_flavor_aware(
+            game_data,
+            game_state,
+            events,
+            player,
+            ObjectLocation::Detached(&mut object),
+        );
+        let item = object.as_mut().expect("the prepared starting item");
+        let known = item.known.as_mut().expect("the remembered starting item");
+        known.pval = item.real.pval;
+        known.effect = item.real.effect;
+        known.notice |= OBJ_NOTICE_ASSESSED as u8;
+
+        player.au -= object_value_real(game_data, player, &item.real, count);
+        inven_carry(
+            game_data,
+            game_state,
+            messages,
+            events,
+            player,
+            &mut object,
+            true,
+            false,
+        )
+        .expect("room for the starting item");
+        update_stuff(
+            game_data, game_state, rng, messages, commands, events, &display, player,
+        );
+        game_data.object_kinds.records[kind.0 as usize].everseen = true;
+    }
+
+    player.au = player.au.max(0);
+    equip_starting_gear(game_data, game_state, messages, events, player);
+    update_player_object_knowledge(game_data, game_state, messages, events, player);
+}
 
 /// Try to wield everything wieldable in the inventory.
 /// Port of `src/player-birth.c:wield_all:462-507`.
@@ -269,8 +397,60 @@ pub fn wield_all(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
+    if let Some(player) = p {
+        equip_starting_gear(game_data, game_state, messages, event_bus, player);
+    }
 }
+
+fn equip_starting_gear(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    player: &mut Player,
+) {
+    let Some(body_start) = player.body.slots else {
+        return;
+    };
+    let mut gear = LinkCursor::new(player.gear);
+    let mut split_stacks = Vec::new();
+    while let Some(item) = gear.advance(|id| player.gear_object(id), |obj| obj.next) {
+        let (id, object) = item.expect("linked starting gear");
+        let slot = wield_slot(game_data, player, Some(object));
+        if !(0..i32::from(player.body.count)).contains(&slot) {
+            continue;
+        }
+        let slot = body_start.0 + slot as usize;
+        if game_data.bodies.slots[slot].obj.is_some() {
+            continue;
+        }
+        if object.number > 1 {
+            let (real, known) = player.gear_object_and_known_mut(id).expect("paired gear");
+            let count = i32::from(real.number) - 1;
+            split_stacks.push(object_split(game_data, real, known, count));
+        }
+        game_data.bodies.slots[slot].obj = Some(id);
+        object_learn_on_wield(
+            game_data,
+            game_state,
+            messages,
+            events,
+            player,
+            ObjectLocation::Listed(ObjectRef {
+                container: ObjectContainer::Gear,
+                id,
+            }),
+        );
+        player.upkeep.equip_cnt += 1;
+    }
+    // The pinned routine prepends each remainder to a temporary pile.
+    for remainder in split_stacks.into_iter().rev() {
+        gear_insert_end(player, &mut Some(remainder)).expect("room for the split starting gear");
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Initialize the global player as if the full birth process happened.
 /// \param nrace Is the name of the race to use.  It may be NULL to use *races.
 /// \param nclass Is the name of the class to use.  It may be NULL to use
