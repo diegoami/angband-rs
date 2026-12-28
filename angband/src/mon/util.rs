@@ -26,7 +26,7 @@ use crate::list::mon_race_flags::{
 use crate::list::mon_temp_flags::{MFLAG_MARK, MFLAG_VIEW, MFLAG_VISIBLE};
 use crate::list::mon_timed::MON_TMD_COMMAND;
 use crate::list::object_flags::{OF_SEE_INVIS, OF_TELEPATHY};
-use crate::list::options::OPT_DISTURB_NEAR;
+use crate::list::options::{OPT_BIRTH_AI_LEARN, OPT_DISTURB_NEAR};
 use crate::list::player_timed::TMD_BLIND;
 use crate::list::square_flags::SQUARE_SEEN;
 use crate::mon::desc::{monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_PRO_HID};
@@ -34,14 +34,17 @@ use crate::mon::lore::{get_lore, lore_learn_flag, lore_record_sighting};
 use crate::mon::make::{get_mon_num, get_mon_num_prep};
 use crate::mon::predicate::{
     monster_is_camouflaged, monster_is_esp_detectable, monster_is_in_view, monster_is_invisible,
-    monster_is_mimicking, monster_is_obvious, monster_is_visible, monster_passes_walls,
+    monster_is_mimicking, monster_is_obvious, monster_is_smart, monster_is_stupid,
+    monster_is_visible, monster_passes_walls,
 };
 use crate::mon::spell::{create_mon_spell_mask, monster_spell_by_index, RST_NONE, RST_SUMMON};
 use crate::mon::summon::{select_shape, summon_name_to_idx};
 use crate::mon::types::{
-    Monster, MonsterBase, MonsterRace, SummonId, MFLAG_SIZE, RF_SIZE, RSF_SIZE,
+    Monster, MonsterBase, MonsterRace, SummonId, ELEM_MAX, MFLAG_SIZE, OF_SIZE, PF_SIZE, RF_SIZE,
+    RSF_SIZE,
 };
 use crate::obj::ignore::ignore_item_ok;
+use crate::obj::knowledge::{equip_learn_element, equip_learn_flag};
 use crate::obj::pile::{object_absorb, object_mergeable, pile_insert};
 use crate::obj::types::{DetachedObject, Object, ObjectLocation};
 use crate::player::types::{ChunkId, Player};
@@ -1671,6 +1674,172 @@ fn monster_visibility_preserves_senses_and_transition_side_effects() {
     }
 }
 
+/// Observe resistance on the player before the acting monster's learning checks.
+/// Rust ownership signature.
+/// Port of `src/mon-util.c:update_smart_learn:790-837`.
+pub fn update_smart_learn(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    chunk: ChunkId,
+    monster: MonsterId,
+    flag: i32,
+    pflag: i32,
+    element: i32,
+) {
+    let index = element as usize;
+    let element_ok = index < ELEM_MAX;
+    if flag == 0 && !element_ok {
+        return;
+    }
+
+    if flag != 0 {
+        equip_learn_flag(game_data, game_state, messages, event_bus, p, flag);
+    }
+    if element_ok {
+        equip_learn_element(game_data, game_state, messages, event_bus, p, element);
+    }
+    if !p.opts.opt[OPT_BIRTH_AI_LEARN as usize] {
+        return;
+    }
+
+    let Some(mon) = game_state
+        .chunk_mut(chunk)
+        .and_then(|arena| slots::get_mut(&mut arena.monsters, monster.0 as usize))
+        .filter(|mon| mon.race.is_some())
+    else {
+        return;
+    };
+    let races = &game_data.monsters.records;
+    if monster_is_stupid(races, Some(mon))
+        || (!monster_is_smart(races, Some(mon)) && rng.one_in_(2))
+        || rng.one_in_(100)
+    {
+        return;
+    }
+
+    if flag != 0 {
+        if player_of_has(Some(p), flag) {
+            flag_on(&mut mon.known_pstate.flags, OF_SIZE, flag);
+        } else {
+            flag_off(&mut mon.known_pstate.flags, OF_SIZE, flag);
+        }
+    }
+    if pflag != 0 {
+        if flag_has(&p.state.pflags, PF_SIZE, pflag) {
+            flag_on(&mut mon.known_pstate.pflags, PF_SIZE, pflag);
+        } else {
+            flag_off(&mut mon.known_pstate.pflags, PF_SIZE, pflag);
+        }
+    }
+    if element_ok {
+        mon.known_pstate.res_level[index] = p.state.el_info[index].res_level;
+    }
+}
+
+#[test]
+fn smart_learning_matches_pinned_resistances_and_draw_order() {
+    use crate::base::rand::rand_state_init;
+    use crate::cave::cave_new;
+    use crate::list::elements::ELEM_POIS;
+    use crate::list::object_flags::OF_FREE_ACT;
+    use crate::list::player_flags::PF_ROCK;
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 3;
+    let mut smart = MonsterRace::default();
+    let mut stupid = MonsterRace::default();
+    flag_on(&mut smart.flags, RF_SIZE, RF_SMART);
+    flag_on(&mut stupid.flags, RF_SIZE, RF_STUPID);
+    data.monsters.records = vec![MonsterRace::default(), smart, stupid];
+    let mut state = GameState::default();
+    let chunk = cave_new(&data, &mut state, 1, 1).unwrap();
+    let id = MonsterId(1);
+    let element = ELEM_POIS as usize;
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let seeds = [1, 2, 3, 4, 5, 6, 7, 8, 17, 101, 314_159];
+
+    // The pinned C probe records the index after observing or skipping both
+    // RNG gates. A pristine index is zero, one advance is 31, and two is 30.
+    for (race, original, allowed, resisted, indices) in [
+        (1, None, false, true, [0; 11]),
+        (2, None, true, true, [0; 11]),
+        (
+            0,
+            None,
+            true,
+            true,
+            [30, 31, 31, 30, 30, 31, 31, 31, 30, 30, 30],
+        ),
+        (0, Some(MonsterRaceId(1)), true, true, [31; 11]),
+        (1, None, true, false, [31; 11]),
+    ] {
+        for (seed, expected_index) in seeds.into_iter().zip(indices) {
+            let mut rng = Rng::default();
+            rand_state_init(&mut rng, seed);
+            rng.rand_quick = false;
+            let mut p = Player {
+                obj_k: Some(Box::default()),
+                ..Player::default()
+            };
+            p.opts.opt[OPT_BIRTH_AI_LEARN as usize] = allowed;
+            p.state.el_info[element].res_level = if resisted { 2 } else { -1 };
+            let mut mon = Monster {
+                race: Some(MonsterRaceId(race)),
+                original_race: original,
+                ..Monster::default()
+            };
+            if resisted {
+                flag_on(&mut p.state.flags, OF_SIZE, OF_FREE_ACT);
+                flag_on(&mut p.state.pflags, PF_SIZE, PF_ROCK);
+            } else {
+                flag_on(&mut mon.known_pstate.flags, OF_SIZE, OF_FREE_ACT);
+                flag_on(&mut mon.known_pstate.pflags, PF_SIZE, PF_ROCK);
+                mon.known_pstate.res_level[element] = 2;
+            }
+            state.chunk_mut(chunk).unwrap().monsters[1] = Some(mon);
+
+            update_smart_learn(
+                &mut data,
+                &mut state,
+                &mut rng,
+                &mut messages,
+                &mut events,
+                &mut p,
+                chunk,
+                id,
+                OF_FREE_ACT,
+                PF_ROCK,
+                ELEM_POIS,
+            );
+            let known = &cave_monster(state.chunk(chunk).unwrap(), 1)
+                .unwrap()
+                .known_pstate;
+            let expected = if !resisted {
+                (false, false, -1)
+            } else if original.is_some() || expected_index == 30 {
+                (true, true, 2)
+            } else {
+                (false, false, 0)
+            };
+            assert_eq!(rng.state_i, expected_index, "race {race}, seed {seed}");
+            assert_eq!(
+                (
+                    flag_has(&known.flags, OF_SIZE, OF_FREE_ACT),
+                    flag_has(&known.pflags, PF_SIZE, PF_ROCK),
+                    known.res_level[element],
+                ),
+                expected,
+                "race {race}, seed {seed}",
+            );
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a description for the given monster race flag.
@@ -1739,28 +1908,6 @@ pub fn become_aware(
     log: &mut dyn Log,
     chunk: ChunkId,
     monster: MonsterId,
-) {
-    todo!()
-}
-/// The given monster learns about an "observed" resistance or other player
-/// state property, or lack of it.
-///
-/// Note that this function is robust to being called with `element` as an
-/// arbitrary PROJ_ type
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:update_smart_learn:790-837`.
-pub fn update_smart_learn(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    p: &mut Player,
-    chunk: ChunkId,
-    monster: MonsterId,
-    flag: i32,
-    pflag: i32,
-    element: i32,
 ) {
     todo!()
 }
