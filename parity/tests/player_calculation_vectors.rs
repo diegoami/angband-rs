@@ -1,16 +1,18 @@
-//! Derived player states from the pinned numeric character capture.
+//! Generated profiles and derived player states from the pinned numeric capture.
 
 use std::ffi::CString;
 
+use angband::base::rand::rand_state_init;
 use angband::data::gamedata::GameSeeds;
 use angband::list::object_modifiers::{OBJ_MOD_STR, OBJ_MOD_TUNNEL};
 use angband::list::player_timed::{TMD_COUNT, TMD_FOOD};
 use angband::list::tvals::TV_SWORD;
 use angband::obj::types::Object;
+use angband::player::birth::player_generate;
 use angband::player::calcs::{calc_bonuses, calc_digging_chances};
 use angband::player::types::{Player, PlayerClassId, PlayerRaceId, PlayerState};
 use angband::types::misc::ObjectKindId;
-use angband::types::state::{GameData, Paths};
+use angband::types::state::{GameData, Paths, Rng};
 use angband_parity::json::JsonValue;
 use angband_parity::reference::{build_engine_pin, VectorFile};
 
@@ -31,7 +33,7 @@ fn numeric_array<const N: usize>(value: &JsonValue) -> [i32; N] {
 }
 
 #[test]
-fn derived_character_calculations_match_the_pinned_profiles() {
+fn generation_and_calculations_match_the_pinned_profiles() {
     let root = repository_root();
     let user = TempDir::new("m6-player-calcs");
     let paths = Paths {
@@ -95,8 +97,6 @@ fn derived_character_calculations_match_the_pinned_profiles() {
             .unwrap();
         let stats = numeric_array(case.get("base_stats").unwrap()).map(|value| value as i16);
         let mut player = Player {
-            race: Some(PlayerRaceId(race_index as u32)),
-            r#class: Some(PlayerClassId(class_index as u32)),
             body: data.bodies.bodies[data.player_races[race_index].body as usize].clone(),
             stat_cur: stats,
             stat_max: stats,
@@ -104,9 +104,63 @@ fn derived_character_calculations_match_the_pinned_profiles() {
             obj_k: Some(Box::new(Object::default())),
             ..Player::default()
         };
+        let seed = read_number(case.get("seed").unwrap()) as u32;
+        let mut rng = Rng::default();
+        rng.rand_value = seed;
+        rand_state_init(&mut rng, seed);
+        rng.rand_quick = false;
+        let race_id = Some(PlayerRaceId(race_index as u32));
+        let class_id = Some(PlayerClassId(class_index as u32));
+        player.history = Some("previous profile".to_owned());
+        player_generate(&data, &mut rng, &mut player, race_id, class_id, true);
+
         let generation = case.get("generation").unwrap();
-        player.timed[TMD_FOOD as usize] = read_number(generation.get("food").unwrap()) as i16;
-        let seed = read_number(case.get("seed").unwrap());
+        for (field, actual) in [
+            ("level", i32::from(player.lev)),
+            ("age", i32::from(player.age)),
+            ("height", i32::from(player.ht)),
+            ("weight", i32::from(player.wt)),
+            ("experience_factor", i32::from(player.expfact)),
+            ("hit_die", i32::from(player.hitdie)),
+            ("max_hp", i32::from(player.mhp)),
+            ("food", i32::from(player.timed[TMD_FOOD as usize])),
+        ] {
+            assert_eq!(
+                &number(i64::from(actual)),
+                generation.get(field).unwrap(),
+                "seed {seed}, race {race}, class {class}, generation {field}"
+            );
+        }
+        assert_eq!((player.race, player.r#class), (race_id, class_id));
+        assert_eq!(
+            (player.max_lev, player.player_hp[0]),
+            (player.lev, player.mhp)
+        );
+        assert_eq!((player.ht_birth, player.wt_birth), (player.ht, player.wt));
+        assert_eq!(player.history.as_deref(), Some("previous profile"));
+
+        let checkpoint = case.get("rng_after_generation").unwrap();
+        for (field, actual) in [
+            ("quick", JsonValue::Bool(rng.rand_quick)),
+            ("value", number(i64::from(rng.rand_value))),
+            ("index", number(i64::from(rng.state_i))),
+            (
+                "state",
+                JsonValue::Array(
+                    rng.state
+                        .iter()
+                        .map(|&word| number(i64::from(word)))
+                        .collect(),
+                ),
+            ),
+        ] {
+            assert_eq!(
+                &actual,
+                checkpoint.get(field).unwrap(),
+                "seed {seed}, race {race}, class {class}, RNG {field}"
+            );
+        }
+
         for (stage, expected) in case
             .get("states")
             .unwrap()
