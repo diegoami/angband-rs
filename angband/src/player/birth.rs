@@ -5,14 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::data::history::HistoryTable;
+use crate::player::types::{HistoryChartId, Player, PlayerClassId, PlayerRaceId};
+use crate::types::state::{GameData, Rng};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Get the racial history, and social class, using the "history charts".
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:get_history:330-347`.
-pub fn get_history<'a>(
-    rng: &'a mut crate::types::state::Rng,
-    chart: Option<&'a mut crate::player::types::HistoryChart>,
-) -> Option<&'a mut std::ffi::CStr> {
+pub fn get_history(
+    histories: &HistoryTable,
+    rng: &mut Rng,
+    chart: Option<HistoryChartId>,
+) -> Option<String> {
     todo!()
 }
 /// Port of `src/player-birth.c:player_init:395-457`.
@@ -80,13 +86,14 @@ pub fn player_make_simple(
 }
 /// This fleshes out a full player based on the choices currently made,
 /// and so is called whenever things like race or class are chosen.
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:player_generate:979-1028`.
 pub fn player_generate(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-    r: Option<&crate::player::types::PlayerRace>,
-    c: Option<&crate::player::types::PlayerClass>,
+    game_data: &GameData,
+    rng: &mut Rng,
+    player: &mut Player,
+    race: Option<PlayerRaceId>,
+    class: Option<PlayerClassId>,
     old_history: bool,
 ) {
     todo!()
