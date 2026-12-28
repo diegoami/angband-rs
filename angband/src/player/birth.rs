@@ -5,40 +5,68 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
 use crate::base::bitflag::{flag_has, flag_on};
+use crate::base::color::Colors;
+use crate::base::file::StdHost;
 use crate::base::rand::{rand_normal, rand_range};
-use crate::base::util::string_append;
+use crate::base::util::{my_strcpy, string_append, Log, TextHooks};
+use crate::data::artifact::{load_artifacts, ArtifactLookups};
+use crate::data::datafile::{FileParseError, FileParserContext};
 use crate::data::history::HistoryTable;
+use crate::data::option::options_init_cheat;
+use crate::data::parser::get_parser_error_limit;
+use crate::game::cmd::core::cmd_disable_repeat;
+use crate::game::event::{event_signal, event_signal_birthpoints, event_signal_flag};
+use crate::game::message::{message_add, msg};
+use crate::list::history_types::HIST_PLAYER_BIRTH;
+use crate::list::message::MSG_GENERIC;
 use crate::list::mon_race_flags::RF_UNIQUE;
 use crate::list::object_flags::OF_MAX;
-use crate::list::options::OPT_BIRTH_START_KIT;
+use crate::list::options::{
+    OPT_BIRTH_KNOW_FLAVORS, OPT_BIRTH_KNOW_RUNES, OPT_BIRTH_RANDARTS, OPT_BIRTH_START_KIT,
+};
 use crate::list::origins::ORIGIN_BIRTH;
 use crate::list::player_timed::{TMD_COUNT, TMD_FOOD};
+use crate::list::stats::{STAT_CON, STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::mon::lore::get_lore;
 use crate::mon::types::RF_SIZE;
 use crate::obj::gear::{gear_insert_end, inven_carry, wield_slot};
+use crate::obj::ignore::ignore_birth_init;
 use crate::obj::knowledge::{
-    object_flavor_aware, object_learn_on_wield, object_set_base_known,
-    update_player_object_knowledge,
+    learn_all_runes, learn_innate_runes, object_flavor_aware, object_learn_on_wield,
+    object_set_base_known, update_player_object_knowledge,
 };
 use crate::obj::make::object_prep;
 use crate::obj::pile::object_split;
 use crate::obj::power::object_value_real;
 use crate::obj::properties::lookup_obj_property;
+use crate::obj::randart::generate_random_artifacts;
 use crate::obj::tval::{tval_is_food_k, tval_is_light_k};
 use crate::obj::types::{
     CurseData, DetachedObject, Object, ObjectLocation, OBJ_NOTICE_ASSESSED, OBJ_PROPERTY_FLAG,
     OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_THROW, OF_SIZE,
 };
-use crate::obj::util::{lookup_kind, mark_artifact_created, mark_artifact_seen};
+use crate::obj::util::{
+    flavor_init, flavor_set_all_aware, lookup_kind, mark_artifact_created, mark_artifact_seen,
+};
 use crate::player::calcs::{update_stuff, PlayerDisplay};
+use crate::player::history::history_add;
 use crate::player::player_cleanup_members;
 use crate::player::quest::player_quests_reset;
-use crate::player::types::{HistoryChartId, Player, PlayerClassId, PlayerRaceId, PlayerShapeId};
-use crate::player::util::lookup_player_shape;
-use crate::types::misc::{Aspect, MonsterRaceId, ObjectContainer, ObjectRef};
+use crate::player::types::{
+    HistoryChartId, Player, PlayerClassId, PlayerRace, PlayerRaceId, PlayerShapeId, PY_MAX_LEVEL,
+    STAT_MAX,
+};
+use crate::player::util::{lookup_player_shape, modify_stat_value};
+use crate::types::event::GameEventType::{
+    EVENT_AC, EVENT_ENTER_BIRTH, EVENT_GOLD, EVENT_HP, EVENT_LEAVE_BIRTH, EVENT_STATS,
+};
+use crate::types::misc::{Aspect, MonsterRaceId, ObjectContainer, ObjectRef, StrBuf};
+use crate::types::option::PLAYER_NAME_LEN;
 use crate::types::slots::LinkCursor;
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng};
 
 /// Choose one entry per chart and concatenate the selected history phrases.
 /// Rust ownership signature.
@@ -94,17 +122,21 @@ pub fn player_generate(
     player.player_hp[0] = i16::from(player.hitdie);
     player.mhp = player.player_hp[0];
 
-    // src/player-birth.c:get_ahw:353-361.
-    player.age = (race.b_age + rng.randint1(race.m_age)) as i16;
-    player.ht = rand_normal(rng, race.base_hgt, race.mod_hgt);
-    player.ht_birth = player.ht;
-    player.wt = rand_normal(rng, race.base_wgt, race.mod_wgt);
-    player.wt_birth = player.wt;
+    roll_dimensions(rng, player, race);
     player.timed[TMD_FOOD as usize] = (game_data.timed_effects.food.full - 1) as i16;
 
     if !old_history {
         player.history = get_history(&game_data.histories, rng, race.history);
     }
+}
+
+/// Port of `src/player-birth.c:get_ahw:353-361`.
+fn roll_dimensions(rng: &mut Rng, player: &mut Player, race: &PlayerRace) {
+    player.age = (race.b_age + rng.randint1(race.m_age)) as i16;
+    player.ht = rand_normal(rng, race.base_hgt, race.mod_hgt);
+    player.ht_birth = player.ht;
+    player.wt = rand_normal(rng, race.base_wgt, race.mod_wgt);
+    player.wt_birth = player.wt;
 }
 
 #[test]
@@ -207,6 +239,33 @@ fn generation_reuses_current_selections_and_can_replace_history() {
     data.player_races[0].history = None;
     player_generate(&data, &mut Rng::default(), &mut player, None, None, false);
     assert_eq!(player.history, None);
+}
+
+#[test]
+fn generate0_selects_the_requested_level_one_race_and_class() {
+    use crate::player::types::{PlayerClass, PlayerRace, PlayerShape};
+
+    // src/tests/player/birth.c:test_generate0:38-47.
+    let mut data = GameData {
+        player_races: vec![PlayerRace::default(), PlayerRace::default()],
+        ..GameData::default()
+    };
+    data.classes.records = vec![PlayerClass::default(), PlayerClass::default()];
+    data.shapes.records.push(PlayerShape {
+        name: Some(c"normal".to_owned()),
+        ..PlayerShape::default()
+    });
+    let mut player = Player::default();
+    player_init(
+        &mut data,
+        &mut GameState::default(),
+        &mut EventBus::default(),
+        &mut player,
+    );
+    let race = Some(PlayerRaceId(1));
+    let class = Some(PlayerClassId(1));
+    player_generate(&data, &mut Rng::default(), &mut player, race, class, false);
+    assert_eq!((player.lev, player.race, player.r#class), (1, race, class));
 }
 
 /// Reset the character and the game state that belongs to a single life.
@@ -446,6 +505,731 @@ fn equip_starting_gear(
     // The pinned routine prepends each remainder to a temporary pile.
     for remainder in split_stacks.into_iter().rev() {
         gear_insert_end(player, &mut Some(remainder)).expect("room for the split starting gear");
+    }
+}
+
+/// The game-owned inputs needed by the birth rules and their event handlers.
+/// Initialize the player with [`player_init`] before starting a birth session.
+pub struct BirthContext<'a> {
+    pub data: &'a mut GameData,
+    pub state: &'a mut GameState,
+    pub player: &'a mut Player,
+    pub rng: &'a mut Rng,
+    pub messages: &'a mut Messages,
+    pub commands: &'a mut CommandQueue,
+    pub events: &'a mut EventBus,
+}
+
+/// A named selection or a data operation prevented completing birth.
+#[derive(Debug)]
+pub enum BirthError {
+    UnknownRace,
+    UnknownClass,
+    ArtifactTable(FileParseError),
+    Randarts,
+}
+
+// src/player-birth.c:676-679 and src/player-calcs.h:37-40.
+const STAT_COSTS: [i32; 19] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 4];
+const BIRTH_POINTS: i32 = 20;
+const PU_BONUS: u32 = 0x0000_0001;
+const PU_HP: u32 = 0x0000_0004;
+
+struct RolledPlayer {
+    race: Option<PlayerRaceId>,
+    class: Option<PlayerClassId>,
+    age: i16,
+    weight: i16,
+    height: i16,
+    gold: i32,
+    stats: [i16; STAT_MAX],
+    history: Option<String>,
+    name: StrBuf<PLAYER_NAME_LEN>,
+}
+
+impl RolledPlayer {
+    /// Port of `src/player-birth.c:save_roller_data:146-168`.
+    fn save(player: &mut Player) -> Self {
+        Self {
+            race: player.race,
+            class: player.r#class,
+            age: player.age,
+            weight: player.wt_birth,
+            height: player.ht_birth,
+            gold: player.au_birth,
+            stats: player.stat_birth,
+            history: player.history.take(),
+            name: player.full_name,
+        }
+    }
+
+    /// Port of `src/player-birth.c:load_roller_data:179-223`.
+    fn restore(&self, player: &mut Player, starting_gold: u16) {
+        player.race = self.race;
+        player.r#class = self.class;
+        player.age = self.age;
+        player.wt = self.weight;
+        player.wt_birth = self.weight;
+        player.ht = self.height;
+        player.ht_birth = self.height;
+        player.au_birth = self.gold;
+        player.au = i32::from(starting_gold);
+        apply_stats(player, self.stats);
+        player.history.clone_from(&self.history);
+        player.full_name = self.name;
+    }
+}
+
+struct BirthPoints {
+    stats: [i16; STAT_MAX],
+    spent: [i32; STAT_MAX],
+    next_cost: [i32; STAT_MAX],
+    remaining: i32,
+}
+
+impl Default for BirthPoints {
+    /// Port of `src/player-birth.c:reset_stats:705-730`.
+    fn default() -> Self {
+        Self {
+            stats: [10; STAT_MAX],
+            spent: [0; STAT_MAX],
+            next_cost: [STAT_COSTS[11]; STAT_MAX],
+            remaining: BIRTH_POINTS,
+        }
+    }
+}
+
+impl BirthPoints {
+    /// Port of `src/player-birth.c:buy_stat:732-767`.
+    fn buy(&mut self, stat: usize) -> bool {
+        let Some(&value) = self.stats.get(stat) else {
+            return false;
+        };
+        let cost = self.next_cost[stat];
+        if value == 18 || self.remaining < cost {
+            return false;
+        }
+        let value = value + 1;
+        self.stats[stat] = value;
+        self.spent[stat] += cost;
+        self.remaining -= cost;
+        self.next_cost[stat] = STAT_COSTS.get(value as usize + 1).copied().unwrap_or(0);
+        true
+    }
+
+    /// Port of `src/player-birth.c:sell_stat:770-799`.
+    fn sell(&mut self, stat: usize) -> bool {
+        let Some(&value) = self.stats.get(stat) else {
+            return false;
+        };
+        if value == 10 {
+            return false;
+        }
+        let credit = STAT_COSTS[value as usize];
+        self.stats[stat] -= 1;
+        self.spent[stat] -= credit;
+        self.remaining += credit;
+        self.next_cost[stat] = credit;
+        true
+    }
+
+    fn announce(&self, events: &mut EventBus) {
+        event_signal_birthpoints(events, &self.spent, &self.next_cost, self.remaining);
+    }
+
+    /// Port of `src/player-birth.c:recalculate_stats:681-703`.
+    fn apply(&self, ctx: &mut BirthContext<'_>) {
+        apply_stats(ctx.player, self.stats);
+        ctx.player.au_birth = i32::from(ctx.data.constants.start_gold) + 50 * self.remaining;
+        birth_bonuses(ctx);
+        announce_stats(ctx.events);
+    }
+
+    /// Port of `src/player-birth.c:generate_stats:816-973`.
+    fn generate(&mut self, ctx: &mut BirthContext<'_>) {
+        let class =
+            &ctx.data.classes.records[ctx.player.r#class.expect("selected class").0 as usize];
+        let spell_stat = if class.magic.total_spells == 0 {
+            STAT_STR as usize
+        } else {
+            let realm = class.magic.books[0].realm.expect("the first spell realm");
+            ctx.data.realms[realm.0].stat as usize
+        };
+        let caster = class.max_attacks < 5;
+        let warrior = class.max_attacks > 5;
+        let str_stat = STAT_STR as usize;
+        let dex_stat = STAT_DEX as usize;
+        let con_stat = STAT_CON as usize;
+
+        while self.stats[str_stat] < 17 && self.buy(str_stat) {}
+
+        let mut dex_exhausted = false;
+        if !caster {
+            let mut blows = 10;
+            let mut dex_break = 10;
+            while self.remaining > 0 && self.stats[dex_stat] < 17 {
+                if self.buy(dex_stat) {
+                    self.announce(ctx.events);
+                    self.apply(ctx);
+                } else {
+                    dex_exhausted = true;
+                }
+                let current_blows = ctx.player.state.num_blows / 10;
+                if current_blows > blows {
+                    blows = current_blows;
+                    dex_break = self.stats[dex_stat];
+                }
+                if dex_exhausted {
+                    break;
+                }
+            }
+            if self.remaining > 0 {
+                while self.stats[dex_stat] > dex_break {
+                    self.sell(dex_stat);
+                    dex_exhausted = false;
+                }
+            }
+        }
+
+        let trigger = if warrior {
+            self.remaining
+        } else {
+            self.remaining / 2
+        };
+        if !warrior {
+            self.buy_until(spell_stat, 18, trigger);
+        }
+        self.buy_until(con_stat, 16, trigger);
+
+        for stat in [dex_stat, STAT_INT as usize, STAT_WIS as usize] {
+            if stat == dex_stat && dex_exhausted || stat != dex_stat && stat == spell_stat {
+                continue;
+            }
+            while self.buy(stat) {}
+        }
+        self.announce(ctx.events);
+        self.apply(ctx);
+    }
+
+    fn buy_until(&mut self, stat: usize, upper: i16, budget: i32) {
+        while self.stats[stat] < upper && self.spent[stat] < budget && self.buy(stat) {
+            if self.spent[stat] > budget {
+                self.sell(stat);
+                break;
+            }
+        }
+    }
+}
+
+/// State of the point-buy and roll-view controls in `src/player-birth.c:118-138`.
+#[derive(Default)]
+pub struct PlayerBirth {
+    points: BirthPoints,
+    previous: Option<RolledPlayer>,
+    quickstart: Option<RolledPlayer>,
+    rolled_stats: bool,
+}
+
+impl PlayerBirth {
+    /// Start a fresh or quickstart birth.
+    /// Port of `src/player-birth.c:do_cmd_birth_init:1049-1084`.
+    pub fn begin(&mut self, ctx: &mut BirthContext<'_>) -> Result<(), BirthError> {
+        if ctx.player.ht_birth != 0 {
+            ctx.state.character_dungeon = false;
+            advance_roman_suffix(ctx.player, ctx.messages, ctx.events);
+            self.quickstart = Some(RolledPlayer::save(ctx.player));
+        } else {
+            let race = race_id(ctx.data, 0).ok_or(BirthError::UnknownRace)?;
+            let class = class_id(ctx.data, 0).ok_or(BirthError::UnknownClass)?;
+            ctx.state.character_dungeon = false;
+            player_generate(
+                ctx.data,
+                ctx.rng,
+                ctx.player,
+                Some(race),
+                Some(class),
+                false,
+            );
+            self.quickstart = None;
+        }
+        event_signal_flag(ctx.events, EVENT_ENTER_BIRTH, self.quickstart.is_some());
+        Ok(())
+    }
+
+    /// Restore initial statistics and optionally the prior character's choices.
+    /// Port of `src/player-birth.c:do_birth_reset:1034-1047` and
+    /// `src/player-birth.c:do_cmd_birth_reset:1086-1092`.
+    pub fn reset(&mut self, ctx: &mut BirthContext<'_>) {
+        clear_body_slots(ctx.data, ctx.player);
+        player_init(ctx.data, ctx.state, ctx.events, ctx.player);
+        self.points = BirthPoints::default();
+        if let Some(quickstart) = &self.quickstart {
+            quickstart.restore(ctx.player, ctx.data.constants.start_gold);
+        }
+        player_generate(
+            ctx.data,
+            ctx.rng,
+            ctx.player,
+            None,
+            None,
+            self.quickstart.is_some(),
+        );
+        ctx.player.depth = 0;
+        birth_bonuses(ctx);
+        self.rolled_stats = false;
+    }
+
+    /// Set a catalogue race by GUID, then regenerate the profile and point buy.
+    /// Port of `src/player-birth.c:do_cmd_choose_race:1094-1103`.
+    pub fn choose_race(&mut self, ctx: &mut BirthContext<'_>, guid: u32) -> bool {
+        let Some(race) = race_id(ctx.data, guid) else {
+            return false;
+        };
+        self.select(ctx, Some(race), None);
+        true
+    }
+
+    /// Set a catalogue class by GUID, then regenerate the profile and point buy.
+    /// Port of `src/player-birth.c:do_cmd_choose_class:1105-1114`.
+    pub fn choose_class(&mut self, ctx: &mut BirthContext<'_>, guid: u32) -> bool {
+        let Some(class) = class_id(ctx.data, guid) else {
+            return false;
+        };
+        self.select(ctx, None, Some(class));
+        true
+    }
+
+    fn select(
+        &mut self,
+        ctx: &mut BirthContext<'_>,
+        race: Option<PlayerRaceId>,
+        class: Option<PlayerClassId>,
+    ) {
+        player_generate(ctx.data, ctx.rng, ctx.player, race, class, false);
+        self.points = BirthPoints::default();
+        self.points.generate(ctx);
+        self.rolled_stats = false;
+    }
+
+    /// Port of `src/player-birth.c:do_cmd_buy_stat:1116-1125`.
+    pub fn buy_stat(&mut self, ctx: &mut BirthContext<'_>, stat: usize) -> bool {
+        if self.rolled_stats || !self.points.buy(stat) {
+            return false;
+        }
+        self.points.announce(ctx.events);
+        self.points.apply(ctx);
+        true
+    }
+
+    /// Port of `src/player-birth.c:do_cmd_sell_stat:1127-1136`.
+    pub fn sell_stat(&mut self, ctx: &mut BirthContext<'_>, stat: usize) -> bool {
+        if self.rolled_stats || !self.points.sell(stat) {
+            return false;
+        }
+        self.points.announce(ctx.events);
+        self.points.apply(ctx);
+        true
+    }
+
+    /// Port of `src/player-birth.c:do_cmd_reset_stats:1138-1150`.
+    pub fn reset_stats(&mut self, ctx: &mut BirthContext<'_>, generate: bool) {
+        self.points = BirthPoints::default();
+        self.points.apply(ctx);
+        self.points.announce(ctx.events);
+        if generate {
+            self.points.generate(ctx);
+        }
+        self.rolled_stats = false;
+    }
+
+    /// Port of `src/player-birth.c:do_cmd_refresh_stats:1152-1157`.
+    pub fn refresh_stats(&self, events: &mut EventBus) {
+        if !self.rolled_stats {
+            self.points.announce(events);
+        }
+    }
+
+    /// Roll a new profile and retain the prior one for toggling.
+    /// Port of `src/player-birth.c:do_cmd_roll_stats:1159-1193`.
+    pub fn roll_stats(&mut self, ctx: &mut BirthContext<'_>) {
+        self.previous = Some(RolledPlayer::save(ctx.player));
+        let race = &ctx.data.player_races[ctx.player.race.expect("selected race").0 as usize];
+        let class =
+            &ctx.data.classes.records[ctx.player.r#class.expect("selected class").0 as usize];
+        roll_base_stats(ctx.rng, ctx.player);
+        for stat in 0..STAT_MAX {
+            self.points.stats[stat] = modify_stat_value(
+                ctx.player.stat_max[stat].into(),
+                race.r_adj[stat] + class.c_adj[stat],
+            );
+        }
+        birth_bonuses(ctx);
+        let race = &ctx.data.player_races[ctx.player.race.expect("selected race").0 as usize];
+        roll_dimensions(ctx.rng, ctx.player, race);
+        ctx.player.history = get_history(&ctx.data.histories, ctx.rng, race.history);
+        announce_stats(ctx.events);
+
+        self.points.remaining = 0;
+        self.points.spent = [0; STAT_MAX];
+        self.points.next_cost = [0; STAT_MAX];
+        self.points.announce(ctx.events);
+        self.rolled_stats = true;
+    }
+
+    /// Swap the displayed rolled profile with the previously saved one.
+    /// Port of `src/player-birth.c:do_cmd_prev_stats:1195-1208`.
+    pub fn previous_stats(&mut self, ctx: &mut BirthContext<'_>) {
+        if let Some(previous) = &mut self.previous {
+            if previous.age != 0 {
+                let current = RolledPlayer::save(ctx.player);
+                previous.restore(ctx.player, ctx.data.constants.start_gold);
+                *previous = current;
+                birth_bonuses(ctx);
+            }
+        }
+        announce_stats(ctx.events);
+    }
+
+    /// Port of `src/player-birth.c:do_cmd_choose_name:1210-1217`.
+    pub fn choose_name(player: &mut Player, name: &CStr) {
+        my_strcpy(&mut player.full_name.0, name, PLAYER_NAME_LEN);
+    }
+
+    /// Port of `src/player-birth.c:do_cmd_choose_history:1219-1230`.
+    pub fn choose_history(player: &mut Player, history: &CStr) {
+        player.history = Some(history.to_string_lossy().into_owned());
+    }
+
+    /// Complete birth. The host supplies store reset at its original place in
+    /// the draw sequence. Artifact generation uses the loaded records in memory.
+    /// Port of `src/player-birth.c:do_cmd_accept_character:1232-1319`.
+    pub fn accept(
+        &mut self,
+        ctx: &mut BirthContext<'_>,
+        paths: &Paths,
+        log: &mut dyn Log,
+        reset_stores: impl FnOnce(&mut BirthContext<'_>),
+    ) -> Result<(), BirthError> {
+        options_init_cheat(ctx.player);
+        roll_hitpoints(ctx.player, ctx.rng);
+        ignore_birth_init(ctx.data, ctx.state);
+
+        ctx.player.hist = Default::default();
+        history_add(
+            Some(ctx.player),
+            Some(c"Began the quest to destroy Morgoth."),
+            HIST_PLAYER_BIRTH,
+        );
+        for line in [c" ", c"  ", c"====================", c"  ", c" "] {
+            message_add(ctx.messages, line, MSG_GENERIC as u16);
+        }
+
+        embody(ctx.data, ctx.player);
+        ctx.player.au = i32::from(ctx.data.constants.start_gold);
+        ctx.player.au_birth = ctx.player.au;
+        let class =
+            &ctx.data.classes.records[ctx.player.r#class.expect("selected class").0 as usize];
+        let spell_count = class.magic.total_spells as usize;
+        ctx.player.spell_flags = vec![0; spell_count];
+        ctx.player.spell_order = vec![99; spell_count];
+
+        if ctx.player.opts.opt[OPT_BIRTH_KNOW_RUNES as usize] {
+            learn_all_runes(ctx.data, ctx.state, ctx.messages, ctx.events, ctx.player);
+        }
+        let knowledge = ctx
+            .player
+            .obj_k
+            .as_mut()
+            .expect("starting object knowledge");
+        knowledge.to_a = 1;
+        knowledge.to_h = 1;
+        knowledge.to_d = 1;
+
+        reset_stores(ctx);
+        for (index, chunk) in ctx.state.chunks.iter_mut().enumerate() {
+            if ![ctx.state.cave, ctx.player.cave]
+                .into_iter()
+                .flatten()
+                .any(|id| id.0 == index)
+            {
+                *chunk = None;
+            }
+        }
+        learn_innate_runes(ctx.data, ctx.state, ctx.messages, ctx.events, ctx.player);
+        restore_artifacts(ctx, paths, log).map_err(BirthError::ArtifactTable)?;
+        if ctx.player.opts.opt[OPT_BIRTH_RANDARTS as usize] {
+            ctx.state.seed_randart = ctx.rng.randint0(0x1000_0000) as u32;
+            generate_random_artifacts(
+                ctx.data,
+                ctx.player,
+                ctx.rng,
+                ctx.messages,
+                ctx.events,
+                ctx.state.seed_randart,
+            )
+            .ok_or(BirthError::Randarts)?;
+        }
+        ctx.state.seed_flavor = ctx.rng.randint0(0x1000_0000) as u32;
+        flavor_init(paths, ctx.data, ctx.player, ctx.rng, ctx.state, log);
+        if ctx.player.opts.opt[OPT_BIRTH_KNOW_FLAVORS as usize] {
+            flavor_set_all_aware(ctx.data);
+        }
+        player_outfit(
+            ctx.data,
+            ctx.state,
+            ctx.rng,
+            ctx.messages,
+            ctx.commands,
+            ctx.events,
+            ctx.player,
+        );
+
+        ctx.player.is_dead = false;
+        ctx.player.upkeep.playing = true;
+        cmd_disable_repeat(ctx.commands);
+        if let Some(previous) = &mut self.previous {
+            previous.history = None;
+        }
+        if let Some(quickstart) = &mut self.quickstart {
+            quickstart.history = None;
+        }
+        event_signal(ctx.events, EVENT_LEAVE_BIRTH);
+        Ok(())
+    }
+}
+
+/// Set up a character using catalogue names and the birth event sequence.
+/// Port of `src/player-birth.c:player_make_simple:522-576` for direct callers.
+pub fn make_simple_player(
+    ctx: &mut BirthContext<'_>,
+    paths: &Paths,
+    log: &mut dyn Log,
+    race: Option<&CStr>,
+    class: Option<&CStr>,
+    name: Option<&CStr>,
+    reset_stores: impl FnOnce(&mut BirthContext<'_>),
+) -> Result<(), BirthError> {
+    let race = match race {
+        None => race_id(ctx.data, 0).and_then(|id| ctx.data.player_races.get(id.0 as usize)),
+        Some(name) => ctx
+            .data
+            .player_races
+            .iter()
+            .find(|race| race.name.as_deref() == Some(name)),
+    }
+    .ok_or(BirthError::UnknownRace)?
+    .ridx;
+    let class = match class {
+        None => class_id(ctx.data, 0).and_then(|id| ctx.data.classes.records.get(id.0 as usize)),
+        Some(name) => ctx
+            .data
+            .classes
+            .records
+            .iter()
+            .find(|class| class.name.as_deref() == Some(name)),
+    }
+    .ok_or(BirthError::UnknownClass)?
+    .cidx;
+
+    let mut birth = PlayerBirth::default();
+    birth.begin(ctx)?;
+    birth.reset(ctx);
+    birth.choose_race(ctx, race);
+    birth.choose_class(ctx, class);
+    PlayerBirth::choose_name(ctx.player, name.unwrap_or(c"Simple"));
+    birth.accept(ctx, paths, log, reset_stores)
+}
+
+fn race_id(data: &GameData, guid: u32) -> Option<PlayerRaceId> {
+    data.player_races
+        .iter()
+        .position(|race| race.ridx == guid)
+        .map(|id| PlayerRaceId(id as u32))
+}
+
+fn class_id(data: &GameData, guid: u32) -> Option<PlayerClassId> {
+    data.classes
+        .records
+        .iter()
+        .position(|class| class.cidx == guid)
+        .map(|id| PlayerClassId(id as u32))
+}
+
+fn apply_stats(player: &mut Player, stats: [i16; STAT_MAX]) {
+    player.stat_cur = stats;
+    player.stat_max = stats;
+    player.stat_birth = stats;
+    player.stat_map = std::array::from_fn(|stat| stat as i16);
+}
+
+fn announce_stats(events: &mut EventBus) {
+    for event in [EVENT_GOLD, EVENT_AC, EVENT_HP, EVENT_STATS] {
+        event_signal(events, event);
+    }
+}
+
+/// Port of `src/player-birth.c:get_bonuses:311-324`.
+fn birth_bonuses(ctx: &mut BirthContext<'_>) {
+    ctx.player.upkeep.update |= PU_BONUS | PU_HP;
+    let display = PlayerDisplay {
+        character_generated: false,
+        map_is_visible: &|| false,
+    };
+    update_stuff(
+        ctx.data,
+        ctx.state,
+        ctx.rng,
+        ctx.messages,
+        ctx.commands,
+        ctx.events,
+        &display,
+        ctx.player,
+    );
+    ctx.player.chp = ctx.player.mhp;
+    ctx.player.csp = ctx.player.msp;
+}
+
+/// Port of `src/player-birth.c:get_stats:231-276`.
+fn roll_base_stats(rng: &mut Rng, player: &mut Player) {
+    let dice = loop {
+        let dice: [i32; 3 * STAT_MAX] = std::array::from_fn(|i| rng.randint1(3 + (i % 3) as i32));
+        let total: i32 = dice.iter().sum();
+        if ((7 * STAT_MAX) as i32 + 1..(9 * STAT_MAX) as i32).contains(&total) {
+            break dice;
+        }
+    };
+    let stats =
+        std::array::from_fn(|i| (5 + dice[3 * i] + dice[3 * i + 1] + dice[3 * i + 2]) as i16);
+    apply_stats(player, stats);
+}
+
+/// Port of `src/player-birth.c:roll_hp:279-308`.
+fn roll_hitpoints(player: &mut Player, rng: &mut Rng) {
+    let hitdie = i32::from(player.hitdie);
+    let levels = PY_MAX_LEVEL as i32;
+    let min = levels + levels * (hitdie - 1) * 3 / 8;
+    let max = levels + levels * (hitdie - 1) * 5 / 8;
+    loop {
+        for level in 1..PY_MAX_LEVEL {
+            player.player_hp[level] = player.player_hp[level - 1] + rng.randint1(hitdie) as i16;
+        }
+        if (min..=max).contains(&i32::from(player.player_hp[PY_MAX_LEVEL - 1])) {
+            break;
+        }
+    }
+}
+
+fn clear_body_slots(data: &mut GameData, player: &Player) {
+    if let Some(start) = player.body.slots {
+        for slot in &mut data.bodies.slots[start.0..start.0 + usize::from(player.body.count)] {
+            slot.obj = None;
+        }
+    }
+}
+
+/// Port of `src/player-birth.c:player_embody:369-385`.
+fn embody(data: &mut GameData, player: &mut Player) {
+    let race = &data.player_races[player.race.expect("selected race").0 as usize];
+    player.body = data.bodies.bodies[race.body as usize].clone();
+    clear_body_slots(data, player);
+}
+
+/// Reload the standard records before possibly generating random replacements.
+/// `src/player-birth.c:do_cmd_accept_character:1276-1288`.
+fn restore_artifacts(
+    ctx: &mut BirthContext<'_>,
+    paths: &Paths,
+    log: &mut dyn Log,
+) -> Result<(), FileParseError> {
+    let error_limit = std::env::var_os("PARSE_ERROR_LIMIT")
+        .and_then(|value| std::ffi::CString::new(value.as_encoded_bytes()).ok());
+    let mut parser = FileParserContext {
+        user_dir: &paths.user,
+        gamedata_dir: &paths.gamedata,
+        text: &TextHooks::default(),
+        host: &mut StdHost,
+        log,
+        error_limit: get_parser_error_limit(error_limit.as_deref()),
+    };
+    ctx.data.artifacts = load_artifacts(
+        ArtifactLookups {
+            constants: &mut ctx.data.constants,
+            object_bases: &mut ctx.data.object_bases,
+            object_kinds: &mut ctx.data.object_kinds.records,
+            activations: &ctx.data.activations.records,
+            brands: &ctx.data.brands,
+            slays: &ctx.data.slays,
+            curses: &mut ctx.data.curses,
+            colors: &Colors::default(),
+            messages: ctx.messages,
+            event_bus: ctx.events,
+        },
+        &mut parser,
+    )?;
+    ctx.state.artifact_upkeep = std::mem::take(&mut ctx.data.artifacts.upkeep);
+    Ok(())
+}
+
+const ROMAN_NUMERALS: [(&[u8], i32); 13] = [
+    (b"M", 1000),
+    (b"CM", 900),
+    (b"D", 500),
+    (b"CD", 400),
+    (b"C", 100),
+    (b"XC", 90),
+    (b"L", 50),
+    (b"XL", 40),
+    (b"X", 10),
+    (b"IX", 9),
+    (b"V", 5),
+    (b"IV", 4),
+    (b"I", 1),
+];
+
+/// `src/player-birth.c:find_roman_suffix_start:1336-1354`,
+/// `src/player-birth.c:int_to_roman:1368-1414` and `src/player-birth.c:roman_to_int:1428-1479`.
+fn advance_roman_suffix(player: &mut Player, messages: &mut Messages, events: &mut EventBus) {
+    let name = CStr::from_bytes_until_nul(&player.full_name.0)
+        .expect("terminated player name")
+        .to_bytes();
+    let Some(offset) = name.iter().rposition(|&byte| byte == b' ').map(|i| i + 1) else {
+        return;
+    };
+    let mut suffix = &name[offset..];
+    if !suffix.iter().all(|symbol| b"IVXLCDM".contains(symbol)) {
+        return;
+    }
+    let mut value = i32::from(!suffix.is_empty());
+    while !suffix.is_empty() {
+        let (token, amount) = ROMAN_NUMERALS
+            .iter()
+            .filter(|(token, _)| suffix.starts_with(token))
+            .max_by_key(|(token, _)| token.len())
+            .expect("uppercase roman token");
+        value += amount;
+        suffix = &suffix[token.len()..];
+    }
+    let mut start = offset;
+    for (symbol, amount) in ROMAN_NUMERALS {
+        while value >= amount && start + symbol.len() < PLAYER_NAME_LEN {
+            player.full_name.0[start..start + symbol.len()].copy_from_slice(symbol);
+            start += symbol.len();
+            value -= amount;
+        }
+        if value >= amount {
+            break;
+        }
+    }
+    if value == 0 && start != offset {
+        player.full_name.0[start] = 0;
+    } else {
+        player.full_name.0[offset] = 0;
+        msg(
+            messages,
+            events,
+            Some(c"Sorry, could not deal with suffix"),
+            &[],
+        );
     }
 }
 
