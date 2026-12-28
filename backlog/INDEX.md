@@ -429,8 +429,9 @@ Open: 3 items, about 9 lane-days.
 | T6.16 | task | 25 | player | 1d | T6.10, T3.12 | merged | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 25 | player | 1d | T6.10, T3.12 | merged | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
 | T6.18 | task | 25 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39, T6.73, T6.74 | merged | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
+| T6.77 | task | 25 | types | 1h | T5.10, T5.51, T5.97, T6.10 | merged | [#850](https://github.com/diegoami/angband-rs/issues/850) Type stock birth store reset and ownership |
 | T6.76 | task | 26 | frontend | 1d | T6.10, T6.16 | merged | [#849](https://github.com/diegoami/angband-rs/issues/849) Write the headless player dump records |
-| T6.19 | task | 27 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.76 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
+| T6.19 | task | 27 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
 | P6.8 | package | 0 | player | 2d | T4.6 | broken | [#76](https://github.com/diegoami/angband-rs/issues/76) Port player.c, player-race.c, player-class.c and player-properties.c |

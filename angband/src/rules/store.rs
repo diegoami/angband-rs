@@ -55,27 +55,25 @@ pub fn cleanup_stores(
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/store.c:store_reset:340-357`.
 pub fn store_reset(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
     player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Check if an object is such that selling it should reduce the stock.
+/// Rust ownership signature.
 /// Port of `src/store.c:store_sale_should_reduce_stock:405-413`.
 pub fn store_sale_should_reduce_stock(
-    store: Option<&mut crate::types::store::Store>,
-    obj: Option<&mut crate::obj::types::Object>,
+    store: &crate::types::store::Store,
+    obj: &crate::obj::types::Object,
 ) -> bool {
     todo!()
 }
@@ -161,18 +159,16 @@ pub fn home_carry(
 /// that will be NULL.  In that case, the caller must handle cleanup for the
 /// object it tried to add.  Otherwise, the store assumes the responsibility
 /// for cleaning up the added object.
+/// Rust ownership signature.
 /// Port of `src/store.c:store_carry:912-986`.
-pub fn store_carry<'a>(
-    paths: &'a crate::types::state::Paths,
-    game_data: &'a mut crate::types::state::GameData,
-    player: &'a mut crate::player::types::Player,
-    rng: &'a mut crate::types::state::Rng,
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    store: Option<&'a mut crate::types::store::Store>,
-    obj: Option<&'a mut crate::obj::types::Object>,
+pub fn store_carry(
+    game_data: &crate::types::state::GameData,
+    player: &crate::player::types::Player,
+    rng: &mut crate::types::state::Rng,
+    store: &mut crate::types::store::Store,
+    obj: &mut Option<crate::obj::types::DetachedObject>,
     maintain: bool,
-) -> Option<&'a mut crate::obj::types::Object> {
+) -> Option<crate::types::misc::ObjectId> {
     todo!()
 }
 /// Update the stores on the return to town.
@@ -193,23 +189,23 @@ pub fn store_update(
     todo!()
 }
 /// Owner stuff *
+/// Rust ownership signature.
 /// Port of `src/store.c:store_ownerbyidx:1467-1476`.
 pub fn store_ownerbyidx<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    s: Option<&'a mut crate::types::store::Store>,
-    idx: u32,
-) -> Option<&'a mut crate::types::store::Owner> {
+    store: &'a crate::types::store::Store,
+    idx: crate::types::misc::OwnerId,
+    log: &mut dyn crate::types::state::Log,
+) -> Result<&'a crate::types::store::Owner, crate::base::util::Quit> {
     todo!()
 }
 /// Shuffle one of the stores.
+/// Rust ownership signature.
 /// Port of `src/store.c:store_shuffle:1493-1501`.
 pub fn store_shuffle(
+    store: &mut crate::types::store::Store,
     rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    store: Option<&mut crate::types::store::Store>,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Return the quantity of a given item in the pack (include quiver).
