@@ -5,9 +5,38 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::{CStr, CString};
+
+use crate::types::cmd::{CmdCode, CmdContext};
+use crate::types::misc::{Errr, ObjectRef};
+
 // `src/cmd-core.c:239-244` and `src/player-calcs.h:66`.
 const CMD_QUEUE_SIZE: usize = 20;
 const PR_STATE: u32 = 0x0000_8000;
+
+/// A queued item or numeric argument from `src/cmd-core.h:cmd_arg_data`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CommandArgumentValue {
+    Item(Option<ObjectRef>),
+    Number(i32),
+}
+
+/// One named argument in the fixed-size command record.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommandArgument {
+    pub name: CString,
+    pub value: CommandArgumentValue,
+}
+
+/// Command fields retained in each ring slot, including consumed slots.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct QueuedCommand {
+    pub context: CmdContext,
+    pub code: CmdCode,
+    pub nrepeats: i32,
+    pub background_command: i32,
+    pub args: [Option<CommandArgument>; 4],
+}
 
 /// Owned state for the command queue.
 #[derive(Default)]
@@ -15,8 +44,9 @@ pub struct CommandQueue {
     /// The next slot to insert into and the next pending slot to consume.
     head: usize,
     tail: usize,
-    /// Repeat counts belong to individual ring slots, including consumed slots.
-    repeat_counts: [i32; CMD_QUEUE_SIZE],
+    slots: [QueuedCommand; CMD_QUEUE_SIZE],
+    last_command_idx: Option<usize>,
+    last_command: QueuedCommand,
     /// Whether processing is currently repeating (`src/cmd-core.c:261`).
     repeating: bool,
     /// Permission to repeat the previous command (`src/cmd-core.c:260`).
@@ -44,8 +74,8 @@ pub fn cmd_cancel_repeat(
     _game_state: &mut crate::types::state::GameState,
 ) {
     let previous = (command_queue.tail + CMD_QUEUE_SIZE - 1) % CMD_QUEUE_SIZE;
-    if command_queue.repeat_counts[previous] != 0 || command_queue.repeating {
-        command_queue.repeat_counts[previous] = 0;
+    if command_queue.slots[previous].nrepeats != 0 || command_queue.repeating {
+        command_queue.slots[previous].nrepeats = 0;
         command_queue.repeating = false;
         player.upkeep.redraw |= PR_STATE;
     }
@@ -118,24 +148,24 @@ fn queue_flush_moves_the_tail_and_retains_repeat_state() {
 
     queue.head = 2;
     queue.tail = CMD_QUEUE_SIZE - 1;
-    queue.repeat_counts[CMD_QUEUE_SIZE - 2] = 4;
-    queue.repeat_counts[1] = 7;
+    queue.slots[CMD_QUEUE_SIZE - 2].nrepeats = 4;
+    queue.slots[1].nrepeats = 7;
     queue.repeating = true;
     queue.repeat_prev_allowed = true;
-    let repeat_counts = queue.repeat_counts;
+    let slots = queue.slots.clone();
 
     cmdq_flush(&mut queue);
     cmdq_flush(&mut queue);
     assert_eq!((queue.head, queue.tail), (2, 2));
-    assert_eq!(queue.repeat_counts, repeat_counts);
+    assert_eq!(queue.slots, slots);
     assert!(queue.repeating);
     assert!(queue.repeat_prev_allowed);
 
     let mut player = crate::player::types::Player::default();
     let mut state = crate::types::state::GameState::default();
     cmd_cancel_repeat(&mut player, &mut queue, &mut state);
-    assert_eq!(queue.repeat_counts[1], 0);
-    assert_eq!(queue.repeat_counts[CMD_QUEUE_SIZE - 2], 4);
+    assert_eq!(queue.slots[1].nrepeats, 0);
+    assert_eq!(queue.slots[CMD_QUEUE_SIZE - 2].nrepeats, 4);
 }
 
 #[test]
@@ -156,14 +186,14 @@ fn cancel_repeat_uses_the_wrapped_predecessor_and_preserves_other_redraw_bits() 
             repeat_prev_allowed: true,
             ..CommandQueue::default()
         };
-        queue.repeat_counts[CMD_QUEUE_SIZE - 1] = count;
-        queue.repeat_counts[1] = 7;
+        queue.slots[CMD_QUEUE_SIZE - 1].nrepeats = count;
+        queue.slots[1].nrepeats = 7;
 
         cmd_cancel_repeat(&mut player, &mut queue, &mut state);
 
         assert_eq!((queue.head, queue.tail), (2, 0));
-        assert_eq!(queue.repeat_counts[CMD_QUEUE_SIZE - 1], 0);
-        assert_eq!(queue.repeat_counts[1], 7);
+        assert_eq!(queue.slots[CMD_QUEUE_SIZE - 1].nrepeats, 0);
+        assert_eq!(queue.slots[1].nrepeats, 7);
         assert!(!queue.repeating);
         assert!(queue.repeat_prev_allowed);
         assert_eq!(player.upkeep.redraw, redraw);
@@ -191,23 +221,18 @@ pub fn cmd_verb<'a>(cmd: crate::types::cmd::CmdCode) -> Option<&'a std::ffi::CSt
     todo!()
 }
 /// Returns the top command on the queue.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_peek:264-267`.
-pub fn cmdq_peek<'a>(
-    command_queue: &'a mut crate::types::state::CommandQueue,
-    game_state: &'a mut crate::types::state::GameState,
-) -> Option<&'a mut crate::types::state::OpaqueCommand> {
+pub fn cmdq_peek(command_queue: &mut CommandQueue) -> &mut QueuedCommand {
     todo!()
 }
 /// Insert the given command into the command queue.
 ///
 /// Makes a shallow copy of the command.  If the command has string arguments,
 /// the queue assumes ownership of those arguments.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_push_copy:276-323`.
-pub fn cmdq_push_copy(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) -> crate::types::misc::Errr {
+pub fn cmdq_push_copy(command_queue: &mut CommandQueue, cmd: QueuedCommand) -> Errr {
     todo!()
 }
 /// Get the next game command from the queue and process it.
@@ -527,12 +552,9 @@ pub fn cmd_get_point(
     todo!()
 }
 /// Set argument 'n' to 'item'
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_item:1032-1037`.
-pub fn cmd_set_arg_item(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn cmd_set_arg_item(cmd: &mut QueuedCommand, arg: &CStr, item: Option<ObjectRef>) {
     todo!()
 }
 /// Retrieve argument 'n' as an item
@@ -559,12 +581,9 @@ pub fn cmd_get_item(
     todo!()
 }
 /// Set argument 'n' to 'number'
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_number:1084-1089`.
-pub fn cmd_set_arg_number(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    amt: i32,
-) {
+pub fn cmd_set_arg_number(cmd: &mut QueuedCommand, arg: &CStr, amount: i32) {
     todo!()
 }
 /// Get argument 'n' as a number
