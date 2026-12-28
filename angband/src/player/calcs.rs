@@ -46,9 +46,9 @@ use crate::player::types::{
 };
 use crate::player::util::modify_stat_value;
 use crate::player::{player_flags, player_flags_timed};
-use crate::types::misc::{ObjectId, ObjectRef};
+use crate::types::misc::{MonsterId, MonsterRaceId, ObjectId, ObjectKindId, ObjectRef};
 use crate::types::slots;
-use crate::types::state::{EventBus, GameData, GameState, Messages};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 
 /// Write the five digging chances out of 1600 in terrain order.
 /// Port of `src/player-calcs.c:calc_digging_chances:1651-1665`.
@@ -1141,40 +1141,42 @@ pub fn equipped_item_slot(slots: &[EquipSlot], body: &PlayerBody, item: Option<O
     item.map_or(i32::from(body.count), |id| object_slot(slots, body, id))
 }
 
+/// Host display checks used by the C upkeep handlers.
+pub struct PlayerDisplay<'a> {
+    pub character_generated: bool,
+    pub map_is_visible: &'a dyn Fn() -> bool,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Computes weight remaining before burdened.
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:weight_remaining:1756-1766`.
-pub fn weight_remaining(p: Option<&mut crate::player::types::Player>) -> i32 {
+pub fn weight_remaining(p: &Player) -> i32 {
     todo!()
 }
 /// Track the given monster
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:health_track:2470-2474`.
-pub fn health_track(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    mon: Option<&mut crate::mon::types::Monster>,
-) {
+pub fn health_track(upkeep: &mut PlayerUpkeep, monster: Option<MonsterId>) {
     todo!()
 }
 /// Track the given monster race
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:monster_race_track:2479-2486`.
-pub fn monster_race_track(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    race: Option<&mut crate::mon::types::MonsterRace>,
-) {
+pub fn monster_race_track(upkeep: &mut PlayerUpkeep, race: Option<MonsterRaceId>) {
     todo!()
 }
 /// Track the given object kind
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:track_object_kind:2501-2506`.
-pub fn track_object_kind(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    kind: Option<&mut crate::obj::types::ObjectKind>,
-) {
+pub fn track_object_kind(upkeep: &mut PlayerUpkeep, kind: Option<ObjectKindId>) {
     todo!()
 }
 /// Cancel all object tracking
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:track_object_cancel:2511-2516`.
-pub fn track_object_cancel(upkeep: Option<&mut crate::player::types::PlayerUpkeep>) {
+pub fn track_object_cancel(upkeep: &mut PlayerUpkeep) {
     todo!()
 }
 /// Handle "player->upkeep->notice"
@@ -1195,50 +1197,38 @@ pub fn notice_stuff(
     todo!()
 }
 /// Handle "player->upkeep->update"
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:update_stuff:2565-2630`.
 pub fn update_stuff(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    p: &mut Player,
 ) {
     todo!()
 }
 /// Handle "player->upkeep->redraw"
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:redraw_stuff:2678-2723`.
-pub fn redraw_stuff(
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    p: Option<&mut crate::player::types::Player>,
-) {
+pub fn redraw_stuff(event_bus: &mut EventBus, display: &PlayerDisplay<'_>, p: &mut Player) {
     todo!()
 }
 /// Handle "player->upkeep->update" and "player->upkeep->redraw"
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:handle_stuff:2729-2733`.
 pub fn handle_stuff(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    p: &mut Player,
 ) {
     todo!()
 }
