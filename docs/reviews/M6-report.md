@@ -1,0 +1,74 @@
+# M6 gate audit
+
+The active M6 engine work is merged. The milestone gate remains open. This report records the engine comparisons and the outstanding end-to-end checks at [`8afc7c3fa6e0`](https://github.com/diegoami/angband-rs/commit/8afc7c3fa6e0c4008eebf3ddf8432ada91acea24). [Main CI 52351533414](https://github.com/diegoami/angband-rs/actions/runs/52351533414)
+
+## Character birth and monster lore
+
+- The T6.10 birth comparison covers 495 profiles across five seeds, 11 races, and nine classes. It matches numeric state, outfit, the HP progression, spells, known gear, and RNG checkpoints. A separate randart case and six control snapshots cover the in-memory generator, point buy, rerolls, previous stats, and quickstart. The C and Rust fixtures supply the same three controlled store draws. The full `dump-player` gate requires a Rust headless command path and stock store reset. [Shops #97](https://github.com/diegoami/angband-rs/issues/97) · [Command queue #110](https://github.com/diegoami/angband-rs/issues/110) · [Headless driver #112](https://github.com/diegoami/angband-rs/issues/112) · [Birth UI #130](https://github.com/diegoami/angband-rs/issues/130)
+- The stock C headless driver produced 990 complete `dump-player` results in each of two runs. For seeds `1`, `17`, `101`, `2026`, and `65535`, each race/class menu combination ran in a fresh process with automatic replay birth, `-n -uM6Fixture`, `--no-borg-init-draw`, and fresh scratch output and user directories. The replay file contained `0 1 1b 0`. The setup script ran before any replay key was delivered. The script ran `dump-player`, `set-player level 5`, `give-object light:Lantern`, `dump-player`, and `quit`, in that order. Both runs used GCC 14.2.0 and produced identical per-dump SHA-256 digests. The UTF-8 manifest uses tab-separated `seed`, `race`, `class`, `level`, `rows`, and `sha256` columns in that order, with LF line endings and rows in increasing seed, zero-based menu index, and level order. Its SHA-256 is `d9a71ede5ec806bda2f4322e5e9ea8396bd77cd7b61b2d9a47e6e4307e8b898c`. A matching Rust dump is still required.
+- In a pinned C diagnostic at seed 17 for race and class zero, changing only the controlled store reset to the stock implementation changed the resulting gold from 146 to 137, flavor seed from 212059050 to 77865013, and the next `randint0(100000)` from 79223 to 36884. This identifies a material dependency in the full birth comparison. The stored fixture says `player-birth-controlled-store` to make its boundary explicit.
+- The synthetic `vec-mondesc` and lore tests cover formatting and disclosure mechanics. The full extended monster lore spoiler has no Rust byte comparison. The exporter `spoil_mon_info` and the renderer `lore_description` are still placeholders. The static path also reaches monster spell lore. [Monster spell work #107](https://github.com/diegoami/angband-rs/issues/107) [Wizard and spoiler commands #114](https://github.com/diegoami/angband-rs/issues/114) · [Lore UI #129](https://github.com/diegoami/angband-rs/issues/129)
+- The pinned C `-mspoil -- -M monsters.txt` exporter, built with `USE_SPOIL`, produced the same 560,019-byte file in two fresh runs with GCC 14.2.0 and locale `C.UTF-8`. Both files had SHA-256 `862bd159f37b20d10479fa5f3a53a6034f54ac305d8f0f0de587aa300ea36ba9`. A matching Rust export is outstanding.
+- The previously deferred randart file output and object spoiler exports remain tracked separately. [#428](https://github.com/diegoami/angband-rs/issues/428) · [#431](https://github.com/diegoami/angband-rs/issues/431)
+
+## Vectors and suites
+
+`vec-state` matches 495 cases. `vec-monmake` matches 40 seeded placement cases with its drop policy disabled. Dedicated placement and deletion tests exercise drops and disguises with the normal generator. The 32 `vec-monutil` cases and 20 synthetic `vec-mondesc` cases also match, within the inputs and outputs recorded by the fixtures. [M6 capture recipes](../../parity/reference/character/README.md)
+
+The stock C rerun used the pinned test sources after normal initialization, with a scratch user directory. All 76 cases in the 14 named suites passed. The Rust evidence column identifies the scope actually executed.
+
+| C suite | C cases | Rust evidence |
+| --- | ---: | --- |
+| `monster/monster` | 2/2 | Base and kin tests, plus placement and removal in `upstream_monster_monster`. |
+| `monster/desc` | 7/7 | `mon::desc` unit tests and the synthetic description vector. A full seven-case upstream replay is unrecorded. |
+| `player/birth` | 1/1 | The upstream level and catalogue assertions plus the controlled matrix in `player_birth`. |
+| `player/pathfind` | 1/1 | `upstream_player_pathfind`. |
+| `player/playerstat` | 2/2 | Stat and resource boundaries in `upstream_player_playerstat`. |
+| `player/calc-inventory` | 9/9 | All nine cases in `upstream_player_calcs`. |
+| `player/combine-pack` | 4/4 | `upstream_player_gear`. |
+| `player/inven-carry-num` | 10/10 | `upstream_player_gear`. |
+| `player/inven-wield` | 14/14 | `upstream_player_gear`. |
+| `player/digging` | 1/1 | Equipment preview and resource invariants in `upstream_player_calcs`. The live dig command and equipment restoration remain under [#111](https://github.com/diegoami/angband-rs/issues/111). |
+| `player/history` | 1/1 | Seeded chart order, artifact ledger and note cases in `player_history`. |
+| `player/timed` | 14/14 | Upstream timer and resistance transitions, including live hook effects, in `upstream_player_timed`. |
+| `player/util` | 2/2 | The precise resource cases and turn transitions in `upstream_player_util`. |
+| `game/status` | 8/8 | Visibility, memory and trap labels and colours in `upstream_game_status`. |
+
+The six-file cave directory matches the frozen oracle and includes all ten `vec-path` search cases and the seven `run-east` observations. The latter uses a fixture movement callback for its empty floor. It exercises Rust running decisions, player energy, and continuation. Live movement and command dispatch remain with [#111](https://github.com/diegoami/angband-rs/issues/111).
+
+## Call paths
+
+The broad M6 audit exits with unresolved functions. Its wildcard starts at the cumulative claimed C functions through M6. The smaller traces show the captured vector entry points and the two outstanding producers. The static walk follows alternate branches and does not resolve every indirect call. A claim records implementation ownership. Reachable Rust placeholders are counted separately.
+
+| Trace | Entries | Reachable | Claimed | Declared exclusions | Unclaimed | Reachable Rust placeholders |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Broad M6 audit | 3,165 | 3,380 | 3,151 | 23 | 206 | 249 |
+| Seven numeric and synthetic vector entry points | 7 | 443 | 436 | 6 | 1 | 1 |
+| Stock birth acceptance and extended monster spoiler | 2 | 676 | 637 | 6 | 33 | 37 |
+| `run_step` with its skip lifted for this diagnostic | 1 | 698 | 617 | 6 | 75 | 57 |
+
+```sh
+python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband --verbose
+python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband \
+  --entry player_generate,calc_bonuses,get_mon_num,pick_and_place_monster,monster_desc,lore_append_flavor,find_path --verbose
+python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband \
+  --entry do_cmd_accept_character,spoil_mon_info --verbose
+```
+
+The numeric and synthetic vector trace still reaches the live `panel_contains` query. The description fixtures supply the panel result directly. The broad trace includes stock store initialization, combat, command dispatch, saves and frontends. The repository excludes `run_step` from the default trace through M8 because its full movement command belongs to M9. The diagnostic ran the same Python auditor with just that skip removed in memory, using `--entry run_step`. The frozen cave replay still tests running through the empty-floor callback. [Live panel query #109](https://github.com/diegoami/angband-rs/issues/109) · [Initial M6 inventory](M6-path-inventory.md)
+
+The ledger now assigns `object_learn_on_use` to P9.3, which owns its live `cmd-obj.c` consumers. The closed calculation task's test fixture sets awareness while preparing its inventory. The remaining object-use learning function stays visible as a placeholder in the M6 trace. [Object commands #111](https://github.com/diegoami/angband-rs/issues/111) · [Calculation task #703](https://github.com/diegoami/angband-rs/issues/703)
+
+## Implementation merges
+
+| Work | Pull request | Main push CI |
+| --- | --- | --- |
+| Birth | [#839](https://github.com/diegoami/angband-rs/pull/839) | [52343401944](https://github.com/diegoami/angband-rs/actions/runs/52343401944) |
+| Utilities and experience | [#840](https://github.com/diegoami/angband-rs/pull/840) | [52344849235](https://github.com/diegoami/angband-rs/actions/runs/52344849235) |
+| History | [#843](https://github.com/diegoami/angband-rs/pull/843) | [52349085380](https://github.com/diegoami/angband-rs/actions/runs/52349085380) |
+| Quests | [#844](https://github.com/diegoami/angband-rs/pull/844) | [52350483252](https://github.com/diegoami/angband-rs/actions/runs/52350483252) |
+| Pathfinding and cave replay | [#845](https://github.com/diegoami/angband-rs/pull/845) | [52351533414](https://github.com/diegoami/angband-rs/actions/runs/52351533414) |
+
+## Milestone state
+
+All eleven M7 tasks are already filed. M6 stays in progress while the full Rust character dump, extended lore output, and call-path gate remain open. [M6 exit #712](https://github.com/diegoami/angband-rs/issues/712) · [M7 backlog](../../backlog/INDEX.md#m7-the-dungeon-generates)

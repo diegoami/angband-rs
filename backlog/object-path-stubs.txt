@@ -22,7 +22,7 @@ src/obj-knowledge.c:equip_learn_on_defend    P8.7
 src/obj-knowledge.c:equip_learn_on_melee_attack P8.6
 src/obj-knowledge.c:equip_learn_on_ranged_attack P8.6
 src/obj-knowledge.c:missile_learn_on_ranged_attack P8.6
-src/obj-knowledge.c:object_learn_on_use      T6.13
+src/obj-knowledge.c:object_learn_on_use      P9.3
 src/obj-knowledge.c:player_learn_curse       P9.4
 src/obj-knowledge.c:player_learn_flag        P8.2
 src/obj-knowledge.c:rune_desc               P10.6
