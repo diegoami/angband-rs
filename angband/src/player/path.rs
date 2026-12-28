@@ -102,7 +102,7 @@ pub fn pfdistances_to_turncount(a: &PfDistances, grid: Loc) -> Option<i32> {
 /// *step_dirs will be set to NULL.
 /// Rust ownership signature.
 /// Port of `src/player-path.c:pfdistances_to_path:506-590`.
-pub fn pfdistances_to_path(a: &PfDistances, grid: Loc) -> Option<Vec<i16>> {
+pub fn pfdistances_to_path(a: &PfDistances, grid: Loc, step_dirs: Option<&mut Vec<i16>>) -> i32 {
     todo!()
 }
 /// Release a path distance array computed by pfdistances_prepare().
@@ -138,7 +138,9 @@ pub fn path_nearest_known(
     p: &mut Player,
     start: Loc,
     pred: &dyn Fn(&Chunk<Object, Monster>, Loc) -> bool,
-) -> Option<(Loc, Vec<i16>)> {
+    dest_grid: Option<&mut Loc>,
+    step_dirs: Option<&mut Vec<i16>>,
+) -> i32 {
     todo!()
 }
 /// Compute the path to either the nearest (to the starting point) known
@@ -168,7 +170,9 @@ pub fn path_nearest_unknown(
     log: &mut dyn Log,
     p: &mut Player,
     start: Loc,
-) -> Option<(Loc, Vec<i16>)> {
+    dest_grid: Option<&mut Loc>,
+    step_dirs: Option<&mut Vec<i16>>,
+) -> i32 {
     todo!()
 }
 /// Compute the path from one location to another using the given player's
@@ -201,7 +205,8 @@ pub fn find_path(
     p: &mut Player,
     start: Loc,
     dest: Loc,
-) -> Option<Vec<i16>> {
+    step_dirs: Option<&mut Vec<i16>>,
+) -> i32 {
     todo!()
 }
 /// Compute the direction (in the angband 123456789 sense) from a point to a
