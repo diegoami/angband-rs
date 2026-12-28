@@ -18,10 +18,13 @@ use crate::game::message::{msg, msgt};
 use crate::list::message::MSG_RECOVER;
 use crate::list::object_flags::OF_NONE;
 use crate::list::player_timed::TMD_MAX;
+use crate::mon::util::update_smart_learn;
 use crate::obj::desc::{object_desc, object_kind_name};
 use crate::obj::gear::{equipped_item_by_slot_name, slot_object};
+use crate::obj::knowledge::{equip_learn_element, equip_learn_flag};
 use crate::obj::source::EffectSource;
 use crate::obj::util::format_custom_message;
+use crate::player::calcs::{handle_stuff, PlayerDisplay};
 use crate::player::player_flags;
 use crate::player::types::{ChunkId, Player};
 use crate::player::types::{TimedGrade, TimedGradeId};
@@ -29,7 +32,7 @@ use crate::player::util::{disturb, player_is_immune, player_of_has};
 use crate::types::misc::{EffectId, MonsterId};
 use crate::types::misc::{OF_SIZE, PF_SIZE};
 use crate::types::slots;
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Rng};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 
 /// The mutable game and player inputs used by timed effects.
 pub struct PlayerTimedContext<'a> {
@@ -69,6 +72,115 @@ pub trait PlayerTimedHooks {
         monster: MonsterId,
         flag: i32,
     );
+}
+
+/// Bind timed transitions to equipment learning, monster learning, and player upkeep.
+/// The caller supplies the display policy and executes any onset or expiry chain.
+pub struct LivePlayerTimedHooks<'a, F> {
+    display: PlayerDisplay<'a>,
+    dispatch_effect: F,
+}
+
+impl<'a, F> LivePlayerTimedHooks<'a, F>
+where
+    F: FnMut(&mut PlayerTimedContext<'_>, EffectId, EffectSource<'static>),
+{
+    pub fn new(display: PlayerDisplay<'a>, dispatch_effect: F) -> Self {
+        Self {
+            display,
+            dispatch_effect,
+        }
+    }
+}
+
+// Lend the timed transition's log to routines that take an explicit log
+// argument. They must use that argument while the log is out of the state.
+fn with_game_messages(
+    context: &mut PlayerTimedContext<'_>,
+    operation: impl FnOnce(&mut PlayerTimedContext<'_>, &mut Messages),
+) {
+    let mut messages = std::mem::take(&mut context.state.messages);
+    operation(context, &mut messages);
+    context.state.messages = messages;
+}
+
+impl<F> PlayerTimedHooks for LivePlayerTimedHooks<'_, F>
+where
+    F: FnMut(&mut PlayerTimedContext<'_>, EffectId, EffectSource<'static>),
+{
+    fn run_effect(
+        &mut self,
+        context: &mut PlayerTimedContext<'_>,
+        effect: EffectId,
+        source: EffectSource<'static>,
+    ) {
+        (self.dispatch_effect)(context, effect, source);
+    }
+
+    fn handle_stuff(&mut self, context: &mut PlayerTimedContext<'_>) {
+        with_game_messages(context, |context, messages| {
+            handle_stuff(
+                context.data,
+                context.state,
+                context.rng,
+                messages,
+                context.commands,
+                context.events,
+                &self.display,
+                context.player,
+            );
+        });
+    }
+
+    fn learn_flag(&mut self, context: &mut PlayerTimedContext<'_>, flag: i32) {
+        with_game_messages(context, |context, messages| {
+            equip_learn_flag(
+                context.data,
+                context.state,
+                messages,
+                context.events,
+                context.player,
+                flag,
+            );
+        });
+    }
+
+    fn learn_element(&mut self, context: &mut PlayerTimedContext<'_>, element: i32) {
+        with_game_messages(context, |context, messages| {
+            equip_learn_element(
+                context.data,
+                context.state,
+                messages,
+                context.events,
+                context.player,
+                element,
+            );
+        });
+    }
+
+    fn smart_learn_flag(
+        &mut self,
+        context: &mut PlayerTimedContext<'_>,
+        chunk: ChunkId,
+        monster: MonsterId,
+        flag: i32,
+    ) {
+        with_game_messages(context, |context, messages| {
+            update_smart_learn(
+                context.data,
+                context.state,
+                context.rng,
+                messages,
+                context.events,
+                context.player,
+                chunk,
+                monster,
+                flag,
+                0,
+                -1,
+            );
+        });
+    }
 }
 
 /// Port of `src/player-timed.c:timed_name_to_idx:69-78`.
@@ -454,16 +566,27 @@ pub fn player_timed_continues_rest(game_data: &GameData, p: Option<&Player>) -> 
 mod tests {
     use super::*;
     use crate::base::bitflag::{flag_off, flag_on};
+    use crate::base::rand::rand_state_init;
     use crate::cave::cave_new;
     use crate::game::message::{message_str, message_type, messages_init};
     use crate::list::elements::ELEM_FIRE;
-    use crate::list::message::MSG_GENERIC;
+    use crate::list::message::{MSG_GENERIC, MSG_SPEED};
+    use crate::list::mon_race_flags::RF_SMART;
     use crate::list::object_flags::OF_FREE_ACT;
-    use crate::list::player_timed::{TMD_BLIND, TMD_STUN};
-    use crate::mon::types::Monster;
-    use crate::obj::types::Object;
-    use crate::player::types::{TimedEffectData, TimedFailure, TimedFailureId};
-    use crate::types::misc::MonsterRaceId;
+    use crate::list::options::OPT_BIRTH_AI_LEARN;
+    use crate::list::player_timed::{TMD_BLIND, TMD_FAST, TMD_PARALYZED, TMD_STUN};
+    use crate::list::stats::STAT_CON;
+    use crate::list::tvals::{TV_MAX, TV_SWORD};
+    use crate::mon::types::{Monster, MonsterRace, RF_SIZE};
+    use crate::obj::knowledge::init_rune;
+    use crate::obj::types::{
+        ObjProperty, Object, ObjectKind, OBJ_PROPERTY_FLAG, OFID_WIELD, OFT_PROT,
+    };
+    use crate::player::types::{
+        EquipSlot, EquipSlotId, PlayerBody, TimedEffectData, TimedFailure, TimedFailureId,
+    };
+    use crate::types::misc::{MonsterRaceId, ObjectId, ObjectKindId};
+    use crate::types::projection::Projection;
 
     #[derive(Debug, PartialEq, Eq)]
     enum Observation {
@@ -589,6 +712,220 @@ mod tests {
                 events: &mut self.events,
             }
         }
+    }
+
+    #[test]
+    fn live_timed_hooks_preserve_equipment_and_monster_learning_order() {
+        let mut fixture = Fixture::new();
+        let context = &mut fixture.context();
+        context.data.constants.level_monster_max = 2;
+        let chunk = cave_new(context.data, context.state, 3, 3).unwrap();
+        context.state.cave = Some(chunk);
+        let arena = context.state.chunk_mut(chunk).unwrap();
+        arena.mon_current = 1;
+        arena.monsters[1] = Some(Monster {
+            race: Some(MonsterRaceId(0)),
+            ..Monster::default()
+        });
+        let mut observer = MonsterRace::default();
+        flag_on(&mut observer.flags, RF_SIZE, RF_SMART);
+        context.data.monsters.records.push(observer);
+        context.player.opts.opt[OPT_BIRTH_AI_LEARN as usize] = true;
+        rand_state_init(context.rng, 1);
+        context.rng.rand_quick = false;
+
+        context.data.object_kinds.records.push(ObjectKind {
+            tval: TV_SWORD,
+            aware: true,
+            name: Some(c"sword".to_owned()),
+            ..ObjectKind::default()
+        });
+        context.data.object_properties.records.push(ObjProperty {
+            next: None,
+            r#type: OBJ_PROPERTY_FLAG as i32,
+            subtype: OFT_PROT as i32,
+            id_type: OFID_WIELD as i32,
+            index: OF_FREE_ACT,
+            power: 0,
+            mult: 0,
+            type_mult: [0; TV_MAX as usize],
+            name: Some(c"free action".to_owned()),
+            adjective: None,
+            neg_adj: None,
+            msg: Some(c"Observed {name}.".to_owned()),
+            desc: None,
+        });
+        context
+            .data
+            .projections
+            .resize_with(ELEM_FIRE as usize + 1, Projection::default);
+        context.data.projections[ELEM_FIRE as usize].name = Some(c"fire".to_owned());
+        context.state.runes = init_rune(context.data);
+        let mut sword = Object {
+            kind: Some(ObjectKindId(0)),
+            known: Some(ObjectId(0)),
+            tval: TV_SWORD as u8,
+            number: 1,
+            to_h: 1,
+            ..Object::default()
+        };
+        flag_on(&mut sword.flags, OF_SIZE, OF_FREE_ACT);
+        sword.el_info[ELEM_FIRE as usize].res_level = 1;
+        context.player.gear_slots = vec![None, Some(sword)];
+        context.player.known_gear_slots = vec![Some(Object {
+            kind: Some(ObjectKindId(0)),
+            tval: TV_SWORD as u8,
+            number: 1,
+            ..Object::default()
+        })];
+        context.data.bodies.slots.push(EquipSlot {
+            obj: Some(ObjectId(1)),
+            ..EquipSlot::default()
+        });
+        context.player.body = PlayerBody {
+            count: 1,
+            slots: Some(EquipSlotId(0)),
+            ..PlayerBody::default()
+        };
+        context.player.obj_k = Some(Box::default());
+        flag_on(&mut context.player.state.flags, OF_SIZE, OF_FREE_ACT);
+        context.player.state.el_info[ELEM_FIRE as usize].res_level = 1;
+        context.data.timed_effects.records[TMD_PARALYZED as usize].fail = Some(TimedFailureId(0));
+        context.data.timed_effects.records[TMD_BLIND as usize].fail = Some(TimedFailureId(1));
+        context.data.timed_effects.failures = vec![
+            TimedFailure {
+                code: TMD_FAIL_FLAG_OBJECT,
+                idx: OF_FREE_ACT,
+                next: None,
+            },
+            TimedFailure {
+                code: TMD_FAIL_FLAG_RESIST,
+                idx: ELEM_FIRE,
+                next: None,
+            },
+        ];
+        let mut hooks = LivePlayerTimedHooks::new(
+            PlayerDisplay {
+                character_generated: false,
+                map_is_visible: &|| false,
+            },
+            |_, _, _| panic!("a resisted timer cannot dispatch an effect"),
+        );
+        msg(
+            &mut context.state.messages,
+            context.events,
+            Some(c"Earlier message."),
+            &[],
+        );
+
+        // The initialized C probe binds free action, paralysis, and smart learning.
+        assert!(!player_inc_timed(
+            context,
+            &mut hooks,
+            TMD_PARALYZED,
+            10,
+            true,
+            true,
+            true
+        ));
+        let messages = &context.state.messages;
+        assert_eq!(context.player.timed[TMD_PARALYZED as usize], 0);
+        assert!(flag_has(
+            &context.player.obj_k.as_ref().unwrap().flags,
+            OF_SIZE,
+            OF_FREE_ACT
+        ));
+        let observer = cave_monster(context.state.chunk(chunk).unwrap(), 1).unwrap();
+        assert!(flag_has(&observer.known_pstate.flags, OF_SIZE, OF_FREE_ACT));
+        assert_eq!(context.rng.state_i, 31);
+        assert_eq!(message_str(messages, 0), c"You resist the effect!");
+        assert_eq!(
+            message_str(messages, 1),
+            c"You have learned the rune of free action."
+        );
+        assert_eq!(message_str(messages, 2), c"Observed sword.");
+        assert_eq!(message_str(messages, 3), c"Earlier message.");
+
+        // A separate synthetic rule exercises elemental learning through the same binding.
+        assert!(!player_inc_check(context, &mut hooks, TMD_BLIND, false));
+        assert_eq!(
+            context.player.obj_k.as_ref().unwrap().el_info[ELEM_FIRE as usize].res_level,
+            1
+        );
+        assert_eq!(context.rng.state_i, 31);
+        assert_eq!(
+            message_str(&context.state.messages, 0),
+            c"You have learned the rune of resist fire."
+        );
+        assert_eq!(
+            message_str(&context.state.messages, 1),
+            c"Your sword glows."
+        );
+        assert_eq!(
+            message_str(&context.state.messages, 2),
+            c"You resist the effect!"
+        );
+    }
+
+    #[test]
+    fn live_timed_hooks_dispatch_before_upkeep() {
+        let mut fixture = Fixture::new();
+        let context = &mut fixture.context();
+        let record = &mut context.data.timed_effects.records[TMD_FAST as usize];
+        *record = TimedEffectData {
+            grade: Some(TimedGradeId(0)),
+            // The pinned haste case has no chain. Add one to exercise the binding.
+            on_begin_effect: Some(EffectId(7)),
+            msgt: MSG_SPEED,
+            temp_resist: -1,
+            ..TimedEffectData::default()
+        };
+        let grade = &mut context.data.timed_effects.grades[1];
+        grade.up_msg = Some(c"You feel yourself moving faster!".to_owned());
+        grade.max = 10000;
+        grade.next = None;
+        context.player.lev = 1;
+        context.player.player_hp[0] = 18;
+        context.player.state.stat_ind[STAT_CON as usize] = 15;
+        context.player.mhp = 4;
+        context.player.chp = 4;
+        context.player.upkeep.update = 0x0000_0004; // PU_HP in player-calcs.h
+        let mut hooks = LivePlayerTimedHooks::new(
+            PlayerDisplay {
+                character_generated: true,
+                map_is_visible: &|| true,
+            },
+            |context, effect, source| {
+                assert_eq!(effect, EffectId(7));
+                assert!(matches!(source, EffectSource::Player));
+                assert_eq!(context.player.timed[TMD_FAST as usize], 0);
+                assert_eq!(context.player.mhp, 4);
+                assert_eq!(
+                    message_str(&context.state.messages, 0),
+                    c"You feel yourself moving faster!"
+                );
+                msg(
+                    &mut context.state.messages,
+                    context.events,
+                    Some(c"Dispatched effect."),
+                    &[],
+                );
+            },
+        );
+
+        assert!(player_set_timed(
+            context, &mut hooks, TMD_FAST, 2, true, false
+        ));
+        // Pending HP is consumed just as in the pinned C probe.
+        assert_eq!(context.player.timed[TMD_FAST as usize], 2);
+        assert_eq!((context.player.mhp, context.player.chp), (19, 4));
+        assert_eq!(context.player.upkeep.update, 0);
+        assert_eq!(context.player.upkeep.redraw, 0);
+        assert_eq!(
+            message_str(&context.state.messages, 0),
+            c"Dispatched effect."
+        );
+        assert_eq!(message_type(&context.state.messages, 1), MSG_SPEED as u16);
     }
 
     #[test]
