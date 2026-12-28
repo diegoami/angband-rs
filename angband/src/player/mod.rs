@@ -22,8 +22,9 @@ use crate::list::object_flags::{OF_NONE, OF_PROT_FEAR};
 use crate::list::player_flags::PF_BRAVERY_30;
 use crate::list::player_timed::TMD_TRAPSAFE;
 use crate::list::stats::STAT_COUNT;
+use crate::player::calcs::PlayerDisplay;
 use crate::types::misc::{Bitflag, OF_SIZE, PF_SIZE};
-use crate::types::state::{GameData, GameState};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 use types::{Player, TMD_MAX};
 
 // Upkeep masks from src/player-calcs.h.
@@ -288,40 +289,32 @@ pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/player.c:player_exp_gain:261-282`.
 pub fn player_exp_gain(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    commands: &mut CommandQueue,
+    events: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    player: &mut Player,
     amount: i32,
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player.c:player_exp_lose:284-298`.
 pub fn player_exp_lose(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    commands: &mut CommandQueue,
+    events: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    player: &mut Player,
     amount: i32,
     permanent: bool,
 ) {
