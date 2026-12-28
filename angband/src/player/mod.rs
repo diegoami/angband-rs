@@ -14,23 +14,47 @@
     clippy::doc_lazy_continuation
 )]
 
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 
 use crate::base::bitflag::{flag_copy, flag_has, flag_on, flag_union};
 use crate::base::color::{COLOUR_DARK, COLOUR_L_GREEN, COLOUR_RED, COLOUR_YELLOW};
+use crate::game::message::{msg, msgt};
+use crate::list::history_types::HIST_GAIN_LEVEL;
+use crate::list::message::MSG_LEVEL;
 use crate::list::object_flags::{OF_NONE, OF_PROT_FEAR};
 use crate::list::player_flags::PF_BRAVERY_30;
 use crate::list::player_timed::TMD_TRAPSAFE;
 use crate::list::stats::STAT_COUNT;
-use crate::player::calcs::PlayerDisplay;
+use crate::obj::properties::lookup_obj_property;
+use crate::obj::types::OBJ_PROPERTY_STAT;
+use crate::player::calcs::{handle_stuff, update_stuff, PlayerDisplay};
+use crate::player::history::history_add;
 use crate::types::misc::{Bitflag, OF_SIZE, PF_SIZE};
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
-use types::{Player, TMD_MAX};
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
+};
+use types::{Player, PY_MAX_LEVEL, TMD_MAX};
 
 // Upkeep masks from src/player-calcs.h.
 const PU_BONUS: u32 = 0x0000_0001;
+const PU_HP: u32 = 0x0000_0004;
+const PU_MANA: u32 = 0x0000_0008;
+const PU_SPELLS: u32 = 0x0000_0010;
+const PR_TITLE: u32 = 0x0000_0002;
+const PR_LEV: u32 = 0x0000_0004;
+const PR_EXP: u32 = 0x0000_0008;
 const PR_STATS: u32 = 0x0000_0010;
 const STAT_LIMIT: i16 = 18 + 100;
+
+const PY_MAX_EXP: i32 = 99_999_999; // src/player.h:79
+
+// Base experience for the next level, `src/player.c:48-100`.
+const LEVEL_EXPERIENCE: [i32; PY_MAX_LEVEL] = [
+    10, 25, 45, 70, 100, 140, 200, 280, 380, 500, 650, 850, 1100, 1400, 1800, 2300, 2900, 3600,
+    4400, 5400, 6800, 8400, 10200, 12500, 17500, 25000, 35000, 50000, 75000, 100000, 150000,
+    200000, 275000, 350000, 450000, 550000, 700000, 850000, 1000000, 1250000, 1500000, 1800000,
+    2100000, 2400000, 2700000, 3000000, 3500000, 4000000, 4500000, 5000000,
+];
 
 const STAT_NAMES: [&CStr; STAT_COUNT + 1] = {
     let mut names = [c"MAX"; STAT_COUNT + 1];
@@ -273,6 +297,146 @@ pub fn player_cleanup_members(game_state: &mut GameState, p: &mut Player) {
     p.history = None;
 }
 
+/// Increase experience and process any resulting level changes.
+/// Port of `src/player.c:player_exp_gain:261-282`.
+pub fn player_exp_gain(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    commands: &mut CommandQueue,
+    events: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    player: &mut Player,
+    amount: i32,
+) {
+    if amount < 0 {
+        msg(
+            messages,
+            events,
+            Some(c"That triggered a negative experience gain.  Please report this bug."),
+            &[],
+        );
+        return;
+    }
+    debug_assert!(0 <= player.exp && player.exp <= player.max_exp && player.max_exp <= PY_MAX_EXP);
+    let gained = amount.min(PY_MAX_EXP - player.exp);
+    player.exp += gained;
+    if player.exp < player.max_exp {
+        player.max_exp += (gained / 10).min(PY_MAX_EXP - player.max_exp);
+    }
+    adjust_level(
+        game_data, game_state, rng, messages, commands, events, display, player,
+    );
+}
+
+/// Drain experience and optionally lower the recorded maximum.
+/// Port of `src/player.c:player_exp_lose:284-298`.
+pub fn player_exp_lose(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    commands: &mut CommandQueue,
+    events: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    player: &mut Player,
+    amount: i32,
+    permanent: bool,
+) {
+    if amount < 0 {
+        msg(
+            messages,
+            events,
+            Some(c"That triggered a negative experience drain.  Please report this bug."),
+            &[],
+        );
+        return;
+    }
+    debug_assert!(0 <= player.exp && player.exp <= player.max_exp && player.max_exp <= PY_MAX_EXP);
+    let lost = amount.min(player.exp);
+    player.exp -= lost;
+    if permanent {
+        player.max_exp -= lost;
+    }
+    adjust_level(
+        game_data, game_state, rng, messages, commands, events, display, player,
+    );
+}
+
+/// Port of `src/player.c:adjust_level:208-259` for gain and drain.
+fn adjust_level(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    commands: &mut CommandQueue,
+    events: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    player: &mut Player,
+) {
+    let (old_level, old_highest) = (player.lev, player.max_lev);
+    let factor = i64::from(player.expfact);
+    let threshold =
+        |level: i16| (i64::from(LEVEL_EXPERIENCE[(level - 1) as usize]) * factor / 100) as i32;
+    player.max_exp = player.max_exp.max(player.exp);
+    player.upkeep.redraw |= PR_EXP;
+
+    while player.lev > 1 && player.exp < threshold(player.lev - 1) {
+        player.lev -= 1;
+    }
+    while player.lev < PY_MAX_LEVEL as i16 && player.exp >= threshold(player.lev) {
+        player.lev += 1;
+        player.max_lev = player.max_lev.max(player.lev);
+
+        let entry =
+            CString::new(format!("Reached level {}", player.lev)).expect("level history text");
+        history_add(Some(player), Some(&entry), HIST_GAIN_LEVEL);
+        msgt(
+            player,
+            messages,
+            events,
+            MSG_LEVEL as u32,
+            Some(c"Welcome to level %d."),
+            &[VariadicArg::Signed(i64::from(player.lev))],
+        );
+
+        // The level-up path applies RESTORE_STAT with constant zero dice in stat order.
+        // `src/effect-handler-general.c:effect_handler_RESTORE_STAT:773-798`.
+        for stat in 0..STAT_COUNT {
+            if player.stat_cur[stat] == player.stat_max[stat] {
+                continue;
+            }
+            player.stat_cur[stat] = player.stat_max[stat];
+            player.upkeep.update |= PU_BONUS;
+            update_stuff(
+                game_data, game_state, rng, messages, commands, events, display, player,
+            );
+            let description = lookup_obj_property(game_data, OBJ_PROPERTY_STAT as i32, stat as i32)
+                .and_then(|property| property.neg_adj.clone())
+                .expect("a stat property with a negative adjective");
+            msg(
+                messages,
+                events,
+                Some(c"You feel less %s."),
+                &[VariadicArg::Text(description)],
+            );
+        }
+    }
+    while player.max_lev < PY_MAX_LEVEL as i16 && player.max_exp >= threshold(player.max_lev) {
+        player.max_lev += 1;
+    }
+    if player.lev != old_level {
+        player.upkeep.update |= PU_BONUS | PU_HP | PU_MANA | PU_SPELLS;
+        player.upkeep.redraw |= PR_LEV | PR_TITLE;
+    } else if player.max_lev != old_highest {
+        player.upkeep.redraw |= PR_LEV;
+    }
+    handle_stuff(
+        game_data, game_state, rng, messages, commands, events, display, player,
+    );
+}
+
 pub mod attack;
 pub mod birth;
 pub mod calcs;
@@ -289,37 +453,6 @@ pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Rust ownership signature.
-/// Port of `src/player.c:player_exp_gain:261-282`.
-pub fn player_exp_gain(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    commands: &mut CommandQueue,
-    events: &mut EventBus,
-    display: &PlayerDisplay<'_>,
-    player: &mut Player,
-    amount: i32,
-) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player.c:player_exp_lose:284-298`.
-pub fn player_exp_lose(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    commands: &mut CommandQueue,
-    events: &mut EventBus,
-    display: &PlayerDisplay<'_>,
-    player: &mut Player,
-    amount: i32,
-    permanent: bool,
-) {
-    todo!()
-}
 /// Port of `src/player.c:player_restore_mana:364-376`.
 pub fn player_restore_mana(
     messages: &mut crate::types::state::Messages,
