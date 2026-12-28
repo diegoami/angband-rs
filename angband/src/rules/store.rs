@@ -55,9 +55,6 @@ pub fn cleanup_stores(
 ) {
     todo!()
 }
-/// Reset and stock the stores owned by `game_state` in store-table order.
-/// Store generation takes the live player and RNG, with knowledge updates
-/// using the same message and event inputs as other object generation.
 /// Rust ownership signature.
 /// Port of `src/store.c:store_reset:340-357`.
 pub fn store_reset(
@@ -149,10 +146,19 @@ pub fn home_carry(
 ) {
     todo!()
 }
-/// Add a detached object and its known record to a shop's inventory.
-/// `maintain` enables stock maintenance such as recharging eligible devices.
-/// On success the store takes the pair and returns the receiving stock slot.
-/// On rejection the caller still owns the pair, which maintenance may have changed.
+/// Add an object to a real, not the home, store's inventory.
+///
+/// \param store points to the store of interest.  It must not be the home.
+/// \param obj points to the object to be added.
+/// \param maintain causes, if true, the full suite of maintenance actions to
+/// be performed when adding the object.  When false, maintenance actions that
+/// should not be repeated are skipped.  It should normally be true, unless
+/// the maintenance actions have already been done (reloading a store's
+/// inventory from a save file, for instance).
+/// \return a pointer to the stack added to.  If the store rejects the object,
+/// that will be NULL.  In that case, the caller must handle cleanup for the
+/// object it tried to add.  Otherwise, the store assumes the responsibility
+/// for cleaning up the added object.
 /// Rust ownership signature.
 /// Port of `src/store.c:store_carry:912-986`.
 pub fn store_carry(
@@ -182,7 +188,7 @@ pub fn store_update(
 ) {
     todo!()
 }
-/// Look up an owner in this store's owner list.
+/// Owner stuff *
 /// Rust ownership signature.
 /// Port of `src/store.c:store_ownerbyidx:1467-1476`.
 pub fn store_ownerbyidx<'a>(
