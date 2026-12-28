@@ -18,8 +18,6 @@ src/obj-ignore.c:ego_ignore_clear            P10.5
 src/obj-ignore.c:object_ignore_flavor_of      P10.5
 src/obj-ignore.c:rune_autoinscribe            P10.6
 src/obj-knowledge.c:equip_learn_after_time   P9.4
-src/obj-knowledge.c:equip_learn_element      T6.3
-src/obj-knowledge.c:equip_learn_flag         T6.3
 src/obj-knowledge.c:equip_learn_on_defend    P8.7
 src/obj-knowledge.c:equip_learn_on_melee_attack P8.6
 src/obj-knowledge.c:equip_learn_on_ranged_attack P8.6
