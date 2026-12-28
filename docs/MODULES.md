@@ -127,7 +127,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/player/spell.rs` | `src/player-spell.c` (T3.10, T5.13, P6.9, T6.13) |
 | `angband/src/player/timed.rs` | `src/player-timed.c` (T3.21, T6.14, T6.50) |
 | `angband/src/player/types.rs` | `src/player-history.h` (T1.12); `src/player-path.h` (T1.12); `src/player-timed.h` (T1.12); `src/player.h` (T1.12) |
-| `angband/src/player/util.rs` | `src/player-util.c` (T3.21, T5.13, T6.15, T6.50, T6.51); `src/player-util.c:player_fix_scramble` (T6.14); `src/player-util.c:player_scramble_stats` (T6.14); `src/player-util.h` (T6.15); `src/tests/player/util.c` (T6.15) |
+| `angband/src/player/util.rs` | `src/player-util.c` (T3.21, T5.13, T6.15, T6.50, T6.51, T6.71); `src/player-util.c:player_fix_scramble` (T6.14); `src/player-util.c:player_scramble_stats` (T6.14); `src/player-util.h` (T6.15); `src/tests/player/util.c` (T6.15) |
 | `angband/src/rules/effects.rs` | `src/effects.c` (T3.21, P5.11, T5.12, T5.8) |
 | `angband/src/rules/handler_attack.rs` | `src/effect-handler-attack.c` (P8.3) |
 | `angband/src/rules/handler_general.rs` | `src/effect-handler-general.c` (P8.2); `src/effect-handler.h` (P8.2); `src/tests/effects/destruction.c` (P8.2); `src/tests/effects/earthquake.c` (P8.2); `src/tests/game/mage.c` (P8.2) |
