@@ -71,6 +71,70 @@ pub fn play_ambient_sound(
     };
     sound(player, event_bus, message);
 }
+#[cfg(test)]
+mod tests {
+    use super::play_ambient_sound;
+    use crate::game::event::event_add_handler;
+    use crate::list::options::OPT_USE_SOUND;
+    use crate::player::types::Player;
+    use crate::types::event::{GameEventData, EVENT_SOUND};
+    use crate::types::state::{EventBus, GameData, GameState};
+    use std::cell::Cell;
+
+    #[test]
+    fn level_entry_emits_the_pinned_ambient_sound() {
+        thread_local! {
+            static SOUND: Cell<Option<i32>> = const { Cell::new(None) };
+        }
+
+        let mut data = GameData::default();
+        data.constants.day_length = 100;
+        let mut state = GameState::default();
+        let mut player = Player::default();
+        player.opts.opt[OPT_USE_SOUND as usize] = true;
+        let mut bus = EventBus::default();
+        event_add_handler(
+            &mut bus,
+            EVENT_SOUND,
+            |_, data, _| {
+                let Some(GameEventData::Message(message)) = data else {
+                    panic!("expected a sound message");
+                };
+                assert!(message.msg.is_none());
+                assert_eq!(SOUND.replace(Some(message.r#type)), None);
+            },
+            None,
+        );
+
+        // Depth, turn, and message from game-world.c and list-message.h at the pin.
+        for (depth, turn, message) in [
+            (0, 0, 131),
+            (0, 499, 131),
+            (0, 500, 132),
+            (0, 999, 132),
+            (0, 1000, 131),
+            (1, 500, 133),
+            (20, 0, 133),
+            (21, 0, 134),
+            (40, 0, 134),
+            (41, 0, 135),
+            (60, 0, 135),
+            (61, 0, 136),
+            (80, 0, 136),
+            (81, 0, 137),
+        ] {
+            player.depth = depth;
+            state.turn = turn;
+            play_ambient_sound(&data, &mut player, &mut bus, &state);
+            assert_eq!(SOUND.take(), Some(message), "depth {depth}, turn {turn}");
+        }
+
+        player.opts.opt[OPT_USE_SOUND as usize] = false;
+        play_ambient_sound(&data, &mut player, &mut bus, &state);
+        assert_eq!(SOUND.take(), None);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Find a level by its name
@@ -243,67 +307,3 @@ pub fn age_scent(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
-
-#[cfg(test)]
-mod tests {
-    use super::play_ambient_sound;
-    use crate::game::event::event_add_handler;
-    use crate::list::options::OPT_USE_SOUND;
-    use crate::player::types::Player;
-    use crate::types::event::{GameEventData, EVENT_SOUND};
-    use crate::types::state::{EventBus, GameData, GameState};
-    use std::cell::Cell;
-
-    #[test]
-    fn level_entry_emits_the_pinned_ambient_sound() {
-        thread_local! {
-            static SOUND: Cell<Option<i32>> = const { Cell::new(None) };
-        }
-
-        let mut data = GameData::default();
-        data.constants.day_length = 100;
-        let mut state = GameState::default();
-        let mut player = Player::default();
-        player.opts.opt[OPT_USE_SOUND as usize] = true;
-        let mut bus = EventBus::default();
-        event_add_handler(
-            &mut bus,
-            EVENT_SOUND,
-            |_, data, _| {
-                let Some(GameEventData::Message(message)) = data else {
-                    panic!("expected a sound message");
-                };
-                assert!(message.msg.is_none());
-                assert_eq!(SOUND.replace(Some(message.r#type)), None);
-            },
-            None,
-        );
-
-        // Depth, turn, and message from game-world.c and list-message.h at the pin.
-        for (depth, turn, message) in [
-            (0, 0, 131),
-            (0, 499, 131),
-            (0, 500, 132),
-            (0, 999, 132),
-            (0, 1000, 131),
-            (1, 500, 133),
-            (20, 0, 133),
-            (21, 0, 134),
-            (40, 0, 134),
-            (41, 0, 135),
-            (60, 0, 135),
-            (61, 0, 136),
-            (80, 0, 136),
-            (81, 0, 137),
-        ] {
-            player.depth = depth;
-            state.turn = turn;
-            play_ambient_sound(&data, &mut player, &mut bus, &state);
-            assert_eq!(SOUND.take(), Some(message), "depth {depth}, turn {turn}");
-        }
-
-        player.opts.opt[OPT_USE_SOUND as usize] = false;
-        play_ambient_sound(&data, &mut player, &mut bus, &state);
-        assert_eq!(SOUND.take(), None);
-    }
-}
