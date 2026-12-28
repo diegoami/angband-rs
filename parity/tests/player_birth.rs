@@ -27,10 +27,8 @@ struct TestLog;
 impl Log for TestLog {}
 
 fn reference() -> String {
-    read_text(
-        &repository_root().join("parity/reference/character/player-birth-controlled-store.tsv.xz"),
-    )
-    .unwrap()
+    read_text(&repository_root().join("parity/tests/fixtures/player-birth-controlled-store.tsv.xz"))
+        .unwrap()
 }
 
 #[test]
