@@ -208,3 +208,7 @@ harness = false
 [[test]]
 name = "upstream_monster_monster"
 path = "tests/upstream/monster_monster.rs"
+
+[[test]]
+name = "upstream_player_calcs"
+path = "tests/upstream/player_calcs.rs"
