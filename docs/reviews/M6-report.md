@@ -20,7 +20,7 @@ The stock C rerun used the pinned test sources after normal initialization, with
 | C suite | C cases | Rust evidence |
 | --- | ---: | --- |
 | `monster/monster` | 2/2 | Base and kin tests, plus placement and removal in `upstream_monster_monster`. |
-| `monster/desc` | 7/7 | `mon::desc` unit tests and the synthetic description vector. A full seven-case upstream replay is unrecorded. |
+| `monster/desc` | 7/7 | `monster_description_replay` covers all seven upstream cases and 928 calls with synthetic names. It checks the complete output buffer, including the terminator and untouched bytes. [`T6.75`](../../backlog/tasks/M6/T6.75-monster-description-replay.md) |
 | `player/birth` | 1/1 | The upstream level and catalogue assertions plus the controlled matrix in `player_birth`. |
 | `player/pathfind` | 1/1 | `upstream_player_pathfind`. |
 | `player/playerstat` | 2/2 | Stat and resource boundaries in `upstream_player_playerstat`. |
