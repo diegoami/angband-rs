@@ -8,6 +8,7 @@
 
 pub mod player_dump;
 pub mod state;
+pub mod stock_birth;
 
 // BEGIN GENERATED SIGNATURE STUBS
 

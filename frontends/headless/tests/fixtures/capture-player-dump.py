@@ -2,6 +2,7 @@
 """Run the oracle's exact player dump writer on a synthetic C player."""
 
 import argparse
+from contextlib import contextmanager
 from pathlib import Path
 import shlex
 import subprocess
@@ -13,7 +14,7 @@ FIXTURE = Path(__file__).resolve().with_name("player-dump.c")
 ORACLE = FIXTURE.parents[4] / "engine/frontend/main-oracle.c"
 
 
-def writer_source() -> str:
+def oracle_writer() -> str:
     source = ORACLE.read_text()
     ranges = (
         ("static void json_str(", "static char *path_relative_to_case("),
@@ -25,10 +26,11 @@ def writer_source() -> str:
         start_index = source.index(start)
         end_index = source.index("\n" + next_function, start_index + len(start))
         definitions.append(source[start_index:end_index])
-    return FIXTURE.read_text() + "\n" + "\n".join(definitions)
+    return "\n".join(definitions)
 
 
-def capture(build: Path) -> bytes:
+@contextmanager
+def build_probe(build: Path, c_source: str):
     target = build / "CMakeFiles/oracle-test-player-calc-inventory.dir"
     flags = {
         key: shlex.split(value)
@@ -46,8 +48,7 @@ def capture(build: Path) -> bytes:
         executable = work / "player-dump"
         user = work / "user"
         user.mkdir()
-        output = work / "player.jsonl"
-        source.write_text(writer_source())
+        source.write_text(c_source)
         compiler = template[0]
         subprocess.run([compiler, *options, "-c", source, "-o", probe], cwd=build, check=True)
         subprocess.run([compiler, *options, f'-DPRIVATE_USER_PATH="{user}"', "-c",
@@ -57,6 +58,12 @@ def capture(build: Path) -> bytes:
                 else str(executable) if arg == "unit-tests/player/calc-inventory"
                 else arg for arg in template if "oracle-test-framework.dir/" not in arg]
         subprocess.run(link, cwd=build, check=True)
+        yield executable, user
+
+
+def capture(build: Path) -> bytes:
+    with build_probe(build, FIXTURE.read_text() + "\n" + oracle_writer()) as (executable, user):
+        output = user.parent / "player.jsonl"
         subprocess.run([executable, user, output], cwd=build / "game", check=True)
         return output.read_bytes()
 
