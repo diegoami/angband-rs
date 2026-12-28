@@ -6,6 +6,22 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::player::types::Player;
+use crate::types::cave::Chunk;
+use crate::types::misc::Loc;
+use crate::types::state::{GameData, GameState, Log};
+
+/// Owned row-major movement distances from one starting square.
+/// `src/player-path.c:45-58` stores the same cells with C row pointers.
+pub struct PfDistances {
+    buffer: Vec<i32>,
+    start: Loc,
+    height: i32,
+    width: i32,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Compute the distances, in movement turns, from a given location to all
@@ -25,17 +41,17 @@
 /// The computed distances use the player's memory of the cave.  When
 /// only_known is false, grids that the player does not remember and are
 /// not on the boundary of the cave are treated as if they were easily passable.
+/// Rust ownership signature.
 /// Port of `src/player-path.c:prepare_pfdistances:307-468`.
-pub fn prepare_pfdistances<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    p: Option<&'a mut crate::player::types::Player>,
-    start: crate::types::misc::Loc,
+pub fn prepare_pfdistances(
+    game_data: &GameData,
+    game_state: &GameState,
+    log: &mut dyn Log,
+    p: &mut Player,
+    start: Loc,
     only_known: bool,
     forbid_traps: bool,
-) -> Option<&'a mut crate::types::state::OpaquePfdistances> {
+) -> Option<PfDistances> {
     todo!()
 }
 /// Return the expected number of movement turns to reach the given grid.
@@ -45,11 +61,9 @@ pub fn prepare_pfdistances<'a>(
 /// \return -1 if the destination grid is outside the bounds of a or is
 /// unreachable.  Otherwise, return the expected number of movement turns to
 /// return the destination grid.
+/// Rust ownership signature.
 /// Port of `src/player-path.c:pfdistances_to_turncount:479-489`.
-pub fn pfdistances_to_turncount(
-    a: Option<&crate::types::state::OpaquePfdistances>,
-    grid: crate::types::misc::Loc,
-) -> i32 {
+pub fn pfdistances_to_turncount(a: &PfDistances, grid: Loc) -> Option<i32> {
     todo!()
 }
 /// Compute a path given a previously computed distances array and a destination.
@@ -65,17 +79,15 @@ pub fn pfdistances_to_turncount(
 /// is unreachable.  That will be zero if the destination is the same grid as
 /// player.  When the number of steps is -1 or zero and step_dirs is not NULL,
 /// *step_dirs will be set to NULL.
+/// Rust ownership signature.
 /// Port of `src/player-path.c:pfdistances_to_path:506-590`.
-pub fn pfdistances_to_path(
-    a: Option<&crate::types::state::OpaquePfdistances>,
-    grid: crate::types::misc::Loc,
-    step_dirs: Option<&mut Vec<i16>>,
-) -> i32 {
+pub fn pfdistances_to_path(a: &PfDistances, grid: Loc) -> Option<Vec<i16>> {
     todo!()
 }
 /// Release a path distance array computed by pfdistances_prepare().
+/// Rust ownership signature.
 /// Port of `src/player-path.c:release_pfdistances:595-602`.
-pub fn release_pfdistances(a: Option<&mut crate::types::state::OpaquePfdistances>) {
+pub fn release_pfdistances(a: Option<PfDistances>) {
     todo!()
 }
 /// Compute the path to the nearest (to the given starting point) known grid
@@ -96,27 +108,16 @@ pub fn release_pfdistances(a: Option<&mut crate::types::state::OpaquePfdistances
 /// destination was found.  When the number of steps is -1, *dest_grid will be
 /// set to loc(-1, -1) if dest_grid is not NULL and *step_dirs will be set to
 /// NULL if step_dirs is not NULL.
+/// Rust ownership signature.
 /// Port of `src/player-path.c:path_nearest_known:834-909`.
 pub fn path_nearest_known(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    start: crate::types::misc::Loc,
-    pred: Option<
-        &dyn Fn(
-            Option<
-                &mut crate::types::cave::Chunk<
-                    crate::obj::types::Object,
-                    crate::mon::types::Monster,
-                >,
-            >,
-            crate::types::misc::Loc,
-        ) -> bool,
-    >,
-    dest_grid: Option<&mut crate::types::misc::Loc>,
-    step_dirs: Option<&mut Option<&mut i16>>,
-) -> i32 {
+    game_data: &GameData,
+    game_state: &GameState,
+    log: &mut dyn Log,
+    p: &mut Player,
+    start: Loc,
+    pred: &dyn Fn(&Chunk<Object, Monster>, Loc) -> bool,
+) -> Option<(Loc, Vec<i16>)> {
     todo!()
 }
 /// Compute the path to either the nearest (to the starting point) known
@@ -138,17 +139,15 @@ pub fn path_nearest_known(
 /// destination was found.  When the number of steps is -1, *dest_grid will be
 /// set to loc(-1, -1) if dest_grid is not NULL and *step_dirs will be set to
 /// NULL if step_dirs is not NULL.
+/// Rust ownership signature.
 /// Port of `src/player-path.c:path_nearest_unknown:932-1044`.
 pub fn path_nearest_unknown(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    start: crate::types::misc::Loc,
-    dest_grid: Option<&mut crate::types::misc::Loc>,
-    step_dirs: Option<&mut Vec<i16>>,
-) -> i32 {
+    game_data: &GameData,
+    game_state: &GameState,
+    log: &mut dyn Log,
+    p: &mut Player,
+    start: Loc,
+) -> Option<(Loc, Vec<i16>)> {
     todo!()
 }
 /// Compute the path from one location to another using the given player's
@@ -172,17 +171,16 @@ pub fn path_nearest_unknown(
 /// of the same distances (in expected turncounts) between start and dest, the
 /// path returned by find_path() may be different than that returned by
 /// pfdistances_to_path().
+/// Rust ownership signature.
 /// Port of `src/player-path.c:find_path:1069-1340`.
 pub fn find_path(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    start: crate::types::misc::Loc,
-    dest: crate::types::misc::Loc,
-    step_dirs: Option<&mut Vec<i16>>,
-) -> i32 {
+    game_data: &GameData,
+    game_state: &GameState,
+    log: &mut dyn Log,
+    p: &mut Player,
+    start: Loc,
+    dest: Loc,
+) -> Option<Vec<i16>> {
     todo!()
 }
 /// Compute the direction (in the angband 123456789 sense) from a point to a
