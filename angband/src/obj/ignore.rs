@@ -8,13 +8,16 @@
 use crate::base::quark::{quark_add, quark_str, Quarks};
 use crate::base::rand::{randcalc, Rng};
 use crate::base::util::{my_strcat, my_strcpy};
-use crate::cave::square::square_object;
+use crate::cave::square::{square_isshop, square_object};
+use crate::game::cmd::core::{
+    cmd_set_arg_item, cmd_set_arg_number, cmdq_peek, cmdq_push_copy, QueuedCommand,
+};
 use crate::game::message::msg;
 use crate::list::ignore_types::*;
 use crate::list::tvals::*;
 use crate::mon::types::Monster;
 use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
-use crate::obj::gear::object_is_carried;
+use crate::obj::gear::{gear_last_item, object_is_carried, object_is_equipped};
 use crate::obj::knowledge::{object_fully_known, object_has_rune, player_knows_rune, rune_note};
 use crate::obj::tval::tval_is_jewelry;
 use crate::obj::types::{
@@ -22,8 +25,10 @@ use crate::obj::types::{
     OBJ_NOTICE_IGNORE,
 };
 use crate::obj::util::{check_for_inscrip, objkind_byid};
+use crate::player::calcs::{PN_COMBINE, PU_INVEN};
 use crate::player::types::Player;
 use crate::types::cave::Chunk;
+use crate::types::cmd::CmdCode;
 use crate::types::misc::{Aspect, Bitflag, ObjectContainer, ObjectId, ObjectRef, RandomValue};
 use crate::types::slots;
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, VariadicArg};
@@ -483,6 +488,83 @@ pub fn ignore_known_item_ok(
     ignore_item_ok(game_data, game_state, p, base, obj)
 }
 
+/// Schedule drops for ignored gear, starting at the end of the gear list.
+/// Rust ownership signature.
+/// Port of `src/obj-ignore.c:ignore_drop:651-711`.
+pub fn ignore_drop(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    command_queue: &mut CommandQueue,
+    p: &mut Player,
+    confirm: &mut ConfirmDrop<'_>,
+) {
+    let mut next = gear_last_item(p);
+    while let Some(id) = next {
+        let obj = p.gear_object(id).expect("a listed gear item");
+        debug_assert!(obj.kind.is_some());
+        next = obj.prev;
+        let known = obj
+            .known
+            .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+        if !ignore_item_ok(game_data, game_state, Some(p), Some(obj), known)
+            || check_for_inscrip(game_state, Some(obj), Some(c"!d")) != 0
+            || check_for_inscrip(game_state, Some(obj), Some(c"!*")) != 0
+        {
+            continue;
+        }
+
+        if object_is_equipped(&game_data.bodies.slots, &p.body, id)
+            && !confirm(game_data, game_state, p, id, c"Really take off and drop")
+        {
+            let mut buffer = [0; 1024];
+            let inscription = if let Some(note) = quark_str(&game_state.quarks, obj.note) {
+                let size = buffer.len();
+                my_strcpy(&mut buffer, note, size);
+                my_strcat(&mut buffer, c"!d", size);
+                CStr::from_bytes_until_nul(&buffer).expect("a terminated inscription")
+            } else {
+                c"!d"
+            };
+            let note = quark_add(&mut game_state.quarks, inscription);
+            slots::get_mut(&mut p.gear_slots, usize::from(id.0))
+                .expect("a listed gear item")
+                .note = note;
+            continue;
+        }
+
+        if game_state
+            .cave
+            .and_then(|id| game_state.chunk(id))
+            .is_some_and(|chunk| !square_isshop(game_data, chunk, p.grid))
+        {
+            let quantity = i32::from(obj.number);
+            p.upkeep.dropping = true;
+            // The C still edits the most recent slot if the insertion fails.
+            cmdq_push_copy(
+                command_queue,
+                QueuedCommand {
+                    code: CmdCode::CMD_DROP,
+                    ..QueuedCommand::default()
+                },
+            );
+            let drop = cmdq_peek(command_queue);
+            cmd_set_arg_item(
+                drop,
+                c"item",
+                Some(ObjectRef {
+                    container: ObjectContainer::Gear,
+                    id,
+                }),
+            );
+            cmd_set_arg_number(drop, c"quantity", quantity);
+            drop.background_command = 2;
+        }
+    }
+
+    p.upkeep.update |= PU_INVEN;
+    p.upkeep.notice |= PN_COMBINE;
+}
+
 fn autoinscription_pair<'a>(
     game_state: &'a GameState,
     p: &'a Player,
@@ -772,18 +854,6 @@ pub fn ego_ignore_clear(
     player: &mut crate::player::types::Player,
     game_state: &mut crate::types::state::GameState,
     obj: Option<&mut crate::obj::types::Object>,
-) {
-    todo!()
-}
-/// Drop all {ignore}able items.
-/// Rust ownership signature.
-/// Port of `src/obj-ignore.c:ignore_drop:651-711`.
-pub fn ignore_drop(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    command_queue: &mut CommandQueue,
-    p: &mut Player,
-    confirm: &mut ConfirmDrop<'_>,
 ) {
     todo!()
 }
