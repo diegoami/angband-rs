@@ -108,7 +108,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/obj/knowledge.rs` | `src/obj-knowledge.c` (T5.10, T6.10); `src/obj-knowledge.h` (T5.10) |
 | `angband/src/obj/list.rs` | `src/obj-list.c` (T3.10, T5.11); `src/obj-list.h` (T5.11) |
 | `angband/src/obj/make.rs` | `src/obj-make.c` (P5.3, T5.15); `src/obj-make.h` (P5.3, T5.15); `src/tests/object/alloc.c` (P5.3) |
-| `angband/src/obj/pile.rs` | `src/obj-pile.c` (T3.10, T5.9); `src/obj-pile.h` (T5.9) |
+| `angband/src/obj/pile.rs` | `src/obj-pile.c` (T3.10, T5.9); `src/obj-pile.c:push_object` (T6.17); `src/obj-pile.h` (T5.9) |
 | `angband/src/obj/power.rs` | `src/obj-power.c` (P5.8, T5.14); `src/obj-power.h` (P5.8, T5.14) |
 | `angband/src/obj/properties.rs` | `src/obj-properties.c` (T5.5); `src/obj-properties.h` (T5.5) |
 | `angband/src/obj/randart.rs` | `src/obj-randart.c` (P5.9, T5.19); `src/obj-randart.h` (P5.9, T5.19); `src/tests/artifact/name.c` (P5.9, T5.86) |
