@@ -11,7 +11,7 @@ use crate::obj::types::Object;
 use crate::player::types::Player;
 use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
-use crate::types::state::{GameData, GameState, Log};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Log, Messages, Rng};
 
 /// Owned row-major movement distances from one starting square.
 /// `src/player-path.c:45-58` stores the same cells with C row pointers.
@@ -20,6 +20,27 @@ pub struct PfDistances {
     start: Loc,
     height: i32,
     width: i32,
+}
+
+/// Direction and corridor state of the current run (`src/player-path.c:1545-1549`).
+#[derive(Default)]
+pub struct RunState {
+    cur_dir: i32,
+    old_dir: i32,
+    open_area: bool,
+    break_right: bool,
+    break_left: bool,
+}
+
+/// The live state available to running and its movement callback.
+pub struct RunContext<'a> {
+    pub game_data: &'a mut GameData,
+    pub game_state: &'a mut GameState,
+    pub player: &'a mut Player,
+    pub rng: &'a mut Rng,
+    pub messages: &'a mut Messages,
+    pub command_queue: &'a mut CommandQueue,
+    pub event_bus: &'a mut EventBus,
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -194,24 +215,13 @@ pub fn pathfind_direction_to(from: crate::types::misc::Loc, to: crate::types::mi
 ///
 /// Called with a real direction to begin a new run, and with zero
 /// to continue a run in progress.
+/// Rust ownership signature.
 /// Port of `src/player-path.c:run_step:1878-2068`.
 pub fn run_step(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
+    context: &mut RunContext<'_>,
+    run: &mut RunState,
     dir: i32,
+    move_player: &mut dyn FnMut(&mut RunContext<'_>, i32, bool),
 ) {
     todo!()
 }
