@@ -9,18 +9,23 @@ use crate::base::bitflag::flag_has;
 use crate::base::rand::Rng;
 use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
 use crate::game::event::{event_signal, event_signal_point};
-use crate::list::object_flags::OF_TRAP_IMMUNE;
-use crate::list::player_timed::TMD_TRAPSAFE;
+use crate::list::object_flags::{OF_IMPAIR_HP, OF_IMPAIR_MANA, OF_REGEN, OF_TRAP_IMMUNE};
+use crate::list::player_flags::PF_COMBAT_REGEN;
+use crate::list::player_timed::{
+    TMD_CUT, TMD_FOOD, TMD_PARALYZED, TMD_POISONED, TMD_STUN, TMD_TRAPSAFE,
+};
 use crate::obj::gear::equipped_item_by_slot_name;
+use crate::obj::knowledge::equip_learn_flag;
 use crate::obj::pile::object_copy;
 use crate::obj::tval::tval_is_melee_weapon;
 use crate::obj::types::Object;
 use crate::obj::util::obj_can_takeoff;
 use crate::player::calcs::calc_bonuses;
+use crate::player::timed::player_timed_continues_rest;
 use crate::player::types::{Player, PlayerState, SKILL_DIGGING, STAT_MAX};
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
-use crate::types::misc::{ObjectId, OF_SIZE};
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState};
+use crate::types::misc::{ObjectId, OF_SIZE, PF_SIZE};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages};
 
 /// Conditional rest modes (`src/player-util.h:51-56`).
 pub const REST_COMPLETE: i16 = -2;
@@ -28,6 +33,18 @@ pub const REST_ALL_POINTS: i16 = -1;
 pub const REST_SOME_POINTS: i16 = -3;
 
 const PU_BONUS: u32 = 0x0000_0001;
+const PR_HP: u32 = 0x0000_0040;
+const PR_MANA: u32 = 0x0000_0080;
+const PR_STATE: u32 = 0x0000_8000;
+
+// `src/player-util.h:27-31,61`.
+const PY_REGEN_NORMAL: i32 = 197;
+const PY_REGEN_WEAK: i32 = 98;
+const PY_REGEN_FAINT: i32 = 33;
+const PY_REGEN_HPBASE: i32 = 1442;
+const PY_REGEN_MNBASE: i32 = 524;
+const REST_REQUIRED_FOR_REGEN: i32 = 5;
+const RESOURCE_UNIT: i32 = 65536;
 
 /// Port of `src/player-util.c:lookup_player_shape:971-982`.
 pub fn lookup_player_shape<'a>(
@@ -348,7 +365,6 @@ pub fn disturb(
     p: Option<&mut Player>,
 ) {
     const PU_TORCH: u32 = 0x0000_0002;
-    const PR_STATE: u32 = 0x0000_8000;
 
     let Some(player) = p else {
         return;
@@ -551,6 +567,213 @@ pub fn player_fix_scramble(p: Option<&mut Player>) {
     p.upkeep.update |= PU_BONUS;
 }
 
+/// Adjust hit points by a signed amount in units of 1/65536 HP.
+/// Port of `src/player-util.c:player_adjust_hp_precise:532-578`.
+pub fn player_adjust_hp_precise(p: Option<&mut Player>, hp_gain: i32) {
+    let p = p.expect("the player receiving a hit point adjustment");
+    let before = pack_resource(p.chp, p.chp_frac);
+    let after = before.saturating_add(hp_gain).min(pack_resource(p.mhp, 0));
+    let (whole, fraction) = unpack_resource(after);
+    if p.chp != whole {
+        p.upkeep.redraw |= PR_HP;
+    }
+    p.chp = whole;
+    p.chp_frac = fraction;
+}
+
+/// Adjust mana by a signed amount in units of 1/65536 SP and return the change.
+/// Port of `src/player-util.c:player_adjust_mana_precise:585-653`.
+pub fn player_adjust_mana_precise(p: Option<&mut Player>, sp_gain: i32) -> i32 {
+    let p = p.expect("the player receiving a mana adjustment");
+    if sp_gain == 0 {
+        return 0;
+    }
+    let before = pack_resource(p.csp, p.csp_frac);
+    let after = before
+        .saturating_add(sp_gain)
+        .clamp(0, pack_resource(p.msp, 0));
+    let (whole, fraction) = unpack_resource(after);
+    if p.csp != whole {
+        p.upkeep.redraw |= PR_MANA;
+    }
+    p.csp = whole;
+    p.csp_frac = fraction;
+    after.wrapping_sub(before)
+}
+
+fn pack_resource(whole: i16, fraction: u16) -> i32 {
+    i32::from(whole) * RESOURCE_UNIT + i32::from(fraction)
+}
+
+fn unpack_resource(value: i32) -> (i16, u16) {
+    (
+        value.div_euclid(RESOURCE_UNIT) as i16,
+        value.rem_euclid(RESOURCE_UNIT) as u16,
+    )
+}
+
+/// Heal a share of the missing hit points based on mana spent.
+/// Port of `src/player-util.c:convert_mana_to_hp:655-677`.
+pub fn convert_mana_to_hp(p: Option<&mut Player>, sp_long: i32) {
+    let p = p.expect("the player converting mana to health");
+    if sp_long <= 0 || p.msp == 0 || p.mhp == p.chp {
+        return;
+    }
+    let missing_hp =
+        i64::from(pack_resource(p.mhp, 0)) - i64::from(pack_resource(p.chp, p.chp_frac));
+    let ratio = (i64::from(p.msp.max(10)) * 131072 / i64::from(sp_long)).max(4);
+    player_adjust_hp_precise(Some(p), (missing_hp / ratio) as i32);
+}
+
+/// Regenerate one turn's worth of hit points.
+/// Port of `src/player-util.c:player_regen_hp:436-481`.
+pub fn player_regen_hp(
+    game_data: &mut GameData,
+    chunk: &crate::types::cave::Chunk<Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: Option<&mut Player>,
+) {
+    let p = p.expect("the player regenerating health");
+    let old_hp = p.chp;
+    let food = i32::from(p.timed[TMD_FOOD as usize]);
+    let thresholds = &game_data.timed_effects.food;
+    let mut percent = if food >= thresholds.weak {
+        PY_REGEN_NORMAL
+    } else if food >= thresholds.faint {
+        PY_REGEN_WEAK
+    } else if food >= thresholds.starve {
+        PY_REGEN_FAINT
+    } else {
+        0
+    };
+    let fed_pct = food / i32::from(game_data.constants.food_value);
+    percent = percent * (100 + fed_pct / 3) / 100;
+    if player_of_has(Some(p), OF_REGEN) {
+        percent *= 2;
+    }
+    if player_resting_can_regenerate(game_state, Some(p)) {
+        percent *= 2;
+    }
+    if player_of_has(Some(p), OF_IMPAIR_HP) {
+        percent /= 2;
+    }
+    if [TMD_PARALYZED, TMD_POISONED, TMD_STUN, TMD_CUT]
+        .iter()
+        .any(|&effect| p.timed[effect as usize] != 0)
+    {
+        percent = 0;
+    }
+    let gain = i32::from(p.mhp) * percent + PY_REGEN_HPBASE;
+    player_adjust_hp_precise(Some(p), gain);
+    if old_hp != p.chp {
+        for flag in [OF_REGEN, OF_IMPAIR_HP] {
+            equip_learn_flag(game_data, game_state, messages, event_bus, p, flag);
+        }
+    }
+}
+
+/// Regenerate one turn's worth of mana, or convert lost mana to combat healing.
+/// Port of `src/player-util.c:player_regen_mana:487-530`.
+pub fn player_regen_mana(
+    game_data: &mut GameData,
+    chunk: &crate::types::cave::Chunk<Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: Option<&mut Player>,
+) {
+    let p = p.expect("the player regenerating mana");
+    let old_mana = p.csp;
+    let combat_regen = flag_has(&p.state.pflags, PF_SIZE, PF_COMBAT_REGEN);
+    let mut percent = PY_REGEN_NORMAL;
+    if !combat_regen || p.chp <= p.mhp / 2 {
+        if player_of_has(Some(p), OF_REGEN) {
+            percent *= 2;
+        }
+        if player_resting_can_regenerate(game_state, Some(p)) {
+            percent *= 2;
+        }
+    }
+    if combat_regen {
+        percent /= -2;
+    } else if player_of_has(Some(p), OF_IMPAIR_MANA) {
+        percent /= 2;
+    }
+    let mut gain = i32::from(p.msp) * percent;
+    if percent >= 0 {
+        gain += PY_REGEN_MNBASE;
+    }
+    let actual_gain = player_adjust_mana_precise(Some(p), gain);
+    if actual_gain < 0 && combat_regen {
+        convert_mana_to_hp(Some(p), -actual_gain * 2);
+    }
+    if old_mana != p.csp {
+        p.upkeep.redraw |= PR_MANA;
+        for flag in [OF_REGEN, OF_IMPAIR_MANA] {
+            equip_learn_flag(game_data, game_state, messages, event_bus, p, flag);
+        }
+    }
+}
+
+/// Check whether the player has earned the regeneration bonus from resting.
+/// Port of `src/player-util.c:player_resting_can_regenerate:1461-1465`.
+pub fn player_resting_can_regenerate(game_state: &GameState, p: Option<&Player>) -> bool {
+    game_state.player_turns_rested >= REST_REQUIRED_FOR_REGEN
+        || player_resting_is_special(player_resting_count(p))
+}
+
+/// Spend a turn resting and record the counters used by regeneration.
+/// Port of `src/player-util.c:player_resting_step_turn:1472-1489`.
+pub fn player_resting_step_turn(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    p: Option<&mut Player>,
+) {
+    let p = p.expect("the player taking a resting turn");
+    if p.upkeep.resting > 0 {
+        p.upkeep.resting -= 1;
+        p.upkeep.redraw |= PR_STATE;
+    }
+    p.upkeep.energy_use = i32::from(game_data.constants.move_energy);
+    p.resting_turn += 1;
+    game_state.player_turns_rested += 1;
+}
+
+/// Stop conditional resting when its chosen recovery conditions are met.
+/// Port of `src/player-util.c:player_resting_complete_special:1495-1516`.
+pub fn player_resting_complete_special(
+    game_data: &GameData,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: Option<&mut Player>,
+) {
+    let p = p.expect("the player completing rest");
+    let full_health = p.chp == p.mhp;
+    let full_mana = p.csp == p.msp;
+    let finished = match player_resting_count(Some(p)) {
+        REST_ALL_POINTS => full_health && full_mana,
+        REST_COMPLETE => {
+            full_health
+                && (full_mana || flag_has(&p.state.pflags, PF_SIZE, PF_COMBAT_REGEN))
+                && !player_timed_continues_rest(game_data, Some(p))
+                && p.word_recall == 0
+                && p.deep_descent == 0
+        }
+        REST_SOME_POINTS => full_health || full_mana,
+        _ => false,
+    };
+    if finished {
+        disturb(command_queue, event_bus, game_state, Some(p));
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Increment to the next or decrement to the preceeding level
@@ -662,51 +885,6 @@ pub fn death_knowledge(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Regenerate one turn's worth of hit points
-/// Port of `src/player-util.c:player_regen_hp:436-481`.
-pub fn player_regen_hp(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Regenerate one turn's worth of mana
-/// Port of `src/player-util.c:player_regen_mana:487-530`.
-pub fn player_regen_mana(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Port of `src/player-util.c:player_adjust_hp_precise:532-578`.
-pub fn player_adjust_hp_precise(p: Option<&mut crate::player::types::Player>, hp_gain: i32) {
-    todo!()
-}
-/// Accept a 4 byte signed int, divide it by 65k, and add
-/// to current spell points. p->csp and csp_frac are 2 bytes each.
-/// Port of `src/player-util.c:player_adjust_mana_precise:585-653`.
-pub fn player_adjust_mana_precise(
-    p: Option<&mut crate::player::types::Player>,
-    sp_gain: i32,
-) -> i32 {
-    todo!()
-}
-/// Port of `src/player-util.c:convert_mana_to_hp:655-677`.
-pub fn convert_mana_to_hp(p: Option<&mut crate::player::types::Player>, sp_long: i32) {
     todo!()
 }
 /// Update the player's light fuel
@@ -1033,38 +1211,6 @@ pub fn player_confuse_dir(
     dp: Option<&mut i32>,
     too: bool,
 ) -> bool {
-    todo!()
-}
-/// Return true if the player should get a regeneration bonus for the current
-/// rest.
-/// Port of `src/player-util.c:player_resting_can_regenerate:1461-1465`.
-pub fn player_resting_can_regenerate(
-    game_state: &crate::types::state::GameState,
-    p: Option<&crate::player::types::Player>,
-) -> bool {
-    todo!()
-}
-/// Perform one turn of resting. This only handles the bookkeeping of resting
-/// itself, and does not calculate any possible other effects of resting (see
-/// process_world() for regeneration).
-/// Port of `src/player-util.c:player_resting_step_turn:1472-1489`.
-pub fn player_resting_step_turn(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Handle the conditions for conditional resting (resting with the REST_
-/// constants).
-/// Port of `src/player-util.c:player_resting_complete_special:1495-1516`.
-pub fn player_resting_complete_special(
-    game_data: &crate::types::state::GameData,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) {
     todo!()
 }
 /// Get the number of resting turns to repeat.

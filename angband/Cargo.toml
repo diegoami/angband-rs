@@ -220,3 +220,7 @@ path = "tests/upstream/player_timed.rs"
 [[test]]
 name = "upstream_game_status"
 path = "tests/upstream/game_status.rs"
+
+[[test]]
+name = "upstream_player_util"
+path = "tests/upstream/player_util.rs"
