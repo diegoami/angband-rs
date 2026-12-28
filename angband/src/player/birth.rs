@@ -5,22 +5,184 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::rand::rand_normal;
+use crate::base::util::string_append;
 use crate::data::history::HistoryTable;
+use crate::list::player_timed::TMD_FOOD;
 use crate::player::types::{HistoryChartId, Player, PlayerClassId, PlayerRaceId};
 use crate::types::state::{GameData, Rng};
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Get the racial history, and social class, using the "history charts".
+/// Choose one entry per chart and concatenate the selected history phrases.
 /// Rust ownership signature.
 /// Port of `src/player-birth.c:get_history:330-347`.
 pub fn get_history(
     histories: &HistoryTable,
     rng: &mut Rng,
-    chart: Option<HistoryChartId>,
+    mut chart: Option<HistoryChartId>,
 ) -> Option<String> {
-    todo!()
+    let mut result = None;
+    while let Some(id) = chart {
+        let roll = rng.randint1(100);
+        let mut next = histories.charts[id.0 as usize].entries;
+        let selected = loop {
+            let id = next.expect("a history entry covers the roll");
+            let entry = &histories.entries[id.0];
+            if roll <= entry.roll {
+                break entry;
+            }
+            next = entry.next;
+        };
+        result = string_append(result, selected.text.as_deref());
+        chart = selected.succ;
+    }
+    result.map(|text| {
+        text.into_string()
+            .unwrap_or_else(|error| error.into_cstring().to_string_lossy().into_owned())
+    })
 }
+
+/// Initialize the profile from the selected race and class.
+///
+/// Missing selections use the player's current catalogue IDs.
+/// Rust ownership signature.
+/// Port of `src/player-birth.c:player_generate:979-1028`.
+pub fn player_generate(
+    game_data: &GameData,
+    rng: &mut Rng,
+    player: &mut Player,
+    race: Option<PlayerRaceId>,
+    class: Option<PlayerClassId>,
+    old_history: bool,
+) {
+    player.race = race.or(player.race);
+    player.r#class = class.or(player.r#class);
+    let race = &game_data.player_races[player.race.expect("selected race").0 as usize];
+    let class = &game_data.classes.records[player.r#class.expect("selected class").0 as usize];
+
+    player.lev = 1;
+    player.max_lev = player.lev;
+    player.expfact = (race.r_exp + class.c_exp) as u8;
+    player.hitdie = (race.r_mhp + class.c_mhp) as u8;
+    player.player_hp[0] = i16::from(player.hitdie);
+    player.mhp = player.player_hp[0];
+
+    // src/player-birth.c:get_ahw:353-361.
+    player.age = (race.b_age + rng.randint1(race.m_age)) as i16;
+    player.ht = rand_normal(rng, race.base_hgt, race.mod_hgt);
+    player.ht_birth = player.ht;
+    player.wt = rand_normal(rng, race.base_wgt, race.mod_wgt);
+    player.wt_birth = player.wt;
+    player.timed[TMD_FOOD as usize] = (game_data.timed_effects.food.full - 1) as i16;
+
+    if !old_history {
+        player.history = get_history(&game_data.histories, rng, race.history);
+    }
+}
+
+#[test]
+fn history_follows_the_pinned_thresholds_and_successors() {
+    use crate::base::rand::{rand_div, rand_state_init};
+    use crate::player::types::{HistoryChart, HistoryEntry, HistoryEntryId};
+
+    let histories = HistoryTable {
+        charts: [0, 2, 3]
+            .into_iter()
+            .map(|index| HistoryChart {
+                entries: Some(HistoryEntryId(index)),
+                ..HistoryChart::default()
+            })
+            .collect(),
+        entries: vec![
+            HistoryEntry {
+                roll: 65,
+                text: Some(c"alpha".to_owned()),
+                next: Some(HistoryEntryId(1)),
+                ..HistoryEntry::default()
+            },
+            HistoryEntry {
+                roll: 100,
+                text: Some(c"beta ".to_owned()),
+                succ: Some(HistoryChartId(1)),
+                ..HistoryEntry::default()
+            },
+            HistoryEntry {
+                roll: 100,
+                text: Some(c"gamma".to_owned()),
+                ..HistoryEntry::default()
+            },
+            HistoryEntry {
+                roll: 100,
+                text: Some(c"".to_owned()),
+                ..HistoryEntry::default()
+            },
+        ],
+        ..HistoryTable::default()
+    };
+
+    // Pinned C history selection with synthetic charts, including the next draw.
+    for (seed, chart, history, index, next) in [
+        (1, None, None, 0, 634),
+        (1, Some(0), Some("alpha"), 31, 803),
+        (1, Some(2), Some(""), 31, 803),
+        (4, Some(0), Some("beta gamma"), 30, 762),
+        (17, Some(0), Some("alpha"), 31, 17),
+        (101, Some(0), Some("beta gamma"), 30, 278),
+    ] {
+        let mut rng = Rng::default();
+        rand_state_init(&mut rng, seed);
+        rng.rand_quick = false;
+        assert_eq!(
+            get_history(&histories, &mut rng, chart.map(HistoryChartId)).as_deref(),
+            history
+        );
+        assert_eq!(rng.state_i, index);
+        assert_eq!(rand_div(&mut rng, 1000), next);
+    }
+}
+
+#[test]
+fn generation_reuses_current_selections_and_can_replace_history() {
+    use crate::list::player_timed::TMD_COUNT;
+    use crate::player::types::{
+        HistoryChart, HistoryEntry, HistoryEntryId, PlayerClass, PlayerRace,
+    };
+
+    let mut data = GameData::default();
+    data.timed_effects.food.full = 10_000;
+    data.player_races.push(PlayerRace {
+        history: Some(HistoryChartId(0)),
+        ..PlayerRace::default()
+    });
+    data.classes.records.push(PlayerClass::default());
+    data.histories.charts.push(HistoryChart {
+        entries: Some(HistoryEntryId(0)),
+        ..HistoryChart::default()
+    });
+    data.histories.entries.push(HistoryEntry {
+        roll: 100,
+        text: Some(c"new profile".to_owned()),
+        ..HistoryEntry::default()
+    });
+    let race = Some(PlayerRaceId(0));
+    let class_id = Some(PlayerClassId(0));
+    let mut player = Player {
+        race,
+        r#class: class_id,
+        history: Some("previous profile".to_owned()),
+        timed: vec![0; TMD_COUNT],
+        ..Player::default()
+    };
+    player_generate(&data, &mut Rng::default(), &mut player, None, None, false);
+    assert_eq!((player.race, player.r#class), (race, class_id));
+    assert_eq!(player.history.as_deref(), Some("new profile"));
+
+    data.player_races[0].history = None;
+    player_generate(&data, &mut Rng::default(), &mut player, None, None, false);
+    assert_eq!(player.history, None);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Port of `src/player-birth.c:player_init:395-457`.
 pub fn player_init(
     game_data: &mut crate::types::state::GameData,
@@ -82,20 +244,6 @@ pub fn player_make_simple(
     nclass: Option<&std::ffi::CStr>,
     nplayer: Option<&std::ffi::CStr>,
 ) -> bool {
-    todo!()
-}
-/// This fleshes out a full player based on the choices currently made,
-/// and so is called whenever things like race or class are chosen.
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:player_generate:979-1028`.
-pub fn player_generate(
-    game_data: &GameData,
-    rng: &mut Rng,
-    player: &mut Player,
-    race: Option<PlayerRaceId>,
-    class: Option<PlayerClassId>,
-    old_history: bool,
-) {
     todo!()
 }
 /// Port of `src/player-birth.c:do_cmd_birth_init:1049-1084`.
