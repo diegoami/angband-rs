@@ -9,9 +9,11 @@ static void capture(int index, int power)
 	race.spell_power = power;
 	const char *text = mon_spell_lore_description(index, &race);
 	printf("%d\t%d\t", index, power);
-	if (text) {
+	if (text && *text) {
 		for (const unsigned char *p = (const unsigned char *)text; *p; p++)
 			printf("%02x", (unsigned)*p);
+	} else if (text) {
+		putchar('=');
 	} else {
 		putchar('-');
 	}

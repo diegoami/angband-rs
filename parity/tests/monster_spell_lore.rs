@@ -48,6 +48,8 @@ fn loaded_spell_descriptions_match_the_pinned_thresholds() {
         }
         let expected = if *expected == "-" {
             None
+        } else if *expected == "=" {
+            Some(Vec::new())
         } else {
             assert_eq!(expected.len() % 2, 0);
             Some(
