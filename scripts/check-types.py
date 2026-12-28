@@ -591,6 +591,8 @@ def expected_type(record, field, base, pointers, array):
         ("ClassBook", "spells"): "Vec<ClassSpell>",
         ("ClassMagic", "books"): "Vec<ClassBook>",
         ("PlayerHistory", "entries"): "Vec<HistoryInfo>",
+        # T6.67: birth gives each player a private array copied from the catalogue.
+        ("Player", "quests"): "Vec<Quest>",
         # T2.24: one owned upkeep and one owned rune-knowledge object per player,
         # and an object reference that may point into any container
         ("Player", "upkeep"): "Box<PlayerUpkeep>",

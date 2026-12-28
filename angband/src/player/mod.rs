@@ -23,7 +23,7 @@ use crate::list::player_flags::PF_BRAVERY_30;
 use crate::list::player_timed::TMD_TRAPSAFE;
 use crate::list::stats::STAT_COUNT;
 use crate::types::misc::{Bitflag, OF_SIZE, PF_SIZE};
-use crate::types::state::GameData;
+use crate::types::state::{GameData, GameState};
 use types::{Player, TMD_MAX};
 
 // Upkeep masks from src/player-calcs.h.
@@ -343,12 +343,9 @@ pub fn player_safe_name(
     todo!()
 }
 /// Release resources allocated for fields in the player structure.
+/// Rust ownership signature.
 /// Port of `src/player.c:player_cleanup_members:443-483`.
-pub fn player_cleanup_members(
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    p: Option<&mut crate::player::types::Player>,
-) {
+pub fn player_cleanup_members(game_state: &mut GameState, player: &mut Player) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

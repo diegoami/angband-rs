@@ -6,9 +6,9 @@ use std::mem::size_of;
 use angband::obj::types::Object;
 use angband::player::types::{
     ChunkId, ClassBook, ClassMagic, ClassSpell, EquipSlot, HistoryInfo, Player, PlayerBody,
-    PlayerClass, PlayerClassId, PlayerRace, PlayerRaceId, PlayerState, PlayerUpkeep, StartItem,
-    TimedEffectData, ELEM_MAX, HIST_SIZE, OBJ_MOD_MAX, OF_SIZE, PF_SIZE, PY_MAX_LEVEL, SKILL_MAX,
-    STAT_MAX, TMD_MAX,
+    PlayerClass, PlayerClassId, PlayerRace, PlayerRaceId, PlayerState, PlayerUpkeep, Quest,
+    StartItem, TimedEffectData, ELEM_MAX, HIST_SIZE, OBJ_MOD_MAX, OF_SIZE, PF_SIZE, PY_MAX_LEVEL,
+    SKILL_MAX, STAT_MAX, TMD_MAX,
 };
 use angband::types::misc::{AngbandConstants, ObjectId, ObjectRef};
 use angband::types::option::PLAYER_NAME_LEN;
@@ -59,6 +59,7 @@ fn player_links_and_dynamic_arrays_keep_their_c_roles() {
     let _: Vec<i16> = player.timed;
     let _: Vec<u8> = player.spell_flags;
     let _: Vec<u8> = player.spell_order;
+    let _: Vec<Quest> = player.quests;
     let _: Vec<HistoryInfo> = player.hist.entries;
 
     let upkeep = PlayerUpkeep::default();
@@ -90,8 +91,8 @@ fn equipment_slot_count_is_body_data_not_a_global_constant() {
 #[test]
 fn saved_record_sizes_are_deliberate_regression_pins() {
     // The Rust player owns the rune knowledge and upkeep boxes (T2.24)
-    // and two gear slot vectors (T5.2).
-    assert_eq!(size_of::<Player>(), 1304);
+    // plus the gear slot vectors (T5.2) and private quest records (T6.67).
+    assert_eq!(size_of::<Player>(), 1312);
     assert_eq!(size_of::<PlayerState>(), 288);
     assert_eq!(size_of::<PlayerUpkeep>(), 176);
     assert_eq!(size_of::<PlayerRace>(), 248);

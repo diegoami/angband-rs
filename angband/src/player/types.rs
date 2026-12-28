@@ -395,7 +395,8 @@ pub struct Player {
     pub full_name: StrBuf<PLAYER_NAME_LEN>,
     pub died_from: StrBuf<80>,
     pub history: Option<String>,
-    pub quests: Option<QuestId>,
+    /// Runtime quest records copied from the catalogue at birth.
+    pub quests: Vec<Quest>,
     pub total_winner: u16,
     pub noscore: u16,
     pub is_dead: bool,
@@ -474,7 +475,7 @@ impl Default for Player {
             full_name: StrBuf::default(),
             died_from: StrBuf::default(),
             history: None,
-            quests: None,
+            quests: Vec::new(),
             total_winner: 0,
             noscore: 0,
             is_dead: false,

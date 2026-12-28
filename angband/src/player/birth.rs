@@ -10,7 +10,7 @@ use crate::base::util::string_append;
 use crate::data::history::HistoryTable;
 use crate::list::player_timed::TMD_FOOD;
 use crate::player::types::{HistoryChartId, Player, PlayerClassId, PlayerRaceId};
-use crate::types::state::{GameData, Rng};
+use crate::types::state::{EventBus, GameData, GameState, Rng};
 
 /// Choose one entry per chart and concatenate the selected history phrases.
 /// Rust ownership signature.
@@ -183,17 +183,13 @@ fn generation_reuses_current_selections_and_can_replace_history() {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:player_init:395-457`.
 pub fn player_init(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    events: &mut EventBus,
+    player: &mut Player,
 ) {
     todo!()
 }
