@@ -120,3 +120,65 @@ fn the_headless_command_writes_the_stock_dump_to_stdout() {
         .unwrap();
     assert_eq!(digest(&output.stdout), case.rsplit('\t').next().unwrap());
 }
+
+#[test]
+fn replay_setup_matches_c_on_fresh_characters() {
+    use angband::list::tvals::TV_LIGHT;
+    use angband::obj::util::lookup_sval;
+    use angband::player::calcs::PlayerDisplay;
+    use angband::types::misc::ObjectKindId;
+    use angband_headless::player_dump::write_player_dump;
+    use angband_headless::stock_birth::create_stock_character;
+
+    let paths = paths();
+    let mut cases = include_str!("fixtures/stock-setup.tsv").lines();
+    assert_eq!(cases.next(), Some("seed\trace\tclass\trows\tsha256"));
+    let cases: Vec<_> = cases.collect();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let fields: Vec<_> = case.split('\t').collect();
+        let [seed, race, class, rows, expected] = fields.as_slice() else {
+            panic!("invalid stock setup profile {case}");
+        };
+        let mut character = create_stock_character(
+            &paths,
+            StockBirth {
+                seed: seed.parse().unwrap(),
+                race: race.parse().unwrap(),
+                class: class.parse().unwrap(),
+                name: Some(c"M6Fixture"),
+            },
+            &mut TestLog,
+        )
+        .unwrap();
+        let display = PlayerDisplay {
+            character_generated: true,
+            map_is_visible: &|| true,
+        };
+        character.set_replay_level(5, &display).unwrap();
+        let kinds = &character.data.object_kinds.records;
+        let sval = lookup_sval(kinds, TV_LIGHT, Some(c"Lantern"));
+        let kind = kinds
+            .iter()
+            .find(|kind| kind.tval == TV_LIGHT && kind.sval == sval)
+            .expect("the stock lantern");
+        character
+            .give_replay_object(ObjectKindId(kind.kidx), None, &display)
+            .unwrap();
+
+        let mut out = Vec::new();
+        write_player_dump(
+            &mut out,
+            &character.data,
+            &character.state,
+            &character.player,
+        )
+        .unwrap();
+        assert_eq!(
+            out.iter().filter(|&&byte| byte == b'\n').count(),
+            rows.parse::<usize>().unwrap(),
+            "rows for {case}"
+        );
+        assert_eq!(digest(&out), *expected, "bytes for {case}");
+    }
+}
