@@ -2335,7 +2335,3 @@ pub fn wipe_mon_list(
         player.upkeep.redraw |= PR_HEALTH;
     }
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-// END GENERATED SIGNATURE STUBS
