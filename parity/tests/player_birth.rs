@@ -16,7 +16,7 @@ use angband::list::options::{
 };
 use angband::list::{player_timed::TMD_FOOD, stats::STAT_STR};
 use angband::player::birth::{
-    make_simple_player, player_init, BirthContext, BirthError, PlayerBirth,
+    make_simple_player, player_init, try_make_simple_player, BirthContext, BirthError, PlayerBirth,
 };
 use angband::player::types::Player;
 use angband::types::event::GameEventType::EVENT_LEAVE_BIRTH;
@@ -361,14 +361,14 @@ fn birth_rejects_bad_selections_without_mutating_the_player_or_rng() {
         Err(BirthError::UnknownRace)
     ));
     assert!(matches!(
-        make_simple_player(
+        try_make_simple_player(
             &mut ctx,
             &paths,
             &mut TestLog,
             None,
             Some(c"nonexistent"),
             None,
-            |_| panic!("invalid choice reached store reset")
+            |_, _| panic!("invalid choice reached store reset")
         ),
         Err(BirthError::UnknownClass)
     ));

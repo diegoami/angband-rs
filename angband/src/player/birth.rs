@@ -1013,8 +1013,7 @@ impl PlayerBirth {
     }
 }
 
-/// Set up a character using catalogue names and the birth event sequence.
-/// Port of `src/player-birth.c:player_make_simple:522-576` for direct callers.
+/// Set up a character with an infallible store reset.
 pub fn make_simple_player(
     ctx: &mut BirthContext<'_>,
     paths: &Paths,
@@ -1023,6 +1022,23 @@ pub fn make_simple_player(
     class: Option<&CStr>,
     name: Option<&CStr>,
     reset_stores: impl FnOnce(&mut BirthContext<'_>),
+) -> Result<(), BirthError> {
+    try_make_simple_player(ctx, paths, log, race, class, name, |ctx, _| {
+        reset_stores(ctx);
+        Ok(())
+    })
+}
+
+/// Set up a character by catalogue names, propagating any store reset failure.
+/// Port of `src/player-birth.c:player_make_simple:522-576` for direct callers.
+pub fn try_make_simple_player(
+    ctx: &mut BirthContext<'_>,
+    paths: &Paths,
+    log: &mut dyn Log,
+    race: Option<&CStr>,
+    class: Option<&CStr>,
+    name: Option<&CStr>,
+    reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
 ) -> Result<(), BirthError> {
     let race = match race {
         None => race_id(ctx.data, 0).and_then(|id| ctx.data.player_races.get(id.0 as usize)),
@@ -1052,7 +1068,7 @@ pub fn make_simple_player(
     birth.choose_race(ctx, race);
     birth.choose_class(ctx, class);
     PlayerBirth::choose_name(ctx.player, name.unwrap_or(c"Simple"));
-    birth.accept(ctx, paths, log, reset_stores)
+    birth.try_accept(ctx, paths, log, reset_stores)
 }
 
 fn race_id(data: &GameData, guid: u32) -> Option<PlayerRaceId> {
