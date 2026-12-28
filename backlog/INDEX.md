@@ -422,7 +422,7 @@ Open: 3 items, about 9 lane-days.
 | T6.71 | task | 22 | player | 1d | T6.14 | merged | [#833](https://github.com/diegoami/angband-rs/issues/833) Regenerate player health and mana and track resting |
 | T6.70 | task | 23 | player | 1d | T5.17, T6.59, T6.68 | merged | [#830](https://github.com/diegoami/angband-rs/issues/830) Prepare and equip the character starting outfit |
 | T6.72 | task | 23 | types | 1h | T6.12, T6.59, T6.68 | merged | [#835](https://github.com/diegoami/angband-rs/issues/835) Type player experience inputs |
-| T6.10 | task | 24 | player | 4d | T6.11, T6.12, T6.13, T6.64, T6.68, T6.70, T5.17, T5.19, T3.12 | open | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
+| T6.10 | task | 24 | player | 4d | T6.11, T6.12, T6.13, T6.64, T6.66, T6.68, T6.70, T5.17, T5.140, T3.12 | merged | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
 | T6.15 | task | 24 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53, T6.71, T6.72 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
 | T6.16 | task | 25 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 25 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
@@ -441,7 +441,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 69 items, about 68 lane-days.
+Open: 68 items, about 64 lane-days.
 
 ## M7. The dungeon generates
 
@@ -551,4 +551,4 @@ Open: 4 items, about 26 lane-days.
 
 Open: 2 items, about 6 lane-days.
 
-All open work: about 293 lane-days.
+All open work: about 289 lane-days.

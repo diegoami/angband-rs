@@ -23,10 +23,8 @@ src/obj-knowledge.c:equip_learn_on_melee_attack P8.6
 src/obj-knowledge.c:equip_learn_on_ranged_attack P8.6
 src/obj-knowledge.c:missile_learn_on_ranged_attack P8.6
 src/obj-knowledge.c:object_learn_on_use      T6.13
-src/obj-knowledge.c:player_learn_all_runes   T6.10
 src/obj-knowledge.c:player_learn_curse       P9.4
 src/obj-knowledge.c:player_learn_flag        P8.2
-src/obj-knowledge.c:player_learn_innate      T6.10
 src/obj-knowledge.c:rune_desc               P10.6
 src/obj-knowledge.c:shape_learn_on_assume    P8.2
 src/obj-pile.c:floor_item_charges            P9.3
