@@ -413,6 +413,7 @@ Open: 3 items, about 9 lane-days.
 | T6.61 | task | 18 | player | 1d | T6.60, T6.4, T6.20 | open | [#810](https://github.com/diegoami/angband-rs/issues/810) Process inventory notices and queue ignored drops |
 | T6.13 | task | 19 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.53, T6.59, T6.61 | open | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
 | T6.66 | task | 19 | player | 1d | T6.61, T6.63, T6.65 | open | [#822](https://github.com/diegoami/angband-rs/issues/822) Observe equipment resistances and learn monster counters |
+| T6.74 | task | 19 | types | 1h | T6.61 | merged | [#841](https://github.com/diegoami/angband-rs/issues/841) Type direction and point command arguments |
 | T6.64 | task | 20 | player | 1d | T6.62, T6.13 | open | [#816](https://github.com/diegoami/angband-rs/issues/816) Generate numeric character profiles and history |
 | T6.69 | task | 20 | player | 1d | T6.66 | open | [#826](https://github.com/diegoami/angband-rs/issues/826) Bind timed-state hooks to learning and upkeep |
 | T6.73 | task | 20 | types | 1h | T6.13, T6.39 | merged | [#836](https://github.com/diegoami/angband-rs/issues/836) Type character pathfinding inputs and distances |
@@ -426,7 +427,7 @@ Open: 3 items, about 9 lane-days.
 | T6.15 | task | 24 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53, T6.71, T6.72 | merged | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
 | T6.16 | task | 25 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 25 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
-| T6.18 | task | 25 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39, T6.73 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
+| T6.18 | task | 25 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39, T6.73, T6.74 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
 | T6.19 | task | 26 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |

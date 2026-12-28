@@ -8,17 +8,19 @@
 use std::ffi::{CStr, CString};
 
 use crate::types::cmd::{CmdCode, CmdContext};
-use crate::types::misc::{Errr, ObjectRef};
+use crate::types::misc::{Errr, Loc, ObjectRef};
 
 // `src/cmd-core.c:239-244` and `src/player-calcs.h:66`.
 const CMD_QUEUE_SIZE: usize = 20;
 const PR_STATE: u32 = 0x0000_8000;
 
-/// A queued item or numeric argument from `src/cmd-core.h:cmd_arg_data`.
+/// A typed queued argument from `src/cmd-core.h:cmd_arg_data`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CommandArgumentValue {
     Item(Option<ObjectRef>),
     Number(i32),
+    Direction(i32),
+    Point(Loc),
 }
 
 /// One named argument in the fixed-size command record.
@@ -123,7 +125,7 @@ pub fn cmdq_push_copy(command_queue: &mut CommandQueue, cmd: QueuedCommand) -> E
 
 /// Set an existing argument or use the first available slot.
 /// Port of `src/cmd-core.c:cmd_set_arg:588-625`.
-fn cmd_set_arg(cmd: &mut QueuedCommand, name: &CStr, value: CommandArgumentValue) {
+pub(crate) fn cmd_set_arg(cmd: &mut QueuedCommand, name: &CStr, value: CommandArgumentValue) {
     const NAME_MAX: usize = 19; // cmd-core.h reserves byte 20 for the terminator.
     let bytes = name.to_bytes();
     assert!(!bytes.is_empty(), "a nonempty command argument name");
@@ -388,6 +390,30 @@ mod notice_queue_tests {
         let number = cmd.args[1].as_ref().unwrap();
         assert_eq!(number.name.as_c_str(), c"abcdefghijklmnopqrs");
         assert_eq!(number.value, CommandArgumentValue::Number(8));
+        assert!(cmd.args[2].is_none());
+    }
+
+    #[test]
+    fn queued_movement_keeps_the_direction_and_destination_types() {
+        let mut queue = CommandQueue::default();
+        let mut cmd = QueuedCommand {
+            code: CmdCode::CMD_PATHFIND,
+            ..Default::default()
+        };
+        let point = Loc { x: 4, y: 7 };
+        cmd_set_arg(&mut cmd, c"point", CommandArgumentValue::Point(point));
+        assert_eq!(cmdq_push_copy(&mut queue, cmd), 0);
+        let cmd = cmdq_peek(&mut queue);
+        assert_eq!(
+            cmd.args[0].as_ref().unwrap().value,
+            CommandArgumentValue::Point(point)
+        );
+        cmd_set_arg(cmd, c"direction", CommandArgumentValue::Direction(6));
+        cmd_set_arg(cmd, c"direction", CommandArgumentValue::Direction(0));
+        assert_eq!(
+            cmd.args[1].as_ref().unwrap().value,
+            CommandArgumentValue::Direction(0)
+        );
         assert!(cmd.args[2].is_none());
     }
 
