@@ -4,10 +4,12 @@ use std::{ffi::CString, fmt::Write};
 
 use angband::base::file::StdHost;
 use angband::base::rand::{rand_div, rand_state_init};
-use angband::base::util::{Log, TextHooks};
+use angband::base::util::{quit, Log, Quit, TextHooks};
+use angband::cave::cave_new;
 use angband::data::datafile::FileParserContext;
 use angband::data::gamedata::GameSeeds;
 use angband::data::option::options_init_defaults;
+use angband::game::event::event_add_handler;
 use angband::game::message::messages_init;
 use angband::list::options::{
     OPT_BIRTH_KNOW_FLAVORS, OPT_BIRTH_KNOW_RUNES, OPT_BIRTH_RANDARTS, OPT_BIRTH_START_KIT,
@@ -17,6 +19,7 @@ use angband::player::birth::{
     make_simple_player, player_init, BirthContext, BirthError, PlayerBirth,
 };
 use angband::player::types::Player;
+use angband::types::event::GameEventType::EVENT_LEAVE_BIRTH;
 use angband::types::state::{CommandQueue, EventBus, GameData, Paths, Rng};
 use angband_parity::reference::read_text;
 
@@ -374,4 +377,85 @@ fn birth_rejects_bad_selections_without_mutating_the_player_or_rng() {
     assert!(!birth.choose_class(&mut ctx, u32::MAX));
     assert_eq!(*ctx.player, Player::default());
     assert_eq!(*ctx.rng, Rng::default());
+}
+
+#[test]
+fn store_reset_quit_stops_birth_at_the_original_callback_boundary() {
+    #[derive(Default)]
+    struct RecordingLog {
+        calls: Vec<(&'static str, CString)>,
+    }
+    impl Log for RecordingLog {
+        fn quit_aux(&mut self, text: Option<&std::ffi::CStr>) {
+            self.calls.push(("quit", text.unwrap().to_owned()));
+        }
+
+        fn plog_aux(&mut self, text: &std::ffi::CStr) -> bool {
+            self.calls.push(("log", text.to_owned()));
+            true
+        }
+    }
+
+    let data_dir = repository_root().join("engine/angband/lib/gamedata");
+    let paths = Paths {
+        gamedata: CString::new(data_dir.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (mut data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    let mut player = Player::default();
+    let mut rng = Rng::default();
+    rand_state_init(&mut rng, 777);
+    rng.rand_quick = false;
+    let mut messages = std::mem::take(&mut state.messages);
+    let mut commands = CommandQueue::default();
+    let mut events = EventBus::default();
+    player_init(&mut data, &mut state, &mut events, &mut player);
+    let mut ctx = BirthContext {
+        data: &mut data,
+        state: &mut state,
+        player: &mut player,
+        rng: &mut rng,
+        messages: &mut messages,
+        commands: &mut commands,
+        events: &mut events,
+    };
+    let mut birth = PlayerBirth::default();
+    birth.begin(&mut ctx).unwrap();
+    birth.reset(&mut ctx);
+    ctx.player.opts.opt[OPT_BIRTH_RANDARTS as usize] = true;
+    ctx.player.is_dead = true;
+    ctx.state.seed_randart = 13;
+    ctx.state.seed_flavor = 29;
+    let saved_chunk = cave_new(ctx.data, ctx.state, 3, 3).unwrap();
+    event_add_handler(
+        ctx.events,
+        EVENT_LEAVE_BIRTH,
+        |_, _, _| panic!("birth signaled leave after a store reset failure"),
+        None,
+    );
+
+    let mut log = RecordingLog::default();
+    let mut rng_at_reset = None;
+    let reason = c"store reset failed";
+    let result = birth.try_accept(&mut ctx, &paths, &mut log, |ctx, log| {
+        assert_eq!(ctx.player.au, i32::from(ctx.data.constants.start_gold));
+        ctx.rng.randint0(13);
+        rng_at_reset = Some(ctx.rng.clone());
+        Err(quit(log, Some(reason)))
+    });
+
+    assert!(matches!(
+        result,
+        Err(BirthError::StoreReset(Quit::Fatal(text))) if text.as_c_str() == reason
+    ));
+    assert_eq!(
+        log.calls,
+        [("quit", reason.to_owned()), ("log", reason.to_owned())]
+    );
+    assert_eq!(ctx.rng, &rng_at_reset.unwrap());
+    assert_eq!((ctx.state.seed_randart, ctx.state.seed_flavor), (13, 29));
+    assert!(ctx.state.chunk(saved_chunk).is_some());
+    assert!(ctx.player.gear.is_none());
+    assert!(ctx.player.is_dead);
+    assert!(!ctx.player.upkeep.playing);
 }
