@@ -287,7 +287,9 @@ pub mod timed;
 pub mod types;
 pub mod util;
 
-/// Increase experience and process the resulting level changes.
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Rust ownership signature.
 /// Port of `src/player.c:player_exp_gain:261-282`.
 pub fn player_exp_gain(
     game_data: &mut GameData,
@@ -302,8 +304,7 @@ pub fn player_exp_gain(
 ) {
     todo!()
 }
-
-/// Drain experience, optionally lowering the stored maximum.
+/// Rust ownership signature.
 /// Port of `src/player.c:player_exp_lose:284-298`.
 pub fn player_exp_lose(
     game_data: &mut GameData,
@@ -319,9 +320,6 @@ pub fn player_exp_lose(
 ) {
     todo!()
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Port of `src/player.c:player_restore_mana:364-376`.
 pub fn player_restore_mana(
     messages: &mut crate::types::state::Messages,
