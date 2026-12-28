@@ -105,7 +105,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/obj/gear.rs` | `src/obj-gear.c` (P5.6, T5.17); `src/obj-gear.h` (P5.6, T5.17); `src/tests/player/combine-pack.c` (P5.6); `src/tests/player/inven-carry-num.c` (P5.6); `src/tests/player/inven-wield.c` (P5.6) |
 | `angband/src/obj/ignore.rs` | `src/obj-ignore.c` (T5.11); `src/obj-ignore.h` (T5.11) |
 | `angband/src/obj/info.rs` | `src/obj-info.c` (P5.7, T5.18); `src/obj-info.h` (P5.7, T5.18); `src/tests/object/info.c` (P5.7) |
-| `angband/src/obj/knowledge.rs` | `src/obj-knowledge.c` (T5.10); `src/obj-knowledge.h` (T5.10) |
+| `angband/src/obj/knowledge.rs` | `src/obj-knowledge.c` (T5.10, T6.10); `src/obj-knowledge.h` (T5.10) |
 | `angband/src/obj/list.rs` | `src/obj-list.c` (T3.10, T5.11); `src/obj-list.h` (T5.11) |
 | `angband/src/obj/make.rs` | `src/obj-make.c` (P5.3, T5.15); `src/obj-make.h` (P5.3, T5.15); `src/tests/object/alloc.c` (P5.3) |
 | `angband/src/obj/pile.rs` | `src/obj-pile.c` (T3.10, T5.9); `src/obj-pile.h` (T5.9) |
@@ -118,7 +118,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/obj/types.rs` | `src/obj-properties.h` (T1.11); `src/object.h` (T1.11) |
 | `angband/src/obj/util.rs` | `src/obj-util.c` (T3.10, T5.3, T6.50); `src/obj-util.h` (T5.3) |
 | `angband/src/player/attack.rs` | `src/player-attack.c` (T5.13, P8.6); `src/player-attack.h` (P8.6); `src/tests/object/attack.c` (P8.6) |
-| `angband/src/player/birth.rs` | `src/player-birth.c` (P6.7, T6.10); `src/player-birth.h` (P6.7, T6.10); `src/tests/player/birth.c` (P6.7, T6.10) |
+| `angband/src/player/birth.rs` | `src/player-birth.c` (P6.7, T6.10); `src/player-birth.h` (P6.7, T6.10); `src/player-spell.c` (T6.10); `src/tests/player/birth.c` (P6.7) |
 | `angband/src/player/calcs.rs` | `src/player-calcs.c` (T5.13, P6.9, T6.13, T6.51); `src/player-calcs.h` (P6.9, T6.13) |
 | `angband/src/player/history.rs` | `src/player-history.c` (T6.16); `src/player-history.h` (T6.16); `src/tests/player/history.c` (T6.16) |
 | `angband/src/player/mod.rs` | `src/player.c` (T3.10, T3.18, T5.13) |
