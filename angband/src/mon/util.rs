@@ -1747,17 +1747,17 @@ pub fn become_aware(
 ///
 /// Note that this function is robust to being called with `element` as an
 /// arbitrary PROJ_ type
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:update_smart_learn:790-837`.
 pub fn update_smart_learn(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    mon: Option<&mut crate::mon::types::Monster>,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    chunk: ChunkId,
+    monster: MonsterId,
     flag: i32,
     pflag: i32,
     element: i32,
