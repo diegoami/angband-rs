@@ -416,7 +416,7 @@ Open: 3 items, about 9 lane-days.
 | T6.15 | task | 19 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53 | open | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
 | T6.18 | task | 20 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39 | open | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
 | T6.64 | task | 20 | player | 1d | T6.62, T6.13 | open | [#816](https://github.com/diegoami/angband-rs/issues/816) Generate numeric character profiles and history |
-| T6.67 | task | 21 | types | 1h | T6.12, T6.64 | open | [#823](https://github.com/diegoami/angband-rs/issues/823) Type player reset and lifecycle inputs |
+| T6.67 | task | 21 | types | 1h | T6.12, T6.30, T6.64 | open | [#823](https://github.com/diegoami/angband-rs/issues/823) Type player reset and lifecycle inputs |
 | T6.10 | task | 22 | player | 4d | T6.11, T6.12, T6.13, T6.64, T6.67, T5.17, T5.19, T3.12 | open | [#707](https://github.com/diegoami/angband-rs/issues/707) Character birth and starting state |
 | T6.16 | task | 23 | player | 1d | T6.10, T3.12 | open | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 23 | player | 1d | T6.10, T3.12 | open | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
