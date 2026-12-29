@@ -5,6 +5,14 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::dice::dice_random_value_with;
+use crate::base::rand::{damroll, randcalc};
+use crate::list::effects::{EF_LASH, EF_TIMED_INC};
+use crate::list::mon_spells::{RSF_COUNT, RSF_MAX};
+use crate::mon::types::{MonsterRace, MonsterSpell};
+use crate::types::misc::Aspect;
+use crate::types::state::{GameData, Rng};
+
 // src/mon-spell.h:mon_spell_type:30-45.
 pub(crate) const RST_NONE: i32 = 0x0000;
 const RST_BOLT: i32 = 0x0001;
@@ -21,6 +29,23 @@ pub(crate) const RST_SUMMON: i32 = 0x0400;
 pub(crate) const RST_INNATE: i32 = 0x0800;
 pub(crate) const RST_ARCHERY: i32 = 0x1000;
 
+const RST_DAMAGE: i32 = RST_BOLT | RST_BALL | RST_BREATH | RST_DIRECT;
+
+// src/mon-spell.c:mon_spell_types:397-404.
+const SPELL_TYPES: [i32; RSF_COUNT] = {
+    let mut types = [RST_NONE; RSF_COUNT];
+    let mut index = 0;
+    macro_rules! category {
+        ($name:ident, $kind:expr) => {
+            types[index] = $kind;
+            index += 1;
+        };
+    }
+    crate::list_mon_spells_entries!(category);
+    assert!(index == RSF_COUNT);
+    types
+};
+
 /// Set the flags whose spell type intersects a type in `args` before `RST_NONE`.
 /// Port of `src/mon-spell.c:create_mon_spell_mask:660-682`.
 pub fn create_mon_spell_mask(
@@ -28,24 +53,8 @@ pub fn create_mon_spell_mask(
     args: &[crate::types::state::VariadicArg],
 ) {
     use crate::base::bitflag::{flag_on, flag_wipe};
-    use crate::list::mon_spells::{RSF_COUNT, RSF_MAX};
     use crate::types::misc::RSF_SIZE;
     use crate::types::state::VariadicArg;
-
-    // src/mon-spell.c:mon_spell_types:397-404.
-    const SPELL_TYPES: [i32; RSF_COUNT] = {
-        let mut types = [RST_NONE; RSF_COUNT];
-        let mut index = 0;
-        macro_rules! category {
-            ($name:ident, $kind:expr) => {
-                types[index] = $kind;
-                index += 1;
-            };
-        }
-        crate::list_mon_spells_entries!(category);
-        assert!(index == RSF_COUNT);
-        types
-    };
 
     flag_wipe(f, RSF_SIZE);
     for arg in args {
@@ -172,6 +181,128 @@ pub fn mon_spell_lore_description<'a>(
     level.lore_desc.as_deref()
 }
 
+fn spell_type_includes(index: i32, flags: i32) -> bool {
+    SPELL_TYPES
+        .get(index as usize)
+        .is_some_and(|kind| kind & flags != 0)
+}
+
+/// Port of `src/mon-spell.c:monster_spell_is_breath:412-415`.
+fn monster_spell_is_breath(index: i32) -> bool {
+    spell_type_includes(index, RST_BREATH)
+}
+
+/// Port of `src/mon-spell.c:mon_spell_has_damage:417-420`.
+fn mon_spell_has_damage(index: i32) -> bool {
+    spell_type_includes(index, RST_DAMAGE)
+}
+
+/// Port of `src/mon-spell.c:mon_spell_is_innate:422-425`.
+pub fn mon_spell_is_innate(index: i32) -> bool {
+    spell_type_includes(index, RST_INNATE)
+}
+
+/// Determine spell damage from the race's blows and the spell's effect dice.
+/// Port of `src/mon-spell.c:nonhp_dam:571-606`.
+fn nonhp_dam(
+    game_data: &GameData,
+    rng: &mut Rng,
+    spell: &MonsterSpell,
+    race: &MonsterRace,
+    dam_aspect: Aspect,
+) -> i32 {
+    let effects = &game_data.monster_spells.effects;
+    let mut next = spell.effect;
+    let mut damage = 0;
+    while let Some(effect) = next.and_then(|id| effects.effect(id)) {
+        if i32::from(effect.index) == EF_LASH {
+            for (index, blow) in race
+                .blow
+                .iter()
+                .take(usize::from(game_data.constants.mon_blows_max))
+                .enumerate()
+            {
+                let divisor = if index == 0 { 1 } else { 2 };
+                damage += randcalc(rng, blow.dice, race.level, dam_aspect) / divisor;
+            }
+        } else if let Some(dice) = effect
+            .dice
+            .filter(|_| i32::from(effect.index) != EF_TIMED_INC)
+            .and_then(|id| effects.dice(id))
+        {
+            let value = dice_random_value_with(dice, |name| {
+                let bytes = name.to_bytes();
+                if bytes.eq_ignore_ascii_case(b"SPELL_POWER") {
+                    race.spell_power
+                } else if bytes.eq_ignore_ascii_case(b"MAX_SIGHT") {
+                    i32::from(game_data.constants.max_sight)
+                } else {
+                    panic!("spell lore expression {name:?} requires an effect context");
+                }
+            });
+            // The C dice_roll returns a draw before the chosen aspect is applied.
+            damroll(rng, value.dice, value.sides);
+            damage += randcalc(rng, value, 0, dam_aspect);
+        }
+        next = effect.next;
+    }
+    damage
+}
+
+/// Apply the projection's HP divisor and damage cap.
+/// Port of `src/mon-spell.c:breath_dam:614-627`.
+pub fn breath_dam(game_data: &GameData, r#type: i32, hp: i32) -> i32 {
+    let Some(element) = game_data.projections.get(r#type as usize) else {
+        return 0;
+    };
+    if element.divisor <= 0 {
+        return 0;
+    }
+    (hp / element.divisor).min(element.damage_cap)
+}
+
+/// Port of `src/mon-spell.c:mon_spell_dam:637-646`.
+fn mon_spell_dam(
+    game_data: &GameData,
+    rng: &mut Rng,
+    index: i32,
+    hp: i32,
+    race: &MonsterRace,
+    dam_aspect: Aspect,
+) -> i32 {
+    let Some(spell) = monster_spell_by_index(game_data, index) else {
+        return 0;
+    };
+    if monster_spell_is_breath(index) {
+        let effects = &game_data.monster_spells.effects;
+        spell
+            .effect
+            .and_then(|id| effects.effect(id))
+            .map_or(0, |effect| breath_dam(game_data, effect.subtype, hp))
+    } else {
+        nonhp_dam(game_data, rng, spell, race, dam_aspect)
+    }
+}
+
+/// Report maximum spell damage with the supplied HP disclosure.
+/// Port of `src/mon-spell.c:mon_spell_lore_damage:701-710`.
+pub fn mon_spell_lore_damage(
+    game_data: &GameData,
+    rng: &mut Rng,
+    index: i32,
+    race: Option<&MonsterRace>,
+    know_hp: bool,
+) -> i32 {
+    if !mon_spell_is_valid(index) || !mon_spell_has_damage(index) {
+        return 0;
+    }
+    let Some(race) = race else {
+        return 0;
+    };
+    let hp = if know_hp { race.avg_hp } else { 0 };
+    mon_spell_dam(game_data, rng, index, hp, race, Aspect::MAXIMISE)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Process a monster spell
@@ -195,10 +326,6 @@ pub fn do_mon_spell(
     mon: Option<&mut crate::mon::types::Monster>,
     seen: bool,
 ) {
-    todo!()
-}
-/// Port of `src/mon-spell.c:mon_spell_is_innate:422-425`.
-pub fn mon_spell_is_innate(index: i32) -> bool {
     todo!()
 }
 /// Test a spell bitflag for a type of spell.
@@ -236,24 +363,6 @@ pub fn unset_spells(
     el: &mut [crate::obj::types::ElementInfo],
     mon: Option<&crate::mon::types::Monster>,
 ) {
-    todo!()
-}
-/// Determine the damage of a monster breath attack
-///
-/// \param type is the attack element type
-/// \param hp is the monster's hp
-/// Port of `src/mon-spell.c:breath_dam:614-627`.
-pub fn breath_dam(game_data: &mut crate::types::state::GameData, r#type: i32, hp: i32) -> i32 {
-    todo!()
-}
-/// Port of `src/mon-spell.c:mon_spell_lore_damage:701-710`.
-pub fn mon_spell_lore_damage(
-    game_data: &mut crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    index: i32,
-    race: Option<&crate::mon::types::MonsterRace>,
-    know_hp: bool,
-) -> i32 {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

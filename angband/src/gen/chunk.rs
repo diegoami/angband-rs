@@ -5,6 +5,87 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
+use crate::base::types::loc;
+use crate::base::util::Log;
+use crate::cave::{cave_monster, cave_new, object_lists_check_integrity};
+use crate::mon::group::monster_groups_verify;
+use crate::mon::make::add_to_monster_rating;
+use crate::mon::types::{Monster, MonsterGroupType};
+use crate::obj::types::Object;
+use crate::player::types::{ChunkId, Player};
+use crate::types::cave::Chunk;
+use crate::types::misc::{Loc, ObjectId};
+use crate::types::state::{ChunkList, GameData, GameState};
+
+/// Save the terrain and square flags in a new chunk with independent storage.
+/// Port of `src/gen-chunk.c:chunk_write:46-62`.
+pub fn chunk_write(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    c: ChunkId,
+) -> Option<ChunkId> {
+    let source = game_state.chunk(c)?;
+    let saved = cave_new(game_data, game_state, source.height, source.width)?;
+    let [source, snapshot] = game_state
+        .chunk_pair_mut(c, saved)
+        .expect("the source and newly allocated snapshot are live");
+    for (source_row, snapshot_row) in source.squares.iter().zip(&mut snapshot.squares) {
+        for (original, copied) in source_row.iter().zip(snapshot_row) {
+            copied.feat = original.feat;
+            copied.info = original.info;
+        }
+    }
+    Some(saved)
+}
+
+/// Append a live chunk ID to the saved level list in insertion order.
+/// Port of `src/gen-chunk.c:chunk_list_add:69-79`.
+pub fn chunk_list_add(chunk_list: &mut ChunkList, c: ChunkId) {
+    chunk_list.ids.push(c);
+}
+
+fn saved_chunk_position(
+    chunk_list: &ChunkList,
+    game_state: &GameState,
+    name: &CStr,
+) -> Option<usize> {
+    chunk_list.ids.iter().position(|&id| {
+        game_state
+            .chunk(id)
+            .and_then(|chunk| chunk.name.as_deref())
+            .map(str::as_bytes)
+            == Some(name.to_bytes())
+    })
+}
+
+/// Remove the first matching saved entry. The game arena still owns its chunk.
+/// Port of `src/gen-chunk.c:chunk_list_remove:86-107`.
+pub fn chunk_list_remove(
+    chunk_list: &mut ChunkList,
+    game_state: &GameState,
+    name: Option<&CStr>,
+) -> bool {
+    let Some(index) = name.and_then(|name| saved_chunk_position(chunk_list, game_state, name))
+    else {
+        return false;
+    };
+    chunk_list.ids.remove(index);
+    true
+}
+
+/// Find the first saved chunk with the given name.
+/// Port of `src/gen-chunk.c:chunk_find_name:114-123`.
+pub fn chunk_find_name(
+    chunk_list: &ChunkList,
+    game_state: &GameState,
+    name: Option<&CStr>,
+) -> Option<ChunkId> {
+    let index = saved_chunk_position(chunk_list, game_state, name?)?;
+    Some(chunk_list.ids[index])
+}
+
 /// Rotate, reflect, then translate a point in a rectangular chunk.
 /// Port of `src/gen-chunk.c:symmetry_transform:169-193`.
 pub fn symmetry_transform(
@@ -55,56 +136,240 @@ fn chunk_symmetry_matches_pinned_c_coordinates() {
     }
 }
 
+fn update_object_pile(
+    objects: &mut [Option<Object>],
+    head: Option<ObjectId>,
+    mut update: impl FnMut(&mut Object),
+) {
+    let mut next = head;
+    while let Some(id) = next {
+        let object = objects[usize::from(id.0)]
+            .as_mut()
+            .expect("an occupied object pile slot");
+        update(object);
+        next = object.next;
+    }
+}
+
+/// Move the contents of a source chunk into the corresponding destination grids.
+/// Port of `src/gen-chunk.c:chunk_copy:345-506`.
+pub fn chunk_copy(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    log: &mut dyn Log,
+    dest: ChunkId,
+    mut p: Option<&mut Player>,
+    source: ChunkId,
+    y0: i32,
+    x0: i32,
+    rotate: i32,
+    reflect: bool,
+) -> bool {
+    let dest_id = dest;
+    let Some([dest, source]) = game_state.chunk_pair_mut(dest, source) else {
+        return false;
+    };
+    let (height, width) = (source.height, source.width);
+    let fits = |height: i32, width: i32| {
+        y0 >= 0
+            && x0 >= 0
+            && height.checked_add(y0).is_some_and(|end| end <= dest.height)
+            && width.checked_add(x0).is_some_and(|end| end <= dest.width)
+    };
+    // The pinned bounds test uses unrotated dimensions. Check the actual
+    // footprint as well so an accepted rotation cannot index beyond the map.
+    if !fits(height, width) || (matches!(rotate % 4, 1 | 3) && !fits(width, height)) {
+        return false;
+    }
+    let Some(mon_offset) = dest.mon_max.checked_sub(1) else {
+        return false;
+    };
+    let Some(mon_max) = dest.mon_max.checked_add(source.mon_max) else {
+        return false;
+    };
+    let obj_offset = dest.obj_max;
+    let Some(obj_max) = obj_offset
+        .checked_add(source.obj_max)
+        .and_then(|max| max.checked_add(1))
+    else {
+        return false;
+    };
+    let group_offset = dest
+        .monster_groups
+        .iter()
+        .rposition(Option::is_some)
+        .unwrap_or(0);
+    let group_limit = dest.monster_groups.len().saturating_sub(group_offset);
+    if source
+        .monster_groups
+        .iter()
+        .skip(group_limit)
+        .any(Option::is_some)
+        || source
+            .monsters
+            .iter()
+            .enumerate()
+            .skip(1)
+            .take(usize::from(source.mon_max.saturating_sub(1)))
+            .any(|(index, monster)| {
+                monster
+                    .as_ref()
+                    .is_some_and(|monster| monster.race.is_some())
+                    && (index + usize::from(mon_offset) >= dest.monsters.len()
+                        || i16::try_from(index + usize::from(mon_offset)).is_err())
+            })
+        || dest
+            .objects
+            .try_reserve((usize::from(obj_max) + 1).saturating_sub(dest.objects.len()))
+            .is_err()
+    {
+        return false;
+    }
+
+    let transform = |mut grid: Loc| {
+        symmetry_transform(Some(&mut grid), y0, x0, height, width, rotate, reflect);
+        grid
+    };
+    let object_slot = |id: ObjectId| ObjectId(obj_offset + id.0);
+    for (y, row) in source.squares.iter_mut().enumerate() {
+        for (x, original) in row.iter_mut().enumerate() {
+            let grid = transform(loc(x as i32, y as i32));
+            let square = &mut dest.squares[grid.y as usize][grid.x as usize];
+            square.feat = original.feat;
+            square.info = original.info;
+            if let Some(head) = original.obj.take() {
+                square.obj = Some(object_slot(head));
+                update_object_pile(&mut source.objects, Some(head), |object| object.grid = grid);
+            }
+            if let Some(mut head) = original.trap.take() {
+                let mut next = Some(head.as_mut());
+                while let Some(trap) = next {
+                    trap.grid = grid;
+                    next = trap.next.as_deref_mut();
+                }
+                square.trap = Some(head);
+            }
+            if original.mon == -1 {
+                square.mon = -1;
+                if let Some(player) = p.as_deref_mut() {
+                    player.grid = grid;
+                }
+            }
+        }
+    }
+
+    let mon_offset = i32::from(mon_offset);
+    dest.mon_max = mon_max;
+    dest.mon_cnt += source.mon_cnt;
+    dest.num_repro += source.num_repro;
+    for (index, original) in source
+        .monsters
+        .iter_mut()
+        .enumerate()
+        .take(usize::from(source.mon_max))
+        .skip(1)
+    {
+        let Some(original) = original.as_mut().filter(|monster| monster.race.is_some()) else {
+            continue;
+        };
+        let mut copied = original.clone();
+        copied.midx += mon_offset;
+        copied.grid = transform(copied.grid);
+        let monster_index = copied.midx as i16;
+        dest.squares[copied.grid.y as usize][copied.grid.x as usize].mon = monster_index;
+        update_object_pile(&mut source.objects, original.held_obj.take(), |object| {
+            object.held_m_idx = monster_index;
+        });
+        if let Some(id) = original.mimicked_obj.take() {
+            source.objects[usize::from(id.0)]
+                .as_mut()
+                .expect("a mimicked object is listed")
+                .mimicking_m_idx = monster_index;
+        }
+        copied.held_obj = copied.held_obj.map(object_slot);
+        copied.mimicked_obj = copied.mimicked_obj.map(object_slot);
+        dest.monsters[index + mon_offset as usize] = Some(copied);
+    }
+
+    for (index, group) in source
+        .monster_groups
+        .iter_mut()
+        .enumerate()
+        .take(group_limit)
+        .skip(1)
+    {
+        dest.monster_groups[index + group_offset] = group.take().map(|mut group| {
+            group.index += group_offset as i32;
+            group.leader += mon_offset;
+            for id in &mut group.member_list {
+                id.0 += mon_offset as i16;
+                let monster = dest.monsters[id.0 as usize]
+                    .as_mut()
+                    .expect("a listed group member");
+                assert_eq!(i32::from(id.0), monster.midx);
+                monster.group_info[MonsterGroupType::PRIMARY_GROUP as usize].index +=
+                    group_offset as i32;
+            }
+            group
+        });
+    }
+    monster_groups_verify(game_data, log, dest);
+
+    dest.objects.resize_with(usize::from(obj_max) + 1, || None);
+    for (index, object) in source
+        .objects
+        .iter_mut()
+        .take(usize::from(source.obj_max) + 1)
+        .enumerate()
+    {
+        let new_index = obj_offset + index as u16;
+        dest.objects[usize::from(new_index)] = object.take().map(|mut object| {
+            object.oidx = new_index;
+            object.prev = object.prev.map(object_slot);
+            object.next = object.next.map(object_slot);
+            object
+        });
+    }
+    dest.obj_max = obj_max;
+    source.obj_max = 1;
+
+    for (count, &addition) in dest.feat_count.iter_mut().zip(&source.feat_count) {
+        *count += addition;
+    }
+    dest.obj_rating = dest.obj_rating.saturating_add(source.obj_rating);
+    add_to_monster_rating(dest, source.mon_rating);
+    dest.good_item |= source.good_item;
+    object_lists_check_integrity(
+        game_state,
+        p.as_deref().unwrap_or(&Player::default()),
+        dest_id,
+        None,
+    );
+    true
+}
+
+/// Assert that floor and held objects on the map have classified types.
+/// Port of `src/gen-chunk.c:chunk_validate_objects:514-531`.
+pub fn chunk_validate_objects(c: &Chunk<Object, Monster>) {
+    let validate_pile = |mut next| {
+        while let Some(id) = next {
+            let object = c.object(id).expect("an occupied object pile slot");
+            debug_assert_ne!(object.tval, 0);
+            next = object.next;
+        }
+    };
+    for row in &c.squares {
+        for square in row {
+            validate_pile(square.obj);
+            if let Some(monster) = cave_monster(c, i32::from(square.mon)) {
+                validate_pile(monster.held_obj);
+            }
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Write the terrain info of a chunk to memory and return a pointer to it
-///
-/// \param c chunk being written
-/// \return the memory location of the chunk
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_write:46-62`.
-pub fn chunk_write(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    c: crate::player::types::ChunkId,
-) -> Option<crate::player::types::ChunkId> {
-    todo!()
-}
-/// Add an entry to the chunk list - any problems with the length of this will
-/// be more in the memory used by the chunks themselves rather than the list
-/// \param c the chunk being added to the list
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_list_add:69-79`.
-pub fn chunk_list_add(
-    chunk_list: &mut crate::types::state::ChunkList,
-    c: crate::player::types::ChunkId,
-) {
-    todo!()
-}
-/// Remove an entry from the chunk list, return whether it was found
-/// \param name the name of the chunk being removed from the list
-/// \return whether it was found; success means it was successfully removed
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_list_remove:86-107`.
-pub fn chunk_list_remove(
-    chunk_list: &mut crate::types::state::ChunkList,
-    game_state: &crate::types::state::GameState,
-    name: Option<&std::ffi::CStr>,
-) -> bool {
-    todo!()
-}
-/// Find a chunk by name
-/// \param name the name of the chunk being sought
-/// \return the pointer to the chunk
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_find_name:114-123`.
-pub fn chunk_find_name(
-    chunk_list: &crate::types::state::ChunkList,
-    game_state: &crate::types::state::GameState,
-    name: Option<&std::ffi::CStr>,
-) -> Option<crate::player::types::ChunkId> {
-    todo!()
-}
 /// Find a chunk by pointer
 /// \param c the actual pointer to the sought chunk
 /// \return if it was found
@@ -180,49 +445,6 @@ pub fn get_random_symmetry_transform(
 /// \param width Is the width of the piece being transformed.
 /// Port of `src/gen-chunk.c:calc_default_transpose_weight:320-324`.
 pub fn calc_default_transpose_weight(height: i32, width: i32) -> i32 {
-    todo!()
-}
-/// Write a chunk, transformed, to a given offset in another chunk.
-///
-/// This function assumes that it is being called at level generation, when
-/// there has been no interaction between the player and the level, monsters
-/// have not been activated, all monsters are in only one group, and objects
-/// are in their original positions.
-///
-/// \param dest the chunk where the copy is going
-/// \param p is the player; if the player is in the chunk being copied, the
-/// player's position will be updated to be the player's location in the
-/// destination
-/// \param source the chunk being copied
-/// \param y0 transformation parameters  - see symmetry_transform()
-/// \param x0 transformation parameters  - see symmetry_transform()
-/// \param rotate transformation parameters  - see symmetry_transform()
-/// \param reflect transformation parameters  - see symmetry_transform()
-/// \return success - fails if the copy would not fit in the destination chunk
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_copy:345-506`.
-pub fn chunk_copy(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::base::util::Log,
-    dest: crate::player::types::ChunkId,
-    p: Option<&mut crate::player::types::Player>,
-    source: crate::player::types::ChunkId,
-    y0: i32,
-    x0: i32,
-    rotate: i32,
-    reflect: bool,
-) -> bool {
-    todo!()
-}
-/// Validate that the chunk contains no NULL objects.
-/// Only checks for nonzero tval.
-/// \param c is the chunk to validate.
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_validate_objects:514-531`.
-pub fn chunk_validate_objects(
-    c: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
