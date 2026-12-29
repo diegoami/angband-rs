@@ -437,20 +437,6 @@ fn adjust_level(
     );
 }
 
-pub mod attack;
-pub mod birth;
-pub mod calcs;
-pub mod class;
-pub mod history;
-pub mod path;
-pub mod properties;
-pub mod quest;
-pub mod race;
-pub mod spell;
-pub mod timed;
-pub mod types;
-pub mod util;
-
 /// Return the pinned filesystem stem for a player name.
 /// Port of `src/player.c:player_safe_name:402-437`.
 pub fn player_safe_name(
@@ -515,6 +501,20 @@ fn player_filename_stems_match_pinned_c_bytes() {
     }
     assert_eq!(rows.next(), None);
 }
+
+pub mod attack;
+pub mod birth;
+pub mod calcs;
+pub mod class;
+pub mod history;
+pub mod path;
+pub mod properties;
+pub mod quest;
+pub mod race;
+pub mod spell;
+pub mod timed;
+pub mod types;
+pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
