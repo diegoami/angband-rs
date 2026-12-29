@@ -74,7 +74,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/data/world.rs` | `src/init.c` (T3.4) |
 | `angband/src/game/cmd/core.rs` | `src/cmd-core.c` (T7.8, P9.2); `src/cmd-core.h` (P9.2) |
 | `angband/src/game/event.rs` | `src/game-event.c` (T2.12); `src/game-event.h` (T2.12) |
-| `angband/src/game/input.rs` | `src/game-input.c` (T6.85, T7.8, P9.1); `src/game-input.h` (P9.1) |
+| `angband/src/game/input.rs` | `src/game-input.c` (T7.8, P9.1); `src/game-input.h` (P9.1) |
 | `angband/src/game/message.rs` | `src/list-message.h` (T2.11); `src/message.c` (T2.11); `src/message.h` (T2.11); `src/tests/message/message.c` (T2.11) |
 | `angband/src/game/save/load.rs` | `src/load.c` (P9.8) |
 | `angband/src/game/wiz/spoil.rs` | `src/wiz-spoil.c` (T5.20) |
