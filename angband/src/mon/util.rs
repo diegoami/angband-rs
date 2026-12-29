@@ -54,7 +54,7 @@ use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
-    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, VariadicArg,
 };
 
 const PR_HEALTH: u32 = 0x0000_0200;
@@ -1932,16 +1932,8 @@ pub fn monster_swap(
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_wake:690-697`.
 pub fn monster_wake(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
     notify: bool,
     aware_chance: i32,
 ) {

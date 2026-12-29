@@ -9,12 +9,15 @@ use super::parser::{
     c_space, parse_long, parser_error_message, parser_getstate, parser_parse, parser_setstate,
     Parser, ParserError, ParserState,
 };
-use crate::base::bitflag::{flag_off, flag_on, FLAG_END, FLAG_START};
+use crate::base::bitflag::{flag_next, flag_off, flag_on, FLAG_END, FLAG_START};
 use crate::base::dice::{dice_new, dice_parse_string, dice_random_value};
-use crate::base::file::{file_close, file_getl, file_open, path_build, FileMode, FileType, Host};
+use crate::base::file::{
+    file_close, file_getl, file_open, file_putf, path_build, AngFile, FileMode, FileType, Host,
+};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::util::{contains_only_space_bytes, plog, quit, Log, Quit, TextHooks};
 use crate::game::message::msg;
+use crate::obj::types::ElementInfo;
 use crate::types::misc::{Bitflag, Errr, RandomValue};
 use crate::types::state::{EventBus, Messages, VariadicArg};
 use std::ffi::{CStr, CString};
@@ -477,32 +480,168 @@ fn finish_uses_the_caller_context_before_the_driver_reports_its_error() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Write the flag lines for a set of flags.
 /// Port of `src/datafile.c:write_flags:484-532`.
 pub fn write_flags(
-    fff: Option<&mut crate::base::file::AngFile>,
-    intro_text: Option<&std::ffi::CStr>,
-    flags: &[crate::types::misc::Bitflag],
+    fff: Option<&mut AngFile>,
+    intro_text: Option<&CStr>,
+    flags: &[Bitflag],
     flag_size: i32,
-    names: &mut [Option<&std::ffi::CStr>],
+    names: &mut [Option<&CStr>],
 ) {
-    todo!()
+    let count = usize::try_from(flag_size)
+        .unwrap_or_default()
+        .min(flags.len());
+    let mut next = FLAG_START;
+    let tokens = std::iter::from_fn(|| {
+        let flag = flag_next(flags, count, next);
+        if flag == FLAG_END {
+            return None;
+        }
+        next = flag + 1;
+        names.get(flag as usize)?.map(CStr::to_bytes)
+    });
+    write_data_entries(fff, intro_text.unwrap_or(c""), tokens);
 }
+
 /// Write value lines for a set of modifiers.
 /// Port of `src/datafile.c:write_mods:537-602`.
-pub fn write_mods(fff: Option<&mut crate::base::file::AngFile>, values: &[i32]) {
-    todo!()
+pub fn write_mods(fff: Option<&mut AngFile>, values: &[i32]) {
+    write_data_values(
+        fff,
+        &super::shape::MODIFIER_NAMES,
+        values.iter().copied(),
+        "",
+    );
 }
+
 /// Write value lines for a set of resistances.
 /// Port of `src/datafile.c:write_elements:607-672`.
-pub fn write_elements(
-    fff: Option<&mut crate::base::file::AngFile>,
-    el_info: &[crate::obj::types::ElementInfo],
-) {
-    todo!()
+pub fn write_elements(fff: Option<&mut AngFile>, el_info: &[ElementInfo]) {
+    write_data_values(
+        fff,
+        &super::p_race::ELEMENT_NAMES,
+        el_info.iter().map(|element| i32::from(element.res_level)),
+        "RES_",
+    );
 }
+
+fn write_data_values(
+    fff: Option<&mut AngFile>,
+    names: &[Option<&CStr>],
+    values: impl Iterator<Item = i32>,
+    prefix: &str,
+) {
+    let tokens = names
+        .iter()
+        .map_while(|name| *name)
+        .zip(values)
+        .filter(|(_, value)| *value != 0)
+        .map(|(name, value)| format!("{prefix}{}[{value}]", name.to_string_lossy()));
+    write_data_entries(fff, c"values:", tokens);
+}
+
+/// Each list writer appends a complete token before deciding to start the next line.
+fn write_data_entries(
+    fff: Option<&mut AngFile>,
+    intro: &CStr,
+    tokens: impl Iterator<Item = impl AsRef<[u8]>>,
+) {
+    let Some(file) = fff else {
+        return;
+    };
+    let intro = intro.to_bytes();
+    let mut line = intro.to_vec();
+    let mut flush_line = |line: &mut Vec<u8>| {
+        let body = CString::new(line.as_slice()).expect("datafile entries contain no NUL");
+        file_putf(Some(file), c"%s\n", &[VariadicArg::Text(body)]);
+        line.truncate(intro.len());
+    };
+    for token in tokens {
+        if line.len() > intro.len() {
+            line.extend_from_slice(b" | ");
+        }
+        line.extend_from_slice(token.as_ref());
+        if line.len() - intro.len() >= 60 {
+            flush_line(&mut line);
+        }
+    }
+    if line.len() > intro.len() {
+        flush_line(&mut line);
+    }
+}
+
+#[test]
+fn datafile_value_writers_match_pinned_c_bytes() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::file::{file_put, StdHost};
+    use crate::list::elements::ELEM_COUNT;
+    use crate::obj::types::OBJ_MOD_MAX;
+
+    let path = std::env::temp_dir().join(format!(
+        "angband-datafile-values-{}.txt",
+        std::process::id()
+    ));
+    let cpath = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let mut file = file_open(&mut StdHost, &cpath, FileMode::Write, FileType::Text).unwrap();
+    let mut flags = [0];
+    let twenty = CString::new(vec![b'a'; 20]).unwrap();
+    let thirty_seven = CString::new(vec![b'b'; 37]).unwrap();
+    let three_hundred = CString::new(vec![b'c'; 300]).unwrap();
+    let long_flag = CString::new(vec![b'd'; 1100]).unwrap();
+    let mut names = [
+        None,
+        Some(twenty.as_c_str()),
+        Some(thirty_seven.as_c_str()),
+        Some(c"end"),
+        Some(three_hundred.as_c_str()),
+        Some(c""),
+        Some(c"beyond"),
+        None,
+        Some(c"ignored"),
+    ];
+
+    file_put(Some(&mut file), c"# flags\n");
+    write_flags(Some(&mut file), Some(c"flags:"), &flags, 1, &mut names);
+    for flag in 1..=8 {
+        flag_on(&mut flags, 1, flag);
+    }
+    write_flags(Some(&mut file), Some(c"flags:"), &flags, 1, &mut names);
+    names[2] = Some(&three_hundred);
+    write_flags(Some(&mut file), Some(c"prefix:"), &flags, 1, &mut names);
+    names[1] = Some(&long_flag);
+    file_put(Some(&mut file), c"# long flag\n");
+    write_flags(Some(&mut file), Some(c"long:"), &flags, 1, &mut names);
+
+    file_put(Some(&mut file), c"\n# modifiers\n");
+    let mut mods = [0; OBJ_MOD_MAX];
+    write_mods(Some(&mut file), &mods);
+    mods[0] = -1;
+    mods[OBJ_MOD_MAX - 1] = 17;
+    write_mods(Some(&mut file), &mods);
+    mods = std::array::from_fn(|index| if index % 2 == 0 { i32::MIN } else { i32::MAX });
+    write_mods(Some(&mut file), &mods);
+
+    file_put(Some(&mut file), c"# resistances\n");
+    let mut elements = [ElementInfo::default(); ELEM_COUNT];
+    write_elements(Some(&mut file), &elements);
+    elements[1].res_level = -1;
+    elements[ELEM_COUNT - 1].res_level = 3;
+    write_elements(Some(&mut file), &elements);
+    for (index, element) in elements.iter_mut().enumerate() {
+        element.res_level = (index % 7) as i16 - 3;
+    }
+    write_elements(Some(&mut file), &elements);
+
+    assert!(file_close(file));
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let expected = include_bytes!("../../../parity/tests/fixtures/datafile-values.txt");
+    assert_eq!(bytes.as_slice(), expected);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Set the prefix to use for the current user when archiving files.
 /// \param pfx Is the new prefix to use.  May be NULL which is treated
 /// like an empty string.
