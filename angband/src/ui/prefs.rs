@@ -15,8 +15,8 @@ use crate::cave::{lookup_feat, lookup_feat_code};
 use crate::data::grafmode::get_graphics_mode;
 use crate::data::parser::{
     parser_destroy, parser_error_message, parser_getint, parser_getstate, parser_getstr,
-    parser_getsym, parser_getuint, parser_new, parser_parse, parser_priv, parser_reg,
-    parser_setpriv, Parser, ParserState,
+    parser_getsym, parser_getuint, parser_hasval, parser_new, parser_parse, parser_priv,
+    parser_reg, parser_setpriv, Parser, ParserState,
 };
 use crate::game::event::event_signal;
 use crate::game::message::msg;
@@ -28,7 +28,9 @@ use crate::rules::project::proj_name_to_idx;
 use crate::types::cave::{LIGHTING_DARK, LIGHTING_LIT, LIGHTING_LOS, LIGHTING_TORCH};
 use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
 use crate::types::state::VariadicArg;
-use crate::ui::keymap::Keymaps;
+use crate::ui::event::keypress_from_text;
+use crate::ui::keymap::{keymap_add, Keymaps, KEYMAP_MODE_COUNT};
+use crate::ui::types::{Keypress, UiEventType};
 use std::ffi::CString;
 
 use crate::base::util::{Log, Quit, TextHooks};
@@ -42,6 +44,8 @@ use std::ffi::CStr;
 const LIGHTING_COUNT: usize = LIGHTING_MAX as usize;
 // The five directions in src/project.h:53-60.
 const BOLT_DIRECTIONS: usize = 5;
+// `KEYMAP_ACTION_MAX` in src/ui-keymap.h.
+const KEYMAP_ACTION_MAX: usize = 20;
 
 /// The paired attribute and wide character of a configured glyph.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,6 +106,7 @@ struct PrefParse<'p, 'ctx> {
     context: &'p mut VisualPreferenceContext<'ctx>,
     bypass: bool,
     user: bool,
+    keymap_buffer: [Keypress; KEYMAP_ACTION_MAX],
 }
 
 fn state<'a, 'p, 'ctx>(parser: &'a mut Parser<PrefParse<'p, 'ctx>>) -> &'a mut PrefParse<'p, 'ctx> {
@@ -512,6 +517,56 @@ fn parse_prefs_color(
     Ok(ParserError::None)
 }
 
+/// Stage an action sequence for the next keymap input directive.
+/// Port of `src/ui-prefs.c:parse_prefs_keymap_action:956-970`.
+fn parse_prefs_keymap_action(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let action = if parser_hasval(parser, c"act") {
+        Some(parser_getstr(parser, log, c"act")?)
+    } else {
+        None
+    };
+    let mut keys = [Keypress::default(); KEYMAP_ACTION_MAX];
+    keypress_from_text(&mut keys, KEYMAP_ACTION_MAX, action);
+    state(parser).keymap_buffer = keys;
+    Ok(ParserError::None)
+}
+
+/// Install the staged action for the parsed trigger and mode.
+/// Port of `src/ui-prefs.c:parse_prefs_keymap_input:972-992`.
+fn parse_prefs_keymap_input(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let mode = parser_getint(parser, log, c"mode")?;
+    if !(0..KEYMAP_MODE_COUNT as i32).contains(&mode) {
+        return Ok(ParserError::OutOfBounds);
+    }
+    let key = parser_getstr(parser, log, c"key")?;
+    let mut trigger = [Keypress::default(); 2];
+    keypress_from_text(&mut trigger, 2, Some(key));
+    if trigger[0].r#type != UiEventType::EVT_KBRD || trigger[1].r#type != UiEventType::EVT_NONE {
+        return Ok(ParserError::FieldTooLong);
+    }
+    let state = state(parser);
+    keymap_add(
+        &mut state.context.visuals.keymaps,
+        mode,
+        trigger[0],
+        &state.keymap_buffer,
+        state.user,
+    );
+    Ok(ParserError::None)
+}
+
 #[test]
 fn message_preference_commands_match_pinned_c_colors() {
     use crate::base::file::StdHost;
@@ -639,6 +694,104 @@ fn rgb_preferences_match_pinned_c_palette() {
     assert_eq!(context.visuals.colors.angband_color_table, before);
 }
 
+#[test]
+fn keymap_preference_files_match_pinned_c_mappings() {
+    use std::{fmt::Write, fs, path::PathBuf};
+
+    use crate::base::file::StdHost;
+    use crate::ui::keymap::keymap_find;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let directory =
+        Scratch(std::env::temp_dir().join(format!("angband-keymap-prefs-{}", std::process::id())));
+    fs::create_dir(&directory.0).unwrap();
+    let path_text = |path: PathBuf| CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let paths = Paths {
+        customize: path_text(directory.0.join("missing")),
+        user: path_text(directory.0.clone()),
+        ..Paths::default()
+    };
+    let filename = c"m6-keymap-directives-fixture.prf";
+    let target = directory.0.join(filename.to_str().unwrap());
+    let mut context = VisualPreferenceContext {
+        paths: &paths,
+        data: &mut GameData::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+    };
+    let rows = include_str!("../../../parity/tests/fixtures/keymap-directives.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), 3);
+    for (index, row) in rows.enumerate() {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [result, input, expected @ ..] = fields.as_slice() else {
+            panic!("invalid keymap preference row");
+        };
+        let (pairs, remainder) = input.as_bytes().as_chunks::<2>();
+        assert!(remainder.is_empty());
+        let input: Vec<_> = pairs
+            .iter()
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        fs::write(&target, input).unwrap();
+        assert_eq!(
+            process_pref_file(&mut context, filename, true, true, &mut TestLog).unwrap(),
+            *result == "1",
+            "file {index}"
+        );
+        let lookups = [
+            (0, c"x"),
+            (1, c"{S}x"),
+            (0, c"a"),
+            (0, c"y"),
+            (0, c"[Tab]"),
+            (1, c"w"),
+            (1, c"x"),
+        ];
+        assert_eq!(expected.len(), lookups.len());
+        for ((mode, trigger), expected) in lookups.into_iter().zip(expected) {
+            let mut keys = [Keypress::default(); 2];
+            keypress_from_text(&mut keys, 2, Some(trigger));
+            let Some(actions) = keymap_find(&context.visuals.keymaps, mode, keys[0]) else {
+                assert_eq!(*expected, "-", "file {index}, trigger {trigger:?}");
+                continue;
+            };
+            let mut observed = String::new();
+            for (position, action) in actions.iter().enumerate() {
+                if position != 0 {
+                    observed.push(',');
+                }
+                write!(
+                    observed,
+                    "{}:{}:{}",
+                    action.r#type as i32, action.code, action.mods
+                )
+                .unwrap();
+            }
+            assert_eq!(observed, *expected, "file {index}, trigger {trigger:?}");
+        }
+    }
+}
+
 // The visual directives of src/ui-prefs.c:init_parse_prefs:1129-1160.
 fn init_parse_prefs<'p, 'ctx>(
     context: &'p mut VisualPreferenceContext<'ctx>,
@@ -651,6 +804,7 @@ fn init_parse_prefs<'p, 'ctx>(
             context,
             bypass: false,
             user,
+            keymap_buffer: [Keypress::default(); KEYMAP_ACTION_MAX],
         }),
     );
     parser_reg(&mut parser, c"% str file", parse_prefs_load);
@@ -699,6 +853,16 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         c"color uint idx int k int r int g int b",
         parse_prefs_color,
+    );
+    parser_reg(
+        &mut parser,
+        c"keymap-act ?str act",
+        parse_prefs_keymap_action,
+    );
+    parser_reg(
+        &mut parser,
+        c"keymap-input int mode str key",
+        parse_prefs_keymap_input,
     );
     parser
 }

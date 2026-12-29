@@ -8,6 +8,148 @@
 use crate::types::misc::{Errr, Wchar};
 use crate::ui::types::Term;
 
+/// Set the cursor visibility
+/// Port of `src/ui-term.c:Term_set_cursor:2059-2069`.
+pub fn term_set_cursor(term: &mut Term, v: bool) -> Errr {
+    let Some(screen) = term.scr.as_mut() else {
+        return -1;
+    };
+    let unchanged = screen.cv == v;
+    screen.cv = v;
+    i32::from(unchanged)
+}
+
+/// Place the cursor at a given location
+///
+/// Note -- "illegal" requests do not move the cursor.
+/// Port of `src/ui-term.c:Term_gotoxy:2077-2095`.
+pub fn term_gotoxy(term: &mut Term, x: i32, y: i32) -> Errr {
+    if x < 0 || x >= term.wid || y < 0 || y >= term.hgt {
+        return -1;
+    }
+    let Some(screen) = term.scr.as_mut() else {
+        return -1;
+    };
+    (screen.cx, screen.cy) = (x, y);
+    screen.cu = false;
+    0
+}
+
+/// Extract the cursor visibility
+/// Port of `src/ui-term.c:Term_get_cursor:2507-2514`.
+pub fn term_get_cursor(term: &Term, v: &mut bool) -> Errr {
+    let Some(screen) = term.scr.as_ref() else {
+        return -1;
+    };
+    *v = screen.cv;
+    0
+}
+
+/// Extract the current window size
+/// Port of `src/ui-term.c:Term_get_size:2520-2525`.
+pub fn term_get_size(term: Option<&Term>, w: &mut i32, h: &mut i32) -> Errr {
+    (*w, *h) = term.map_or((80, 24), |term| (term.wid, term.hgt));
+    0
+}
+
+/// Extract the current cursor location
+/// Port of `src/ui-term.c:Term_locate:2531-2542`.
+pub fn term_locate(term: &Term, x: &mut i32, y: &mut i32) -> Errr {
+    let Some(screen) = term.scr.as_ref() else {
+        return -1;
+    };
+    (*x, *y) = (screen.cx, screen.cy);
+    i32::from(screen.cu)
+}
+
+/// At a given location, determine the "current" attr and char
+/// Note that this refers to what will be on the window after the
+/// next call to "Term_fresh()".  It may or may not already be there.
+/// Port of `src/ui-term.c:Term_what:2550-2565`.
+pub fn term_what(term: &Term, x: i32, y: i32, a: &mut i32, c: &mut Wchar) -> Errr {
+    if x < 0 || x >= term.wid || y < 0 || y >= term.hgt {
+        return -1;
+    }
+    let Some(screen) = term.scr.as_ref() else {
+        return -1;
+    };
+    let attribute = screen.a.get(y as usize).and_then(|row| row.get(x as usize));
+    let character = screen.c.get(y as usize).and_then(|row| row.get(x as usize));
+    let (Some(&attribute), Some(&character)) = (attribute, character) else {
+        return -1;
+    };
+    (*a, *c) = (attribute, character);
+    0
+}
+
+#[test]
+fn terminal_cursor_and_screen_queries_match_pinned_c() {
+    use std::fmt::Write as _;
+
+    use crate::ui::types::TermWin;
+
+    let mut output = String::new();
+    let (mut width, mut height) = (0, 0);
+    let size = term_get_size(None, &mut width, &mut height);
+    writeln!(output, "size\t{size}\t{width}\t{height}").unwrap();
+    for (width, height) in [(3, 2), (1, 1), (81, 25)] {
+        let mut screen = TermWin {
+            a: vec![vec![0; width]; height],
+            c: vec![vec![0; width]; height],
+            ..TermWin::default()
+        };
+        screen.a[0][0] = 9;
+        screen.c[0][0] = i32::from(b'z');
+        screen.a[height - 1][width - 1] = 287;
+        screen.c[height - 1][width - 1] = 0x03a9;
+        let mut term = Term {
+            wid: width as i32,
+            hgt: height as i32,
+            scr: Some(Box::new(screen)),
+            ..Term::default()
+        };
+        let (mut width, mut height) = (0, 0);
+        let size = term_get_size(Some(&term), &mut width, &mut height);
+        writeln!(output, "size\t{size}\t{width}\t{height}").unwrap();
+
+        for requested in [false, true, true, false] {
+            let mut visible = !requested;
+            let change = term_set_cursor(&mut term, requested);
+            let query = term_get_cursor(&term, &mut visible);
+            writeln!(
+                output,
+                "visibility\t{change}\t{query}\t{}",
+                u8::from(visible)
+            )
+            .unwrap();
+        }
+
+        let screen = term.scr.as_mut().unwrap();
+        screen.cu = true;
+        (screen.cx, screen.cy) = (width - 1, height - 1);
+        for (x, y) in [
+            (-1, 0),
+            (0, 0),
+            (width - 1, height - 1),
+            (0, -1),
+            (width, 0),
+            (0, height),
+        ] {
+            let (mut cx, mut cy) = (0, 0);
+            let moved = term_gotoxy(&mut term, x, y);
+            let located = term_locate(&term, &mut cx, &mut cy);
+            writeln!(output, "position\t{x}\t{y}\t{moved}\t{located}\t{cx}\t{cy}").unwrap();
+
+            let (mut attr, mut ch) = (-7, i32::from(b'?'));
+            let read = term_what(&term, x, y, &mut attr, &mut ch);
+            writeln!(output, "cell\t{x}\t{y}\t{read}\t{attr}\t{ch}").unwrap();
+        }
+    }
+
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-queries.tsv");
+    assert_eq!(output, expected);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Clear all the terminals.
@@ -220,20 +362,6 @@ pub fn term_fresh(
 ) -> crate::types::misc::Errr {
     todo!()
 }
-/// Set the cursor visibility
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_set_cursor:2059-2069`.
-pub fn term_set_cursor(term: &mut Term, v: bool) -> Errr {
-    todo!()
-}
-/// Place the cursor at a given location
-///
-/// Note -- "illegal" requests do not move the cursor.
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_gotoxy:2077-2095`.
-pub fn term_gotoxy(term: &mut Term, x: i32, y: i32) -> Errr {
-    todo!()
-}
 /// At a given location, place an attr/char
 /// Do not change the cursor position
 /// No visual changes until "Term_fresh()".
@@ -366,32 +494,6 @@ pub fn term_redraw_section(
     x2: i32,
     y2: i32,
 ) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Extract the cursor visibility
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_get_cursor:2507-2514`.
-pub fn term_get_cursor(term: &Term, v: &mut bool) -> Errr {
-    todo!()
-}
-/// Extract the current window size
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_get_size:2520-2525`.
-pub fn term_get_size(term: Option<&Term>, w: &mut i32, h: &mut i32) -> Errr {
-    todo!()
-}
-/// Extract the current cursor location
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_locate:2531-2542`.
-pub fn term_locate(term: &Term, x: &mut i32, y: &mut i32) -> Errr {
-    todo!()
-}
-/// At a given location, determine the "current" attr and char
-/// Note that this refers to what will be on the window after the
-/// next call to "Term_fresh()".  It may or may not already be there.
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_what:2550-2565`.
-pub fn term_what(term: &Term, x: i32, y: i32, a: &mut i32, c: &mut Wchar) -> Errr {
     todo!()
 }
 /// Flush and forget the input

@@ -8,7 +8,7 @@
 use std::ffi::{CStr, CString};
 
 use crate::types::cmd::{CmdCode, CmdContext};
-use crate::types::misc::{Errr, Loc, ObjectRef};
+use crate::types::misc::{Errr, Loc, ObjectContainer, ObjectRef};
 
 // `src/cmd-core.c:239-244` and `src/player-calcs.h:66`.
 const CMD_QUEUE_SIZE: usize = 20;
@@ -67,6 +67,36 @@ pub struct CommandQueue {
 /// Port of `src/cmd-core.c:cmd_disable_repeat:539-542`.
 pub fn cmd_disable_repeat(command_queue: &mut crate::types::state::CommandQueue) {
     command_queue.repeat_prev_allowed = false;
+}
+
+/// Disable repeat when the most recently queued command used a floor item.
+/// Port of `src/cmd-core.c:cmd_disable_repeat_floor_item:548-578`.
+pub fn cmd_disable_repeat_floor_item(
+    queue: &mut CommandQueue,
+    game_state: &mut crate::types::state::GameState,
+) {
+    if !queue.repeat_prev_allowed {
+        return;
+    }
+    let command = &queue.slots[previous_slot(queue.head)];
+    if command.code == CmdCode::CMD_NULL {
+        return;
+    }
+    let Some(cave) = game_state.cave.and_then(|id| game_state.chunk(id)) else {
+        return;
+    };
+    let used_floor_item = command.args.iter().flatten().any(|argument| {
+        let CommandArgumentValue::Item(Some(item)) = argument.value else {
+            return false;
+        };
+        item.container == ObjectContainer::Chunk
+            && cave
+                .object(item.id)
+                .is_some_and(|object| object.grid != Loc::default())
+    });
+    if used_floor_item {
+        cmd_disable_repeat(queue);
+    }
 }
 
 /// Mark the pending queue empty while retaining the ring slots and repeat state.
@@ -556,6 +586,80 @@ fn command_insertion_and_record_lifecycle_match_the_pinned_c() {
         .split_inclusive('\n')
         .filter(|row| !row.starts_with("code\t-1\t") && !row.starts_with("code\t115\t"))
         .collect();
+    assert_eq!(output, expected);
+}
+
+#[test]
+fn floor_item_repeat_guard_matches_the_pinned_c_ring() {
+    use std::fmt::Write as _;
+
+    use crate::cave::cave_new;
+    use crate::obj::types::Object;
+    use crate::types::misc::ObjectId;
+    use crate::types::state::{GameData, GameState};
+
+    let mut game = GameState::default();
+    let level = cave_new(&GameData::default(), &mut game, 3, 3).unwrap();
+    game.cave = Some(level);
+    let cave = game.chunk_mut(level).unwrap();
+    for (id, grid) in [(1, Loc { x: 2, y: 0 }), (2, Loc { x: 0, y: 1 })] {
+        cave.objects[id] = Some(Object {
+            grid,
+            ..Object::default()
+        });
+    }
+    let carried = Some(ObjectRef {
+        container: ObjectContainer::Gear,
+        id: ObjectId(1),
+    });
+    let floor_x = Some(ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: ObjectId(1),
+    });
+    let floor_y = Some(ObjectRef {
+        container: ObjectContainer::Chunk,
+        id: ObjectId(2),
+    });
+
+    let mut queue = CommandQueue::default();
+    let mut output = String::from("step\tmode\trepeat_result\n");
+    for step in 0..48 {
+        let mode = step % 8;
+        assert_eq!(cmdq_push(&mut queue, CmdCode::CMD_NEWGAME), 0);
+        let command = cmdq_peek(&mut queue);
+        match mode {
+            1 => cmd_set_arg_item(command, c"item", carried),
+            2 | 5 => cmd_set_arg_item(command, c"item", floor_y),
+            3 => {
+                cmd_set_arg_item(command, c"item", carried);
+                cmd_set_arg_item(command, c"target", floor_x);
+            }
+            4 => cmd_set_arg_item(command, c"item", None),
+            7 => {
+                cmd_set_arg_number(command, c"item", 8);
+                cmd_set_arg_item(command, c"target", floor_x);
+            }
+            _ => {}
+        }
+        // Retire one handler-free slot. Dispatch is owned separately.
+        queue.tail = queue.head;
+        queue.last_command_idx = Some(previous_slot(queue.tail));
+        queue.repeat_prev_allowed = true;
+        if mode == 5 {
+            cmd_disable_repeat(&mut queue);
+        }
+        if mode == 6 {
+            let mut empty = QueuedCommand::default();
+            cmd_set_arg_item(&mut empty, c"item", floor_x);
+            assert_eq!(cmdq_push_copy(&mut queue, empty), 0);
+        }
+        cmd_disable_repeat_floor_item(&mut queue, &mut game);
+        let result = cmdq_push(&mut queue, CmdCode::CMD_REPEAT);
+        writeln!(output, "{step}\t{mode}\t{result}").unwrap();
+        cmdq_flush(&mut queue);
+    }
+
+    let expected = include_str!("../../../../parity/tests/fixtures/command-floor-repeat.tsv");
     assert_eq!(output, expected);
 }
 
@@ -1058,15 +1162,6 @@ pub fn cmdq_execute(
 /// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_release:476-487`.
 pub fn cmdq_release(command_queue: &mut CommandQueue) {
-    todo!()
-}
-/// Do not allow the current command to be repeated by the user using the
-/// "repeat last command" command if that command used an item from the floor.
-/// Port of `src/cmd-core.c:cmd_disable_repeat_floor_item:548-578`.
-pub fn cmd_disable_repeat_floor_item(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-) {
     todo!()
 }
 /// Get a spell from the user, trying the command first but then prompting

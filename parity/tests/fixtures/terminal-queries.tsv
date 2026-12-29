@@ -1,0 +1,52 @@
+size	0	80	24
+size	0	3	2
+visibility	1	0	0
+visibility	0	0	1
+visibility	1	0	1
+visibility	0	0	0
+position	-1	0	-1	1	2	1
+cell	-1	0	-1	-7	63
+position	0	0	0	0	0	0
+cell	0	0	0	9	122
+position	2	1	0	0	2	1
+cell	2	1	0	287	937
+position	0	-1	-1	0	2	1
+cell	0	-1	-1	-7	63
+position	3	0	-1	0	2	1
+cell	3	0	-1	-7	63
+position	0	2	-1	0	2	1
+cell	0	2	-1	-7	63
+size	0	1	1
+visibility	1	0	0
+visibility	0	0	1
+visibility	1	0	1
+visibility	0	0	0
+position	-1	0	-1	1	0	0
+cell	-1	0	-1	-7	63
+position	0	0	0	0	0	0
+cell	0	0	0	287	937
+position	0	0	0	0	0	0
+cell	0	0	0	287	937
+position	0	-1	-1	0	0	0
+cell	0	-1	-1	-7	63
+position	1	0	-1	0	0	0
+cell	1	0	-1	-7	63
+position	0	1	-1	0	0	0
+cell	0	1	-1	-7	63
+size	0	81	25
+visibility	1	0	0
+visibility	0	0	1
+visibility	1	0	1
+visibility	0	0	0
+position	-1	0	-1	1	80	24
+cell	-1	0	-1	-7	63
+position	0	0	0	0	0	0
+cell	0	0	0	9	122
+position	80	24	0	0	80	24
+cell	80	24	0	287	937
+position	0	-1	-1	0	80	24
+cell	0	-1	-1	-7	63
+position	81	0	-1	0	80	24
+cell	81	0	-1	-7	63
+position	0	25	-1	0	80	24
+cell	0	25	-1	-7	63
