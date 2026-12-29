@@ -5,7 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
+use crate::types::state::GameData;
 
 /// Convert a location into a row-major index for the given width.
 /// Port of `src/gen-util.c:grid_to_i:115-118`.
@@ -51,11 +55,9 @@ pub fn shuffle(rng: &mut crate::types::state::Rng, arr: &mut [i32], n: i32) {
 /// searched.
 /// \return the state for the search.  When no longer needed, the returned
 /// value should be passed to mem_free().
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:cave_find_init:158-179`.
-pub fn cave_find_init<'a>(
-    top_left: crate::types::misc::Loc,
-    bottom_right: crate::types::misc::Loc,
-) -> Option<&'a mut i32> {
+pub fn cave_find_init(top_left: Loc, bottom_right: Loc) -> Vec<i32> {
     todo!()
 }
 /// Reset a search created by cave_find_init() to start again from fresh.
@@ -88,26 +90,15 @@ pub fn cave_find_get_grid(
 /// \param bottom_right bottom right grid of rectangle
 /// \param pred square_predicate specifying what we're looking for
 /// \return success
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:cave_find_in_range:240-252`.
 pub fn cave_find_in_range(
     rng: &mut crate::types::state::Rng,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: Option<&mut crate::types::misc::Loc>,
-    top_left: crate::types::misc::Loc,
-    bottom_right: crate::types::misc::Loc,
-    pred: Option<
-        &dyn Fn(
-            Option<
-                &mut crate::types::cave::Chunk<
-                    crate::obj::types::Object,
-                    crate::mon::types::Monster,
-                >,
-            >,
-            crate::types::misc::Loc,
-        ) -> bool,
-    >,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+    top_left: Loc,
+    bottom_right: Loc,
+    pred: &impl Fn(&Chunk<Object, Monster>, Loc) -> bool,
 ) -> bool {
     todo!()
 }
@@ -116,24 +107,13 @@ pub fn cave_find_in_range(
 /// \param grid found grid
 /// \param pred square_predicate specifying what we're looking for
 /// \return success
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:cave_find:262-267`.
 pub fn cave_find(
     rng: &mut crate::types::state::Rng,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: Option<&mut crate::types::misc::Loc>,
-    pred: Option<
-        &dyn Fn(
-            Option<
-                &mut crate::types::cave::Chunk<
-                    crate::obj::types::Object,
-                    crate::mon::types::Monster,
-                >,
-            >,
-            crate::types::misc::Loc,
-        ) -> bool,
-    >,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+    pred: &impl Fn(&Chunk<Object, Monster>, Loc) -> bool,
 ) -> bool {
     todo!()
 }
@@ -141,13 +121,13 @@ pub fn cave_find(
 /// \param c current chunk
 /// \param grid found grid
 /// \return success
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:find_empty:276-279`.
 pub fn find_empty(
+    game_data: &GameData,
     rng: &mut crate::types::state::Rng,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: Option<&mut crate::types::misc::Loc>,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
 ) -> bool {
     todo!()
 }
@@ -157,15 +137,15 @@ pub fn find_empty(
 /// \param top_left top left grid of rectangle
 /// \param bottom_right bottom right grid of rectangle
 /// \return success
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:find_empty_range:290-295`.
 pub fn find_empty_range(
+    game_data: &GameData,
     rng: &mut crate::types::state::Rng,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: Option<&mut crate::types::misc::Loc>,
-    top_left: crate::types::misc::Loc,
-    bottom_right: crate::types::misc::Loc,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+    top_left: Loc,
+    bottom_right: Loc,
 ) -> bool {
     todo!()
 }
@@ -176,14 +156,13 @@ pub fn find_empty_range(
 /// \param yd y-range
 /// \param xd x-range
 /// \return success
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:find_nearby_grid:307-314`.
 pub fn find_nearby_grid(
     rng: &mut crate::types::state::Rng,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: Option<&mut crate::types::misc::Loc>,
-    centre: crate::types::misc::Loc,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+    centre: Loc,
     yd: i32,
     xd: i32,
 ) -> bool {
