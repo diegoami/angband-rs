@@ -52,6 +52,142 @@ fn digest(bytes: &[u8]) -> String {
 }
 
 #[test]
+fn stock_birth_prepares_the_same_town_and_memory_as_pinned_c() {
+    use std::fmt::Write as _;
+
+    use angband::cave::cave_monster_count;
+    use angband::gen::generate::prepare_next_level;
+    use angband::gen::ChunkList;
+    use angband::types::state::Ui;
+    use angband::types::target::Target;
+    use angband_headless::stock_birth::create_stock_character;
+
+    #[derive(Default)]
+    struct PreparationUi(u32);
+    impl Ui for PreparationUi {
+        fn check_break(&mut self, user_event: bool, messaging: i32) -> bool {
+            assert!(!user_event);
+            assert_eq!(messaging, 0);
+            self.0 += 1;
+            false
+        }
+    }
+
+    let paths = paths();
+    let rows = include_str!("fixtures/prepared-town.tsv").lines().skip(1);
+    assert_eq!(rows.clone().count(), 5);
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [seed, race, class, map, state, connectors, next_rng] = fields.as_slice() else {
+            panic!("invalid prepared town oracle row {row}");
+        };
+        let profile = StockBirth {
+            seed: seed.parse().unwrap(),
+            race: race.parse().unwrap(),
+            class: class.parse().unwrap(),
+            name: Some(c"M6Fixture"),
+        };
+        let mut character = create_stock_character(&paths, profile, &mut TestLog).unwrap();
+        character.player.upkeep.autosave = false;
+        let mut ui = PreparationUi::default();
+        prepare_next_level(
+            &paths,
+            &mut character.data,
+            &mut character.state,
+            &mut character.player,
+            &mut ChunkList::default(),
+            &mut Target::default(),
+            &mut character.rng,
+            &mut character.messages,
+            &mut character.commands,
+            &mut character.events,
+            &mut ui,
+            &mut TestLog,
+            false,
+        )
+        .unwrap();
+        assert_eq!(ui.0, 1);
+
+        let world = &character.state;
+        let player = &character.player;
+        let live = world.chunk(world.cave.unwrap()).unwrap();
+        let remembered = world.chunk(player.cave.unwrap()).unwrap();
+        let state_fields = format!(
+            "{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            world.turn,
+            player.grid.x,
+            player.grid.y,
+            live.width,
+            live.height,
+            live.depth,
+            live.obj_max,
+            remembered.obj_max,
+            live.name.as_deref().unwrap_or("-"),
+            remembered.depth,
+            cave_monster_count(live),
+            u8::from(world.character_dungeon),
+            player.noise_grid.x,
+            player.noise_grid.y,
+            player.upkeep.notice,
+            player.upkeep.update,
+        );
+        let state_fields = format!("{state_fields},{}", player.upkeep.redraw);
+        assert_eq!(state_fields, *state, "state for {seed}/{race}/{class}");
+
+        let mut connector_fields = String::new();
+        let mut connector = live.join;
+        while let Some(id) = connector {
+            let join = world.connectors[id.0 as usize].as_ref().unwrap();
+            write!(
+                connector_fields,
+                "{},{},{},",
+                join.grid.x, join.grid.y, join.feat
+            )
+            .unwrap();
+            for byte in join.info {
+                write!(connector_fields, "{byte:02x}").unwrap();
+            }
+            connector = join.next;
+            if connector.is_some() {
+                connector_fields.push(';');
+            }
+        }
+        assert_eq!(
+            connector_fields, *connectors,
+            "connectors for {seed}/{race}/{class}"
+        );
+
+        let mut tiles = String::new();
+        for (known, chunk) in [live, remembered].into_iter().enumerate() {
+            for (y, row) in chunk.squares.iter().enumerate() {
+                for (x, tile) in row.iter().enumerate() {
+                    write!(
+                        tiles,
+                        "tile\t{known}\t{x}\t{y}\t{}\t{}\t{}\t",
+                        tile.feat, tile.mon, tile.light
+                    )
+                    .unwrap();
+                    for byte in tile.info {
+                        write!(tiles, "{byte:02x}").unwrap();
+                    }
+                    tiles.push('\n');
+                }
+            }
+        }
+        assert_eq!(
+            digest(tiles.as_bytes()),
+            *map,
+            "maps for {seed}/{race}/{class}"
+        );
+        assert_eq!(
+            character.rng.randint0(100_000),
+            next_rng.parse::<i32>().unwrap(),
+            "RNG for {seed}/{race}/{class}"
+        );
+    }
+}
+
+#[test]
 fn every_stock_birth_dump_matches_the_pinned_c_bytes() {
     let paths = paths();
     let mut cases = MATRIX.lines();

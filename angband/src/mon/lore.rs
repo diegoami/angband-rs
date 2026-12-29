@@ -14,11 +14,15 @@ use crate::base::color::{COLOUR_BLUE, COLOUR_L_BLUE, COLOUR_RED};
 use crate::base::textblock::{textblock_append, textblock_append_c, Textblock};
 use crate::base::util::TextHooks;
 use crate::data::lore::LoreTable;
-use crate::list::mon_race_flags::{RF_FEMALE, RF_GROUP_AI, RF_MALE, RF_MAX, RF_UNIQUE};
-use crate::mon::types::{MonsterLore, MonsterRace};
+use crate::list::mon_race_flags::{
+    RF_DROP_GOOD, RF_DROP_GREAT, RF_FEMALE, RF_GROUP_AI, RF_MALE, RF_MAX, RF_ONLY_GOLD,
+    RF_ONLY_ITEM, RF_UNIQUE,
+};
+use crate::mon::make::mon_create_drop_count;
+use crate::mon::types::{MonsterDrop, MonsterLore, MonsterRace};
 use crate::player::types::Player;
 use crate::types::misc::{AngbandConstants, Bitflag, MonsterRaceId, RF_SIZE, RSF_SIZE};
-use crate::types::state::{GameData, GameState, VariadicArg};
+use crate::types::state::{GameData, GameState, Rng, VariadicArg};
 use std::ffi::CStr;
 
 /// Request a recall redraw when the player is tracking this race.
@@ -981,6 +985,98 @@ fn spoiler_disclosure_refreshes_a_copy_of_the_tracked_lore() {
     assert_eq!(state.lore.records[0], MonsterLore::default());
 }
 
+/// Describe the maximum general and specific drops when the player knows them.
+/// Port of `src/mon-lore.c:lore_append_drop:1554-1636`.
+pub fn lore_append_drop(
+    drops: &[MonsterDrop],
+    rng: &mut Rng,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
+) {
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+    if !lore.drop_known {
+        return;
+    }
+
+    let mut specific = 0;
+    let general = mon_create_drop_count(rng, race, drops, true, false, Some(&mut specific));
+    if general == 0 && specific == 0 {
+        return;
+    }
+
+    let hooks = TextHooks::default();
+    let (subject, _) = lore_pronouns(race);
+    textblock_append(
+        tb,
+        &hooks,
+        c"%s may carry",
+        &[VariadicArg::Text(subject.into())],
+    );
+    if general > 0 {
+        match general {
+            1 => textblock_append_c(tb, &hooks, COLOUR_BLUE, c" a single ", &[]),
+            2 => textblock_append_c(tb, &hooks, COLOUR_BLUE, c" one or two ", &[]),
+            _ => {
+                textblock_append(tb, &hooks, c" up to ", &[]);
+                textblock_append_c(
+                    tb,
+                    &hooks,
+                    COLOUR_BLUE,
+                    c"%d ",
+                    &[VariadicArg::Signed(i64::from(general))],
+                );
+            }
+        }
+        if flag_has(known_flags, RF_SIZE, RF_DROP_GREAT) {
+            textblock_append_c(tb, &hooks, COLOUR_BLUE, c"exceptional ", &[]);
+        } else if flag_has(known_flags, RF_SIZE, RF_DROP_GOOD) {
+            textblock_append_c(tb, &hooks, COLOUR_BLUE, c"good ", &[]);
+        }
+        let only_item = flag_has(known_flags, RF_SIZE, RF_ONLY_ITEM);
+        let only_gold = flag_has(known_flags, RF_SIZE, RF_ONLY_GOLD);
+        let (single, plural) = match (only_item, only_gold) {
+            (true, true) => (c"error", c"errors"),
+            (true, false) => (c"object", c"objects"),
+            (false, true) => (c"treasure", c"treasures"),
+            (false, false) => (c"object or treasure", c"objects or treasures"),
+        };
+        let noun = if general == 1 { single } else { plural };
+        textblock_append_c(
+            tb,
+            &hooks,
+            COLOUR_BLUE,
+            c"%s",
+            &[VariadicArg::Text(noun.into())],
+        );
+    }
+
+    if specific > 0 {
+        if general > 0 {
+            textblock_append(tb, &hooks, c" and", &[]);
+        }
+        match specific {
+            1 => textblock_append(tb, &hooks, c" a single", &[]),
+            2 => textblock_append(tb, &hooks, c" one or two", &[]),
+            _ => {
+                textblock_append(tb, &hooks, c" up to", &[]);
+                textblock_append_c(
+                    tb,
+                    &hooks,
+                    COLOUR_BLUE,
+                    c" %d",
+                    &[VariadicArg::Signed(i64::from(specific))],
+                );
+            }
+        }
+        textblock_append(tb, &hooks, c" specific items", &[]);
+    }
+    textblock_append(tb, &hooks, c".  ", &[]);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -1129,14 +1225,14 @@ pub fn lore_treasure(
 /// \param lore is the known information about the monster race.
 /// \param known_flags is the preprocessed bitfield of race flags known to the
 /// player.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_append_movement:1324-1420`.
 pub fn lore_append_movement(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
+    player: &crate::player::types::Player,
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
+    known_flags: &[crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -1153,25 +1249,6 @@ pub fn lore_append_movement(
 pub fn lore_append_toughness(
     game_data: &crate::types::state::GameData,
     player: &crate::player::types::Player,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
-) {
-    todo!()
-}
-/// Append the monster drop description to a textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Port of `src/mon-lore.c:lore_append_drop:1554-1638`.
-pub fn lore_append_drop(
-    rng: &mut crate::types::state::Rng,
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
