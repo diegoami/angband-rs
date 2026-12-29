@@ -495,7 +495,7 @@ Open: 3 items, about 9 lane-days.
 | T6.17 | task | 25 | player | 1d | T6.10, T3.12 | merged | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
 | T6.18 | task | 25 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39, T6.73, T6.74 | merged | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
 | T6.187 | task | 25 | game | 2h | T6.165 | merged | [#1070](https://github.com/diegoami/angband-rs/issues/1070) Port normal command insertion and record lifecycle |
-| T6.198 | task | 25 | player | 2h | T6.10, T6.196 | in progress | [#1093](https://github.com/diegoami/angband-rs/issues/1093) Initialize and free ordinary player spell storage |
+| T6.198 | task | 25 | player | 2h | T6.10, T6.196 | merged | [#1093](https://github.com/diegoami/angband-rs/issues/1093) Initialize and free ordinary player spell storage |
 | T6.77 | task | 25 | types | 1h | T5.10, T5.51, T5.97, T6.10 | merged | [#850](https://github.com/diegoami/angband-rs/issues/850) Type stock birth store reset and ownership |
 | T6.79 | task | 25 | types | 1h | T6.10 | merged | [#852](https://github.com/diegoami/angband-rs/issues/852) Propagate store reset errors through birth |
 | T6.80 | task | 25 | parity | 1h | T1.3, T6.10 | merged | [#853](https://github.com/diegoami/angband-rs/issues/853) Record the stock C player dump matrix |
@@ -537,7 +537,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 1 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
