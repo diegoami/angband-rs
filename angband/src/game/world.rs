@@ -289,6 +289,98 @@ fn player_noise_matches_pinned_c_heatmaps() {
     }
 }
 
+/// Housekeeping on arriving on a new level
+/// Port of `src/game-world.c:on_new_level:932-988`.
+pub fn on_new_level(
+    game_data: &mut GameData,
+    game_state: &mut crate::types::state::GameState,
+    player: &mut Player,
+    target: &mut crate::types::target::Target,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    display: &crate::player::calcs::PlayerDisplay<'_>,
+    confirm_drop: &mut crate::obj::ignore::ConfirmDrop<'_>,
+) {
+    use crate::game::cmd::cave::display_feeling;
+    use crate::game::event::event_signal;
+    use crate::player::calcs::{
+        health_track, notice_stuff, redraw_stuff, update_stuff, PN_COMBINE, PU_BONUS, PU_HP,
+        PU_INVEN, PU_SPELLS,
+    };
+    use crate::player::util::{disturb, search};
+    use crate::rules::target::target_set_monster;
+    use crate::types::event::{EVENT_MESSAGE_FLUSH, EVENT_NEW_LEVEL_DISPLAY, EVENT_REFRESH};
+
+    if !player.upkeep.arena_level {
+        let cave_id = game_state.cave.expect("a prepared level");
+        play_ambient_sound(game_data, player, event_bus, game_state);
+        target_set_monster(game_data, player, game_state, cave_id, target, None);
+        health_track(&mut player.upkeep, None);
+    }
+
+    disturb(command_queue, event_bus, game_state, Some(player));
+    player.max_lev = player.max_lev.max(player.lev);
+    if player.max_depth < player.depth {
+        player.max_depth = player.depth;
+        player.recall_depth = player.depth;
+    }
+
+    event_signal(event_bus, EVENT_MESSAGE_FLUSH);
+    event_signal(event_bus, EVENT_NEW_LEVEL_DISPLAY);
+    player.upkeep.update |= PU_BONUS | PU_HP | PU_SPELLS | PU_INVEN;
+    player.upkeep.notice |= PN_COMBINE;
+    notice_stuff(
+        game_data,
+        game_state,
+        messages,
+        command_queue,
+        event_bus,
+        player,
+        confirm_drop,
+    );
+    update_stuff(
+        game_data,
+        game_state,
+        rng,
+        messages,
+        command_queue,
+        event_bus,
+        display,
+        player,
+    );
+    redraw_stuff(event_bus, display, player);
+    event_signal(event_bus, EVENT_REFRESH);
+
+    if player.upkeep.arena_level {
+        return;
+    }
+    if player.depth != 0 {
+        let cave_id = game_state.cave.expect("a prepared level");
+        display_feeling(
+            game_data,
+            player,
+            cave_id,
+            messages,
+            command_queue,
+            event_bus,
+            game_state,
+            false,
+        );
+    }
+    search(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        command_queue,
+        event_bus,
+    );
+    player.energy = player.energy.max(game_data.constants.move_energy as i16);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Find a level by its name
@@ -361,23 +453,6 @@ pub fn process_player(
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-) {
-    todo!()
-}
-/// Housekeeping on arriving on a new level
-/// Rust ownership signature.
-/// Port of `src/game-world.c:on_new_level:932-988`.
-pub fn on_new_level(
-    game_data: &mut GameData,
-    game_state: &mut crate::types::state::GameState,
-    player: &mut Player,
-    target: &mut crate::types::target::Target,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    display: &crate::player::calcs::PlayerDisplay<'_>,
-    confirm_drop: &mut crate::obj::ignore::ConfirmDrop<'_>,
 ) {
     todo!()
 }
