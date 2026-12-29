@@ -1,3 +1,5 @@
+#undef NDEBUG
+
 #include "angband.h"
 #include "cave.h"
 #include "obj-pile.h"
@@ -59,7 +61,7 @@ static void capture(int route, int head, const int next[NODE_COUNT])
 
 	unsigned remaining = 0;
 	for (int i = 0; i < NODE_COUNT; ++i) {
-		assert(!nodes[i] == !flags[i]);
+		assert((nodes[i] == 0) == (flags[i] == 0));
 		if (nodes[i]) {
 			remaining |= 1U << i;
 			mem_free(chain[i + 1]->info);
