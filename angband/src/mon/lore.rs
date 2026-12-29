@@ -655,7 +655,7 @@ pub fn lore_append_awareness(
     tb: Option<&mut Textblock>,
     race: Option<&MonsterRace>,
     lore: Option<&MonsterLore>,
-    _known_flags: &mut [Bitflag],
+    known_flags: &mut [Bitflag],
 ) {
     let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
         return;
