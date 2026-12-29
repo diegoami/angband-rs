@@ -73,13 +73,30 @@ pub fn pick_chest_traps(game_data: &GameData, rng: &mut Rng, obj: &Object) -> i3
     mask
 }
 
+/// Determine whether this chest has a trap that search can discover.
+/// Port of `src/obj-chest.c:is_trapped_chest:326-337`.
+pub fn is_trapped_chest(obj: Option<&Object>) -> bool {
+    use crate::obj::tval::tval_is_chest;
+    obj.is_some_and(|obj| tval_is_chest(Some(obj)) && obj.pval > 1)
+}
+
+#[test]
+fn trapped_chest_matches_the_pinned_mask_range() {
+    use crate::list::tvals::{TV_CHEST, TV_LIGHT};
+
+    assert!(!is_trapped_chest(None));
+    let mut obj = Object::default();
+    for mask in i16::MIN..=i16::MAX {
+        obj.pval = mask;
+        obj.tval = TV_CHEST as u8;
+        assert_eq!(is_trapped_chest(Some(&obj)), (2..=32767).contains(&mask));
+        obj.tval = TV_LIGHT as u8;
+        assert!(!is_trapped_chest(Some(&obj)));
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Determine if a chest is trapped
-/// Port of `src/obj-chest.c:is_trapped_chest:326-337`.
-pub fn is_trapped_chest(obj: Option<&crate::obj::types::Object>) -> bool {
-    todo!()
-}
 /// Determine if a chest is locked or trapped
 /// Port of `src/obj-chest.c:is_locked_chest:343-350`.
 pub fn is_locked_chest(obj: Option<&crate::obj::types::Object>) -> bool {
