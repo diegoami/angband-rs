@@ -9,7 +9,6 @@ src/obj-curse.h:init_curse_knowledge         P9.4
 src/obj-gear.c:equip_describe                P9.3
 src/obj-gear.c:equip_mention                 P10.5
 src/obj-gear.c:inven_item_charges            P9.3
-src/obj-gear.c:minus_ac                      P8.5
 src/obj-ignore.c:ego_ignore                  P10.5
 src/obj-ignore.c:ego_ignore_clear            P10.5
 src/obj-ignore.c:object_ignore_flavor_of      P10.5
