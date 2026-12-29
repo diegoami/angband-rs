@@ -1,0 +1,149 @@
+query	value	result
+code	-1	1,-
+code	0	1,-
+code	1	0,load a savefile,0,1,-3,0
+code	2	0,start a new game,0,2,-2,0
+code	3	0,start the character birth process,0,3,-1,0
+code	4	0,go back to the beginning,0,4,0,0
+code	5	0,select race,0,5,1,0
+code	6	0,select class,0,6,2,0
+code	7	0,buy points in a stat,0,7,3,0
+code	8	0,sell points in a stat,0,8,4,0
+code	9	0,reset stats,0,9,-4,0
+code	10	0,refresh stats,0,10,-3,0
+code	11	0,roll new stats,0,11,-2,0
+code	12	0,use previously rolled stats,0,12,-1,0
+code	13	0,choose name,0,13,0,0
+code	14	0,write history,0,14,1,0
+code	15	0,accept character,0,15,2,0
+code	16	0,go up stairs,0,16,3,0
+code	17	0,go down stairs,0,17,4,0
+code	18	0,walk,0,18,-4,0
+code	19	0,jump,0,19,-3,0
+code	20	0,walk,0,20,-2,0
+code	21	0,inscribe,0,21,-1,0
+code	22	0,un-inscribe,0,22,0,0
+code	23	0,autoinscribe,0,23,1,0
+code	24	0,take off,0,24,2,0
+code	25	0,wear or wield,0,25,3,0
+code	26	0,drop,0,26,4,0
+code	27	1,-
+code	28	0,study,0,28,-3,0
+code	29	0,cast,0,29,-2,0
+code	30	0,use,0,30,-1,0
+code	31	0,aim,0,31,0,0
+code	32	0,zap,0,32,1,0
+code	33	0,activate,0,33,2,0
+code	34	0,eat,0,34,3,0
+code	35	0,quaff,0,35,4,0
+code	36	0,read,0,36,-4,0
+code	37	0,refuel with,0,37,-3,0
+code	38	0,use,0,38,-2,0
+code	39	0,fire,0,39,-1,0
+code	40	0,throw,0,40,0,0
+code	41	0,pickup,0,41,1,0
+code	42	0,autopickup,0,42,2,0
+code	43	1,-
+code	44	0,disarm,0,44,4,0
+code	45	0,rest,0,45,-4,0
+code	46	0,tunnel,0,46,-3,0
+code	47	0,open,0,47,-2,0
+code	48	0,close,0,48,-1,0
+code	49	0,run,0,49,0,0
+code	50	0,explore,0,50,1,0
+code	51	0,navigate up,0,51,2,0
+code	52	0,navigate down,0,52,3,0
+code	53	0,stay still,0,53,4,0
+code	54	0,alter,0,54,-4,0
+code	55	0,steal,0,55,-3,0
+code	56	0,sleep,0,56,-2,0
+code	57	0,sell,0,57,-1,0
+code	58	0,buy,0,58,0,0
+code	59	0,stash,0,59,1,0
+code	60	0,retrieve,0,60,2,0
+code	61	0,generate spoiler file for artifacts,0,61,3,0
+code	62	0,generate spoiler file for monsters,0,62,4,0
+code	63	0,generate brief spoiler file for monsters,0,63,-4,0
+code	64	0,generate spoiler file for objects,0,64,-3,0
+code	65	0,acquire objects,0,65,-2,0
+code	66	0,make character powerful,0,66,-1,0
+code	67	0,banish nearby monsters,0,67,0,0
+code	68	0,change number of an item,0,68,1,0
+code	69	0,collect statistics about disconnected levels,0,69,2,0
+code	70	0,collect object/monster statistics,0,70,3,0
+code	71	0,collect pit statistics,0,71,4,0
+code	72	0,create all artifacts,0,72,-4,0
+code	73	0,create all artifacts of a tval,0,73,-3,0
+code	74	0,create all objects,0,74,-2,0
+code	75	0,create all objects of a tval,0,75,-1,0
+code	76	0,create artifact,0,76,0,0
+code	77	0,create object,0,77,1,0
+code	78	0,create trap,0,78,2,0
+code	79	0,cure everything,0,79,3,0
+code	80	0,change a curse on an item,0,80,4,0
+code	81	0,detect everything nearby,0,81,-4,0
+code	82	0,detect all monsters,0,82,-3,0
+code	83	0,write map of level,0,83,-2,0
+code	84	0,change the player's experience,0,84,-1,0
+code	85	0,change the player's gold,0,85,0,0
+code	86	0,start editing the player,0,86,1,0
+code	87	0,edit one of the player's stats,0,87,2,0
+code	88	0,hit all monsters in LOS,0,88,3,0
+code	89	0,increase experience,0,89,4,0
+code	90	0,jump to a level,0,90,-4,0
+code	91	0,learn about kinds of objects,0,91,-3,0
+code	92	0,map local area,0,92,-2,0
+code	93	0,peek at noise and scent,0,93,-1,0
+code	94	0,perform an effect,0,94,0,0
+code	95	0,play with item,0,95,1,0
+code	96	0,push objects from square,0,96,2,0
+code	97	0,highlight specific feature,0,97,3,0
+code	98	0,query square flag,0,98,4,0
+code	99	0,quit without saving,0,99,-4,0
+code	100	0,recall monster,0,100,-3,0
+code	101	0,rerate hitpoints,0,101,-2,0
+code	102	0,reroll an item,0,102,-1,0
+code	103	0,get statistics for an item,0,103,0,0
+code	104	0,summon specific monster,0,104,1,0
+code	105	0,summon random monsters,0,105,2,0
+code	106	0,teleport,0,106,3,0
+code	107	0,teleport to location,0,107,4,0
+code	108	0,modify item attributes,0,108,-4,0
+code	109	0,erase monster recall,0,109,-3,0
+code	110	0,wizard light the level,0,110,-2,0
+code	111	0,retire character,0,111,-1,0
+code	112	0,help,0,112,0,0
+code	113	1,repeat
+code	114	0,make a monster act,0,114,2,0
+code	115	1,-
+full	0	0,0,26,0,0
+full	1	0,0,26,0,0
+full	2	0,0,26,0,0
+full	3	0,0,26,0,0
+full	4	0,0,26,0,0
+full	5	0,0,26,0,0
+full	6	0,0,26,0,0
+full	7	0,0,26,0,0
+full	8	0,0,26,0,0
+full	9	0,0,26,0,0
+full	10	0,0,26,0,0
+full	11	0,0,26,0,0
+full	12	0,0,26,0,0
+full	13	0,0,26,0,0
+full	14	0,0,26,0,0
+full	15	0,0,26,0,0
+full	16	0,0,26,0,0
+full	17	0,0,26,0,0
+full	18	0,0,26,0,0
+full	19	1,0,26,0,0
+full	20	1,0,26,0,0
+full	21	1,0,26,0,0
+full	22	1,0,26,0,0
+full	23	1,0,26,0,0
+full	24	1,0,26,0,0
+copy	0	3,26,-7,1,label:,count:0
+release	0	3,26,-7,1,count:0,0,4
+copy	1	3,26,-7,1,label:Lantern,count:1
+release	1	3,26,-7,1,count:1,0,4
+copy	2	3,26,-7,1,label:Lantern,count:2
+release	2	3,26,-7,1,count:2,0,4
