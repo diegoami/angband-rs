@@ -438,20 +438,6 @@ fn adjust_level(
     );
 }
 
-pub mod attack;
-pub mod birth;
-pub mod calcs;
-pub mod class;
-pub mod history;
-pub mod path;
-pub mod properties;
-pub mod quest;
-pub mod race;
-pub mod spell;
-pub mod timed;
-pub mod types;
-pub mod util;
-
 /// Add integer mana and announce the change through the ordinary message path.
 /// Port of `src/player.c:player_restore_mana:364-376`.
 pub fn player_restore_mana(
@@ -474,6 +460,20 @@ pub fn player_restore_mana(
     );
     player.csp != old_mana
 }
+
+pub mod attack;
+pub mod birth;
+pub mod calcs;
+pub mod class;
+pub mod history;
+pub mod path;
+pub mod properties;
+pub mod quest;
+pub mod race;
+pub mod spell;
+pub mod timed;
+pub mod types;
+pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
