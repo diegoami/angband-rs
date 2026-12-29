@@ -17,3 +17,10 @@ pub mod generate;
 pub mod monster;
 pub mod room;
 pub mod util;
+
+/// Saved levels in the order they were stored (`src/gen-chunk.c:38-39`).
+/// The chunk arena retains ownership and keeps each ID stable.
+#[derive(Default)]
+pub struct ChunkList {
+    pub(crate) ids: Vec<crate::player::types::ChunkId>,
+}
