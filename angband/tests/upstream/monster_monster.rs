@@ -350,6 +350,8 @@ fn placement_drops_and_disguises_follow_the_monster_through_removal() {
     let mut target = Target {
         grid: first,
         midx: i32::from(first_id.0),
+        set: true,
+        ..Target::default()
     };
     player.upkeep.health_who = Some(first_id);
     player.upkeep.object = Some(ObjectRef {
