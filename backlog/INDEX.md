@@ -517,7 +517,7 @@ Open: 3 items, about 9 lane-days.
 | T6.171 | task | 33 | world | 1h | T6.164 | merged | [#1037](https://github.com/diegoami/angband-rs/issues/1037) Resolve the ordinary world depth lookup |
 | T6.175 | task | 33 | player | 1h | T6.163 | merged | [#1046](https://github.com/diegoami/angband-rs/issues/1046) Preserve the dexterity protection adjustment table |
 | T6.184 | task | 33 | game | 3h | T1.19, T5.121, T6.163 | merged | [#1062](https://github.com/diegoami/angband-rs/issues/1062) Port inventory elemental damage |
-| T6.188 | task | 33 | object | 2h | T6.117, T6.163, T6.189 | in progress | [#1072](https://github.com/diegoami/angband-rs/issues/1072) Port acid damage to worn armour |
+| T6.188 | task | 33 | object | 2h | T6.117, T6.163, T6.189 | merged | [#1072](https://github.com/diegoami/angband-rs/issues/1072) Port acid damage to worn armour |
 | T6.176 | task | 34 | monster | 2h | T6.170, T6.108 | merged | [#1047](https://github.com/diegoami/angband-rs/issues/1047) Render monster toughness and player hit chance lore |
 | T6.181 | task | 35 | monster | 3h | T6.176, T6.175, T6.106 | merged | [#1058](https://github.com/diegoami/angband-rs/issues/1058) Render ordinary monster melee lore |
 | T6.183 | task | 36 | monster | 3h | T6.172, T6.181, T6.163 | merged | [#1063](https://github.com/diegoami/angband-rs/issues/1063) Compose ordinary monster recall |
@@ -536,7 +536,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 1 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
