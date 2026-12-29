@@ -242,13 +242,15 @@ pub fn unset_spells(
 ///
 /// \param type is the attack element type
 /// \param hp is the monster's hp
+/// Rust ownership signature.
 /// Port of `src/mon-spell.c:breath_dam:614-627`.
-pub fn breath_dam(game_data: &mut crate::types::state::GameData, r#type: i32, hp: i32) -> i32 {
+pub fn breath_dam(game_data: &crate::types::state::GameData, r#type: i32, hp: i32) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-spell.c:mon_spell_lore_damage:701-710`.
 pub fn mon_spell_lore_damage(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     index: i32,
     race: Option<&crate::mon::types::MonsterRace>,
