@@ -639,6 +639,7 @@ pub fn hit_trap(
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_set_trap_timeout:668-711`.
 pub fn square_set_trap_timeout(
+    game_data: &GameData,
     game_state: &mut GameState,
     player: &mut Player,
     messages: &mut Messages,

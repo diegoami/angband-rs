@@ -1845,7 +1845,253 @@ pub fn lore_append_toughness(
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Choose the danger color from the player's known defenses and carried gear.
+/// Port of `src/mon-lore.c:blow_color:178-276`.
+fn blow_color(game_data: &GameData, player: &Player, blow: &crate::mon::types::BlowEffect) -> u8 {
+    use crate::list::elements::{ELEM_ACID, ELEM_POIS};
+    use crate::list::object_flags::{
+        OF_NO_FUEL, OF_SUST_CON, OF_SUST_DEX, OF_SUST_INT, OF_SUST_STR, OF_SUST_WIS,
+    };
+    use crate::list::stats::STAT_DEX;
+    use crate::obj::gear::equipped_item_by_slot_name;
+    use crate::obj::tval::{tval_can_have_charges, tval_is_edible};
+    use crate::obj::types::OF_SIZE;
+    use crate::player::calcs::ADJ_DEX_SAFE;
+    use crate::rules::project::proj_name_to_idx;
+
+    if blow.lore_attr_resist == 0 && blow.lore_attr_immune == 0 {
+        return blow.lore_attr;
+    }
+    let known = &player.known_state;
+    if blow.lore_attr_immune != 0 {
+        let projection = proj_name_to_idx(blow.name.as_deref());
+        let element = if (ELEM_ACID..ELEM_POIS).contains(&projection) {
+            projection
+        } else {
+            ELEM_POIS
+        };
+        return match known.el_info[element as usize].res_level {
+            3 => blow.lore_attr_immune,
+            level if level > 0 => blow.lore_attr_resist,
+            _ => blow.lore_attr,
+        };
+    }
+
+    let pack = || {
+        player
+            .upkeep
+            .inven
+            .iter()
+            .take(usize::from(game_data.constants.pack_size))
+            .flatten()
+            .filter_map(|&id| player.gear_object(id))
+    };
+    let resisted = match blow.effect_type.as_deref().map(CStr::to_bytes) {
+        Some(b"theft") => {
+            i32::from(player.lev) + ADJ_DEX_SAFE[known.stat_ind[STAT_DEX as usize] as usize] >= 100
+        }
+        Some(b"drain") => !pack().any(|obj| tval_can_have_charges(Some(obj)) && obj.pval != 0),
+        Some(b"eat-food") => !pack().any(|obj| tval_is_edible(Some(obj))),
+        Some(b"eat-light") => {
+            !equipped_item_by_slot_name(&game_data.bodies.slots, player, c"light")
+                .and_then(|id| player.gear_object(id))
+                .is_some_and(|obj| obj.timeout != 0 && !flag_has(&obj.flags, OF_SIZE, OF_NO_FUEL))
+        }
+        Some(b"element") => known.el_info[blow.resist as usize].res_level > 0,
+        Some(b"flag") => flag_has(&known.flags, OF_SIZE, blow.resist),
+        Some(b"all_sustains") => [
+            OF_SUST_STR,
+            OF_SUST_INT,
+            OF_SUST_WIS,
+            OF_SUST_DEX,
+            OF_SUST_CON,
+        ]
+        .into_iter()
+        .all(|flag| flag_has(&known.flags, OF_SIZE, flag)),
+        _ => false,
+    };
+    if resisted {
+        blow.lore_attr_resist
+    } else {
+        blow.lore_attr
+    }
+}
+
+/// Append the monster's melee attacks to a textblock.
+///
+/// Known race flags are passed in for simplicity/efficiency.
+///
+/// \param tb is the textblock we are adding to.
+/// \param race is the monster race we are describing.
+/// \param lore is the known information about the monster race.
+/// \param known_flags is the preprocessed bitfield of race flags known to the
+/// player.
+/// Port of `src/mon-lore.c:lore_append_attack:2023-2132`.
+pub fn lore_append_attack(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
+) {
+    use crate::base::color::{COLOUR_L_GREEN, COLOUR_ORANGE};
+    use crate::base::rand::{randcalc, random_chance_scaled, RandomChance};
+    use crate::list::mon_race_flags::RF_NEVER_BLOW;
+    use crate::mon::attack::chance_of_monster_hit_base;
+    use crate::player::attack::hit_chance;
+    use crate::types::misc::Aspect;
+    use VariadicArg::{Signed, Text};
+
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+    let hooks = TextHooks::default();
+    let subject = lore_pronouns(race).0;
+    let possessive = lore_possessive_pronoun(race);
+    if flag_has(known_flags, RF_SIZE, RF_NEVER_BLOW) {
+        textblock_append(
+            tb,
+            &hooks,
+            c"%s has no physical attacks.  ",
+            &[Text(subject.into())],
+        );
+        return;
+    }
+
+    let defined = race
+        .blow
+        .iter()
+        .take(usize::from(game_data.constants.mon_blows_max))
+        .enumerate()
+        .filter(|(_, blow)| blow.method.is_some());
+    let total_attacks = defined.clone().count();
+    let known = defined.filter(|(index, _)| lore.blow_known.get(*index).copied().unwrap_or(false));
+    let known_attacks = known.clone().count();
+    if known_attacks == 0 {
+        textblock_append_c(
+            tb,
+            &hooks,
+            COLOUR_ORANGE,
+            c"Nothing is known about %s attack.  ",
+            &[Text(possessive.into())],
+        );
+        return;
+    }
+
+    let mut total_centidamage = 99;
+    for (described, (_, blow)) in known.enumerate() {
+        let method = &game_data.blow_methods.records[usize::from(blow.method.unwrap().0)];
+        if described == 0 {
+            textblock_append(tb, &hooks, c"%s can ", &[Text(subject.into())]);
+        } else if described < known_attacks - 1 {
+            textblock_append(tb, &hooks, c", ", &[]);
+        } else {
+            textblock_append(tb, &hooks, c", and ", &[]);
+        }
+        let method_desc = method.desc.as_deref().expect("a blow method description");
+        textblock_append(tb, &hooks, c"%s", &[Text(method_desc.into())]);
+
+        let Some(effect) = blow
+            .effect
+            .and_then(|id| game_data.blow_effects.get(usize::from(id.0)))
+        else {
+            continue;
+        };
+        let Some(effect_desc) = effect.desc.as_deref().filter(|desc| !desc.is_empty()) else {
+            continue;
+        };
+        textblock_append(tb, &hooks, c" to ", &[]);
+        textblock_append_c(
+            tb,
+            &hooks,
+            blow_color(game_data, player, effect),
+            c"%s",
+            &[Text(effect_desc.into())],
+        );
+        textblock_append(tb, &hooks, c" (", &[]);
+
+        let dice = blow.dice;
+        let has_dice = dice.dice != 0 && dice.sides != 0;
+        if dice.base != 0 {
+            textblock_append_c(
+                tb,
+                &hooks,
+                COLOUR_L_GREEN,
+                c"%d",
+                &[Signed(i64::from(dice.base))],
+            );
+        }
+        if has_dice {
+            textblock_append_c(
+                tb,
+                &hooks,
+                COLOUR_L_GREEN,
+                c"%dd%d",
+                &[Signed(i64::from(dice.dice)), Signed(i64::from(dice.sides))],
+            );
+        }
+        if dice.m_bonus != 0 {
+            textblock_append_c(
+                tb,
+                &hooks,
+                COLOUR_L_GREEN,
+                c"M%d",
+                &[Signed(i64::from(dice.m_bonus))],
+            );
+        }
+        if dice.base != 0 || has_dice || dice.m_bonus != 0 {
+            textblock_append(tb, &hooks, c", ", &[]);
+        }
+
+        let mut chance = RandomChance::default();
+        let score = chance_of_monster_hit_base(Some(race), Some(effect));
+        hit_chance(
+            Some(&mut chance),
+            score,
+            player.state.ac + player.state.to_a,
+        );
+        let percent = random_chance_scaled(chance, 100);
+        textblock_append_c(
+            tb,
+            &hooks,
+            COLOUR_L_BLUE,
+            c"%d",
+            &[Signed(i64::from(percent))],
+        );
+        textblock_append(tb, &hooks, c"%%)", &[]);
+        total_centidamage += percent * randcalc(rng, dice, 0, Aspect::AVERAGE);
+    }
+
+    textblock_append(tb, &hooks, c", averaging", &[]);
+    if known_attacks < total_attacks {
+        textblock_append_c(tb, &hooks, COLOUR_ORANGE, c" at least", &[]);
+    }
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_GREEN,
+        c" %d",
+        &[Signed(i64::from(total_centidamage / 100))],
+    );
+    textblock_append(
+        tb,
+        &hooks,
+        c" damage on each of %s turns.  ",
+        &[Text(possessive.into())],
+    );
+}
+
+fn visible_monster_race<'a>(
+    game_data: &'a GameData,
+    mon: Option<&crate::mon::types::Monster>,
+) -> Option<&'a MonsterRace> {
+    let race = mon
+        .filter(|&mon| crate::mon::predicate::monster_is_visible(Some(mon)))?
+        .race?;
+    game_data.monsters.records.get(race.0 as usize)
+}
 
 /// Learn about a monster's spell flag.
 ///
@@ -1868,7 +2114,39 @@ pub fn lore_learn_spell(
     flag: i32,
     incr: bool,
 ) {
-    todo!()
+    use crate::mon::spell::mon_spell_is_innate;
+
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return;
+    };
+    if !flag_on(&mut lore.spell_flags, RSF_SIZE, flag)
+        || !flag_has(&race.spell_flags, RSF_SIZE, flag)
+    {
+        return;
+    }
+
+    if incr {
+        let (count, known) = if mon_spell_is_innate(flag) {
+            (&mut lore.cast_innate, &mut lore.innate_freq_known)
+        } else {
+            (&mut lore.cast_spell, &mut lore.spell_freq_known)
+        };
+        if let Some(next) = count.checked_add(1) {
+            if u16::from(*count) == game_data.constants.lore_cast_threshold {
+                *known = true;
+            }
+            *count = next;
+        }
+    }
+
+    if flag_is_equal(&lore.spell_flags, &race.spell_flags, RSF_SIZE)
+        && lore_is_fully_known(&game_data.constants, Some(lore), Some(race))
+    {
+        lore.all_known = true;
+        lore_update(&game_data.constants, Some(lore), p, Some(race));
+    } else {
+        mark_lore_redraw(p, race);
+    }
 }
 /// Learn about a monster's spell flag if the monster is visible.
 ///
@@ -1890,7 +2168,9 @@ pub fn lore_learn_spell_if_visible(
     flag: i32,
     incr: bool,
 ) {
-    todo!()
+    if let Some(race) = visible_monster_race(game_data, mon) {
+        lore_learn_spell(game_data, game_state, lore, p, Some(race), flag, incr);
+    }
 }
 /// Learn about a monster's flag if the monster is visible.
 ///
@@ -1911,7 +2191,9 @@ pub fn lore_learn_flag_if_visible(
     mon: Option<&crate::mon::types::Monster>,
     flag: i32,
 ) {
-    todo!()
+    if let Some(race) = visible_monster_race(game_data, mon) {
+        lore_learn_flag(&game_data.constants, lore, p, Some(race), flag);
+    }
 }
 /// Learn about flags for a monster if the monster is visible.
 ///
@@ -1934,8 +2216,13 @@ pub fn lore_learn_flags_if_visible(
     mon: Option<&crate::mon::types::Monster>,
     args: &[crate::types::state::VariadicArg],
 ) {
-    todo!()
+    if let Some(race) = visible_monster_race(game_data, mon) {
+        lore_learn_flags(game_data, game_state, lore, p, Some(race), args);
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Forget everything about a monster.
 ///
 /// Does not mark what needs to be redrawn in the user interface.
@@ -1981,28 +2268,6 @@ pub fn lore_treasure(
     mon: Option<&crate::mon::types::Monster>,
     num_item: i32,
     num_gold: i32,
-) {
-    todo!()
-}
-/// Append the monster's melee attacks to a textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_append_attack:2023-2132`.
-pub fn lore_append_attack(
-    game_data: &GameData,
-    player: &Player,
-    rng: &mut Rng,
-    tb: Option<&mut Textblock>,
-    race: Option<&MonsterRace>,
-    lore: Option<&MonsterLore>,
-    known_flags: &[Bitflag],
 ) {
     todo!()
 }

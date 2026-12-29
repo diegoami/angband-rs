@@ -1217,6 +1217,16 @@ const ROMAN_NUMERALS: [(&[u8], i32); 13] = [
     (b"I", 1),
 ];
 
+/// Byte offset of the final Roman-numeral suffix, when present.
+/// `src/player-birth.c:find_roman_suffix_start:1336-1354`.
+pub(super) fn roman_suffix_offset(name: &[u8]) -> Option<usize> {
+    let offset = name.iter().rposition(|&byte| byte == b' ')? + 1;
+    name[offset..]
+        .iter()
+        .all(|symbol| b"IVXLCDM".contains(symbol))
+        .then_some(offset)
+}
+
 /// Find the start of a possible Roman numerals suffix by going back from the
 /// end of the string to a space, then checking that all the remaining chars
 /// are valid Roman numerals.
@@ -1225,16 +1235,8 @@ const ROMAN_NUMERALS: [(&[u8], i32); 13] = [
 /// Port of `src/player-birth.c:find_roman_suffix_start:1336-1354`.
 pub fn find_roman_suffix_start(buf: Option<&CStr>) -> Option<&CStr> {
     let buf = buf?;
-    let name = buf.to_bytes();
-    let offset = name.iter().rposition(|&byte| byte == b' ')? + 1;
-    if name[offset..]
-        .iter()
-        .all(|symbol| b"IVXLCDM".contains(symbol))
-    {
-        CStr::from_bytes_with_nul(&buf.to_bytes_with_nul()[offset..]).ok()
-    } else {
-        None
-    }
+    let offset = roman_suffix_offset(buf.to_bytes())?;
+    CStr::from_bytes_with_nul(&buf.to_bytes_with_nul()[offset..]).ok()
 }
 
 /// `src/player-birth.c:int_to_roman:1368-1414` and `src/player-birth.c:roman_to_int:1428-1479`.

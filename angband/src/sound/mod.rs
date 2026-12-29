@@ -7,9 +7,10 @@
 
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/sound-core.c:register_sound_pref_parser:297-304`.
-pub fn register_sound_pref_parser(
-    p: Option<&mut crate::data::parser::Parser>,
+pub fn register_sound_pref_parser<T>(
+    p: &mut crate::data::parser::Parser<T>,
 ) -> crate::types::misc::Errr {
     todo!()
 }

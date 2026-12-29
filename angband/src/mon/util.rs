@@ -54,7 +54,7 @@ use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
-    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, VariadicArg,
 };
 
 const PR_HEALTH: u32 = 0x0000_0200;
@@ -1876,6 +1876,38 @@ fn smart_learning_matches_pinned_resistances_and_draw_order() {
     }
 }
 
+/// Get a random object from a monster's inventory
+/// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
+pub fn get_random_monster_object(
+    game_data: &GameData,
+    rng: &mut Rng,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> Option<ObjectId> {
+    use crate::list::kind_flags::KF_QUEST_ART;
+    use crate::obj::types::KF_SIZE;
+
+    let mon = cave_monster(chunk, i32::from(monster.0))?;
+    let mut held = LinkCursor::new(mon.held_obj);
+    let mut picked = None;
+    let mut count = 0;
+    while let Some(Ok((id, object))) = held.advance(|id| chunk.object(id), |object| object.next) {
+        let quest_artifact = object.artifact.is_some()
+            && object
+                .kind
+                .and_then(|kind| game_data.object_kinds.records.get(kind.0 as usize))
+                .is_some_and(|kind| flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART));
+        if quest_artifact {
+            continue;
+        }
+        count += 1;
+        if rng.one_in_(count) {
+            picked = Some(id);
+        }
+    }
+    picked
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Swap the players/monsters (if any) at two locations.
@@ -1900,16 +1932,8 @@ pub fn monster_swap(
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_wake:690-697`.
 pub fn monster_wake(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
     notify: bool,
     aware_chance: i32,
 ) {
@@ -2096,16 +2120,6 @@ pub fn monster_taking_terrain_damage(
     >,
     mon: Option<&mut crate::mon::types::Monster>,
 ) -> bool {
-    todo!()
-}
-/// Get a random object from a monster's inventory
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
-pub fn get_random_monster_object(
-    rng: &mut Rng,
-    chunk: &Chunk<Object, Monster>,
-    monster: MonsterId,
-) -> Option<ObjectId> {
     todo!()
 }
 /// Player or monster midx steals an item from a monster

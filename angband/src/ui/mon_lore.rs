@@ -24,8 +24,6 @@ impl Default for LoreVisuals<'_> {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Place a monster recall title into a textblock.
 ///
 /// If graphics are turned on, this appends the title with the appropriate tile.
@@ -34,7 +32,6 @@ impl Default for LoreVisuals<'_> {
 ///
 /// \param tb is the textblock we are placing the title into.
 /// \param race is the monster race we are describing.
-/// Rust ownership signature.
 /// Port of `src/ui-mon-lore.c:lore_title:38-76`.
 pub fn lore_title(
     player: &crate::player::types::Player,
@@ -42,8 +39,51 @@ pub fn lore_title(
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
 ) {
-    todo!()
+    use crate::base::bitflag::flag_has;
+    use crate::base::color::COLOUR_VIOLET;
+    use crate::base::textblock::{textblock_append, textblock_append_pict};
+    use crate::base::util::TextHooks;
+    use crate::list::mon_race_flags::RF_UNIQUE;
+    use crate::list::options::OPT_PURPLE_UNIQUES;
+    use crate::types::misc::RF_SIZE;
+    use crate::types::state::VariadicArg;
+    use crate::ui::prefs::VisualGlyph;
+
+    let (Some(tb), Some(race)) = (tb, race) else {
+        return;
+    };
+    let hooks = TextHooks::default();
+    let mut standard = VisualGlyph {
+        attr: race.d_attr,
+        ch: race.d_char,
+    };
+    let mut optional = visuals
+        .monsters
+        .get(race.ridx as usize)
+        .copied()
+        .unwrap_or(standard);
+    if !flag_has(&race.flags, RF_SIZE, RF_UNIQUE) {
+        textblock_append(tb, &hooks, c"The ", &[]);
+    } else if player.opts.opt[OPT_PURPLE_UNIQUES as usize] {
+        standard.attr = COLOUR_VIOLET;
+        if optional.attr & 0x80 == 0 {
+            optional.attr = COLOUR_VIOLET;
+        }
+    }
+
+    let name = race.name.as_deref().unwrap_or(c"");
+    textblock_append(tb, &hooks, c"%s", &[VariadicArg::Text(name.into())]);
+    let append_glyph = |tb: &mut _, glyph: VisualGlyph| {
+        textblock_append(tb, &hooks, c" ('", &[]);
+        textblock_append_pict(tb, glyph.attr, glyph.ch);
+        textblock_append(tb, &hooks, c"')", &[]);
+    };
+    append_glyph(tb, standard);
+    if optional != standard && visuals.tile_width == 1 && visuals.tile_height == 1 {
+        append_glyph(tb, optional);
+    }
 }
+
 /// Place a full monster recall description (with title) into a textblock, with
 /// or without spoilers.
 ///
@@ -53,7 +93,6 @@ pub fn lore_title(
 /// \param spoilers indicates what information is used; `true` will display full
 /// information without subjective information and monster flavor,
 /// while `false` only shows what the player knows.
-/// Rust ownership signature.
 /// Port of `src/ui-mon-lore.c:lore_description:89-151`.
 pub fn lore_description(
     game_data: &crate::types::state::GameData,
@@ -66,8 +105,86 @@ pub fn lore_description(
     original_lore: Option<&crate::mon::types::MonsterLore>,
     spoilers: bool,
 ) {
-    todo!()
+    use crate::base::bitflag::flag_has;
+    use crate::base::textblock::textblock_append;
+    use crate::base::util::TextHooks;
+    use crate::list::mon_race_flags::RF_QUESTOR;
+    use crate::mon::lore::{
+        cheat_monster_lore, lore_append_abilities, lore_append_attack, lore_append_awareness,
+        lore_append_drop, lore_append_exp, lore_append_flavor, lore_append_friends,
+        lore_append_kills, lore_append_movement, lore_append_spells, lore_append_toughness,
+        monster_flags_known,
+    };
+    use crate::types::misc::RF_SIZE;
+
+    let (Some(tb), Some(race), Some(original_lore)) = (tb, race, original_lore) else {
+        return;
+    };
+    let hooks = TextHooks::default();
+    let mut lore = original_lore.clone();
+    if spoilers {
+        cheat_monster_lore(game_data, game_state, Some(&mut lore), Some(race));
+    }
+    let mut known = [0; RF_SIZE];
+    monster_flags_known(Some(&lore), Some(race), &mut known);
+
+    if !spoilers {
+        lore_title(player, visuals, Some(tb), Some(race));
+        textblock_append(tb, &hooks, c"\n", &[]);
+        lore_append_kills(Some(tb), Some(race), Some(&lore), &known);
+    }
+    lore_append_flavor(Some(tb), Some(race));
+    lore_append_movement(player, Some(tb), Some(race), Some(&lore), &known);
+    if !spoilers {
+        lore_append_toughness(game_data, player, Some(tb), Some(race), Some(&lore), &known);
+        lore_append_exp(player, Some(tb), Some(race), Some(&lore), &mut known);
+    }
+    lore_append_drop(
+        &game_data.monsters.drops,
+        rng,
+        Some(tb),
+        Some(race),
+        Some(&lore),
+        &known,
+    );
+    lore_append_abilities(Some(tb), Some(race), Some(&lore), &known);
+    lore_append_awareness(Some(tb), Some(race), Some(&lore), &mut known);
+    lore_append_friends(Some(tb), Some(race), Some(&lore), &mut known);
+    lore_append_spells(
+        game_data,
+        player,
+        rng,
+        Some(tb),
+        Some(race),
+        Some(&lore),
+        &known,
+    );
+    lore_append_attack(
+        game_data,
+        player,
+        rng,
+        Some(tb),
+        Some(race),
+        Some(&lore),
+        &known,
+    );
+
+    if lore.all_known {
+        textblock_append(tb, &hooks, c"You know everything about this monster.", &[]);
+    }
+    if flag_has(&race.flags, RF_SIZE, RF_QUESTOR) {
+        textblock_append(
+            tb,
+            &hooks,
+            c"You feel an intense desire to kill this monster...  ",
+            &[],
+        );
+    }
+    textblock_append(tb, &hooks, c"\n", &[]);
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Display monster recall modally and wait for a keypress.
 ///
 /// This is intended to be called when the main window is active (hence the
