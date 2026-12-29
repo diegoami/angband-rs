@@ -5,21 +5,13 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
+use crate::base::bitflag::flag_on;
+use crate::cave::square::{square_isperm, square_set_feat};
+use crate::list::square_flags::SQUARE_NONE;
+use crate::types::cave::SQUARE_SIZE;
+use crate::types::misc::Loc;
+use crate::types::state::GameState;
 
-/// Chooses a vault of a particular kind at random.
-/// \param depth the current depth, for vault boun checking
-/// \param typ vault type
-/// \return a pointer to the vault template
-/// Port of `src/gen-room.c:random_vault:76-90`.
-pub fn random_vault<'a>(
-    game_data: &'a crate::types::state::GameData,
-    rng: &'a mut crate::types::state::Rng,
-    depth: i32,
-    typ: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::types::misc::Vault> {
-    todo!()
-}
 /// Mark a rectangle with a sqinfo flag
 /// \param c the current chunk
 /// \param y1 inclusive room boundaries
@@ -38,7 +30,17 @@ pub fn generate_mark(
     x2: i32,
     flag: i32,
 ) {
-    todo!()
+    if let Some(chunk) = c {
+        for y in y1..=y2 {
+            for x in x1..=x2 {
+                flag_on(
+                    &mut chunk.squares[y as usize][x as usize].info,
+                    SQUARE_SIZE,
+                    flag,
+                );
+            }
+        }
+    }
 }
 /// Fill a rectangle with a feature.
 /// \param c the current chunk
@@ -65,7 +67,24 @@ pub fn fill_rectangle(
     feat: i32,
     flag: i32,
 ) {
-    todo!()
+    for y in y1..=y2 {
+        for x in x1..=x2 {
+            square_set_feat(
+                game_data,
+                player,
+                rng,
+                messages,
+                event_bus,
+                game_state,
+                c,
+                Loc { x, y },
+                feat,
+            );
+        }
+    }
+    if flag != SQUARE_NONE {
+        generate_mark(game_state.chunk_mut(c), y1, x1, y2, x2, flag);
+    }
 }
 /// Fill the edges of a rectangle with a feature.
 /// \param c the current chunk
@@ -95,6 +114,202 @@ pub fn draw_rectangle(
     flag: i32,
     overwrite_perm: bool,
 ) {
+    let mut draw = |game_state: &mut GameState, grid: Loc| {
+        if overwrite_perm
+            || !square_isperm(
+                game_data,
+                game_state.chunk(c).expect("a generation chunk"),
+                grid,
+            )
+        {
+            square_set_feat(
+                game_data, player, rng, messages, event_bus, game_state, c, grid, feat,
+            );
+        }
+    };
+    for y in y1..=y2 {
+        draw(game_state, Loc { x: x1, y });
+        draw(game_state, Loc { x: x2, y });
+    }
+    if flag != SQUARE_NONE {
+        generate_mark(game_state.chunk_mut(c), y1, x1, y2, x1, flag);
+        generate_mark(game_state.chunk_mut(c), y1, x2, y2, x2, flag);
+    }
+    for x in x1..=x2 {
+        draw(game_state, Loc { x, y: y1 });
+        draw(game_state, Loc { x, y: y2 });
+    }
+    if flag != SQUARE_NONE {
+        generate_mark(game_state.chunk_mut(c), y1, x1, y1, x2, flag);
+        generate_mark(game_state.chunk_mut(c), y2, x1, y2, x2, flag);
+    }
+}
+
+#[test]
+fn generation_rectangles_match_the_pinned_c_changes() {
+    use crate::cave::cave_new;
+    use crate::list::square_flags::{
+        SQUARE_GLOW, SQUARE_MARK, SQUARE_NO_STAIRS, SQUARE_ROOM, SQUARE_WALL_OUTER,
+    };
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_GRANITE, FEAT_LAVA, FEAT_MAX, FEAT_PERM};
+    use crate::list::terrain_flags::{TF_BRIGHT, TF_PERMANENT, TF_ROCK};
+    use crate::player::types::Player;
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::state::{EventBus, GameData, Messages, Rng};
+    use std::fmt::Write;
+
+    let mut data = GameData {
+        features: vec![Feature::default(); FEAT_MAX as usize],
+        ..GameData::default()
+    };
+    flag_on(
+        &mut data.features[FEAT_PERM as usize].flags,
+        TF_SIZE,
+        TF_PERMANENT,
+    );
+    flag_on(
+        &mut data.features[FEAT_LAVA as usize].flags,
+        TF_SIZE,
+        TF_BRIGHT,
+    );
+    flag_on(
+        &mut data.features[FEAT_PERM as usize].flags,
+        TF_SIZE,
+        TF_ROCK,
+    );
+    let mut player = Player::default();
+    let mut rng = Rng::default();
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let mut state = GameState::default();
+    let cave = cave_new(&data, &mut state, 7, 8).unwrap();
+    let chunk = state.chunk_mut(cave).unwrap();
+    for row in &mut chunk.squares {
+        for sq in row {
+            sq.feat = FEAT_FLOOR as u8;
+        }
+    }
+    chunk.squares[1][1].feat = FEAT_PERM as u8;
+    chunk.squares[4][1].feat = FEAT_PERM as u8;
+    chunk.feat_count[FEAT_FLOOR as usize] = 54;
+    chunk.feat_count[FEAT_PERM as usize] = 2;
+    flag_on(
+        &mut chunk.squares[3][3].info,
+        SQUARE_SIZE,
+        SQUARE_WALL_OUTER,
+    );
+    let mut rows = include_str!("../../../parity/tests/fixtures/town-rectangles.tsv").lines();
+    assert_eq!(rows.next(), Some("step\ty\tx\tvalue\tflags_hex"));
+
+    for step in 0..6 {
+        let args = (
+            &mut data,
+            &mut player,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            &mut state,
+        );
+        match step {
+            0 => (),
+            1 => draw_rectangle(
+                args.0,
+                args.1,
+                args.2,
+                args.3,
+                args.4,
+                args.5,
+                cave,
+                1,
+                1,
+                4,
+                6,
+                FEAT_GRANITE,
+                SQUARE_MARK,
+                false,
+            ),
+            2 => fill_rectangle(
+                args.0,
+                args.1,
+                args.2,
+                args.3,
+                args.4,
+                args.5,
+                cave,
+                2,
+                2,
+                4,
+                4,
+                FEAT_LAVA,
+                SQUARE_ROOM,
+            ),
+            3 => draw_rectangle(
+                args.0,
+                args.1,
+                args.2,
+                args.3,
+                args.4,
+                args.5,
+                cave,
+                1,
+                1,
+                4,
+                1,
+                FEAT_FLOOR,
+                SQUARE_NONE,
+                true,
+            ),
+            4 => draw_rectangle(
+                args.0,
+                args.1,
+                args.2,
+                args.3,
+                args.4,
+                args.5,
+                cave,
+                3,
+                2,
+                3,
+                6,
+                FEAT_PERM,
+                SQUARE_NO_STAIRS,
+                true,
+            ),
+            5 => generate_mark(state.chunk_mut(cave), 0, 0, 6, 7, SQUARE_GLOW),
+            _ => unreachable!(),
+        }
+
+        let chunk = state.chunk(cave).unwrap();
+        for (y, row) in chunk.squares.iter().enumerate() {
+            for (x, sq) in row.iter().enumerate() {
+                let mut actual = format!("{step}\t{y}\t{x}\t{}\t", sq.feat);
+                for byte in sq.info {
+                    write!(&mut actual, "{byte:02x}").unwrap();
+                }
+                assert_eq!(rows.next(), Some(actual.as_str()));
+            }
+        }
+        for (feat, count) in chunk.feat_count[..FEAT_MAX as usize].iter().enumerate() {
+            let actual = format!("{step}\t-1\t{feat}\t{count}\t-");
+            assert_eq!(rows.next(), Some(actual.as_str()));
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Chooses a vault of a particular kind at random.
+/// \param depth the current depth, for vault boun checking
+/// \param typ vault type
+/// \return a pointer to the vault template
+/// Port of `src/gen-room.c:random_vault:76-90`.
+pub fn random_vault<'a>(
+    game_data: &'a crate::types::state::GameData,
+    rng: &'a mut crate::types::state::Rng,
+    depth: i32,
+    typ: Option<&'a std::ffi::CStr>,
+) -> Option<&'a mut crate::types::misc::Vault> {
     todo!()
 }
 /// Place a square of granite with a flag
