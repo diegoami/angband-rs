@@ -1724,9 +1724,10 @@ pub fn equip_describe<'a>(
 ///
 /// Note that the "base armor" of an object never changes.
 /// If any armor is damaged (or resists), the player takes less damage.
+/// Rust ownership signature.
 /// Port of `src/obj-gear.c:minus_ac:376-438`.
 pub fn minus_ac(
-    game_data: &crate::types::state::GameData,
+    game_data: &mut crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,

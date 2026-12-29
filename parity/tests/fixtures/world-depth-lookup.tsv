@@ -1,0 +1,154 @@
+world	depth	name	up	down
+stock	-2	-	-	-
+stock	-1	-	-	-
+stock	0	Town	-	Angband 1
+stock	1	Angband 1	Town	Angband 2
+stock	2	Angband 2	Angband 1	Angband 3
+stock	3	Angband 3	Angband 2	Angband 4
+stock	4	Angband 4	Angband 3	Angband 5
+stock	5	Angband 5	Angband 4	Angband 6
+stock	6	Angband 6	Angband 5	Angband 7
+stock	7	Angband 7	Angband 6	Angband 8
+stock	8	Angband 8	Angband 7	Angband 9
+stock	9	Angband 9	Angband 8	Angband 10
+stock	10	Angband 10	Angband 9	Angband 11
+stock	11	Angband 11	Angband 10	Angband 12
+stock	12	Angband 12	Angband 11	Angband 13
+stock	13	Angband 13	Angband 12	Angband 14
+stock	14	Angband 14	Angband 13	Angband 15
+stock	15	Angband 15	Angband 14	Angband 16
+stock	16	Angband 16	Angband 15	Angband 17
+stock	17	Angband 17	Angband 16	Angband 18
+stock	18	Angband 18	Angband 17	Angband 19
+stock	19	Angband 19	Angband 18	Angband 20
+stock	20	Angband 20	Angband 19	Angband 21
+stock	21	Angband 21	Angband 20	Angband 22
+stock	22	Angband 22	Angband 21	Angband 23
+stock	23	Angband 23	Angband 22	Angband 24
+stock	24	Angband 24	Angband 23	Angband 25
+stock	25	Angband 25	Angband 24	Angband 26
+stock	26	Angband 26	Angband 25	Angband 27
+stock	27	Angband 27	Angband 26	Angband 28
+stock	28	Angband 28	Angband 27	Angband 29
+stock	29	Angband 29	Angband 28	Angband 30
+stock	30	Angband 30	Angband 29	Angband 31
+stock	31	Angband 31	Angband 30	Angband 32
+stock	32	Angband 32	Angband 31	Angband 33
+stock	33	Angband 33	Angband 32	Angband 34
+stock	34	Angband 34	Angband 33	Angband 35
+stock	35	Angband 35	Angband 34	Angband 36
+stock	36	Angband 36	Angband 35	Angband 37
+stock	37	Angband 37	Angband 36	Angband 38
+stock	38	Angband 38	Angband 37	Angband 39
+stock	39	Angband 39	Angband 38	Angband 40
+stock	40	Angband 40	Angband 39	Angband 41
+stock	41	Angband 41	Angband 40	Angband 42
+stock	42	Angband 42	Angband 41	Angband 43
+stock	43	Angband 43	Angband 42	Angband 44
+stock	44	Angband 44	Angband 43	Angband 45
+stock	45	Angband 45	Angband 44	Angband 46
+stock	46	Angband 46	Angband 45	Angband 47
+stock	47	Angband 47	Angband 46	Angband 48
+stock	48	Angband 48	Angband 47	Angband 49
+stock	49	Angband 49	Angband 48	Angband 50
+stock	50	Angband 50	Angband 49	Angband 51
+stock	51	Angband 51	Angband 50	Angband 52
+stock	52	Angband 52	Angband 51	Angband 53
+stock	53	Angband 53	Angband 52	Angband 54
+stock	54	Angband 54	Angband 53	Angband 55
+stock	55	Angband 55	Angband 54	Angband 56
+stock	56	Angband 56	Angband 55	Angband 57
+stock	57	Angband 57	Angband 56	Angband 58
+stock	58	Angband 58	Angband 57	Angband 59
+stock	59	Angband 59	Angband 58	Angband 60
+stock	60	Angband 60	Angband 59	Angband 61
+stock	61	Angband 61	Angband 60	Angband 62
+stock	62	Angband 62	Angband 61	Angband 63
+stock	63	Angband 63	Angband 62	Angband 64
+stock	64	Angband 64	Angband 63	Angband 65
+stock	65	Angband 65	Angband 64	Angband 66
+stock	66	Angband 66	Angband 65	Angband 67
+stock	67	Angband 67	Angband 66	Angband 68
+stock	68	Angband 68	Angband 67	Angband 69
+stock	69	Angband 69	Angband 68	Angband 70
+stock	70	Angband 70	Angband 69	Angband 71
+stock	71	Angband 71	Angband 70	Angband 72
+stock	72	Angband 72	Angband 71	Angband 73
+stock	73	Angband 73	Angband 72	Angband 74
+stock	74	Angband 74	Angband 73	Angband 75
+stock	75	Angband 75	Angband 74	Angband 76
+stock	76	Angband 76	Angband 75	Angband 77
+stock	77	Angband 77	Angband 76	Angband 78
+stock	78	Angband 78	Angband 77	Angband 79
+stock	79	Angband 79	Angband 78	Angband 80
+stock	80	Angband 80	Angband 79	Angband 81
+stock	81	Angband 81	Angband 80	Angband 82
+stock	82	Angband 82	Angband 81	Angband 83
+stock	83	Angband 83	Angband 82	Angband 84
+stock	84	Angband 84	Angband 83	Angband 85
+stock	85	Angband 85	Angband 84	Angband 86
+stock	86	Angband 86	Angband 85	Angband 87
+stock	87	Angband 87	Angband 86	Angband 88
+stock	88	Angband 88	Angband 87	Angband 89
+stock	89	Angband 89	Angband 88	Angband 90
+stock	90	Angband 90	Angband 89	Angband 91
+stock	91	Angband 91	Angband 90	Angband 92
+stock	92	Angband 92	Angband 91	Angband 93
+stock	93	Angband 93	Angband 92	Angband 94
+stock	94	Angband 94	Angband 93	Angband 95
+stock	95	Angband 95	Angband 94	Angband 96
+stock	96	Angband 96	Angband 95	Angband 97
+stock	97	Angband 97	Angband 96	Angband 98
+stock	98	Angband 98	Angband 97	Angband 99
+stock	99	Angband 99	Angband 98	Angband 100
+stock	100	Angband 100	Angband 99	Angband 101
+stock	101	Angband 101	Angband 100	Angband 102
+stock	102	Angband 102	Angband 101	Angband 103
+stock	103	Angband 103	Angband 102	Angband 104
+stock	104	Angband 104	Angband 103	Angband 105
+stock	105	Angband 105	Angband 104	Angband 106
+stock	106	Angband 106	Angband 105	Angband 107
+stock	107	Angband 107	Angband 106	Angband 108
+stock	108	Angband 108	Angband 107	Angband 109
+stock	109	Angband 109	Angband 108	Angband 110
+stock	110	Angband 110	Angband 109	Angband 111
+stock	111	Angband 111	Angband 110	Angband 112
+stock	112	Angband 112	Angband 111	Angband 113
+stock	113	Angband 113	Angband 112	Angband 114
+stock	114	Angband 114	Angband 113	Angband 115
+stock	115	Angband 115	Angband 114	Angband 116
+stock	116	Angband 116	Angband 115	Angband 117
+stock	117	Angband 117	Angband 116	Angband 118
+stock	118	Angband 118	Angband 117	Angband 119
+stock	119	Angband 119	Angband 118	Angband 120
+stock	120	Angband 120	Angband 119	Angband 121
+stock	121	Angband 121	Angband 120	Angband 122
+stock	122	Angband 122	Angband 121	Angband 123
+stock	123	Angband 123	Angband 122	Angband 124
+stock	124	Angband 124	Angband 123	Angband 125
+stock	125	Angband 125	Angband 124	Angband 126
+stock	126	Angband 126	Angband 125	Angband 127
+stock	127	Angband 127	Angband 126	-
+stock	128	-	-	-
+stock	129	-	-	-
+stock	130	-	-	-
+mixed	-5	-	-	-
+mixed	-4	side	-	-
+mixed	-3	-	-	-
+mixed	-2	-	-	-
+mixed	-1	-	-	-
+mixed	0	-	-	-
+mixed	1	-	-	-
+mixed	2	-	-	-
+mixed	3	-	-	-
+mixed	4	-	-	-
+mixed	5	-	-	-
+mixed	6	-	-	-
+mixed	7	-	-	-
+mixed	8	last	-	-
+mixed	9	-	-	-
+mixed	10	-	-	-
+mixed	11	-	-	-
+mixed	12	first	side	-
+mixed	13	-	-	-
+empty	0	-	-	-
