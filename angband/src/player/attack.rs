@@ -349,6 +349,139 @@ fn physical_hit_rolls_match_the_pinned_c_chances() {
     assert_eq!(rows.next(), None);
 }
 
+#[test]
+fn target_hit_scores_and_critical_rolls_match_the_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::base::util::TextHooks;
+    use crate::data::constants::{finish_parse_constants, init_parse_constants};
+    use crate::data::parser::{parser_parse, ParserError};
+    use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VISIBLE};
+    use crate::list::mon_timed::MON_TMD_SLEEP;
+    use crate::list::object_flags::OF_THROWING;
+    use crate::mon::types::MFLAG_SIZE;
+    use crate::types::misc::Loc;
+    use crate::types::state::Log;
+    use std::ffi::CString;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut parser = init_parse_constants().unwrap();
+    let mut log = TestLog;
+    let hooks = TextHooks::default();
+    let source = include_str!("../../../engine/angband/lib/gamedata/constants.txt");
+    for line in source.lines() {
+        let line = CString::new(line).unwrap();
+        assert_eq!(
+            parser_parse(&mut parser, &line, &hooks, &mut log).unwrap(),
+            ParserError::None
+        );
+    }
+    let mut data = GameData {
+        constants: finish_parse_constants(parser, &mut log).unwrap(),
+        ..GameData::default()
+    };
+    let fixture = include_str!("../../../parity/tests/fixtures/critical-attacks.tsv");
+    let mut rows = fixture.lines();
+    assert_eq!(rows.next(), Some("mode\tseed\tmelee_hit\tmissile_hit\tdebuff\tmelee\tmissile\to_melee\to_missile\tnext_rng"));
+    let timers = [
+        MON_TMD_CONF,
+        MON_TMD_HOLD,
+        MON_TMD_FEAR,
+        MON_TMD_STUN,
+        MON_TMD_SLEEP,
+    ];
+    for mode in 0..10 {
+        if mode == 9 {
+            data.constants.m_crit_level_head = None;
+            data.constants.r_crit_level_head = None;
+            data.constants.o_m_crit_level_head = None;
+            data.constants.o_r_crit_level_head = None;
+        }
+        for seed in 0..24 {
+            let mut p = Player {
+                grid: Loc { x: 11, y: 12 },
+                lev: 1 + (seed % 50) as i16,
+                ..Player::default()
+            };
+            p.state.to_h = if mode == 8 { 1000 } else { seed * 5 - 45 };
+            p.state.bless_wield = seed % 2 == 1;
+            p.state.skills[SKILL_TO_HIT_MELEE] = -7 + seed * 21;
+            p.state.skills[SKILL_TO_HIT_BOW] = 2 + seed * 13;
+            p.state.skills[SKILL_TO_HIT_THROW] = -2 + seed * 17;
+            let mut mon = Monster {
+                grid: Loc {
+                    x: 1 + seed,
+                    y: 7 + mode,
+                },
+                ..Monster::default()
+            };
+            if mode % 3 != 0 {
+                flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+            }
+            if mode % 3 == 2 {
+                flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+            }
+            if (1..=timers.len() as i32).contains(&mode) {
+                mon.m_timed[timers[mode as usize - 1] as usize] = 5;
+            }
+            if mode == 6 {
+                mon.m_timed[MON_TMD_STUN as usize] = -1;
+            }
+            let weapon = Object {
+                to_h: (19 - seed) as i16,
+                ..Object::default()
+            };
+            let mut missile = Object {
+                to_h: (seed - 15) as i16,
+                ..Object::default()
+            };
+            let launcher = Object {
+                to_h: (7 - mode) as i16,
+                ..Object::default()
+            };
+            if mode % 2 == 0 {
+                flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
+            }
+            let held = (seed % 4 != 0).then_some(&weapon);
+            let bow = (seed % 3 == 0).then_some(&launcher);
+            let weight = 7 + seed * 42;
+            let plus = seed * 3 - 25;
+            let damage = 3 + mode * 4;
+            let mut rng = Rng::default();
+            rand_state_init(&mut rng, (2345 + 17 * mode + seed) as u32);
+            rng.rand_quick = false;
+            let melee_hit = chance_of_melee_hit(&data, &p, held, &mon);
+            let missile_hit = chance_of_missile_hit(&data, &p, &missile, bow, &mon);
+            let debuff = u8::from(is_debuffed(&mon));
+            let (melee, melee_msg) =
+                critical_melee(&data.constants, &mut rng, &p, &mon, weight, plus, damage);
+            let (shot, shot_msg) = critical_shot(
+                &data.constants,
+                &mut rng,
+                &p,
+                &mon,
+                weight,
+                plus,
+                damage,
+                bow.is_some(),
+            );
+            let (extra_melee, extra_melee_msg) = o_critical_melee(&data, &mut rng, &p, &mon, held);
+            let (extra_shot, extra_shot_msg) =
+                o_critical_shot(&data, &mut rng, &p, &mon, &missile, bow);
+            let next_rng = rng.randint0(100_000);
+            let actual = format!("{mode}\t{seed}\t{melee_hit}\t{missile_hit}\t{debuff}\t{melee},{melee_msg}\t{shot},{shot_msg}\t{extra_melee},{extra_melee_msg}\t{extra_shot},{extra_shot_msg}\t{next_rng}");
+            assert_eq!(
+                Some(actual.as_str()),
+                rows.next(),
+                "mode {mode}, seed {seed}"
+            );
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Attack the monster at the given location with a single blow.
@@ -499,136 +632,3 @@ pub fn do_cmd_fire_at_nearest(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
-
-#[test]
-fn target_hit_scores_and_critical_rolls_match_the_pinned_c() {
-    use crate::base::bitflag::flag_on;
-    use crate::base::rand::rand_state_init;
-    use crate::base::util::TextHooks;
-    use crate::data::constants::{finish_parse_constants, init_parse_constants};
-    use crate::data::parser::{parser_parse, ParserError};
-    use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VISIBLE};
-    use crate::list::mon_timed::MON_TMD_SLEEP;
-    use crate::list::object_flags::OF_THROWING;
-    use crate::mon::types::MFLAG_SIZE;
-    use crate::types::misc::Loc;
-    use crate::types::state::Log;
-    use std::ffi::CString;
-
-    struct TestLog;
-    impl Log for TestLog {}
-
-    let mut parser = init_parse_constants().unwrap();
-    let mut log = TestLog;
-    let hooks = TextHooks::default();
-    let source = include_str!("../../../engine/angband/lib/gamedata/constants.txt");
-    for line in source.lines() {
-        let line = CString::new(line).unwrap();
-        assert_eq!(
-            parser_parse(&mut parser, &line, &hooks, &mut log).unwrap(),
-            ParserError::None
-        );
-    }
-    let mut data = GameData {
-        constants: finish_parse_constants(parser, &mut log).unwrap(),
-        ..GameData::default()
-    };
-    let fixture = include_str!("../../../parity/tests/fixtures/critical-attacks.tsv");
-    let mut rows = fixture.lines();
-    assert_eq!(rows.next(), Some("mode\tseed\tmelee_hit\tmissile_hit\tdebuff\tmelee\tmissile\to_melee\to_missile\tnext_rng"));
-    let timers = [
-        MON_TMD_CONF,
-        MON_TMD_HOLD,
-        MON_TMD_FEAR,
-        MON_TMD_STUN,
-        MON_TMD_SLEEP,
-    ];
-    for mode in 0..10 {
-        if mode == 9 {
-            data.constants.m_crit_level_head = None;
-            data.constants.r_crit_level_head = None;
-            data.constants.o_m_crit_level_head = None;
-            data.constants.o_r_crit_level_head = None;
-        }
-        for seed in 0..24 {
-            let mut p = Player {
-                grid: Loc { x: 11, y: 12 },
-                lev: 1 + (seed % 50) as i16,
-                ..Player::default()
-            };
-            p.state.to_h = if mode == 8 { 1000 } else { seed * 5 - 45 };
-            p.state.bless_wield = seed % 2 == 1;
-            p.state.skills[SKILL_TO_HIT_MELEE] = -7 + seed * 21;
-            p.state.skills[SKILL_TO_HIT_BOW] = 2 + seed * 13;
-            p.state.skills[SKILL_TO_HIT_THROW] = -2 + seed * 17;
-            let mut mon = Monster {
-                grid: Loc {
-                    x: 1 + seed,
-                    y: 7 + mode,
-                },
-                ..Monster::default()
-            };
-            if mode % 3 != 0 {
-                flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
-            }
-            if mode % 3 == 2 {
-                flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
-            }
-            if (1..=timers.len() as i32).contains(&mode) {
-                mon.m_timed[timers[mode as usize - 1] as usize] = 5;
-            }
-            if mode == 6 {
-                mon.m_timed[MON_TMD_STUN as usize] = -1;
-            }
-            let weapon = Object {
-                to_h: (19 - seed) as i16,
-                ..Object::default()
-            };
-            let mut missile = Object {
-                to_h: (seed - 15) as i16,
-                ..Object::default()
-            };
-            let launcher = Object {
-                to_h: (7 - mode) as i16,
-                ..Object::default()
-            };
-            if mode % 2 == 0 {
-                flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
-            }
-            let held = (seed % 4 != 0).then_some(&weapon);
-            let bow = (seed % 3 == 0).then_some(&launcher);
-            let weight = 7 + seed * 42;
-            let plus = seed * 3 - 25;
-            let damage = 3 + mode * 4;
-            let mut rng = Rng::default();
-            rand_state_init(&mut rng, (2345 + 17 * mode + seed) as u32);
-            rng.rand_quick = false;
-            let melee_hit = chance_of_melee_hit(&data, &p, held, &mon);
-            let missile_hit = chance_of_missile_hit(&data, &p, &missile, bow, &mon);
-            let debuff = u8::from(is_debuffed(&mon));
-            let (melee, melee_msg) =
-                critical_melee(&data.constants, &mut rng, &p, &mon, weight, plus, damage);
-            let (shot, shot_msg) = critical_shot(
-                &data.constants,
-                &mut rng,
-                &p,
-                &mon,
-                weight,
-                plus,
-                damage,
-                bow.is_some(),
-            );
-            let (extra_melee, extra_melee_msg) = o_critical_melee(&data, &mut rng, &p, &mon, held);
-            let (extra_shot, extra_shot_msg) =
-                o_critical_shot(&data, &mut rng, &p, &mon, &missile, bow);
-            let next_rng = rng.randint0(100_000);
-            let actual = format!("{mode}\t{seed}\t{melee_hit}\t{missile_hit}\t{debuff}\t{melee},{melee_msg}\t{shot},{shot_msg}\t{extra_melee},{extra_melee_msg}\t{extra_shot},{extra_shot_msg}\t{next_rng}");
-            assert_eq!(
-                Some(actual.as_str()),
-                rows.next(),
-                "mode {mode}, seed {seed}"
-            );
-        }
-    }
-    assert_eq!(rows.next(), None);
-}
