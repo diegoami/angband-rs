@@ -261,11 +261,11 @@ const ADJ_MAG_STUDY: [i32; 38] = [
 
 // Upkeep masks from src/player-calcs.h.
 pub(crate) const PN_COMBINE: u32 = 0x0000_0001;
-const PU_BONUS: u32 = 0x00000001;
+pub(crate) const PU_BONUS: u32 = 0x00000001;
 const PU_TORCH: u32 = 0x00000002;
-const PU_HP: u32 = 0x00000004;
+pub(crate) const PU_HP: u32 = 0x00000004;
 const PU_MANA: u32 = 0x00000008;
-const PU_SPELLS: u32 = 0x00000010;
+pub(crate) const PU_SPELLS: u32 = 0x00000010;
 const PU_UPDATE_VIEW: u32 = 0x00000020;
 const PU_MONSTERS: u32 = 0x00000040;
 const PU_DISTANCE: u32 = 0x00000080;
