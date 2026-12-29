@@ -120,6 +120,181 @@ pub fn view_ability_menu(
     ui.view_abilities(ability_list, num_abilities);
 }
 
+#[test]
+fn frontend_prompts_and_debug_event_order_match_the_pinned_c() {
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::player::types::PlayerAbility;
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::HostDataId;
+    use crate::types::state::{EventBus, Messages, Ui};
+    use std::cell::RefCell;
+    use std::ffi::CStr;
+    use std::fmt::Write;
+
+    thread_local! {
+        static DEBUG_CALLS: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    fn record_call(call: char) {
+        DEBUG_CALLS.with_borrow_mut(|calls| calls.push(call));
+    }
+
+    fn record_event(event: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        record_call(if event == EVENT_MESSAGE_FLUSH {
+            'f'
+        } else {
+            'm'
+        });
+    }
+
+    fn prompt_text(prompt: Option<&CStr>) -> &str {
+        prompt.map_or("<null>", |prompt| prompt.to_str().unwrap())
+    }
+
+    struct AbsentHooks;
+    impl Ui for AbsentHooks {}
+
+    struct PromptHooks {
+        mode: i32,
+        check: Option<String>,
+        quantity: Option<(i32, String)>,
+        aim_calls: u8,
+        ability_count: Option<i32>,
+    }
+
+    impl Ui for PromptHooks {
+        fn get_check(&mut self, prompt: Option<&CStr>) -> bool {
+            self.check = Some(prompt_text(prompt).to_owned());
+            record_call('c');
+            self.mode >= 2
+        }
+
+        fn get_quantity(&mut self, prompt: Option<&CStr>, max: i32) -> i32 {
+            self.quantity = Some((max, prompt_text(prompt).to_owned()));
+            max - 1
+        }
+
+        fn get_aim_dir(&mut self, dir: Option<&mut i32>) -> bool {
+            self.aim_calls += 1;
+            if self.mode >= 2 {
+                if let Some(dir) = dir {
+                    *dir = 6;
+                }
+                return true;
+            }
+            false
+        }
+
+        fn confirm_debug(&mut self) -> Option<bool> {
+            if self.mode == 3 {
+                record_call('d');
+                return Some(true);
+            }
+            None
+        }
+
+        fn view_abilities(&mut self, list: &mut [PlayerAbility], count: i32) {
+            assert_eq!(list.len(), count as usize);
+            self.ability_count = Some(count);
+        }
+    }
+
+    let mut output = String::from("#mode\tprompt\tcheck\tquantity\taim\tdebug\tabilities\n");
+    for mode in 0..4 {
+        let prompts = [
+            None,
+            Some(c""),
+            Some(c"Drop your Lantern? "),
+            Some(c"Choose quantity: "),
+        ];
+        for (index, prompt) in prompts.into_iter().enumerate() {
+            let mut absent = AbsentHooks;
+            let mut hooks = PromptHooks {
+                mode,
+                check: None,
+                quantity: None,
+                aim_calls: 0,
+                ability_count: None,
+            };
+            let ui: &mut dyn Ui = if mode == 0 { &mut absent } else { &mut hooks };
+            let answer = get_check(ui, prompt);
+            let max = index as i32 - 1;
+            let quantity = get_quantity(ui, prompt, max);
+            let mut dir = 4;
+            let aimed = get_aim_dir(ui, (index != 0).then_some(&mut dir));
+            let mut abilities: Vec<_> = (0..index).map(|_| PlayerAbility::default()).collect();
+            view_ability_menu(ui, &mut abilities, index as i32);
+
+            write!(
+                output,
+                "{mode}\t{index}\t{},{},{}\t",
+                u8::from(answer),
+                u8::from(hooks.check.is_some()),
+                hooks.check.as_deref().unwrap_or("<uncalled>")
+            )
+            .unwrap();
+            let (qty_max, qty_prompt) = hooks
+                .quantity
+                .as_ref()
+                .map_or((-999, "<uncalled>"), |(max, text)| (*max, text.as_str()));
+            write!(
+                output,
+                "{quantity},{},{qty_max},{qty_prompt}\t",
+                u8::from(hooks.quantity.is_some())
+            )
+            .unwrap();
+            write!(output, "{},{},{dir}\t", u8::from(aimed), hooks.aim_calls).unwrap();
+
+            hooks.check = None;
+            let mut messages = Messages::default();
+            messages_init(&mut messages);
+            let mut events = EventBus::default();
+            event_add_handler(
+                &mut events,
+                GameEventType::EVENT_MESSAGE,
+                record_event,
+                None,
+            );
+            event_add_handler(&mut events, EVENT_MESSAGE_FLUSH, record_event, None);
+            DEBUG_CALLS.with_borrow_mut(String::clear);
+            let ui: &mut dyn Ui = if mode == 0 { &mut absent } else { &mut hooks };
+            let confirmed = confirm_debug(&mut messages, &mut events, ui);
+            let calls = DEBUG_CALLS.with_borrow(Clone::clone);
+            let count = messages_num(&messages);
+            write!(
+                output,
+                "{},{},{},{},{},{count},{calls}",
+                u8::from(confirmed),
+                calls.matches('d').count(),
+                calls.matches('c').count(),
+                calls.matches('f').count(),
+                hooks.check.as_deref().unwrap_or("<uncalled>")
+            )
+            .unwrap();
+            for message in 0..count {
+                write!(
+                    output,
+                    "|{}",
+                    message_str(&messages, message).to_str().unwrap()
+                )
+                .unwrap();
+            }
+            writeln!(
+                output,
+                "\t{},{}",
+                u8::from(hooks.ability_count.is_some()),
+                hooks.ability_count.unwrap_or(-999)
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        output,
+        include_str!("../../../parity/tests/fixtures/gameplay-prompts.tsv")
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Prompt for a string from the user.
@@ -273,182 +448,3 @@ pub fn get_panel(
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
-
-#[cfg(test)]
-mod gameplay_prompts_tests {
-    use super::*;
-    use crate::game::event::event_add_handler;
-    use crate::game::message::{message_str, messages_init, messages_num};
-    use crate::player::types::PlayerAbility;
-    use crate::types::event::{GameEventData, GameEventType};
-    use crate::types::misc::HostDataId;
-    use crate::types::state::{EventBus, Messages, Ui};
-    use std::cell::RefCell;
-    use std::ffi::CStr;
-    use std::fmt::Write;
-
-    thread_local! {
-        static DEBUG_CALLS: RefCell<String> = const { RefCell::new(String::new()) };
-    }
-
-    fn record_call(call: char) {
-        DEBUG_CALLS.with_borrow_mut(|calls| calls.push(call));
-    }
-
-    fn record_event(event: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
-        record_call(if event == EVENT_MESSAGE_FLUSH {
-            'f'
-        } else {
-            'm'
-        });
-    }
-
-    fn prompt_text(prompt: Option<&CStr>) -> &str {
-        prompt.map_or("<null>", |prompt| prompt.to_str().unwrap())
-    }
-
-    struct AbsentHooks;
-    impl Ui for AbsentHooks {}
-
-    struct PromptHooks {
-        mode: i32,
-        check: Option<String>,
-        quantity: Option<(i32, String)>,
-        aim_calls: u8,
-        ability_count: Option<i32>,
-    }
-
-    impl Ui for PromptHooks {
-        fn get_check(&mut self, prompt: Option<&CStr>) -> bool {
-            self.check = Some(prompt_text(prompt).to_owned());
-            record_call('c');
-            self.mode >= 2
-        }
-
-        fn get_quantity(&mut self, prompt: Option<&CStr>, max: i32) -> i32 {
-            self.quantity = Some((max, prompt_text(prompt).to_owned()));
-            max - 1
-        }
-
-        fn get_aim_dir(&mut self, dir: Option<&mut i32>) -> bool {
-            self.aim_calls += 1;
-            if self.mode >= 2 {
-                if let Some(dir) = dir {
-                    *dir = 6;
-                }
-                return true;
-            }
-            false
-        }
-
-        fn confirm_debug(&mut self) -> Option<bool> {
-            if self.mode == 3 {
-                record_call('d');
-                return Some(true);
-            }
-            None
-        }
-
-        fn view_abilities(&mut self, list: &mut [PlayerAbility], count: i32) {
-            assert_eq!(list.len(), count as usize);
-            self.ability_count = Some(count);
-        }
-    }
-
-    #[test]
-    fn frontend_prompts_and_debug_event_order_match_the_pinned_c() {
-        let mut output = String::from("#mode\tprompt\tcheck\tquantity\taim\tdebug\tabilities\n");
-        for mode in 0..4 {
-            let prompts = [
-                None,
-                Some(c""),
-                Some(c"Drop your Lantern? "),
-                Some(c"Choose quantity: "),
-            ];
-            for (index, prompt) in prompts.into_iter().enumerate() {
-                let mut absent = AbsentHooks;
-                let mut hooks = PromptHooks {
-                    mode,
-                    check: None,
-                    quantity: None,
-                    aim_calls: 0,
-                    ability_count: None,
-                };
-                let ui: &mut dyn Ui = if mode == 0 { &mut absent } else { &mut hooks };
-                let answer = get_check(ui, prompt);
-                let max = index as i32 - 1;
-                let quantity = get_quantity(ui, prompt, max);
-                let mut dir = 4;
-                let aimed = get_aim_dir(ui, (index != 0).then_some(&mut dir));
-                let mut abilities: Vec<_> = (0..index).map(|_| PlayerAbility::default()).collect();
-                view_ability_menu(ui, &mut abilities, index as i32);
-
-                write!(
-                    output,
-                    "{mode}\t{index}\t{},{},{}\t",
-                    u8::from(answer),
-                    u8::from(hooks.check.is_some()),
-                    hooks.check.as_deref().unwrap_or("<uncalled>")
-                )
-                .unwrap();
-                let (qty_max, qty_prompt) = hooks
-                    .quantity
-                    .as_ref()
-                    .map_or((-999, "<uncalled>"), |(max, text)| (*max, text.as_str()));
-                write!(
-                    output,
-                    "{quantity},{},{qty_max},{qty_prompt}\t",
-                    u8::from(hooks.quantity.is_some())
-                )
-                .unwrap();
-                write!(output, "{},{},{dir}\t", u8::from(aimed), hooks.aim_calls).unwrap();
-
-                hooks.check = None;
-                let mut messages = Messages::default();
-                messages_init(&mut messages);
-                let mut events = EventBus::default();
-                event_add_handler(
-                    &mut events,
-                    GameEventType::EVENT_MESSAGE,
-                    record_event,
-                    None,
-                );
-                event_add_handler(&mut events, EVENT_MESSAGE_FLUSH, record_event, None);
-                DEBUG_CALLS.with_borrow_mut(String::clear);
-                let ui: &mut dyn Ui = if mode == 0 { &mut absent } else { &mut hooks };
-                let confirmed = confirm_debug(&mut messages, &mut events, ui);
-                let calls = DEBUG_CALLS.with_borrow(Clone::clone);
-                let count = messages_num(&messages);
-                write!(
-                    output,
-                    "{},{},{},{},{},{count},{calls}",
-                    u8::from(confirmed),
-                    calls.matches('d').count(),
-                    calls.matches('c').count(),
-                    calls.matches('f').count(),
-                    hooks.check.as_deref().unwrap_or("<uncalled>")
-                )
-                .unwrap();
-                for message in 0..count {
-                    write!(
-                        output,
-                        "|{}",
-                        message_str(&messages, message).to_str().unwrap()
-                    )
-                    .unwrap();
-                }
-                writeln!(
-                    output,
-                    "\t{},{}",
-                    u8::from(hooks.ability_count.is_some()),
-                    hooks.ability_count.unwrap_or(-999)
-                )
-                .unwrap();
-            }
-        }
-        assert_eq!(
-            output,
-            include_str!("../../../parity/tests/fixtures/gameplay-prompts.tsv")
-        );
-    }
-}
