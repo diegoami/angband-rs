@@ -5,21 +5,26 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::flag_off;
 use crate::base::rand::rand_range;
 use crate::base::types::{loc, loc_sum, rand_loc};
 use crate::cave::square::{
-    feat_is_shop, square_in_bounds, square_isfloor, square_isperm, square_isrock, square_isshop,
-    square_set_feat, square_upgrade_mineral,
+    feat_is_shop, square_in_bounds, square_isfiery, square_isfloor, square_isperm, square_isrock,
+    square_isshop, square_set_feat, square_upgrade_mineral,
 };
 use crate::cave::{DDD, DDGRID};
-use crate::gen::room::fill_rectangle;
+use crate::gen::room::{draw_rectangle, fill_rectangle, generate_starburst_room};
 use crate::gen::util::find_nearby_grid;
-use crate::list::square_flags::SQUARE_NONE;
-use crate::list::terrain::{FEAT_GRANITE, FEAT_MAX, FEAT_PASS_RUBBLE, FEAT_PERM, FEAT_RUBBLE};
+use crate::list::square_flags::{SQUARE_NONE, SQUARE_ROOM};
+use crate::list::terrain::{
+    FEAT_FLOOR, FEAT_GRANITE, FEAT_LAVA, FEAT_MAX, FEAT_MORE, FEAT_PASS_RUBBLE, FEAT_PERM,
+    FEAT_RUBBLE,
+};
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
-use crate::types::cave::Chunk;
+use crate::player::util::player_place;
+use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{AngbandConstants, Loc, StreamerProfile};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 
@@ -695,6 +700,345 @@ fn town_streamers_match_the_pinned_c_changes_and_rng() {
         }
     }
     assert_eq!(rows.next(), None);
+}
+
+/// Build the first town on a new chunk, then place the character on its stairs.
+/// Port of `src/gen-cave.c:town_gen_layout:2534-2674`.
+fn town_gen_layout(
+    data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    state: &mut GameState,
+    chunk: ChunkId,
+    profile: &StreamerProfile,
+) {
+    const MAX_ATTEMPTS: i32 = 100;
+    const LOT_WIDTH: i32 = 6;
+    const LOT_HEIGHT: i32 = 4;
+    const RUINS_PERCENT: i32 = 80;
+
+    let lava = 3 + rng.randint0(3);
+    let mut max_store_y = 0;
+    let mut min_store_x = i32::from(data.constants.town_wid);
+    let mut max_store_x = 0;
+    let town_width = i32::from(data.constants.town_wid);
+    let town_height = i32::from(data.constants.town_hgt);
+    let cave = state.chunk(chunk).expect("a town chunk");
+    let (width, height) = (cave.width, cave.height);
+
+    draw_rectangle(
+        data,
+        player,
+        rng,
+        messages,
+        events,
+        state,
+        chunk,
+        0,
+        0,
+        height - 1,
+        width - 1,
+        FEAT_PERM,
+        SQUARE_NONE,
+        true,
+    );
+    let (stairs, crossroads) = loop {
+        fill_rectangle(
+            data,
+            player,
+            rng,
+            messages,
+            events,
+            state,
+            chunk,
+            1,
+            1,
+            height - 2,
+            width - 2,
+            FEAT_GRANITE,
+            SQUARE_NONE,
+        );
+        for _ in 0..3 + lava {
+            build_streamer(
+                data, player, rng, messages, events, state, chunk, profile, FEAT_LAVA, 0,
+            );
+        }
+        generate_starburst_room(
+            data,
+            player,
+            rng,
+            messages,
+            events,
+            state,
+            chunk,
+            0,
+            0,
+            height - 1,
+            width - 1,
+            false,
+            FEAT_FLOOR,
+            false,
+        );
+        let cave = state.chunk_mut(chunk).expect("a town chunk");
+        for row in &mut cave.squares[1..height as usize - 1] {
+            for square in &mut row[1..width as usize - 1] {
+                flag_off(&mut square.info, SQUARE_SIZE, SQUARE_ROOM);
+            }
+        }
+
+        let mut stairs = loc(rng.rand_spread(town_width / 2, town_width / 6), 1);
+        while !square_isfloor(data, cave, stairs) && stairs.y < town_height / 4 {
+            stairs.y += 1;
+        }
+        if stairs.y >= town_height / 4 {
+            continue;
+        }
+        for x in stairs.x - 1..=stairs.x + 1 {
+            for y in stairs.y - 1..=stairs.y + 1 {
+                let grid = loc(x, y);
+                let cave = state.chunk(chunk).expect("a town chunk");
+                if square_isfiery(data, cave, grid) {
+                    square_set_feat(
+                        data,
+                        player,
+                        rng,
+                        messages,
+                        events,
+                        state,
+                        chunk,
+                        grid,
+                        FEAT_GRANITE,
+                    );
+                }
+            }
+        }
+        let crossroads = loc(
+            stairs.x,
+            town_height / 2 - rng.randint0(town_height / 4) + rng.randint0(town_height / 8),
+        );
+        let min_lot_x = -crossroads.x / LOT_WIDTH;
+        let max_lot_x = (town_width - crossroads.x) / LOT_WIDTH;
+        let min_lot_y = -crossroads.y / LOT_HEIGHT;
+        let max_lot_y = (town_height - crossroads.y) / LOT_HEIGHT;
+
+        let mut attempts = 0;
+        for store in 0..i32::from(data.constants.store_max) {
+            let mut lot = Loc::default();
+            while attempts < MAX_ATTEMPTS {
+                attempts += 1;
+                lot = if rng.randint0(2) != 0 {
+                    loc(
+                        rand_range(rng, min_lot_x, max_lot_x),
+                        if rng.randint0(2) != 0 { 1 } else { -1 },
+                    )
+                } else {
+                    loc(
+                        if rng.randint0(2) != 0 { 1 } else { -1 },
+                        rand_range(rng, min_lot_y, max_lot_y),
+                    )
+                };
+                if lot.y == 0 || lot.x == 0 {
+                    continue;
+                }
+                let cave = state.chunk(chunk).expect("a town chunk");
+                if lot_is_clear(data, cave, crossroads, lot, LOT_WIDTH, LOT_HEIGHT) {
+                    break;
+                }
+            }
+            if attempts >= MAX_ATTEMPTS {
+                break;
+            }
+
+            max_store_y = max_store_y.max(crossroads.y + LOT_HEIGHT * lot.y);
+            min_store_x = min_store_x.min(crossroads.x + LOT_WIDTH * lot.x);
+            max_store_x = max_store_x.max(crossroads.x + LOT_WIDTH * lot.x);
+            build_store(
+                data, player, rng, messages, events, state, chunk, store, crossroads, lot,
+                LOT_WIDTH, LOT_HEIGHT,
+            );
+        }
+        if attempts >= MAX_ATTEMPTS {
+            // The street extents accumulate across attempts in the pinned generator.
+            continue;
+        }
+
+        for x in (min_lot_x..=max_lot_x).filter(|&x| x != 0) {
+            for y in (min_lot_y..=max_lot_y).filter(|&y| y != 0) {
+                if rng.randint0(100) > RUINS_PERCENT {
+                    continue;
+                }
+                let cave = state.chunk(chunk).expect("a town chunk");
+                if rng.one_in_(2)
+                    && !lot_has_shop(data, cave, crossroads, loc(x, y), LOT_WIDTH, LOT_HEIGHT)
+                {
+                    build_ruin(
+                        data,
+                        player,
+                        rng,
+                        messages,
+                        events,
+                        state,
+                        chunk,
+                        crossroads,
+                        loc(x, y),
+                        LOT_WIDTH,
+                        LOT_HEIGHT,
+                    );
+                }
+            }
+        }
+        break (stairs, crossroads);
+    };
+
+    square_set_feat(
+        data,
+        player,
+        rng,
+        messages,
+        events,
+        state,
+        chunk,
+        loc(stairs.x, stairs.y + 1),
+        FEAT_FLOOR,
+    );
+    fill_rectangle(
+        data,
+        player,
+        rng,
+        messages,
+        events,
+        state,
+        chunk,
+        stairs.y + 2,
+        stairs.x - 1,
+        max_store_y,
+        stairs.x + 1,
+        FEAT_FLOOR,
+        SQUARE_NONE,
+    );
+    fill_rectangle(
+        data,
+        player,
+        rng,
+        messages,
+        events,
+        state,
+        chunk,
+        crossroads.y,
+        min_store_x,
+        crossroads.y + 1,
+        max_store_x,
+        FEAT_FLOOR,
+        SQUARE_NONE,
+    );
+    square_set_feat(
+        data, player, rng, messages, events, state, chunk, stairs, FEAT_MORE,
+    );
+    player_place(state.chunk_mut(chunk), Some(player), stairs);
+}
+
+#[test]
+fn first_town_layout_matches_pinned_c_tiles_player_and_rng() {
+    use crate::base::rand::rand_state_init;
+    use crate::cave::cave_new;
+    use crate::data::gamedata::GameSeeds;
+    use crate::types::state::Paths;
+    use std::ffi::CString;
+    use std::path::Path;
+
+    let gamedata = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/angband/lib/gamedata");
+    let user = std::env::temp_dir().join(format!("angband-town-layout-{}", std::process::id()));
+    std::fs::create_dir_all(&user).unwrap();
+    let paths = Paths {
+        gamedata: CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap(),
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (mut data, _) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    std::fs::remove_dir_all(user).unwrap();
+    let profile = data
+        .cave_profiles
+        .iter()
+        .find(|profile| profile.name.as_deref() == Some(c"town"))
+        .unwrap()
+        .str
+        .clone();
+
+    let mut rng = Rng::default();
+    let mut messages = Messages::default();
+    crate::game::message::messages_init(&mut messages);
+    let mut events = EventBus::default();
+    let fixture = include_str!("../../../parity/tests/fixtures/town-layout.tsv");
+    let mut cases = 0;
+    for line in fixture.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let seed = fields[0].parse().unwrap();
+        let number = |column: usize| fields[column].parse::<i32>().unwrap();
+        let (width, height) = (number(1), number(2));
+        assert_eq!(
+            (width, height),
+            (
+                i32::from(data.constants.town_wid),
+                i32::from(data.constants.town_hgt)
+            )
+        );
+        let mut player = Player::default();
+        let mut state = GameState::default();
+        let id = cave_new(&data, &mut state, height, width).unwrap();
+        rng.rand_quick = false;
+        rand_state_init(&mut rng, seed);
+        town_gen_layout(
+            &mut data,
+            &mut player,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            &mut state,
+            id,
+            &profile,
+        );
+        assert_eq!(
+            player.grid,
+            loc(number(3), number(4)),
+            "seed {seed}: player grid"
+        );
+        assert_eq!(
+            rng.randint0(100000),
+            number(5),
+            "seed {seed}: next RNG draw"
+        );
+
+        let chunk = state.chunk(id).unwrap();
+        let mut cells = chunk.squares.iter().flatten().enumerate();
+        let mut totals = vec![0; chunk.feat_count.len()];
+        for run in fields[6].split(',') {
+            let mut fields = run.split(':');
+            let count = fields.next().unwrap().parse::<i32>().unwrap();
+            let terrain = fields.next().unwrap().parse::<u8>().unwrap();
+            let monster = fields.next().unwrap().parse::<i16>().unwrap();
+            let hex = fields.next().unwrap();
+            let flags: [u8; SQUARE_SIZE] = std::array::from_fn(|byte| {
+                u8::from_str_radix(&hex[2 * byte..2 * byte + 2], 16).unwrap()
+            });
+            for _ in 0..count {
+                let (index, square) = cells.next().expect("a tile for every oracle tile");
+                assert_eq!(
+                    (square.feat, square.mon, square.info),
+                    (terrain, monster, flags),
+                    "seed {seed}, grid ({}, {})",
+                    index % width as usize,
+                    index / width as usize,
+                );
+            }
+            totals[terrain as usize] += count;
+        }
+        assert!(cells.next().is_none(), "seed {seed}: extra tiles");
+        assert_eq!(chunk.feat_count, totals, "seed {seed}: terrain counts");
+        cases += 1;
+    }
+    assert_eq!(cases, 10);
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
