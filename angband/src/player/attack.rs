@@ -7,11 +7,8 @@
 
 use crate::base::bitflag::flag_has;
 use crate::base::rand::{random_chance_check, RandomChance};
-use crate::cave::view::distance;
 use crate::list::message::{MSG_HIT, MSG_SHOOT_HIT};
-use crate::list::mon_timed::{MON_TMD_CONF, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_STUN};
 use crate::list::object_flags::OF_EXPLODE;
-use crate::mon::predicate::{monster_is_obvious, monster_is_visible};
 use crate::mon::types::Monster;
 use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
@@ -85,46 +82,54 @@ pub fn chance_of_missile_hit_base(
     skill + bonus * BTH_PLUS_ADJ
 }
 
-/// Apply the melee visibility penalty to the ordinary base hit score.
+/// Compute melee accuracy against a specific monster.
 /// Port of `src/player-attack.c:chance_of_melee_hit:104-110`.
-pub fn chance_of_melee_hit(
-    data: &GameData,
-    p: &Player,
+fn chance_of_melee_hit(
+    game_data: &GameData,
+    player: &Player,
     weapon: Option<&Object>,
-    mon: &Monster,
+    monster: &crate::mon::types::Monster,
 ) -> i32 {
-    let chance = chance_of_melee_hit_base(data, Some(p), weapon);
-    if monster_is_visible(Some(mon)) {
+    let chance = chance_of_melee_hit_base(game_data, Some(player), weapon);
+    if crate::mon::predicate::monster_is_visible(Some(monster)) {
         chance
     } else {
         chance / 2
     }
 }
 
-/// Account for distance and whether the target is recognizable as a monster.
+/// Compute missile accuracy against a specific monster.
 /// Port of `src/player-attack.c:chance_of_missile_hit:156-165`.
-pub fn chance_of_missile_hit(
-    data: &GameData,
-    p: &Player,
+fn chance_of_missile_hit(
+    game_data: &GameData,
+    player: &Player,
     missile: &Object,
     launcher: Option<&Object>,
-    mon: &Monster,
+    monster: &crate::mon::types::Monster,
 ) -> i32 {
-    let chance = chance_of_missile_hit_base(data, Some(p), Some(missile), launcher)
-        - distance(p.grid, mon.grid);
-    if monster_is_obvious(Some(mon)) {
+    let chance = chance_of_missile_hit_base(game_data, Some(player), Some(missile), launcher)
+        - crate::cave::view::distance(player.grid, monster.grid);
+    if crate::mon::predicate::monster_is_obvious(Some(monster)) {
         chance
     } else {
         chance / 2
     }
 }
 
-/// Check the four monster conditions that can increase critical chance.
-/// Port of `src/player-attack.c:is_debuffed:293-300`.
-fn is_debuffed(mon: &Monster) -> bool {
+/// Check the timed effects that make a critical hit more likely.
+/// Port of `src/player-attack.c:is_debuffed:293-299`.
+fn is_debuffed(monster: &crate::mon::types::Monster) -> bool {
+    use crate::list::mon_timed::{MON_TMD_CONF, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_STUN};
+
     [MON_TMD_CONF, MON_TMD_HOLD, MON_TMD_FEAR, MON_TMD_STUN]
         .into_iter()
-        .any(|timed| mon.m_timed[timed as usize] > 0)
+        .any(|effect| monster.m_timed[effect as usize] > 0)
+}
+
+/// Return the calculated player damage bonus.
+/// Port of `src/player-attack.c:player_damage_bonus:657-660`.
+fn player_damage_bonus(state: &crate::player::types::PlayerState) -> i32 {
+    state.to_d
 }
 
 fn critical_damage(mut level: &CriticalLevel, power: i32, damage: i32) -> (i32, u32) {
@@ -350,6 +355,95 @@ fn physical_hit_rolls_match_the_pinned_c_chances() {
 }
 
 #[test]
+fn target_hit_and_damage_queries_match_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VISIBLE};
+    use crate::list::mon_timed::{
+        MON_TMD_CONF, MON_TMD_FAST, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_SLEEP, MON_TMD_SLOW,
+        MON_TMD_STUN,
+    };
+    use crate::list::object_flags::OF_THROWING;
+    use crate::mon::types::{Monster, MFLAG_SIZE};
+    use crate::player::types::PlayerState;
+    use crate::types::misc::Loc;
+
+    let mut rows = include_str!("../../../parity/tests/fixtures/target-hit-queries.tsv").lines();
+    assert_eq!(rows.next(), Some("case	melee	missile	debuffed	damage"));
+    let data = GameData::default();
+    let timers = [
+        MON_TMD_CONF,
+        MON_TMD_HOLD,
+        MON_TMD_FEAR,
+        MON_TMD_STUN,
+        MON_TMD_SLEEP,
+        MON_TMD_SLOW,
+        MON_TMD_FAST,
+    ];
+    for case in 0..128 {
+        let mut player = Player {
+            grid: Loc { x: 4, y: 9 },
+            state: PlayerState {
+                to_h: [-15, -3, 0, 7][(case / 32) as usize],
+                to_d: case - 63,
+                bless_wield: case & 16 != 0,
+                ..PlayerState::default()
+            },
+            ..Player::default()
+        };
+        player.state.skills[SKILL_TO_HIT_MELEE] = 15 + case % 33;
+        player.state.skills[SKILL_TO_HIT_BOW] = 25 + case % 37;
+        player.state.skills[SKILL_TO_HIT_THROW] = 11 + case % 43;
+        let mut monster = Monster {
+            grid: Loc {
+                x: case % 25 - 8,
+                y: case % 31 - 2,
+            },
+            ..Monster::default()
+        };
+        let weapon = Object {
+            to_h: (case % 7 - 3) as i16,
+            ..Object::default()
+        };
+        let mut missile = Object {
+            to_h: (case % 13 - 6) as i16,
+            ..Object::default()
+        };
+        let launcher = Object {
+            to_h: (case % 11 - 5) as i16,
+            ..Object::default()
+        };
+        if case & 1 != 0 {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        }
+        if case & 2 != 0 {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+        }
+        if case & 4 != 0 {
+            flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
+        }
+        if case % 8 != 0 {
+            monster.m_timed[timers[(case % 8 - 1) as usize] as usize] =
+                if case & 64 != 0 { -3 } else { 3 };
+        }
+
+        let melee =
+            chance_of_melee_hit(&data, &player, (case & 8 != 0).then_some(&weapon), &monster);
+        let ranged = chance_of_missile_hit(
+            &data,
+            &player,
+            &missile,
+            (case & 16 != 0).then_some(&launcher),
+            &monster,
+        );
+        let debuffed = i32::from(is_debuffed(&monster));
+        let damage = player_damage_bonus(&player.state);
+        let actual = format!("{case}	{melee}	{ranged}	{debuffed}	{damage}");
+        assert_eq!(rows.next(), Some(actual.as_str()));
+    }
+    assert_eq!(rows.next(), None);
+}
+
+#[test]
 fn target_hit_scores_and_critical_rolls_match_the_pinned_c() {
     use crate::base::bitflag::flag_on;
     use crate::base::rand::rand_state_init;
@@ -357,7 +451,9 @@ fn target_hit_scores_and_critical_rolls_match_the_pinned_c() {
     use crate::data::constants::{finish_parse_constants, init_parse_constants};
     use crate::data::parser::{parser_parse, ParserError};
     use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VISIBLE};
-    use crate::list::mon_timed::MON_TMD_SLEEP;
+    use crate::list::mon_timed::{
+        MON_TMD_CONF, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_SLEEP, MON_TMD_STUN,
+    };
     use crate::list::object_flags::OF_THROWING;
     use crate::mon::types::MFLAG_SIZE;
     use crate::types::misc::Loc;
