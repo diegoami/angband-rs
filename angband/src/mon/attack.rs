@@ -20,6 +20,33 @@ pub fn chance_of_monster_hit_base(
     race.level.max(1) * 3 + effect.power
 }
 
+/// Determine if an attack against the player succeeds.
+/// Port of `src/mon-attack.c:check_hit:518-525`.
+pub fn check_hit(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    to_hit: i32,
+) -> bool {
+    let player = p.expect("the target player");
+    crate::obj::knowledge::equip_learn_on_defend(
+        game_data,
+        chunk,
+        stores,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        Some(player),
+    );
+    crate::player::attack::test_hit(rng, to_hit, player.state.ac + player.state.to_a)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Have a monster choose a spell to cast.
@@ -88,21 +115,6 @@ pub fn make_ranged_attack(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     mon: Option<&mut crate::mon::types::Monster>,
-) -> bool {
-    todo!()
-}
-/// Determine if an attack against the player succeeds.
-/// Port of `src/mon-attack.c:check_hit:518-525`.
-pub fn check_hit(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    to_hit: i32,
 ) -> bool {
     todo!()
 }
