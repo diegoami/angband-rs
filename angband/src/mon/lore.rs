@@ -1245,14 +1245,15 @@ pub fn lore_append_movement(
 /// \param lore is the known information about the monster race.
 /// \param known_flags is the preprocessed bitfield of race flags known to the
 /// player.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_append_toughness:1433-1470`.
 pub fn lore_append_toughness(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
+    game_data: &GameData,
+    player: &Player,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
 ) {
     todo!()
 }
@@ -1267,13 +1268,13 @@ pub fn lore_append_toughness(
 /// \param lore is the known information about the monster race.
 /// \param known_flags is the preprocessed bitfield of race flags known to the
 /// player.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_append_abilities:1653-1809`.
 pub fn lore_append_abilities(
-    game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
 ) {
     todo!()
 }
@@ -1287,20 +1288,16 @@ pub fn lore_append_abilities(
 /// \param lore is the known information about the monster race.
 /// \param known_flags is the preprocessed bitfield of race flags known to the
 /// player.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_append_spells:1881-2010`.
 pub fn lore_append_spells(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
 ) {
     todo!()
 }
@@ -1313,15 +1310,16 @@ pub fn lore_append_spells(
 /// \param lore is the known information about the monster race.
 /// \param known_flags is the preprocessed bitfield of race flags known to the
 /// player.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_append_attack:2023-2132`.
 pub fn lore_append_attack(
-    game_data: &mut crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
 ) {
     todo!()
 }
