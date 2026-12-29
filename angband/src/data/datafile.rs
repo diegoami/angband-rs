@@ -536,9 +536,8 @@ fn write_data_values(
         .iter()
         .map_while(|name| *name)
         .zip(values)
-        .filter_map(|(name, value)| {
-            (value != 0).then(|| format!("{prefix}{}[{value}]", name.to_string_lossy()))
-        });
+        .filter(|(_, value)| *value != 0)
+        .map(|(name, value)| format!("{prefix}{}[{value}]", name.to_string_lossy()));
     write_data_entries(fff, c"values:", tokens);
 }
 
