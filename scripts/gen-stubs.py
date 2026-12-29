@@ -1681,8 +1681,28 @@ def state_file(opaque, frontend=False):
         "//! process globals. The real fields arrive with their owning modules; a part",
         "//! that has a home module is re-exported from it (STATE_HOMES, T2.37).",
         "",
-        "pub trait Ui {}",
     ]
+    if frontend:
+        lines.append("pub trait Ui {}")
+    else:
+        lines.extend([
+            "pub trait Ui {",
+            "    /// Whether a grid lies in the displayed map panel.",
+            "    fn panel_contains(&mut self, _y: u32, _x: u32) -> bool {",
+            "        true",
+            "    }",
+            "",
+            "    /// Whether the map is visible to the player.",
+            "    fn map_is_visible(&mut self) -> bool {",
+            "        true",
+            "    }",
+            "",
+            "    /// Poll the host during an extended calculation.",
+            "    fn check_break(&mut self, _user_event: bool, _messaging: i32) -> bool {",
+            "        false",
+            "    }",
+            "}",
+        ])
     for trait in ("Log",):
         if trait in TRAIT_HOMES:
             root = "angband" if frontend else "crate"
