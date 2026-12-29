@@ -11,8 +11,9 @@ use crate::base::rand::{rand_range, randcalc, Rng};
 use crate::base::util::{quit, Log, Quit};
 use crate::data::gamedata::{GameData, GameState};
 use crate::game::event::EventBus;
-use crate::game::message::Messages;
+use crate::game::message::{msg, Messages};
 use crate::list::object_flags::{OF_BURNS_OUT, OF_NO_FUEL, OF_TAKES_FUEL};
+use crate::list::options::OPT_CHEAT_XTRA;
 use crate::list::origins::ORIGIN_NONE;
 use crate::list::terrain::{FEAT_HOME, FEAT_STORE_BLACK};
 use crate::list::tvals::{
@@ -699,6 +700,142 @@ pub fn store_shuffle(store: &mut Store, rng: &mut Rng, log: &mut dyn Log) -> Res
     }
 }
 
+/// Update the stores on the return to town.
+/// Port of `src/store.c:store_update:1422-1463`.
+pub fn store_update(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    log: &mut dyn Log,
+    daycount: &mut u16,
+) -> Result<(), Quit> {
+    let debug = player.opts.opt[OPT_CHEAT_XTRA as usize];
+    if debug {
+        msg(messages, event_bus, Some(c"Updating Shops..."), &[]);
+    }
+    let store_count = usize::from(game_data.constants.store_max);
+    while *daycount != 0 {
+        *daycount -= 1;
+        for index in 0..store_count {
+            if game_state.stores[index].feat != FEAT_HOME {
+                store_maint(
+                    game_data,
+                    game_state,
+                    player,
+                    rng,
+                    messages,
+                    event_bus,
+                    log,
+                    StoreId(index),
+                )?;
+            }
+        }
+        if rng.one_in_(i32::from(game_data.constants.store_shuffle)) {
+            if debug {
+                msg(messages, event_bus, Some(c"Shuffling a Shopkeeper..."), &[]);
+            }
+            let mut shops =
+                (0..store_count).filter(|&index| game_state.stores[index].feat != FEAT_HOME);
+            let total = shops.clone().count();
+            if total > 0 {
+                let selected = rng.randint0(total as i32) as usize;
+                let index = shops.nth(selected).expect("shop selected by rank");
+                store_shuffle(&mut game_state.stores[index], rng, log)?;
+            }
+        }
+    }
+    if debug {
+        msg(messages, event_bus, Some(c"Done."), &[]);
+    }
+    Ok(())
+}
+
+#[test]
+fn scheduled_store_updates_match_pinned_c() {
+    use std::fmt::Write as _;
+
+    use crate::base::rand::rand_state_init;
+    use crate::game::message::{message_count, message_str, messages_init, messages_num};
+    use crate::list::terrain::{FEAT_STORE_ARMOR, FEAT_STORE_GENERAL};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let rows = include_str!("../../../parity/tests/fixtures/store-maintenance.tsv");
+    let mut count = 0;
+    for row in rows.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let store_count: usize = fields[0].parse().unwrap();
+        let days: u16 = fields[1].parse().unwrap();
+        let frequency: u16 = fields[2].parse().unwrap();
+        let debug = fields[3] == "1";
+        let seed: u32 = fields[4].parse().unwrap();
+        let mut game_data = GameData::default();
+        game_data.constants.store_max = store_count as u16;
+        game_data.constants.store_shuffle = frequency;
+        let stores = [FEAT_HOME, FEAT_STORE_GENERAL, FEAT_STORE_ARMOR]
+            .into_iter()
+            .take(store_count)
+            .enumerate()
+            .map(|(index, feat)| {
+                let owners = (0..3).rev().fold(None, |next, oidx| {
+                    Some(Box::new(Owner {
+                        oidx,
+                        next,
+                        ..Owner::default()
+                    }))
+                });
+                Store {
+                    owners,
+                    owner: Some(OwnerId(0)),
+                    feat,
+                    turnover: 3 + index as i32,
+                    ..Store::default()
+                }
+            })
+            .collect();
+        let mut game_state = GameState {
+            stores,
+            ..GameState::default()
+        };
+        let mut player = Player::default();
+        player.opts.opt[OPT_CHEAT_XTRA as usize] = debug;
+        let mut rng = Rng::default();
+        rand_state_init(&mut rng, seed);
+        rng.rand_quick = false;
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut days_left = days;
+        store_update(
+            &mut game_data,
+            &mut game_state,
+            &mut player,
+            &mut rng,
+            &mut messages,
+            &mut EventBus::default(),
+            &mut TestLog,
+            &mut days_left,
+        )
+        .unwrap();
+        let next_draw = rng.randint0(1_000_000);
+        let mut actual = format!("{days_left}\t{next_draw}");
+        for store in &game_state.stores {
+            write!(actual, "\t{}", store.owner.unwrap().0).unwrap();
+        }
+        for age in 0..messages_num(&messages) {
+            let repeats = message_count(&messages, age);
+            let message = message_str(&messages, age).to_str().unwrap();
+            write!(actual, "\t{repeats}:{message}").unwrap();
+        }
+        assert_eq!(actual, fields[5..].join("\t"), "{row}");
+        count += 1;
+    }
+    assert_eq!(count, 8);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return the store instance at the given location
@@ -789,21 +926,6 @@ pub fn home_carry(
     log: &mut dyn crate::types::state::Log,
     obj: Option<&mut crate::obj::types::Object>,
 ) {
-    todo!()
-}
-/// Update the stores on the return to town.
-/// Rust ownership signature.
-/// Port of `src/store.c:store_update:1422-1463`.
-pub fn store_update(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    log: &mut dyn Log,
-    daycount: &mut u16,
-) -> Result<(), Quit> {
     todo!()
 }
 /// Return the quantity of a given item in the pack (include quiver).

@@ -48,6 +48,7 @@ pub mod spoil;
 pub mod store;
 pub mod target;
 pub mod term;
+pub mod terminals;
 pub mod types;
 pub mod visuals;
 pub mod wizard;
