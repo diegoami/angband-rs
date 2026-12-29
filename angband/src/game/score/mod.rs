@@ -265,14 +265,18 @@ pub mod util;
 /// lock file in place, this function should only be called if user-requested
 /// suspends or interruptions have been disabled.  With the textui interface,
 /// that can be done by calling signals_protect(true).
+/// Rust ownership signature.
 /// Port of `src/score.c:enter_score:272-318`.
 pub fn enter_score(
-    paths: &crate::types::state::Paths,
+    paths: &Paths,
+    game_data: &GameData,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-    p: Option<&crate::player::types::Player>,
-    death_time: Option<&i64>,
+    game_state: &GameState,
+    build_id: &CStr,
+    player_uid: u32,
+    p: &Player,
+    death_time: Option<ScoreDate>,
 ) {
     todo!()
 }
