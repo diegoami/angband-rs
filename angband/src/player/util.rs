@@ -997,20 +997,25 @@ pub fn search(
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Increment to the next or decrement to the preceeding level
+/// Increment to the next or decrement to the preceding level
 /// accounting for the stair skip value in constants
 /// Keep in mind to check all intermediate level for unskippable
 /// quests
 /// Port of `src/player-util.c:dungeon_get_next_level:54-74`.
 pub fn dungeon_get_next_level(
     game_data: &crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
+    mut p: Option<&mut crate::player::types::Player>,
     dlev: i32,
     added: i32,
 ) -> i32 {
-    todo!()
+    use crate::player::quest::is_quest;
+
+    let max_depth = i32::from(game_data.constants.max_depth) - 1;
+    let target_depth =
+        (dlev + added * i32::from(game_data.constants.stair_skip)).clamp(0, max_depth.max(0));
+    (dlev..=target_depth)
+        .find(|&depth| is_quest(game_data, p.as_deref_mut(), depth))
+        .unwrap_or(target_depth)
 }
 /// Set recall depth for a player recalling from town
 /// Port of `src/player-util.c:player_set_recall_depth:79-93`.
@@ -1018,8 +1023,24 @@ pub fn player_set_recall_depth(
     game_data: &crate::types::state::GameData,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
+    use crate::list::options::OPT_BIRTH_FORCE_DESCEND;
+    use crate::player::quest::is_quest;
+
+    let Some(player) = p else {
+        return;
+    };
+    let max_depth = i32::from(player.max_depth);
+    if player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize]
+        && max_depth < i32::from(game_data.constants.max_depth) - 1
+        && !is_quest(game_data, Some(player), max_depth)
+    {
+        player.recall_depth = dungeon_get_next_level(game_data, Some(player), max_depth, 1) as i16;
+    }
+    player.recall_depth = player.recall_depth.max(1);
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Give the player the choice of persistent level to recall to.  Note that if
 /// a level greater than the player's maximum depth is chosen, we silently go
 /// to the maximum depth.
