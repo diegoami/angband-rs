@@ -203,14 +203,14 @@ pub fn critical_melee(
     (damage, MSG_HIT as u32)
 }
 
-fn o_critical_dice(rng: &mut Rng, mut level: &OCriticalLevel) -> (u32, u32) {
+fn o_critical_dice(rng: &mut Rng, mut level: &OCriticalLevel) -> (i32, u32) {
     while let Some(next) = level.next.as_deref() {
         if rng.one_in_(level.chance as i32) {
             break;
         }
         level = next;
     }
-    (level.added_dice, level.msgt as u32)
+    (level.added_dice as i32, level.msgt as u32)
 }
 
 /// Roll extra O-combat ranged damage dice and the accompanying message type.
@@ -222,7 +222,7 @@ pub fn o_critical_shot(
     mon: &Monster,
     missile: &Object,
     launcher: Option<&Object>,
-) -> (u32, u32) {
+) -> (i32, u32) {
     let constants = &data.constants;
     let mut power = chance_of_missile_hit_base(data, Some(p), Some(missile), launcher);
     if is_debuffed(mon) {
@@ -254,7 +254,7 @@ pub fn o_critical_melee(
     p: &Player,
     mon: &Monster,
     weapon: Option<&Object>,
-) -> (u32, u32) {
+) -> (i32, u32) {
     let constants = &data.constants;
     let mut power = chance_of_melee_hit_base(data, Some(p), weapon);
     if is_debuffed(mon) {
