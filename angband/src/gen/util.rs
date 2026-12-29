@@ -324,6 +324,29 @@ pub fn place_closed_door(
     }
 }
 
+/// Mark artifacts in a failed chunk as not created
+/// Rust ownership signature.
+/// Port of `src/gen-util.c:uncreate_artifacts:924-941`.
+pub fn uncreate_artifacts(
+    game_data: &GameData,
+    artifact_upkeep: &mut [crate::obj::types::ArtifactUpkeep],
+    c: &Chunk<Object, Monster>,
+) {
+    use crate::obj::util::mark_artifact_created;
+    use crate::types::slots::follow_links;
+
+    for square in c.squares.iter().flatten() {
+        let pile = follow_links(square.obj, |id| c.object(id), |object| object.next);
+        for artifact in pile.flatten().filter_map(|object| object.artifact) {
+            mark_artifact_created(
+                artifact_upkeep,
+                game_data.artifacts.records.get(artifact.0 as usize),
+                false,
+            );
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Shuffle an array using Knuth's shuffle.
@@ -683,16 +706,6 @@ pub fn vault_monsters(
     grid: crate::types::misc::Loc,
     depth: i32,
     num: i32,
-) {
-    todo!()
-}
-/// Mark artifacts in a failed chunk as not created
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:uncreate_artifacts:924-941`.
-pub fn uncreate_artifacts(
-    game_data: &GameData,
-    artifact_upkeep: &mut [crate::obj::types::ArtifactUpkeep],
-    c: &Chunk<Object, Monster>,
 ) {
     todo!()
 }
