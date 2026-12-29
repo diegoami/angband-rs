@@ -6,12 +6,13 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::base::rand::{random_chance_check, RandomChance};
 use crate::list::object_flags::OF_EXPLODE;
 use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
 use crate::obj::util::{obj_is_throwing, object_to_hit};
 use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
-use crate::types::state::GameData;
+use crate::types::state::{GameData, Rng};
 
 // Scale each point of hit bonus into the base score (`src/player.h:90`).
 const BTH_PLUS_ADJ: i32 = 3;
@@ -105,34 +106,58 @@ pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
     *die_average *= percent;
 }
 
+/// Roll a physical attack against the specified armor class.
+/// Port of `src/player-attack.c:test_hit:174-179`.
+pub fn test_hit(rng: &mut Rng, to_hit: i32, ac: i32) -> bool {
+    let mut chance = RandomChance::default();
+    hit_chance(Some(&mut chance), to_hit, ac);
+    random_chance_check(rng, chance)
+}
+
+/// Calculate the exact hit chance on the pinned 10,000-point scale.
+/// Port of `src/player-attack.c:hit_chance:196-220`.
+pub fn hit_chance(chance: Option<&mut RandomChance>, to_hit: i32, ac: i32) {
+    const FULL: i32 = 10000;
+    const ALWAYS_HIT: i32 = 1200;
+    const ALWAYS_MISS: i32 = 500;
+    let chance = chance.expect("a hit chance output");
+    let to_hit = to_hit.max(9);
+    let rate = FULL * (to_hit - ac * 2 / 3).max(0) / to_hit;
+    chance.numerator = rate * (FULL - ALWAYS_HIT - ALWAYS_MISS) / FULL + ALWAYS_HIT;
+    chance.denominator = FULL;
+}
+
+#[test]
+fn physical_hit_rolls_match_the_pinned_c_chances() {
+    use crate::base::rand::rand_state_init;
+
+    let mut rng = Rng::default();
+    rand_state_init(&mut rng, 17);
+    rng.rand_quick = false;
+    let mut rows = include_str!("../../../parity/tests/fixtures/hit-chance.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("to_hit\tac\tnumerator\tdenominator\thit\tnext_draw")
+    );
+    for to_hit in [-20, 0, 8, 9, 10, 26, 75, 120, 400] {
+        for ac in [-45, -1, 0, 1, 4, 12, 14, 30, 94, 210, 499] {
+            let mut chance = RandomChance::default();
+            hit_chance(Some(&mut chance), to_hit, ac);
+            let hit = i32::from(test_hit(&mut rng, to_hit, ac));
+            let actual = format!(
+                "{to_hit}\t{ac}\t{}\t{}\t{hit}\t{}",
+                chance.numerator,
+                chance.denominator,
+                rng.randint0(10000)
+            );
+            assert_eq!(rows.next(), Some(actual.as_str()));
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Determine if a hit roll is successful against the target AC.
-/// See also: hit_chance
-///
-/// \param to_hit To total to-hit value to use
-/// \param ac The AC to roll against
-/// Port of `src/player-attack.c:test_hit:174-179`.
-pub fn test_hit(rng: &mut crate::types::state::Rng, to_hit: i32, ac: i32) -> bool {
-    todo!()
-}
-/// Return a random_chance by reference, which represents the likelihood of a
-/// hit roll succeeding for the given to_hit and ac values. The hit calculation
-/// will:
-///
-/// Always hit 12% of the time
-/// Always miss 5% of the time
-/// Put a floor of 9 on the to-hit value
-/// Roll between 0 and the to-hit value
-/// The outcome must be >= AC*2/3 to be considered a hit
-///
-/// \param chance The random_chance to return-by-reference
-/// \param to_hit The to-hit value to use
-/// \param ac The AC to roll against
-/// Port of `src/player-attack.c:hit_chance:196-220`.
-pub fn hit_chance(chance: Option<&mut crate::base::rand::RandomChance>, to_hit: i32, ac: i32) {
-    todo!()
-}
 /// Attack the monster at the given location with a single blow.
 /// Port of `src/player-attack.c:py_attack_real:717-891`.
 pub fn py_attack_real(
