@@ -143,6 +143,35 @@ fn monster_spell_lookup_follows_catalogue_links_and_keeps_first_match() {
     }
 }
 
+/// Port of `src/mon-spell.c:mon_spell_is_valid:407-410`.
+fn mon_spell_is_valid(index: i32) -> bool {
+    use crate::list::mon_spells::{RSF_MAX, RSF_NONE};
+    index > RSF_NONE && index < RSF_MAX
+}
+
+/// Select the lore description at the race's spell power.
+/// Port of `src/mon-spell.c:mon_spell_lore_description:684-699`.
+pub fn mon_spell_lore_description<'a>(
+    game_data: &'a crate::types::state::GameData,
+    index: i32,
+    race: Option<&crate::mon::types::MonsterRace>,
+) -> Option<&'a std::ffi::CStr> {
+    if !mon_spell_is_valid(index) {
+        return Some(c"");
+    }
+    let power = race?.spell_power;
+    let spell = monster_spell_by_index(game_data, index)?;
+    let levels = &game_data.monster_spells.levels;
+    let mut level = levels.get(spell.level?.0)?;
+    while let Some(next) = level.next.and_then(|id| levels.get(id.0)) {
+        if power < next.power {
+            break;
+        }
+        level = next;
+    }
+    level.lore_desc.as_deref()
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Process a monster spell
@@ -213,21 +242,15 @@ pub fn unset_spells(
 ///
 /// \param type is the attack element type
 /// \param hp is the monster's hp
+/// Rust ownership signature.
 /// Port of `src/mon-spell.c:breath_dam:614-627`.
-pub fn breath_dam(game_data: &mut crate::types::state::GameData, r#type: i32, hp: i32) -> i32 {
+pub fn breath_dam(game_data: &crate::types::state::GameData, r#type: i32, hp: i32) -> i32 {
     todo!()
 }
-/// Port of `src/mon-spell.c:mon_spell_lore_description:684-699`.
-pub fn mon_spell_lore_description<'a>(
-    game_data: &'a crate::types::state::GameData,
-    index: i32,
-    race: Option<&'a crate::mon::types::MonsterRace>,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
+/// Rust ownership signature.
 /// Port of `src/mon-spell.c:mon_spell_lore_damage:701-710`.
 pub fn mon_spell_lore_damage(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     rng: &mut crate::types::state::Rng,
     index: i32,
     race: Option<&crate::mon::types::MonsterRace>,

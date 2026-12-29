@@ -5,43 +5,90 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Rotate, reflect, then translate a point in a rectangular chunk.
+/// Port of `src/gen-chunk.c:symmetry_transform:169-193`.
+pub fn symmetry_transform(
+    grid: Option<&mut crate::types::misc::Loc>,
+    y0: i32,
+    x0: i32,
+    height: i32,
+    width: i32,
+    rotate: i32,
+    reflect: bool,
+) {
+    let grid = grid.expect("chunk transform has a grid");
+    let mut rotated_height = height;
+    let mut rotated_width = width;
+    for _ in 0..rotate % 4 {
+        let x = grid.x;
+        grid.x = rotated_height - 1 - grid.y;
+        grid.y = x;
+        std::mem::swap(&mut rotated_height, &mut rotated_width);
+    }
+    if reflect {
+        grid.x = rotated_width - 1 - grid.x;
+    }
+    grid.y += y0;
+    grid.x += x0;
+}
+
+#[test]
+fn chunk_symmetry_matches_pinned_c_coordinates() {
+    use crate::base::types::loc;
+
+    let mut rows = include_str!("../../../parity/tests/fixtures/chunk-symmetry.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("height\twidth\tx\ty\tdx\tdy\tturns\treflect\tout_x\tout_y")
+    );
+    for row in rows {
+        let fields: [i32; 10] = row
+            .split('\t')
+            .map(|column| column.parse().unwrap())
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+        let [height, width, x, y, dx, dy, turns, reflect, out_x, out_y] = fields;
+        let mut grid = loc(x, y);
+        symmetry_transform(Some(&mut grid), dy, dx, height, width, turns, reflect != 0);
+        assert_eq!(grid, loc(out_x, out_y), "{row}");
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Write the terrain info of a chunk to memory and return a pointer to it
 ///
 /// \param c chunk being written
 /// \return the memory location of the chunk
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_write:46-62`.
-pub fn chunk_write<'a>(
-    game_data: &'a crate::types::state::GameData,
-    game_state: &'a mut crate::types::state::GameState,
-    c: Option<
-        &'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
-{
+pub fn chunk_write(
+    game_data: &crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
+) -> Option<crate::player::types::ChunkId> {
     todo!()
 }
 /// Add an entry to the chunk list - any problems with the length of this will
 /// be more in the memory used by the chunks themselves rather than the list
 /// \param c the chunk being added to the list
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_list_add:69-79`.
 pub fn chunk_list_add(
     chunk_list: &mut crate::types::state::ChunkList,
-    game_state: &mut crate::types::state::GameState,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
 ) {
     todo!()
 }
 /// Remove an entry from the chunk list, return whether it was found
 /// \param name the name of the chunk being removed from the list
 /// \return whether it was found; success means it was successfully removed
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_list_remove:86-107`.
 pub fn chunk_list_remove(
     chunk_list: &mut crate::types::state::ChunkList,
-    game_state: &mut crate::types::state::GameState,
+    game_state: &crate::types::state::GameState,
     name: Option<&std::ffi::CStr>,
 ) -> bool {
     todo!()
@@ -49,13 +96,13 @@ pub fn chunk_list_remove(
 /// Find a chunk by name
 /// \param name the name of the chunk being sought
 /// \return the pointer to the chunk
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_find_name:114-123`.
-pub fn chunk_find_name<'a>(
-    chunk_list: &'a mut crate::types::state::ChunkList,
-    game_state: &'a crate::types::state::GameState,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
-{
+pub fn chunk_find_name(
+    chunk_list: &crate::types::state::ChunkList,
+    game_state: &crate::types::state::GameState,
+    name: Option<&std::ffi::CStr>,
+) -> Option<crate::player::types::ChunkId> {
     todo!()
 }
 /// Find a chunk by pointer
@@ -84,27 +131,6 @@ pub fn chunk_find_adjacent<'a>(
     above: bool,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
-    todo!()
-}
-/// Transform y, x coordinates by rotation, reflection and translation
-/// Stolen from PosChengband
-/// \param grid the grid being transformed
-/// \param y0 how much the grid is being translated vertically
-/// \param x0 how much the grid is being translated horizontally
-/// \param height height of the chunk
-/// \param width width of the chunk
-/// \param rotate how much to rotate, in multiples of 90 degrees clockwise
-/// \param reflect whether to reflect horizontally
-/// Port of `src/gen-chunk.c:symmetry_transform:169-193`.
-pub fn symmetry_transform(
-    grid: Option<&mut crate::types::misc::Loc>,
-    y0: i32,
-    x0: i32,
-    height: i32,
-    width: i32,
-    rotate: i32,
-    reflect: bool,
-) {
     todo!()
 }
 /// Select a random symmetry transformation subject to certain constraints.
@@ -173,18 +199,15 @@ pub fn calc_default_transpose_weight(height: i32, width: i32) -> i32 {
 /// \param rotate transformation parameters  - see symmetry_transform()
 /// \param reflect transformation parameters  - see symmetry_transform()
 /// \return success - fails if the copy would not fit in the destination chunk
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_copy:345-506`.
 pub fn chunk_copy(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    dest: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    log: &mut dyn crate::base::util::Log,
+    dest: crate::player::types::ChunkId,
     p: Option<&mut crate::player::types::Player>,
-    source: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    source: crate::player::types::ChunkId,
     y0: i32,
     x0: i32,
     rotate: i32,
@@ -195,11 +218,10 @@ pub fn chunk_copy(
 /// Validate that the chunk contains no NULL objects.
 /// Only checks for nonzero tval.
 /// \param c is the chunk to validate.
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_validate_objects:514-531`.
 pub fn chunk_validate_objects(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
 ) {
     todo!()
 }
