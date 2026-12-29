@@ -48,7 +48,7 @@ fn live_search_matches_pinned_c() {
         .object_kinds
         .records
         .iter()
-        .find(|kind| i32::from(kind.tval) == TV_CHEST)
+        .find(|kind| kind.tval == TV_CHEST)
         .unwrap();
     let (chest_kind_id, chest_sval) = (ObjectKindId(chest_kind.kidx), chest_kind.sval);
     let start = loc(3, 3);
@@ -134,7 +134,7 @@ fn live_search_matches_pinned_c() {
             cave.objects[1] = Some(Object {
                 kind: Some(chest_kind_id),
                 tval: TV_CHEST as u8,
-                sval: chest_sval,
+                sval: chest_sval as u8,
                 grid: chest_grid,
                 oidx: 1,
                 pval,
