@@ -5,6 +5,32 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::mon::types::MonsterRace;
+use crate::types::state::GameData;
+
+/// Compare spoiler races by depth and experience. Equal keys are kept in input
+/// order by the caller's stable sort, matching the pinned C spoiler output.
+/// Port of `src/ui-knowledge.c:cmp_monsters:4352-4355`.
+/// Port of `src/ui-knowledge.c:cmp_level:4319-4328` and `src/ui-knowledge.c:cmp_mexp:4306-4317`.
+pub fn cmp_monsters(a: &MonsterRace, b: &MonsterRace) -> i32 {
+    (a.level, a.mexp).cmp(&(b.level, b.mexp)) as i32
+}
+
+/// Return the named, non-sentinel race slots in extended spoiler order.
+/// Race selection and sort in `src/wiz-spoil.c:spoil_mon_info:669-681`.
+pub fn monster_spoiler_order(game_data: &GameData) -> Vec<usize> {
+    let records = &game_data.monsters.records;
+    let mut order: Vec<usize> = records
+        .iter()
+        .enumerate()
+        .take(usize::from(game_data.constants.r_max))
+        .skip(1)
+        .filter_map(|(index, race)| race.name.as_ref().map(|_| index))
+        .collect();
+    order.sort_by(|&a, &b| cmp_monsters(&records[a], &records[b]).cmp(&0));
+    order
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Display known objects
@@ -193,11 +219,6 @@ pub fn do_cmd_locate(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
 ) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/ui-knowledge.c:cmp_monsters:4352-4355`.
-pub fn cmp_monsters(a: &crate::mon::types::MonsterRace, b: &crate::mon::types::MonsterRace) -> i32 {
     todo!()
 }
 /// Identify a character, allow recall of monsters

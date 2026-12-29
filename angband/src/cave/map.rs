@@ -696,20 +696,16 @@ pub fn cave_known(game_data: &GameData, game_state: &mut GameState, p: &Player) 
 /// This function "illuminates" every grid in the dungeon, memorizes all
 /// "objects" (or notes the existence of an object "if" full is true),
 /// and memorizes all grids as with magic mapping.
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:wiz_light:413-474`.
 pub fn wiz_light(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    stores: &mut crate::types::state::Stores,
+    game_state: &mut crate::types::state::GameState,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    p: Option<&mut crate::player::types::Player>,
+    c: crate::player::types::ChunkId,
+    p: &mut crate::player::types::Player,
     full: bool,
 ) {
     todo!()
@@ -719,20 +715,16 @@ pub fn wiz_light(
 /// This function darkens every grid in the dungeon, memorizes all
 /// "objects" (or notes the existence of an object "if" full is true),
 /// and memorizes all grids as with magic mapping.
+/// Rust ownership signature.
 /// Port of `src/cave-map.c:wiz_dark:484-545`.
 pub fn wiz_dark(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    stores: &mut crate::types::state::Stores,
+    game_state: &mut crate::types::state::GameState,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    p: Option<&mut crate::player::types::Player>,
+    c: crate::player::types::ChunkId,
+    p: &mut crate::player::types::Player,
     full: bool,
 ) {
     todo!()
