@@ -5,6 +5,56 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Rotate, reflect, then translate a point in a rectangular chunk.
+/// Port of `src/gen-chunk.c:symmetry_transform:169-193`.
+pub fn symmetry_transform(
+    grid: Option<&mut crate::types::misc::Loc>,
+    y0: i32,
+    x0: i32,
+    height: i32,
+    width: i32,
+    rotate: i32,
+    reflect: bool,
+) {
+    let grid = grid.expect("chunk transform has a grid");
+    let mut rotated_height = height;
+    let mut rotated_width = width;
+    for _ in 0..rotate % 4 {
+        let x = grid.x;
+        grid.x = rotated_height - 1 - grid.y;
+        grid.y = x;
+        std::mem::swap(&mut rotated_height, &mut rotated_width);
+    }
+    if reflect {
+        grid.x = rotated_width - 1 - grid.x;
+    }
+    grid.y += y0;
+    grid.x += x0;
+}
+
+#[test]
+fn chunk_symmetry_matches_pinned_c_coordinates() {
+    use crate::base::types::loc;
+
+    let mut rows = include_str!("../../../parity/tests/fixtures/chunk-symmetry.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("height\twidth\tx\ty\tdx\tdy\tturns\treflect\tout_x\tout_y")
+    );
+    for row in rows {
+        let fields: [i32; 10] = row
+            .split('\t')
+            .map(|column| column.parse().unwrap())
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+        let [height, width, x, y, dx, dy, turns, reflect, out_x, out_y] = fields;
+        let mut grid = loc(x, y);
+        symmetry_transform(Some(&mut grid), dy, dx, height, width, turns, reflect != 0);
+        assert_eq!(grid, loc(out_x, out_y), "{row}");
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Write the terrain info of a chunk to memory and return a pointer to it
@@ -84,27 +134,6 @@ pub fn chunk_find_adjacent<'a>(
     above: bool,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
-    todo!()
-}
-/// Transform y, x coordinates by rotation, reflection and translation
-/// Stolen from PosChengband
-/// \param grid the grid being transformed
-/// \param y0 how much the grid is being translated vertically
-/// \param x0 how much the grid is being translated horizontally
-/// \param height height of the chunk
-/// \param width width of the chunk
-/// \param rotate how much to rotate, in multiples of 90 degrees clockwise
-/// \param reflect whether to reflect horizontally
-/// Port of `src/gen-chunk.c:symmetry_transform:169-193`.
-pub fn symmetry_transform(
-    grid: Option<&mut crate::types::misc::Loc>,
-    y0: i32,
-    x0: i32,
-    height: i32,
-    width: i32,
-    rotate: i32,
-    reflect: bool,
-) {
     todo!()
 }
 /// Select a random symmetry transformation subject to certain constraints.
