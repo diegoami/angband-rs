@@ -68,6 +68,10 @@ pub fn cmdq_flush(command_queue: &mut crate::types::state::CommandQueue) {
     command_queue.tail = command_queue.head;
 }
 
+fn previous_slot(index: usize) -> usize {
+    (index + CMD_QUEUE_SIZE - 1) % CMD_QUEUE_SIZE
+}
+
 /// Cancel automatic repetition and schedule a state redraw when needed.
 /// Port of `src/cmd-core.c:cmd_cancel_repeat:497-509`.
 pub fn cmd_cancel_repeat(
@@ -75,7 +79,7 @@ pub fn cmd_cancel_repeat(
     command_queue: &mut crate::types::state::CommandQueue,
     _game_state: &mut crate::types::state::GameState,
 ) {
-    let previous = (command_queue.tail + CMD_QUEUE_SIZE - 1) % CMD_QUEUE_SIZE;
+    let previous = previous_slot(command_queue.tail);
     if command_queue.slots[previous].nrepeats != 0 || command_queue.repeating {
         command_queue.slots[previous].nrepeats = 0;
         command_queue.repeating = false;
@@ -87,7 +91,7 @@ pub fn cmd_cancel_repeat(
 /// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_peek:264-267`.
 pub fn cmdq_peek(command_queue: &mut CommandQueue) -> &mut QueuedCommand {
-    let previous = (command_queue.head + CMD_QUEUE_SIZE - 1) % CMD_QUEUE_SIZE;
+    let previous = previous_slot(command_queue.head);
     &mut command_queue.slots[previous]
 }
 
@@ -539,6 +543,68 @@ mod notice_queue_tests {
     }
 }
 
+/// Update the repeat count of the current command and schedule a state redraw.
+/// Port of `src/cmd-core.c:cmd_set_repeat:514-524`.
+pub fn cmd_set_repeat(
+    player: &mut crate::player::types::Player,
+    command_queue: &mut CommandQueue,
+    _game_state: &mut crate::types::state::GameState,
+    nrepeats: i32,
+) {
+    let previous = previous_slot(command_queue.tail);
+    command_queue.slots[previous].nrepeats = nrepeats;
+    command_queue.repeating = nrepeats != 0;
+    player.upkeep.redraw |= PR_STATE;
+}
+
+/// Return the repeat count of the current command.
+/// Port of `src/cmd-core.c:cmd_get_nrepeats:529-533`.
+pub fn cmd_get_nrepeats(
+    command_queue: &mut CommandQueue,
+    _game_state: &mut crate::types::state::GameState,
+) -> i32 {
+    command_queue.slots[previous_slot(command_queue.tail)].nrepeats
+}
+
+#[test]
+fn command_repeat_counts_match_the_pinned_c_ring() {
+    use crate::player::types::Player;
+    use crate::types::state::GameState;
+    use std::fmt::Write;
+
+    let mut game = GameState::default();
+    let mut player = Player::default();
+    let mut queue = CommandQueue::default();
+    let mut output =
+        String::from("step\tread_before\trequested\tread_after\tredraw\tcanceled\tcancel_redraw\n");
+    for step in 0..42 {
+        let cmd = QueuedCommand {
+            code: CmdCode::CMD_NULL,
+            nrepeats: step + 3,
+            ..QueuedCommand::default()
+        };
+        assert_eq!(cmdq_push_copy(&mut queue, cmd), 0);
+        cmdq_flush(&mut queue);
+        let before = cmd_get_nrepeats(&mut queue, &mut game);
+        let requested = (step % 5 - 2) * 7;
+        player.upkeep.redraw = 1;
+        cmd_set_repeat(&mut player, &mut queue, &mut game, requested);
+        let after = cmd_get_nrepeats(&mut queue, &mut game);
+        let redraw = player.upkeep.redraw;
+        player.upkeep.redraw = 1;
+        cmd_cancel_repeat(&mut player, &mut queue, &mut game);
+        let canceled = cmd_get_nrepeats(&mut queue, &mut game);
+        writeln!(
+            output,
+            "{step}\t{before}\t{requested}\t{after}\t{redraw}\t{canceled}\t{}",
+            player.upkeep.redraw
+        )
+        .unwrap();
+    }
+    let expected = include_str!("../../../../parity/tests/fixtures/command-repeat-counts.tsv");
+    assert_eq!(output, expected);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Make a deep copy of a command and its arguments.
@@ -630,24 +696,6 @@ pub fn cmdq_release(
     command_queue: &mut crate::types::state::CommandQueue,
     game_state: &crate::types::state::GameState,
 ) {
-    todo!()
-}
-/// Update the number of repeats pending for the current command.
-/// Port of `src/cmd-core.c:cmd_set_repeat:514-524`.
-pub fn cmd_set_repeat(
-    player: &mut crate::player::types::Player,
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    nrepeats: i32,
-) {
-    todo!()
-}
-/// Return the number of repeats pending for the current command.
-/// Port of `src/cmd-core.c:cmd_get_nrepeats:529-533`.
-pub fn cmd_get_nrepeats(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-) -> i32 {
     todo!()
 }
 /// Do not allow the current command to be repeated by the user using the
