@@ -1,4 +1,10 @@
 //! Validation and ordering of the fixed-width high score records.
+#![allow(dead_code, unused_variables)]
+#![allow(
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::doc_lazy_continuation
+)]
 
 use crate::data::parser::parse_long;
 use crate::types::score::{HighScore, WINNING_HOW};
@@ -242,7 +248,3 @@ fn highscore_records_match_pinned_c_regularization() {
     }
     assert_eq!(expected.next(), None);
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-// END GENERATED SIGNATURE STUBS
