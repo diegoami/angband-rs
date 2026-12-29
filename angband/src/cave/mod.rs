@@ -1344,8 +1344,12 @@ pub mod view;
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Free a linked list of cave connections.
+/// Rust ownership signature.
 /// Port of `src/cave.c:cave_connectors_free:382-391`.
-pub fn cave_connectors_free(join: Option<&mut crate::types::cave::Connector>) {
+pub fn cave_connectors_free(
+    connectors: &mut [Option<crate::types::cave::Connector>],
+    join: Option<crate::types::misc::ConnectorId>,
+) {
     todo!()
 }
 /// Randomly select a staircase terrain appropriate for the given conditions.
