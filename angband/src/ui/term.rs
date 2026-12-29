@@ -6,7 +6,6 @@
 )]
 
 use crate::types::misc::{Errr, Wchar};
-use crate::types::state::Terminals;
 use crate::ui::types::Term;
 
 /// Set the cursor visibility
@@ -83,63 +82,6 @@ pub fn term_what(term: &Term, x: i32, y: i32, a: &mut i32, c: &mut Wchar) -> Err
     0
 }
 
-/// Forward an operation to the active terminal's frontend hook.
-/// Port of `src/ui-term.c:Term_xtra:531-538`.
-pub fn term_xtra(terminals: &mut Terminals, operation: i32, value: i32) -> Errr {
-    let hook = terminals
-        .active
-        .and_then(|id| terminals.windows.get(id.0))
-        .and_then(Option::as_deref)
-        .and_then(|terminal| terminal.xtra_hook);
-    hook.map_or(-1, |handler| handler(operation, value))
-}
-
-#[test]
-fn extra_terminal_operations_match_pinned_c() {
-    use crate::ui::terminals::TerminalId;
-
-    fn hook_a(operation: i32, value: i32) -> Errr {
-        operation - 2 * value
-    }
-    fn hook_b(operation: i32, value: i32) -> Errr {
-        3 * operation + value
-    }
-
-    let mut terminals = Terminals::default();
-    let hooks = [Some(hook_a as fn(i32, i32) -> Errr), None, Some(hook_b)];
-    for (window, hook) in terminals.windows.iter_mut().zip(hooks) {
-        *window = Some(Box::new(Term {
-            xtra_hook: hook,
-            ..Term::default()
-        }));
-    }
-    let fixture = include_str!("../../../parity/tests/fixtures/terminal-extra-actions.tsv");
-    let mut seen = 0;
-    for row in fixture.lines().skip(1) {
-        let fields: Vec<_> = row.split('\t').collect();
-        let [window, operation, value, expected] = fields.as_slice() else {
-            panic!("invalid fixture row {row}");
-        };
-        terminals.active = Some(TerminalId(window.parse().unwrap()));
-        let result = term_xtra(
-            &mut terminals,
-            operation.parse().unwrap(),
-            value.parse().unwrap(),
-        );
-        assert_eq!(result, expected.parse().unwrap(), "{row}");
-        seen += 1;
-    }
-    assert_eq!(seen, 15);
-    for slot in [
-        None,
-        Some(TerminalId(3)),
-        Some(TerminalId(terminals.windows.len())),
-    ] {
-        terminals.active = slot;
-        assert_eq!(term_xtra(&mut terminals, 1, 0), -1);
-    }
-}
-
 #[test]
 fn terminal_cursor_and_screen_queries_match_pinned_c() {
     use std::fmt::Write as _;
@@ -206,6 +148,68 @@ fn terminal_cursor_and_screen_queries_match_pinned_c() {
 
     let expected = include_str!("../../../parity/tests/fixtures/terminal-queries.tsv");
     assert_eq!(output, expected);
+}
+
+/// Forward an operation to the active terminal's frontend hook.
+/// Port of `src/ui-term.c:Term_xtra:531-538`.
+pub fn term_xtra(
+    terminals: &mut crate::types::state::Terminals,
+    operation: i32,
+    value: i32,
+) -> Errr {
+    let hook = terminals
+        .active
+        .and_then(|id| terminals.windows.get(id.0))
+        .and_then(Option::as_deref)
+        .and_then(|terminal| terminal.xtra_hook);
+    hook.map_or(-1, |handler| handler(operation, value))
+}
+
+#[test]
+fn extra_terminal_operations_match_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+
+    fn hook_a(operation: i32, value: i32) -> Errr {
+        operation - 2 * value
+    }
+    fn hook_b(operation: i32, value: i32) -> Errr {
+        3 * operation + value
+    }
+
+    let mut terminals = Terminals::default();
+    let hooks = [Some(hook_a as fn(i32, i32) -> Errr), None, Some(hook_b)];
+    for (window, hook) in terminals.windows.iter_mut().zip(hooks) {
+        *window = Some(Box::new(Term {
+            xtra_hook: hook,
+            ..Term::default()
+        }));
+    }
+    let fixture = include_str!("../../../parity/tests/fixtures/terminal-extra-actions.tsv");
+    let mut seen = 0;
+    for row in fixture.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [window, operation, value, expected] = fields.as_slice() else {
+            panic!("invalid fixture row {row}");
+        };
+        terminals.active = Some(TerminalId(window.parse().unwrap()));
+        let result = term_xtra(
+            &mut terminals,
+            operation.parse().unwrap(),
+            value.parse().unwrap(),
+        );
+        assert_eq!(result, expected.parse().unwrap(), "{row}");
+        seen += 1;
+    }
+    assert_eq!(seen, 15);
+    for slot in [
+        None,
+        Some(TerminalId(3)),
+        Some(TerminalId(terminals.windows.len())),
+    ] {
+        terminals.active = slot;
+        assert_eq!(term_xtra(&mut terminals, 1, 0), -1);
+    }
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
