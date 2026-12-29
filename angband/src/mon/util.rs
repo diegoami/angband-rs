@@ -54,7 +54,7 @@ use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
-    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, VariadicArg,
 };
 
 const PR_HEALTH: u32 = 0x0000_0200;
