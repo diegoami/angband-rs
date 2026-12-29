@@ -5,6 +5,156 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::cave::square::{square_isfloor, square_isshop};
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::types::cave::Chunk;
+use crate::types::misc::{AngbandConstants, Loc};
+use crate::types::state::GameData;
+
+/// Compute the inclusive northwest and southeast corners of a town lot.
+/// Port of `src/gen-cave.c:get_lot_bounds:2263-2291`.
+fn get_lot_bounds(
+    constants: &AngbandConstants,
+    crossroads: Loc,
+    lot: Loc,
+    lot_width: i32,
+    lot_height: i32,
+) -> (Loc, Loc) {
+    if lot.x == 0 || lot.y == 0 {
+        return (Loc::default(), Loc::default());
+    }
+
+    let (west, east) = if lot.x < 0 {
+        (
+            crossroads.x - 1 + lot.x * lot_width,
+            crossroads.x - 2 + (lot.x + 1) * lot_width,
+        )
+    } else {
+        (
+            crossroads.x + 2 + (lot.x - 1) * lot_width,
+            crossroads.x + 1 + lot.x * lot_width,
+        )
+    };
+    let (north, south) = if lot.y < 0 {
+        (
+            crossroads.y + lot.y * lot_height,
+            crossroads.y - 1 + (lot.y + 1) * lot_height,
+        )
+    } else {
+        (
+            crossroads.y + 2 + (lot.y - 1) * lot_height,
+            crossroads.y + 1 + lot.y * lot_height,
+        )
+    };
+
+    (
+        Loc {
+            x: west.max(2),
+            y: north.max(2),
+        },
+        Loc {
+            x: east.min(i32::from(constants.town_wid) - 3),
+            y: south.min(i32::from(constants.town_hgt) - 3),
+        },
+    )
+}
+
+/// Port of `src/gen-cave.c:lot_is_clear:2293-2313`.
+fn lot_is_clear(
+    data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    crossroads: Loc,
+    lot: Loc,
+    lot_width: i32,
+    lot_height: i32,
+) -> bool {
+    let (nw, se) = get_lot_bounds(&data.constants, crossroads, lot, lot_width, lot_height);
+    if se.x - nw.x < lot_width - 1 || se.y - nw.y < lot_height - 1 {
+        return false;
+    }
+    (nw.x..=se.x).all(|x| (nw.y..=se.y).all(|y| square_isfloor(data, chunk, Loc { x, y })))
+}
+
+/// Port of `src/gen-cave.c:lot_has_shop:2315-2331`.
+fn lot_has_shop(
+    data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    crossroads: Loc,
+    lot: Loc,
+    lot_width: i32,
+    lot_height: i32,
+) -> bool {
+    let (nw, se) = get_lot_bounds(&data.constants, crossroads, lot, lot_width, lot_height);
+    (nw.x..=se.x).any(|x| (nw.y..=se.y).any(|y| square_isshop(data, chunk, Loc { x, y })))
+}
+
+#[test]
+fn town_lots_match_pinned_c_bounds_and_terrain_checks() {
+    use crate::base::bitflag::flag_on;
+    use crate::cave::cave_new;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_GRANITE, FEAT_STORE_GENERAL};
+    use crate::list::terrain_flags::{TF_FLOOR, TF_SHOP};
+    use crate::types::cave::Feature;
+    use crate::types::cave::TF_SIZE;
+    use crate::types::state::GameState;
+
+    let mut data = GameData::default();
+    data.constants.town_hgt = 20;
+    data.constants.town_wid = 30;
+    data.features = vec![Feature::default(); FEAT_GRANITE as usize + 1];
+    flag_on(
+        &mut data.features[FEAT_FLOOR as usize].flags,
+        TF_SIZE,
+        TF_FLOOR,
+    );
+    flag_on(
+        &mut data.features[FEAT_STORE_GENERAL as usize].flags,
+        TF_SIZE,
+        TF_SHOP,
+    );
+
+    let mut state = GameState::default();
+    let chunk = cave_new(&data, &mut state, 20, 30).unwrap();
+    let chunk = state.chunk_mut(chunk).unwrap();
+    let crossroads = Loc { x: 15, y: 10 };
+    let mut rows = include_str!("../../../parity/tests/fixtures/town-lots.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("mode	x	y	west	north	east	south	clear	shop")
+    );
+    for mode in 0..3 {
+        for row in &mut chunk.squares {
+            for square in row {
+                square.feat = FEAT_FLOOR as u8;
+            }
+        }
+        if mode == 1 {
+            chunk.squares[7][10].feat = FEAT_GRANITE as u8;
+        }
+        if mode == 2 {
+            chunk.squares[12][17].feat = FEAT_STORE_GENERAL as u8;
+        }
+        for y in -4..=4 {
+            for x in -4..=4 {
+                let lot = Loc { x, y };
+                let (nw, se) = get_lot_bounds(&data.constants, crossroads, lot, 6, 4);
+                let actual = format!(
+                    "{mode}	{x}	{y}	{}	{}	{}	{}	{}	{}",
+                    nw.x,
+                    nw.y,
+                    se.x,
+                    se.y,
+                    i32::from(lot_is_clear(&data, chunk, crossroads, lot, 6, 4)),
+                    i32::from(lot_has_shop(&data, chunk, crossroads, lot, 6, 4))
+                );
+                assert_eq!(rows.next(), Some(actual.as_str()));
+            }
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Generate a new dungeon level.
