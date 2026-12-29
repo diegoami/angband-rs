@@ -22,21 +22,23 @@ fn ordinary_world_depth_lookup_matches_pinned_catalogues() {
         ..Paths::default()
     };
     let (stock, _) = GameData::load(&paths, GameSeeds::default()).unwrap();
-    let mut mixed = GameData::default();
-    mixed.world = [
-        (-4, c"side", None, None),
-        (12, c"first", Some(c"side"), None),
-        (12, c"second", None, Some(c"last")),
-        (8, c"last", None, None),
-    ]
-    .into_iter()
-    .map(|(depth, name, up, down)| WorldLevel {
-        depth,
-        name: name.into(),
-        up: up.map(CStr::to_owned),
-        down: down.map(CStr::to_owned),
-    })
-    .collect();
+    let mixed = GameData {
+        world: [
+            (-4, c"side", None, None),
+            (12, c"first", Some(c"side"), None),
+            (12, c"second", None, Some(c"last")),
+            (8, c"last", None, None),
+        ]
+        .into_iter()
+        .map(|(depth, name, up, down)| WorldLevel {
+            depth,
+            name: name.into(),
+            up: up.map(CStr::to_owned),
+            down: down.map(CStr::to_owned),
+        })
+        .collect(),
+        ..GameData::default()
+    };
     let empty = GameData::default();
 
     let rows = include_str!("fixtures/world-depth-lookup.tsv")
