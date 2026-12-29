@@ -5,6 +5,201 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::game::message::msg;
+use crate::list::options::OPT_BIRTH_FEELINGS;
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::player::types::Player;
+use crate::player::util::disturb;
+use crate::types::cave::Chunk;
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, VariadicArg};
+use std::ffi::CStr;
+
+// Pinned obj_feeling_text (src/cmd-cave.c:1695-1708).
+const OBJ_FEELING_TEXT: [&CStr; 11] = [
+    c"Looks like any other level.",
+    c"you sense an item of wondrous power!",
+    c"there are superb treasures here.",
+    c"there are excellent treasures here.",
+    c"there are very good treasures here.",
+    c"there are good treasures here.",
+    c"there may be something worthwhile here.",
+    c"there may not be much interesting here.",
+    c"there aren't many treasures here.",
+    c"there are only scraps of junk here.",
+    c"there is naught but cobwebs here.",
+];
+
+// Pinned mon_feeling_text (src/cmd-cave.c:1715-1730).
+const MON_FEELING_TEXT: [&CStr; 10] = [
+    c"You are still uncertain about this place",
+    c"Omens of death haunt this place",
+    c"This place seems murderous",
+    c"This place seems terribly dangerous",
+    c"You feel anxious about this place",
+    c"You feel nervous about this place",
+    c"This place does not seem too risky",
+    c"This place seems reasonably safe",
+    c"This seems a tame, sheltered place",
+    c"This seems a quiet, peaceful place",
+];
+
+/// Announce monster danger and, once known, the quality of items on this level.
+/// Port of `src/cmd-cave.c:display_feeling:1737-1782`.
+pub fn display_feeling(
+    game_data: &GameData,
+    player: &mut Player,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    obj_only: bool,
+) {
+    if !player.opts.opt[OPT_BIRTH_FEELINGS as usize] {
+        return;
+    }
+    if player.depth == 0 {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Looks like a typical town."),
+            &[],
+        );
+        return;
+    }
+
+    let obj_feeling = usize::from(chunk.feeling / 10);
+    let mon_feeling = usize::from(chunk.feeling % 10);
+    if obj_only {
+        disturb(command_queue, event_bus, game_state, Some(player));
+        msg(
+            messages,
+            event_bus,
+            Some(c"You feel that %s"),
+            &[VariadicArg::Text(OBJ_FEELING_TEXT[obj_feeling].into())],
+        );
+        return;
+    }
+    if chunk.feeling_squares < game_data.constants.feeling_need {
+        msg(
+            messages,
+            event_bus,
+            Some(c"%s."),
+            &[VariadicArg::Text(MON_FEELING_TEXT[mon_feeling].into())],
+        );
+        return;
+    }
+
+    let obj_feeling = obj_feeling.min(OBJ_FEELING_TEXT.len() - 1);
+    let mon_feeling = mon_feeling.min(MON_FEELING_TEXT.len() - 1);
+    let join = if (mon_feeling <= 5) != (obj_feeling <= 6) {
+        c", yet"
+    } else {
+        c", and"
+    };
+    msg(
+        messages,
+        event_bus,
+        Some(c"%s%s %s"),
+        &[
+            VariadicArg::Text(MON_FEELING_TEXT[mon_feeling].into()),
+            VariadicArg::Text(join.into()),
+            VariadicArg::Text(OBJ_FEELING_TEXT[obj_feeling].into()),
+        ],
+    );
+}
+
+/// Repeat the current level feeling at the player's request.
+/// Port of `src/cmd-cave.c:do_cmd_feeling:1785-1788`.
+pub fn do_cmd_feeling(
+    game_data: &GameData,
+    player: &mut Player,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+) {
+    display_feeling(
+        game_data,
+        player,
+        chunk,
+        messages,
+        command_queue,
+        event_bus,
+        game_state,
+        false,
+    );
+}
+
+#[test]
+fn level_feelings_match_pinned_c_messages_and_disturbance() {
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init};
+
+    let mut game_data = GameData::default();
+    game_data.constants.feeling_need = 20;
+    let mut game = GameState::default();
+    let mut level = GameState::default();
+    let id = cave_new(&game_data, &mut level, 5, 6).unwrap();
+    let chunk = level.chunk_mut(id).unwrap();
+    let mut rows = include_str!("../../../../parity/tests/fixtures/level-feeling.tsv").lines();
+    assert_eq!(rows.next(), Some("mode\tfeeling\trunning\tupdate\tmessage"));
+    for row in rows {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let mode: i32 = fields[0].parse().unwrap();
+        let feeling: u8 = fields[1].parse().unwrap();
+        let mut player = Player {
+            depth: if mode == 1 { 0 } else { 10 },
+            ..Player::default()
+        };
+        player.opts.opt[OPT_BIRTH_FEELINGS as usize] = mode != 0;
+        player.upkeep.running = 3;
+        chunk.feeling = feeling;
+        chunk.feeling_squares = if mode == 2 { 19 } else { 20 };
+        let mut messages = Messages::default();
+        let mut event_bus = EventBus::default();
+        let mut queue = CommandQueue::default();
+        messages_init(&mut messages);
+        if mode == 3 {
+            do_cmd_feeling(
+                &game_data,
+                &mut player,
+                chunk,
+                &mut messages,
+                &mut queue,
+                &mut event_bus,
+                &mut game,
+            );
+        } else {
+            display_feeling(
+                &game_data,
+                &mut player,
+                chunk,
+                &mut messages,
+                &mut queue,
+                &mut event_bus,
+                &mut game,
+                mode == 4,
+            );
+        }
+        let actual = message_str(&messages, 0).to_str().unwrap();
+        let expected = if fields[4] == "-" { "" } else { fields[4] };
+        assert_eq!(actual, expected, "mode {mode}, feeling {feeling}");
+        assert_eq!(
+            player.upkeep.running,
+            fields[2].parse::<i32>().unwrap(),
+            "{row}"
+        );
+        assert_eq!(
+            player.upkeep.update,
+            fields[3].parse::<u32>().unwrap(),
+            "{row}"
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Go up one level
@@ -426,34 +621,6 @@ pub fn do_cmd_sleep(
     game_data: &crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
-    todo!()
-}
-/// Display the feeling.  Players always get a monster feeling.
-/// Object feelings are delayed until the player has explored some
-/// of the level.
-/// Port of `src/cmd-cave.c:display_feeling:1737-1782`.
-pub fn display_feeling(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    obj_only: bool,
-) {
-    todo!()
-}
-/// Port of `src/cmd-cave.c:do_cmd_feeling:1785-1788`.
-pub fn do_cmd_feeling(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
 ) {
     todo!()
 }
