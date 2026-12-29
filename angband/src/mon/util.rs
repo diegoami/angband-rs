@@ -54,7 +54,7 @@ use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef};
 use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
-    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, Ui, VariadicArg,
+    CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, VariadicArg,
 };
 
 const PR_HEALTH: u32 = 0x0000_0200;
@@ -456,6 +456,58 @@ fn monster_name_lookup_prefers_exact_then_first_substring() {
     assert!(lookup_monster(&races, Some(c"missing")).is_none());
 }
 
+/// Flag metadata from `src/mon-util.c:monster_flag_table:54-60`.
+const MONSTER_FLAGS: [(crate::mon::types::MonsterFlagType, &std::ffi::CStr);
+    crate::list::mon_race_flags::RF_COUNT] = {
+    use crate::list::mon_race_flags::RF_COUNT;
+    use crate::mon::types::MonsterFlagType::*;
+
+    let mut flags = [(RFT_NONE, c""); RF_COUNT];
+    let mut index = 0;
+    macro_rules! describe {
+        ($name:ident, $kind:ident, $desc:literal) => {
+            let text = match std::ffi::CStr::from_bytes_with_nul(concat!($desc, "\0").as_bytes()) {
+                Ok(text) => text,
+                Err(_) => panic!("a pinned monster race flag description"),
+            };
+            flags[index] = ($kind, text);
+            index += 1;
+        };
+    }
+    crate::list_mon_race_flags_entries!(describe);
+    assert!(index == RF_COUNT);
+    flags
+};
+
+/// Return the description of a monster race flag or an empty string.
+/// Port of `src/mon-util.c:describe_race_flag:69-77`.
+pub fn describe_race_flag(flag: i32) -> Option<&'static std::ffi::CStr> {
+    let description = MONSTER_FLAGS
+        .get(flag as usize)
+        .map_or(c"", |entry| entry.1);
+    Some(description)
+}
+
+#[test]
+fn monster_flag_descriptions_match_pinned_c_text() {
+    let fixture = include_str!("../../../parity/tests/fixtures/race-flag-text.tsv");
+    let mut rows = 0;
+    for row in fixture.lines().skip(1) {
+        let (index, expected) = row.split_once('\t').unwrap();
+        let index = index.parse().unwrap();
+        let expected = if expected == "-" { "" } else { expected };
+        assert_eq!(
+            describe_race_flag(index).unwrap().to_bytes(),
+            expected.as_bytes(),
+            "{index}"
+        );
+        rows += 1;
+    }
+    assert_eq!(rows, crate::list::mon_race_flags::RF_COUNT + 1);
+    assert_eq!(describe_race_flag(-1), Some(c""));
+    assert_eq!(describe_race_flag(i32::MAX), Some(c""));
+}
+
 /// Set the flags whose category occurs in `args` before `RFT_MAX`.
 /// Port of `src/mon-util.c:create_mon_flag_mask:90-110`.
 pub fn create_mon_flag_mask(
@@ -463,25 +515,9 @@ pub fn create_mon_flag_mask(
     args: &[crate::types::state::VariadicArg],
 ) {
     use crate::base::bitflag::{flag_on, flag_wipe};
-    use crate::list::mon_race_flags::RF_COUNT;
-    use crate::mon::types::MonsterFlagType::{self, *};
+    use crate::mon::types::MonsterFlagType::RFT_MAX;
     use crate::types::misc::RF_SIZE;
     use crate::types::state::VariadicArg;
-
-    // src/mon-util.c:monster_flag_table:54-60.
-    const FLAG_TYPES: [MonsterFlagType; RF_COUNT] = {
-        let mut types = [RFT_NONE; RF_COUNT];
-        let mut index = 0;
-        macro_rules! category {
-            ($name:ident, $kind:ident, $desc:literal) => {
-                types[index] = $kind;
-                index += 1;
-            };
-        }
-        crate::list_mon_race_flags_entries!(category);
-        assert!(index == RF_COUNT);
-        types
-    };
 
     flag_wipe(f, RF_SIZE);
     for arg in args {
@@ -493,8 +529,8 @@ pub fn create_mon_flag_mask(
         if kind == RFT_MAX as i32 {
             break;
         }
-        for (index, candidate) in FLAG_TYPES.iter().enumerate() {
-            if *candidate as i32 == kind {
+        for (index, candidate) in MONSTER_FLAGS.iter().enumerate() {
+            if candidate.0 as i32 == kind {
                 flag_on(f, RF_SIZE, index as i32);
             }
         }
@@ -1840,17 +1876,40 @@ fn smart_learning_matches_pinned_resistances_and_draw_order() {
     }
 }
 
+/// Get a random object from a monster's inventory
+/// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
+pub fn get_random_monster_object(
+    game_data: &GameData,
+    rng: &mut Rng,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> Option<ObjectId> {
+    use crate::list::kind_flags::KF_QUEST_ART;
+    use crate::obj::types::KF_SIZE;
+
+    let mon = cave_monster(chunk, i32::from(monster.0))?;
+    let mut held = LinkCursor::new(mon.held_obj);
+    let mut picked = None;
+    let mut count = 0;
+    while let Some(Ok((id, object))) = held.advance(|id| chunk.object(id), |object| object.next) {
+        let quest_artifact = object.artifact.is_some()
+            && object
+                .kind
+                .and_then(|kind| game_data.object_kinds.records.get(kind.0 as usize))
+                .is_some_and(|kind| flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART));
+        if quest_artifact {
+            continue;
+        }
+        count += 1;
+        if rng.one_in_(count) {
+            picked = Some(id);
+        }
+    }
+    picked
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Return a description for the given monster race flag.
-///
-/// Returns an empty string for an out-of-range flag.
-///
-/// \param flag is one of the RF_ flags.
-/// Port of `src/mon-util.c:describe_race_flag:69-77`.
-pub fn describe_race_flag<'a>(flag: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
 /// Swap the players/monsters (if any) at two locations.
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_swap:570-681`.
@@ -1873,16 +1932,8 @@ pub fn monster_swap(
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_wake:690-697`.
 pub fn monster_wake(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
     notify: bool,
     aware_chance: i32,
 ) {
@@ -2069,16 +2120,6 @@ pub fn monster_taking_terrain_damage(
     >,
     mon: Option<&mut crate::mon::types::Monster>,
 ) -> bool {
-    todo!()
-}
-/// Get a random object from a monster's inventory
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
-pub fn get_random_monster_object(
-    rng: &mut Rng,
-    chunk: &Chunk<Object, Monster>,
-    monster: MonsterId,
-) -> Option<ObjectId> {
     todo!()
 }
 /// Player or monster midx steals an item from a monster

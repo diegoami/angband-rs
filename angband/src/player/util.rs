@@ -907,20 +907,115 @@ fn damage_reduction_and_confusion_match_pinned_turns() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Search for traps or secret doors
+/// Rust ownership signature.
+/// Port of `src/player-util.c:search:1676-1712`.
+pub fn search(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+) {
+    use crate::cave::square::{square_issecretdoor, square_object};
+    use crate::cave::view::no_light;
+    use crate::gen::util::place_closed_door;
+    use crate::list::player_timed::{TMD_BLIND, TMD_IMAGE};
+    use crate::obj::chest::is_trapped_chest;
+    use crate::obj::ignore::ignore_item_ok;
+    use crate::types::slots;
 
-/// Increment to the next or decrement to the preceeding level
+    let Some(cave_id) = game_state.cave else {
+        return;
+    };
+    let timed = |effect: i32| player.timed.get(effect as usize).copied().unwrap_or(0) != 0;
+    if timed(TMD_BLIND) || no_light(game_state, player) || timed(TMD_CONFUSED) || timed(TMD_IMAGE) {
+        return;
+    }
+
+    for y in player.grid.y - 1..=player.grid.y + 1 {
+        for x in player.grid.x - 1..=player.grid.x + 1 {
+            let grid = Loc { x, y };
+            let cave = game_state.chunk(cave_id).expect("a level in play");
+            if square_issecretdoor(game_data, cave, grid) {
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"You have found a secret door."),
+                    &[],
+                );
+                place_closed_door(
+                    game_data, player, rng, messages, event_bus, game_state, cave_id, grid,
+                );
+                disturb(command_queue, event_bus, game_state, Some(player));
+            }
+
+            let cave = game_state.chunk(cave_id).expect("a level in play");
+            let mut item = square_object(cave, grid);
+            while let Some(object) =
+                item.and_then(|id| game_state.chunk(cave_id).and_then(|cave| cave.object(id)))
+            {
+                item = object.next;
+                let Some((memory_id, known_id)) = player.cave.zip(object.known) else {
+                    continue;
+                };
+                let Some(known) = game_state
+                    .chunk(memory_id)
+                    .and_then(|memory| memory.object(known_id))
+                else {
+                    continue;
+                };
+                if ignore_item_ok(
+                    game_data,
+                    game_state,
+                    Some(player),
+                    Some(object),
+                    Some(known),
+                ) || !is_trapped_chest(Some(object))
+                    || known.pval == object.pval
+                {
+                    continue;
+                }
+                let pval = object.pval;
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"You have discovered a trap on the chest!"),
+                    &[],
+                );
+                let memory = game_state
+                    .chunk_mut(memory_id)
+                    .expect("the remembered level");
+                slots::get_mut(&mut memory.objects, usize::from(known_id.0))
+                    .expect("the remembered chest")
+                    .pval = pval;
+                disturb(command_queue, event_bus, game_state, Some(player));
+            }
+        }
+    }
+}
+
+/// Increment to the next or decrement to the preceding level
 /// accounting for the stair skip value in constants
 /// Keep in mind to check all intermediate level for unskippable
 /// quests
 /// Port of `src/player-util.c:dungeon_get_next_level:54-74`.
 pub fn dungeon_get_next_level(
     game_data: &crate::types::state::GameData,
-    p: Option<&mut crate::player::types::Player>,
+    mut p: Option<&mut crate::player::types::Player>,
     dlev: i32,
     added: i32,
 ) -> i32 {
-    todo!()
+    use crate::player::quest::is_quest;
+
+    let max_depth = i32::from(game_data.constants.max_depth) - 1;
+    let target_depth =
+        (dlev + added * i32::from(game_data.constants.stair_skip)).clamp(0, max_depth.max(0));
+    (dlev..=target_depth)
+        .find(|&depth| is_quest(game_data, p.as_deref_mut(), depth))
+        .unwrap_or(target_depth)
 }
 /// Set recall depth for a player recalling from town
 /// Port of `src/player-util.c:player_set_recall_depth:79-93`.
@@ -928,8 +1023,24 @@ pub fn player_set_recall_depth(
     game_data: &crate::types::state::GameData,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
+    use crate::list::options::OPT_BIRTH_FORCE_DESCEND;
+    use crate::player::quest::is_quest;
+
+    let Some(player) = p else {
+        return;
+    };
+    let max_depth = i32::from(player.max_depth);
+    if player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize]
+        && max_depth < i32::from(game_data.constants.max_depth) - 1
+        && !is_quest(game_data, Some(player), max_depth)
+    {
+        player.recall_depth = dungeon_get_next_level(game_data, Some(player), max_depth, 1) as i16;
+    }
+    player.recall_depth = player.recall_depth.max(1);
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Give the player the choice of persistent level to recall to.  Note that if
 /// a level greater than the player's maximum depth is chosen, we silently go
 /// to the maximum depth.
@@ -1365,23 +1476,6 @@ pub fn player_handle_post_move(
     p: Option<&mut crate::player::types::Player>,
     eval_trap: bool,
     is_involuntary: bool,
-) {
-    todo!()
-}
-/// Search for traps or secret doors
-/// Port of `src/player-util.c:search:1676-1712`.
-pub fn search(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
 ) {
     todo!()
 }

@@ -205,6 +205,29 @@ const ADJ_DEX_TA: [i32; 38] = [
     10, 11, 12, 13, 14, 15, 15, 15,
 ];
 
+// Dexterity protection from theft and falling (src/player-calcs.c:640-680).
+pub(crate) const ADJ_DEX_SAFE: [i32; 38] = [
+    0, 1, 2, 3, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 15, 15, 20, 25, 30, 35, 40, 45, 50, 60,
+    70, 80, 90, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+
+#[test]
+fn dexterity_protection_matches_the_pinned_table() {
+    let rows = include_str!("../../../parity/tests/fixtures/dexterity-safety.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), ADJ_DEX_SAFE.len());
+    for (index, row) in rows.enumerate() {
+        let (expected_index, value) = row.split_once('\t').unwrap();
+        assert_eq!(index, expected_index.parse().unwrap());
+        assert_eq!(
+            ADJ_DEX_SAFE[index],
+            value.parse().unwrap(),
+            "dexterity index {index}"
+        );
+    }
+}
+
 // src/player-calcs.c:adj_str_td:272-312.
 const ADJ_STR_TD: [i32; 38] = [
     -2, -2, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10,
@@ -261,11 +284,11 @@ const ADJ_MAG_STUDY: [i32; 38] = [
 
 // Upkeep masks from src/player-calcs.h.
 pub(crate) const PN_COMBINE: u32 = 0x0000_0001;
-const PU_BONUS: u32 = 0x00000001;
+pub(crate) const PU_BONUS: u32 = 0x00000001;
 const PU_TORCH: u32 = 0x00000002;
-const PU_HP: u32 = 0x00000004;
+pub(crate) const PU_HP: u32 = 0x00000004;
 const PU_MANA: u32 = 0x00000008;
-const PU_SPELLS: u32 = 0x00000010;
+pub(crate) const PU_SPELLS: u32 = 0x00000010;
 const PU_UPDATE_VIEW: u32 = 0x00000020;
 const PU_MONSTERS: u32 = 0x00000040;
 const PU_DISTANCE: u32 = 0x00000080;
@@ -286,15 +309,17 @@ const PR_STUDY: u32 = 0x00000800;
 const PR_DEPTH: u32 = 0x00001000;
 const PR_STATUS: u32 = 0x00002000;
 const PR_DTRAP: u32 = 0x00004000;
-const PR_STATE: u32 = 0x00008000;
-const PR_MAP: u32 = 0x00010000;
+pub const PR_STATE: u32 = 0x00008000;
+pub const PR_MAP: u32 = 0x00010000;
+/// A map update has queued changes for the frontend to refresh.
+pub const PR_REFRESH_MAP: u32 = 0x0002_0000;
 const PR_INVEN: u32 = 0x00040000;
 const PR_EQUIP: u32 = 0x00080000;
 const PR_MESSAGE: u32 = 0x00100000;
 const PR_MONSTER: u32 = 0x00200000;
 const PR_OBJECT: u32 = 0x00400000;
-const PR_MONLIST: u32 = 0x00800000;
-const PR_ITEMLIST: u32 = 0x01000000;
+pub const PR_MONLIST: u32 = 0x00800000;
+pub const PR_ITEMLIST: u32 = 0x01000000;
 const PR_FEELING: u32 = 0x02000000;
 const PR_LIGHT: u32 = 0x04000000;
 const PR_SUBWINDOW: u32 = PR_MONSTER | PR_OBJECT | PR_MONLIST | PR_ITEMLIST;
@@ -1658,6 +1683,17 @@ pub fn update_stuff(
 /// Rust ownership signature.
 /// Port of `src/player-calcs.c:redraw_stuff:2678-2723`.
 pub fn redraw_stuff(event_bus: &mut EventBus, display: &PlayerDisplay<'_>, p: &mut Player) {
+    redraw_stuff_with_map_update(event_bus, display, p, |_| {});
+}
+
+/// Run redraw upkeep with a host that can update a whole map for the live player.
+/// The callback runs during the map event, before the original redraw flags are cleared.
+pub fn redraw_stuff_with_map_update(
+    event_bus: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    p: &mut Player,
+    update_map: impl FnOnce(&mut Player),
+) {
     let mut redraw = p.upkeep.redraw;
     if redraw == 0 || !display.character_generated {
         return;
@@ -1677,6 +1713,7 @@ pub fn redraw_stuff(event_bus: &mut EventBus, display: &PlayerDisplay<'_>, p: &m
     }
     if redraw & PR_MAP != 0 {
         event_signal_point(event_bus, EVENT_MAP, -1, -1);
+        update_map(p);
     }
     p.upkeep.redraw &= !redraw;
     if (display.map_is_visible)() {

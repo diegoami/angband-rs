@@ -286,6 +286,67 @@ fn town_grid_search_matches_the_pinned_c_order() {
     }
 }
 
+/// Place a closed (and possibly locked) door at a given location.
+/// \param c current chunk
+/// \param grid location
+/// Rust ownership signature.
+/// Port of `src/gen-util.c:place_closed_door:577-582`.
+pub fn place_closed_door(
+    game_data: &mut GameData,
+    player: &mut crate::player::types::Player,
+    rng: &mut Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
+    grid: Loc,
+) {
+    use crate::cave::square::square_set_feat;
+    use crate::cave::trap::square_set_door_lock;
+    use crate::list::terrain::FEAT_CLOSED;
+
+    square_set_feat(
+        game_data,
+        player,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        c,
+        grid,
+        FEAT_CLOSED,
+    );
+    if rng.one_in_(4) {
+        let power = rng.randint1(7);
+        square_set_door_lock(
+            game_data, player, rng, messages, event_bus, game_state, c, grid, power,
+        );
+    }
+}
+
+/// Mark artifacts in a failed chunk as not created
+/// Rust ownership signature.
+/// Port of `src/gen-util.c:uncreate_artifacts:924-941`.
+pub fn uncreate_artifacts(
+    game_data: &GameData,
+    artifact_upkeep: &mut [crate::obj::types::ArtifactUpkeep],
+    c: &Chunk<Object, Monster>,
+) {
+    use crate::obj::util::mark_artifact_created;
+    use crate::types::slots::follow_links;
+
+    for square in c.squares.iter().flatten() {
+        let pile = follow_links(square.obj, |id| c.object(id), |object| object.next);
+        for artifact in pile.flatten().filter_map(|object| object.artifact) {
+            mark_artifact_created(
+                artifact_upkeep,
+                game_data.artifacts.records.get(artifact.0 as usize),
+                false,
+            );
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Shuffle an array using Knuth's shuffle.
@@ -426,27 +487,6 @@ pub fn place_gold(
 /// \param grid location
 /// Port of `src/gen-util.c:place_secret_door:566-569`.
 pub fn place_secret_door(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-) {
-    todo!()
-}
-/// Place a closed (and possibly locked) door at a given location.
-/// \param c current chunk
-/// \param grid location
-/// Port of `src/gen-util.c:place_closed_door:577-582`.
-pub fn place_closed_door(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
@@ -666,16 +706,6 @@ pub fn vault_monsters(
     grid: crate::types::misc::Loc,
     depth: i32,
     num: i32,
-) {
-    todo!()
-}
-/// Mark artifacts in a failed chunk as not created
-/// Port of `src/gen-util.c:uncreate_artifacts:924-941`.
-pub fn uncreate_artifacts(
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
 ) {
     todo!()
 }

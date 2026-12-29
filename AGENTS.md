@@ -116,12 +116,13 @@ exists. Do not improve what you port: a divergence is an issue first (RULES
 4. the PR says what changed, how it was checked (the command and its result)
    and what was not checked, a section *For the reviewer* says where to look,
    and it ends with `Closes #N`;
-5. when CI is green, **say so and ask the owner**; merge only when the owner
-   says so (RULES 1a). There is no per-task review.
+5. when CI is green on the exact head, merge within the owner’s authorized
+   PR, queue, or milestone scope (RULES 1a). Continue in dependency order.
+   The review covers the milestone after its implementation PRs are merged.
 
 ## Ending a milestone
 
-When your task is the milestone's exit task: run the whole gate, run
+Once all implementation PRs have merged into `main`, run the whole gate, run
 `python3 scripts/backlog.py sync --write`, write
 `docs/reviews/M<n>-report.md` (the tasks and what each verified, what was not
 checked, the open questions, the re-estimate), break the next milestone's
