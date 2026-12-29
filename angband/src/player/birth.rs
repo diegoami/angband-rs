@@ -1217,19 +1217,25 @@ const ROMAN_NUMERALS: [(&[u8], i32); 13] = [
     (b"I", 1),
 ];
 
-/// `src/player-birth.c:find_roman_suffix_start:1336-1354`,
+/// Byte offset of the final Roman-numeral suffix, when present.
+/// `src/player-birth.c:find_roman_suffix_start:1336-1354`.
+pub(super) fn roman_suffix_offset(name: &[u8]) -> Option<usize> {
+    let offset = name.iter().rposition(|&byte| byte == b' ')? + 1;
+    name[offset..]
+        .iter()
+        .all(|symbol| b"IVXLCDM".contains(symbol))
+        .then_some(offset)
+}
+
 /// `src/player-birth.c:int_to_roman:1368-1414` and `src/player-birth.c:roman_to_int:1428-1479`.
 fn advance_roman_suffix(player: &mut Player, messages: &mut Messages, events: &mut EventBus) {
     let name = CStr::from_bytes_until_nul(&player.full_name.0)
         .expect("terminated player name")
         .to_bytes();
-    let Some(offset) = name.iter().rposition(|&byte| byte == b' ').map(|i| i + 1) else {
+    let Some(offset) = roman_suffix_offset(name) else {
         return;
     };
     let mut suffix = &name[offset..];
-    if !suffix.iter().all(|symbol| b"IVXLCDM".contains(symbol)) {
-        return;
-    }
     let mut value = i32::from(!suffix.is_empty());
     while !suffix.is_empty() {
         let (token, amount) = ROMAN_NUMERALS
