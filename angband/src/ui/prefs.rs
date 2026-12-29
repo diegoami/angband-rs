@@ -5,6 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::color::Colors;
 use crate::base::file::Host;
 use crate::base::file::{
     file_close, file_exists, file_getl, file_open, path_build, FileMode, FileType,
@@ -50,6 +51,7 @@ pub struct VisualGlyph {
 
 /// The visual tables configured by the graphics preference reader.
 pub struct VisualPreferences {
+    pub colors: Colors,
     pub monsters: Vec<VisualGlyph>,
     pub objects: Vec<VisualGlyph>,
     pub features: [Vec<VisualGlyph>; LIGHTING_COUNT],
@@ -61,6 +63,7 @@ pub struct VisualPreferences {
 impl Default for VisualPreferences {
     fn default() -> Self {
         Self {
+            colors: Colors::default(),
             monsters: Vec::new(),
             objects: Vec::new(),
             features: Default::default(),
@@ -455,9 +458,8 @@ fn parse_prefs_message(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    use crate::base::color::{color_char_to_attr, color_text_to_attr, Colors};
+    use crate::base::color::{color_char_to_attr, color_text_to_attr};
     use crate::game::message::{message_color_define, message_lookup_by_name};
-    use std::sync::OnceLock;
 
     if state(parser).bypass {
         return Ok(ParserError::None);
@@ -466,12 +468,10 @@ fn parse_prefs_message(
     if kind < 0 {
         return Ok(ParserError::InvalidMessage);
     }
-    let attr = parser_getsym(parser, log, c"attr")?;
-    // RGB preferences change the palette values without changing its names or index characters.
-    static COLORS: OnceLock<Colors> = OnceLock::new();
-    let colors = COLORS.get_or_init(Colors::default);
+    let attr = parser_getsym(parser, log, c"attr")?.to_owned();
+    let colors = &state(parser).context.visuals.colors;
     let color = match attr.to_bytes() {
-        [_, _, ..] => color_text_to_attr(colors, attr),
+        [_, _, ..] => color_text_to_attr(colors, &attr),
         bytes => color_char_to_attr(colors, bytes.first().copied().unwrap_or(0) as i8),
     };
     if color < 0 {
