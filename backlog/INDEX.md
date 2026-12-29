@@ -361,8 +361,10 @@ Open: 3 items, about 9 lane-days.
 | T6.22 | task | 0 | object | 1d | T5.24, T5.18 | merged | [#717](https://github.com/diegoami/angband-rs/issues/717) Correct object-info layout and strengthen synthetic export tests |
 | T6.84 | task | 0 | types | 1h | T4.6 | merged | [#861](https://github.com/diegoami/angband-rs/issues/861) Give town rectangle helpers access to the generation chunk |
 | T6.89 | task | 0 | world | 2h | T4.3 | merged | [#870](https://github.com/diegoami/angband-rs/issues/870) Locate town lots and test their terrain |
+| T6.90 | task | 0 | world | 2h | T3.8 | merged | [#877](https://github.com/diegoami/angband-rs/issues/877) Look up level generation profiles in the loaded order |
 | T6.91 | task | 0 | monster | 2h | T2.9, T3.7 | merged | [#879](https://github.com/diegoami/angband-rs/issues/879) Write the extended monster spoiler record headers |
 | T6.94 | task | 0 | types | 1h | T2.2, T3.7 | merged | [#885](https://github.com/diegoami/angband-rs/issues/885) Type the monster spoiler ordering comparator |
+| T6.97 | task | 0 | types | 1h | T4.3, T4.4, T4.25 | merged | [#890](https://github.com/diegoami/angband-rs/issues/890) Type trap placement and lock visibility updates |
 | T6.98 | task | 0 | world | 1h | T1.15 | merged | [#892](https://github.com/diegoami/angband-rs/issues/892) Port the grid angle lookup table for town starbursts |
 | T6.1 | task | 1 | parity | 2d | T6.0, T4.6 | merged | [#694](https://github.com/diegoami/angband-rs/issues/694) Capture numeric character and monster evidence |
 | T6.127 | task | 1 | types | 2h | T6.101 | merged | [#951](https://github.com/diegoami/angband-rs/issues/951) Type saved chunk index and copy entry points |
@@ -419,6 +421,7 @@ Open: 3 items, about 9 lane-days.
 | T6.47 | task | 11 | types | 1h | T6.45, T6.12 | merged | [#782](https://github.com/diegoami/angband-rs/issues/782) Type live player timed-effect inputs |
 | T6.49 | task | 11 | monster | 1d | T6.48 | merged | [#785](https://github.com/diegoami/angband-rs/issues/785) Implement monster construction counts and slot allocation |
 | T6.129 | task | 12 | world | 2h | T6.120 | merged | [#955](https://github.com/diegoami/angband-rs/issues/955) Release cave connector chains on level teardown |
+| T6.136 | task | 12 | types | 1h | T6.113, T6.49 | merged | [#969](https://github.com/diegoami/angband-rs/issues/969) Type monster lore drop and movement inputs |
 | T6.43 | task | 12 | types | 1h | T6.40, T6.41 | merged | [#773](https://github.com/diegoami/angband-rs/issues/773) Type live monster shape and timer inputs |
 | T6.50 | task | 12 | player | 2d | T6.46, T6.47 | merged | [#786](https://github.com/diegoami/angband-rs/issues/786) Apply live player timed-effect rules |
 | T6.44 | task | 13 | monster | 1d | T6.4, T6.43 | merged | [#774](https://github.com/diegoami/angband-rs/issues/774) Apply and revert live monster shapes |
@@ -460,11 +463,13 @@ Open: 3 items, about 9 lane-days.
 | T6.79 | task | 25 | types | 1h | T6.10 | merged | [#852](https://github.com/diegoami/angband-rs/issues/852) Propagate store reset errors through birth |
 | T6.80 | task | 25 | parity | 1h | T1.3, T6.10 | merged | [#853](https://github.com/diegoami/angband-rs/issues/853) Record the stock C player dump matrix |
 | T6.126 | task | 26 | types | 1h | T6.9, T6.122 | merged | [#949](https://github.com/diegoami/angband-rs/issues/949) Type the ordinary town generation entry |
+| T6.137 | task | 26 | parity | 2h | T6.80, T6.122 | merged | [#971](https://github.com/diegoami/angband-rs/issues/971) Record ordinary C town generation and residents |
 | T6.76 | task | 26 | frontend | 1d | T6.10, T6.16 | merged | [#849](https://github.com/diegoami/angband-rs/issues/849) Write the headless player dump records |
 | T6.78 | task | 26 | rules | 2d | T5.14, T6.77 | merged | [#854](https://github.com/diegoami/angband-rs/issues/854) Stock stores during character birth |
+| T6.140 | task | 27 | world | 3h | T6.122, T6.126, T6.137, T6.138 | merged | [#977](https://github.com/diegoami/angband-rs/issues/977) Generate and restore the ordinary Rust town |
 | T6.81 | task | 27 | frontend | 1d | T6.76, T6.78, T6.79 | merged | [#856](https://github.com/diegoami/angband-rs/issues/856) Compare stock character dumps at birth acceptance |
 | T6.87 | task | 28 | frontend | 1d | T6.81, T6.80, T6.59, T5.15 | merged | [#867](https://github.com/diegoami/angband-rs/issues/867) Apply the level and object commands for stock character replay |
-| T6.19 | task | 29 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93, T6.95, T6.104, T6.110, T6.98, T6.105, T6.91, T6.118, T6.85, T6.122, T6.101, T6.88, T6.120, T6.126, T6.124, T6.127, T6.128, T6.113, T6.133, T6.129, T6.135, T6.138 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
+| T6.19 | task | 29 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93, T6.95, T6.104, T6.110, T6.98, T6.105, T6.91, T6.118, T6.85, T6.122, T6.101, T6.88, T6.120, T6.126, T6.124, T6.127, T6.128, T6.113, T6.133, T6.129, T6.135, T6.138, T6.137, T6.97, T6.140, T6.90, T6.136 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
 | P6.8 | package | 0 | player | 2d | T4.6 | broken | [#76](https://github.com/diegoami/angband-rs/issues/76) Port player.c, player-race.c, player-class.c and player-properties.c |
