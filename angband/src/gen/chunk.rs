@@ -61,37 +61,34 @@ fn chunk_symmetry_matches_pinned_c_coordinates() {
 ///
 /// \param c chunk being written
 /// \return the memory location of the chunk
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_write:46-62`.
-pub fn chunk_write<'a>(
-    game_data: &'a crate::types::state::GameData,
-    game_state: &'a mut crate::types::state::GameState,
-    c: Option<
-        &'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
-{
+pub fn chunk_write(
+    game_data: &crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
+) -> Option<crate::player::types::ChunkId> {
     todo!()
 }
 /// Add an entry to the chunk list - any problems with the length of this will
 /// be more in the memory used by the chunks themselves rather than the list
 /// \param c the chunk being added to the list
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_list_add:69-79`.
 pub fn chunk_list_add(
     chunk_list: &mut crate::types::state::ChunkList,
-    game_state: &mut crate::types::state::GameState,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
 ) {
     todo!()
 }
 /// Remove an entry from the chunk list, return whether it was found
 /// \param name the name of the chunk being removed from the list
 /// \return whether it was found; success means it was successfully removed
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_list_remove:86-107`.
 pub fn chunk_list_remove(
     chunk_list: &mut crate::types::state::ChunkList,
-    game_state: &mut crate::types::state::GameState,
+    game_state: &crate::types::state::GameState,
     name: Option<&std::ffi::CStr>,
 ) -> bool {
     todo!()
@@ -99,13 +96,13 @@ pub fn chunk_list_remove(
 /// Find a chunk by name
 /// \param name the name of the chunk being sought
 /// \return the pointer to the chunk
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_find_name:114-123`.
-pub fn chunk_find_name<'a>(
-    chunk_list: &'a mut crate::types::state::ChunkList,
-    game_state: &'a crate::types::state::GameState,
-    name: Option<&'a std::ffi::CStr>,
-) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
-{
+pub fn chunk_find_name(
+    chunk_list: &crate::types::state::ChunkList,
+    game_state: &crate::types::state::GameState,
+    name: Option<&std::ffi::CStr>,
+) -> Option<crate::player::types::ChunkId> {
     todo!()
 }
 /// Find a chunk by pointer
@@ -202,18 +199,15 @@ pub fn calc_default_transpose_weight(height: i32, width: i32) -> i32 {
 /// \param rotate transformation parameters  - see symmetry_transform()
 /// \param reflect transformation parameters  - see symmetry_transform()
 /// \return success - fails if the copy would not fit in the destination chunk
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_copy:345-506`.
 pub fn chunk_copy(
     game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    dest: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    log: &mut dyn crate::base::util::Log,
+    dest: crate::player::types::ChunkId,
     p: Option<&mut crate::player::types::Player>,
-    source: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    source: crate::player::types::ChunkId,
     y0: i32,
     x0: i32,
     rotate: i32,
@@ -224,11 +218,10 @@ pub fn chunk_copy(
 /// Validate that the chunk contains no NULL objects.
 /// Only checks for nonzero tval.
 /// \param c is the chunk to validate.
+/// Rust ownership signature.
 /// Port of `src/gen-chunk.c:chunk_validate_objects:514-531`.
 pub fn chunk_validate_objects(
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
 ) {
     todo!()
 }
