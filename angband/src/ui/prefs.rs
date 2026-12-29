@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::color::Colors;
+use crate::base::color::{Colors, MAX_COLORS};
 use crate::base::file::Host;
 use crate::base::file::{
     file_close, file_exists, file_getl, file_open, path_build, FileMode, FileType,
@@ -481,6 +481,34 @@ fn parse_prefs_message(
     Ok(ParserError::None)
 }
 
+/// Apply a color directive to the frontend's palette.
+/// Port of `src/ui-prefs.c:parse_prefs_color:1025-1052`.
+fn parse_prefs_color(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let index = parser_getuint(parser, log, c"idx")? as usize;
+    if index >= MAX_COLORS {
+        // Earlier preference files addressed a 256-entry palette.
+        return Ok(if index < 256 {
+            ParserError::None
+        } else {
+            ParserError::OutOfBounds
+        });
+    }
+    let color = [
+        parser_getint(parser, log, c"k")? as u8,
+        parser_getint(parser, log, c"r")? as u8,
+        parser_getint(parser, log, c"g")? as u8,
+        parser_getint(parser, log, c"b")? as u8,
+    ];
+    state(parser).context.visuals.colors.angband_color_table[index] = color;
+    Ok(ParserError::None)
+}
+
 #[test]
 fn message_preference_commands_match_pinned_c_colors() {
     use crate::base::file::StdHost;
@@ -532,6 +560,80 @@ fn message_preference_commands_match_pinned_c_colors() {
         count += 1;
     }
     assert_eq!(count, 23);
+}
+
+#[test]
+fn rgb_preferences_match_pinned_c_palette() {
+    use crate::base::file::StdHost;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+    };
+    let rows = include_str!("../../../parity/tests/fixtures/rgb-preference.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), 13);
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [command, result, palette] = fields.as_slice() else {
+            panic!("invalid RGB preference vector row");
+        };
+        let command = CString::new(*command).unwrap();
+        assert_eq!(
+            process_pref_file_command(&mut context, &command, &mut TestLog).unwrap() as i32,
+            result.parse::<i32>().unwrap(),
+            "{command:?}"
+        );
+        let (pairs, rest) = palette.as_bytes().as_chunks::<2>();
+        assert!(rest.is_empty());
+        let expected = pairs
+            .iter()
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap());
+        assert!(
+            context
+                .visuals
+                .colors
+                .angband_color_table
+                .iter()
+                .flatten()
+                .copied()
+                .eq(expected),
+            "{command:?}"
+        );
+    }
+
+    let before = context.visuals.colors.angband_color_table;
+    assert_eq!(
+        process_pref_file_command(&mut context, c"color:4294967295:1:2:3:4", &mut TestLog).unwrap(),
+        ParserError::OutOfBounds
+    );
+    let text = context.text;
+    let mut parser = init_parse_prefs(&mut context, true);
+    assert_eq!(
+        parser_parse(&mut parser, c"?:0", text, &mut TestLog).unwrap(),
+        ParserError::None
+    );
+    assert_eq!(
+        parser_parse(&mut parser, c"color:1:7:8:9:10", text, &mut TestLog).unwrap(),
+        ParserError::None
+    );
+    parser_destroy(parser);
+    assert_eq!(context.visuals.colors.angband_color_table, before);
 }
 
 // The visual directives of src/ui-prefs.c:init_parse_prefs:1129-1160.
@@ -589,6 +691,11 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         c"message sym type sym attr",
         parse_prefs_message,
+    );
+    parser_reg(
+        &mut parser,
+        c"color uint idx int k int r int g int b",
+        parse_prefs_color,
     );
     parser
 }
