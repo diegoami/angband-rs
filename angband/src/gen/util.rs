@@ -457,7 +457,27 @@ pub fn place_closed_door(
     c: crate::player::types::ChunkId,
     grid: Loc,
 ) {
-    todo!()
+    use crate::cave::square::square_set_feat;
+    use crate::cave::trap::square_set_door_lock;
+    use crate::list::terrain::FEAT_CLOSED;
+
+    square_set_feat(
+        game_data,
+        player,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        c,
+        grid,
+        FEAT_CLOSED,
+    );
+    if rng.one_in_(4) {
+        let power = rng.randint1(7);
+        square_set_door_lock(
+            game_data, player, rng, messages, event_bus, game_state, c, grid, power,
+        );
+    }
 }
 /// Place a random door at a given location.
 /// \param c current chunk
