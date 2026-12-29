@@ -44,7 +44,7 @@ use crate::obj::list::ObjectList;
 use crate::obj::make::{EgoAllocationEntry, KindAllocationRow};
 use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
 use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
-use crate::types::cave::{Chunk, Feature};
+use crate::types::cave::{Chunk, Connector, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
 use crate::types::slots;
@@ -121,6 +121,8 @@ pub struct GameState {
     /// §3). A freed chunk leaves an empty slot, so no other id moves
     /// (`cave.c:cave_free`).
     pub chunks: Vec<Option<Chunk<Object, Monster>>>,
+    /// Nodes of the level connection lists. A removed node leaves its ID vacant.
+    pub connectors: Vec<Option<Connector>>,
     /// `cave` (`cave.c:38`): the chunk of the level in play.
     pub cave: Option<ChunkId>,
     /// `turn` (`game-world.h:35`): the game's turn counter; `cave_new` stamps
@@ -135,6 +137,8 @@ pub struct GameState {
     /// Whether the next rest request consumes an interruption
     /// (`src/player-util.c:player_rest_disturb`).
     pub player_rest_disturb: bool,
+    /// Count requested by the last rest command.
+    pub player_resting_repeat_count: i32,
     pub monster_list_subwindow: Option<MonsterList>,
     pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,

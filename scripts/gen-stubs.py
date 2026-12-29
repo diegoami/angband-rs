@@ -1618,6 +1618,7 @@ STATE_HOMES = {
     "Paths": "game/paths.rs",
     "GameData": "data/gamedata.rs",
     "GameState": "data/gamedata.rs",
+    "ChunkList": "gen/mod.rs",
     "Rng": "base/rand.rs",
     "Messages": "game/message.rs",
     "CommandQueue": "game/cmd/core.rs",
@@ -1636,7 +1637,8 @@ TRAIT_HOMES = {
 
 def state_home_module(part, homes=None):
     """`base::rand` for the home `base/rand.rs` of a part."""
-    return (STATE_HOMES if homes is None else homes)[part].removesuffix(".rs").replace("/", "::")
+    path = (STATE_HOMES if homes is None else homes)[part]
+    return path.removesuffix("/mod.rs").removesuffix(".rs").replace("/", "::")
 
 
 def check_state_homes():
@@ -1700,6 +1702,34 @@ def state_file(opaque, frontend=False):
             "    /// Poll the host during an extended calculation.",
             "    fn check_break(&mut self, _user_event: bool, _messaging: i32) -> bool {",
             "        false",
+            "    }",
+            "",
+            "    /// Ask for a quantity in the frontend.",
+            "    fn get_quantity(&mut self, _prompt: Option<&std::ffi::CStr>, _max: i32) -> i32 {",
+            "        0",
+            "    }",
+            "",
+            "    /// Ask for yes or no in the frontend.",
+            "    fn get_check(&mut self, _prompt: Option<&std::ffi::CStr>) -> bool {",
+            "        false",
+            "    }",
+            "",
+            "    /// Ask for an aiming direction in the frontend.",
+            "    fn get_aim_dir(&mut self, _dir: Option<&mut i32>) -> bool {",
+            "        false",
+            "    }",
+            "",
+            "    /// Return a frontend-specific debug response, or let the engine ask.",
+            "    fn confirm_debug(&mut self) -> Option<bool> {",
+            "        None",
+            "    }",
+            "",
+            "    /// Browse the supplied ability list in the frontend.",
+            "    fn view_abilities(",
+            "        &mut self,",
+            "        _abilities: &mut [crate::player::types::PlayerAbility],",
+            "        _num_abilities: i32,",
+            "    ) {",
             "    }",
             "}",
         ])
