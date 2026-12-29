@@ -66,6 +66,8 @@ The broad trace includes stock store initialization, combat, command dispatch, s
 
 The focused `store_reset` trace passes at [`393f12d80f9d`](https://github.com/diegoami/angband-rs/commit/393f12d80f9d1b92046b4b32e772eff092b886de). It reaches 257 C functions with 252 claims, five declarations, and no unclaimed functions or Rust placeholders. The broad rerun at that commit still has 188 unclaimed C functions and 245 reachable Rust placeholders. [Stock-reset merge CI](https://github.com/diegoami/angband-rs/actions/runs/52394224440)
 
+The normal command insertion and gameplay prompt merges reduced the focused level-entry path to one unclaimed call and one Rust placeholder, `spell_by_index`. On the verified prompt merge `4c756b9d`, the broad audit reports 127 unclaimed C calls and 178 reachable Rust placeholders. The focused spoiler trace still passes. The full stock and spoiler tests also passed locally again on verified command-insertion main `06f0cdfe`, including all 495 birth snapshots, all 990 terminal snapshots, and both CLI boundaries. [Prompt push CI](https://github.com/diegoami/angband-rs/actions/runs/52496185399) · [Command insertion push CI](https://github.com/diegoami/angband-rs/actions/runs/52493331185)
+
 The ledger now assigns `object_learn_on_use` to P9.3, which owns its live `cmd-obj.c` consumers. The closed calculation task's test fixture sets awareness while preparing its inventory. The remaining object-use learning function stays visible as a placeholder in the M6 trace. [Object commands #111](https://github.com/diegoami/angband-rs/issues/111) · [Calculation task #703](https://github.com/diegoami/angband-rs/issues/703)
 
 ## Implementation merges
