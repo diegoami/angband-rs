@@ -1,6 +1,5 @@
 use std::ffi::CString;
 use std::fmt::Write as _;
-use std::path::Path;
 
 use angband::base::bitflag::flag_on;
 use angband::base::rand::{rand_state_init, Rng};
@@ -15,16 +14,16 @@ use angband::game::paths::Paths;
 use angband::gen::util::place_closed_door;
 use angband::list::square_flags::SQUARE_SEEN;
 use angband::player::types::Player;
-use angband::types::misc::SQUARE_SIZE;
-use angband_parity::isolation::TempHome;
+use angband::types::cave::SQUARE_SIZE;
+mod common;
 
 #[test]
 fn closed_door_placement_matches_pinned_c() {
-    let user = TempHome::new("closed-doors").unwrap();
+    let user = common::TempDir::new("m6-closed-doors");
     let paths = Paths {
         gamedata: CString::new(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../engine/angband/lib/gamedata")
+            common::repository_root()
+                .join("engine/angband/lib/gamedata")
                 .as_os_str()
                 .as_encoded_bytes(),
         )
