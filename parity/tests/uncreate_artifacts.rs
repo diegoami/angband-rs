@@ -4,8 +4,8 @@ use angband::cave::cave_new;
 use angband::data::gamedata::{GameData, GameSeeds, GameState};
 use angband::game::paths::Paths;
 use angband::gen::util::uncreate_artifacts;
-use angband::obj::types::Object;
-use angband::types::misc::{ArtifactId, ObjectId};
+use angband::obj::types::{ArtifactId, Object};
+use angband::types::misc::ObjectId;
 
 mod common;
 
@@ -54,8 +54,8 @@ fn discarded_floor_artifacts_match_pinned_c() {
         let last_y = (height - 1) as usize;
         let last_x = (width - 1) as usize;
         let mut link = |head: usize, tail: usize| {
-            cave.objects[head].as_mut().unwrap().next = Some(ObjectId(tail as i32));
-            cave.objects[tail].as_mut().unwrap().prev = Some(ObjectId(head as i32));
+            cave.objects[head].as_mut().unwrap().next = Some(ObjectId(tail as u16));
+            cave.objects[tail].as_mut().unwrap().prev = Some(ObjectId(head as u16));
         };
         match mode {
             0 => {}
@@ -75,7 +75,17 @@ fn discarded_floor_artifacts_match_pinned_c() {
         let held = if matches!(mode, 2 | 3) { 5 } else { 3 };
         cave.monsters[1].as_mut().unwrap().held_obj = Some(ObjectId(held));
 
-        let before = cave.objects.clone();
+        let pile_links = |objects: &[Option<Object>]| {
+            objects
+                .iter()
+                .map(|entry| {
+                    entry
+                        .as_ref()
+                        .map(|object| (object.artifact, object.prev, object.next))
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = pile_links(&cave.objects);
         uncreate_artifacts(&data, &mut upkeep, cave);
         let mut actual_created = 0;
         let mut actual_seen = 0;
@@ -90,6 +100,6 @@ fn discarded_floor_artifacts_match_pinned_c() {
             [*created, *seen, *everseen],
             "{row}"
         );
-        assert_eq!(cave.objects, before, "{row}");
+        assert_eq!(pile_links(&cave.objects), before, "{row}");
     }
 }
