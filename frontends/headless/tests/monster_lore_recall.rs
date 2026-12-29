@@ -1,7 +1,6 @@
 use std::ffi::CString;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use angband::base::rand::{rand_state_init, Rng};
@@ -16,23 +15,6 @@ use angband_headless::stock_birth::{create_stock_character, StockBirth};
 
 struct TestLog;
 impl Log for TestLog {}
-
-fn digest(bytes: &[u8]) -> String {
-    let mut command = Command::new("sha256sum")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("start sha256sum");
-    command.stdin.take().unwrap().write_all(bytes).unwrap();
-    let output = command.wait_with_output().unwrap();
-    assert!(output.status.success());
-    std::str::from_utf8(&output.stdout)
-        .unwrap()
-        .split_whitespace()
-        .next()
-        .unwrap()
-        .to_owned()
-}
 
 #[test]
 fn full_recall_matches_pinned_c_stock_character_text_colors_and_rng() {
@@ -77,8 +59,8 @@ fn full_recall_matches_pinned_c_stock_character_text_colors_and_rng() {
             ch: race.d_char,
         })
         .collect();
-    let mut rows = include_str!("fixtures/monster-lore-recall.tsv").lines();
-    assert_eq!(rows.next(), Some("race\tprofile\tchars\tsha256\tnext_rng"));
+    let mut observations = Vec::new();
+    let mut files = Vec::new();
     let mut races = 0;
     for (index, race) in data.monsters.records.iter().enumerate().skip(1) {
         if race.name.is_none() {
@@ -135,19 +117,32 @@ fn full_recall_matches_pinned_c_stock_character_text_colors_and_rng() {
                 bytes.extend_from_slice(&point.to_be_bytes());
             }
             bytes.extend_from_slice(&textblock_attrs(&block)[..chars]);
-            let rendered = format!(
-                "{index}\t{profile}\t{chars}\t{}\t{}",
-                digest(&bytes),
-                rng.randint0(100_000),
-            );
-            let expected = rows.next().expect("a pinned C full recall row");
-            assert_eq!(
-                rendered, expected,
-                "race {index}, knowledge profile {profile}"
-            );
+            let file = format!("lore-{index}-{profile}");
+            std::fs::write(user.join(&file), bytes).unwrap();
+            files.push(file);
+            observations.push((index, profile, chars, rng.randint0(100_000)));
         }
     }
     assert_eq!(races, 623);
+    let output = Command::new("sha256sum")
+        .current_dir(&user)
+        .args(&files)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let mut digests = std::str::from_utf8(&output.stdout).unwrap().lines();
+    let mut rows = include_str!("fixtures/monster-lore-recall.tsv").lines();
+    assert_eq!(rows.next(), Some("race\tprofile\tchars\tsha256\tnext_rng"));
+    for (index, profile, chars, next_rng) in observations {
+        let digest = digests.next().unwrap().split_whitespace().next().unwrap();
+        let actual = format!("{index}\t{profile}\t{chars}\t{digest}\t{next_rng}");
+        let expected = rows.next().expect("a pinned C full recall row");
+        assert_eq!(
+            actual, expected,
+            "race {index}, knowledge profile {profile}"
+        );
+    }
+    assert_eq!(digests.next(), None);
     assert_eq!(rows.next(), None);
     std::fs::remove_dir_all(user).unwrap();
 }
