@@ -147,7 +147,7 @@ fn live_search_matches_pinned_c() {
                     kind: Some(chest_kind_id),
                     pval: if *condition == 8 { pval } else { 0 },
                     notice: if matches!(condition, 7 | 11) {
-                        OBJ_NOTICE_IGNORE
+                        OBJ_NOTICE_IGNORE as u8
                     } else {
                         0
                     },
@@ -169,10 +169,10 @@ fn live_search_matches_pinned_c() {
                 };
                 let (doors, chests, order) = MESSAGES.get();
                 match message.msg.as_deref() {
-                    Some(text) if text == c"You have found a secret door." => {
+                    Some("You have found a secret door.") => {
                         MESSAGES.set((doors + 1, chests, order * 10 + 1));
                     }
-                    Some(text) if text == c"You have discovered a trap on the chest!" => {
+                    Some("You have discovered a trap on the chest!") => {
                         MESSAGES.set((doors, chests + 1, order * 10 + 2));
                     }
                     _ => {}
