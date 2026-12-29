@@ -1,0 +1,16 @@
+scenario	name	choice	direction	number	string
+empty	[missing]	-1:91	-1:92	-1:93	-1:[unchanged]
+empty	[]	-2:91	-2:92	-2:93	-2:[unchanged]
+stored	[pick]	0:-2	-2:92	-2:93	-2:[unchanged]
+stored	[dir]	-2:91	0:2147483647	-2:93	-2:[unchanged]
+stored	[count]	-2:91	-2:92	0:-2147483648	-2:[unchanged]
+stored	[text]	-2:91	-2:92	-2:93	0:[copied]
+stored	[Pick]	-1:91	-1:92	-1:93	-1:[unchanged]
+stored	[]	-1:91	-1:92	-1:93	-1:[unchanged]
+replaced	[text]	0:26	-2:92	-2:93	-2:[unchanged]
+copied	[text]	-2:91	-2:92	-2:93	0:[copied]
+copied	[pick]	0:-2	-2:92	-2:93	-2:[unchanged]
+null	[text]	-2:91	-2:92	-2:93	0:null
+empty_string	[text]	-2:91	-2:92	-2:93	0:[]
+truncated	[abcdefghijklmnopqrs-tail]	-1:91	-1:92	-1:93	-1:[unchanged]
+truncated	[abcdefghijklmnopqrs]	0:24	-2:92	-2:93	-2:[unchanged]
