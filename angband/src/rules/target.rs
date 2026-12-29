@@ -14,18 +14,6 @@ use crate::rules::project::{projectable, PROJECT_NONE};
 use crate::types::misc::Loc;
 use crate::types::target::TargetLocation;
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Monster health description
-/// Port of `src/target.c:look_mon_desc:56-95`.
-pub fn look_mon_desc(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    buf: &mut [u8],
-    max: usize,
-    m_idx: i32,
-) {
-    todo!()
-}
 /// Determine if a monster makes a reasonable target
 ///
 /// The concept of "targetting" was stolen from "Morgul" (?)
@@ -60,6 +48,7 @@ pub fn target_able(
         )
         && player.timed.get(TMD_IMAGE as usize).copied().unwrap_or(0) == 0
 }
+
 /// Update (if necessary) and verify (if possible) the target.
 ///
 /// We return true if the target is "okay" and false otherwise.
@@ -90,6 +79,7 @@ pub fn target_okay(
     }
     false
 }
+
 /// Set the target to a monster (or nobody); if target is fixed, don't unset
 /// Rust ownership signature.
 /// Port of `src/target.c:target_set_monster:152-174`.
@@ -118,6 +108,7 @@ pub fn target_set_monster(
     target.grid = Loc::default();
     false
 }
+
 /// Set the target to a location
 /// Port of `src/target.c:target_set_location:180-198`.
 pub fn target_set_location(
@@ -131,12 +122,14 @@ pub fn target_set_location(
     target.midx = 0;
     target.grid = if target.set { grid } else { Loc::default() };
 }
+
 /// Tell the UI the target is set
 /// Rust ownership signature.
 /// Port of `src/target.c:target_is_set:203-206`.
 pub fn target_is_set(target: &crate::types::target::Target) -> bool {
     target.set
 }
+
 /// Fix the target
 /// Port of `src/target.c:target_fix:211-215`.
 pub fn target_fix(target: &mut crate::types::target::Target) {
@@ -146,6 +139,7 @@ pub fn target_fix(target: &mut crate::types::target::Target) {
     };
     target.fixed = true;
 }
+
 /// Release the target
 /// Port of `src/target.c:target_release:220-232`.
 pub fn target_release(
@@ -159,6 +153,66 @@ pub fn target_release(
     {
         target.grid = Loc::default();
     }
+}
+
+/// Obtains the location the player currently targets.
+/// Rust ownership signature.
+/// Port of `src/target.c:target_get:395-399`.
+pub fn target_get(
+    target: &crate::types::target::Target,
+    grid: Option<&mut crate::types::misc::Loc>,
+) {
+    *grid.expect("a target location destination") = target.grid;
+}
+
+/// Returns the currently targeted monster index.
+/// Rust ownership signature.
+/// Port of `src/target.c:target_get_monster:405-408`.
+pub fn target_get_monster<'a>(
+    chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    target: &crate::types::target::Target,
+) -> Option<&'a crate::mon::types::Monster> {
+    cave_monster(chunk, target.midx)
+}
+
+/// True if the player's current target is in LOS.
+/// Rust ownership signature.
+/// Port of `src/target.c:target_sighted:414-422`.
+pub fn target_sighted(
+    game_data: &crate::types::state::GameData,
+    player: &crate::player::types::Player,
+    game_state: &crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+) -> bool {
+    if !target_okay(game_data, player, game_state, c, target)
+        || !panel_contains(ui, target.grid.y as u32, target.grid.x as u32)
+    {
+        return false;
+    }
+
+    let Some(chunk) = game_state.chunk(c) else {
+        return false;
+    };
+    if target.midx == 0 {
+        square_isseen(chunk, target.grid)
+    } else {
+        monster_is_visible(target_get_monster(chunk, target))
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Monster health description
+/// Port of `src/target.c:look_mon_desc:56-95`.
+pub fn look_mon_desc(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    buf: &mut [u8],
+    max: usize,
+    m_idx: i32,
+) {
+    todo!()
 }
 /// Sorting hook -- comp function -- by "distance to player"
 ///
@@ -208,50 +262,6 @@ pub fn coords_desc(
     x: i32,
 ) {
     todo!()
-}
-/// Obtains the location the player currently targets.
-/// Rust ownership signature.
-/// Port of `src/target.c:target_get:395-399`.
-pub fn target_get(
-    target: &crate::types::target::Target,
-    grid: Option<&mut crate::types::misc::Loc>,
-) {
-    *grid.expect("a target location destination") = target.grid;
-}
-/// Returns the currently targeted monster index.
-/// Rust ownership signature.
-/// Port of `src/target.c:target_get_monster:405-408`.
-pub fn target_get_monster<'a>(
-    chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    target: &crate::types::target::Target,
-) -> Option<&'a crate::mon::types::Monster> {
-    cave_monster(chunk, target.midx)
-}
-/// True if the player's current target is in LOS.
-/// Rust ownership signature.
-/// Port of `src/target.c:target_sighted:414-422`.
-pub fn target_sighted(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    game_state: &crate::types::state::GameState,
-    c: crate::player::types::ChunkId,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn crate::types::state::Ui,
-) -> bool {
-    if !target_okay(game_data, player, game_state, c, target)
-        || !panel_contains(ui, target.grid.y as u32, target.grid.x as u32)
-    {
-        return false;
-    }
-
-    let Some(chunk) = game_state.chunk(c) else {
-        return false;
-    };
-    if target.midx == 0 {
-        square_isseen(chunk, target.grid)
-    } else {
-        monster_is_visible(target_get_monster(chunk, target))
-    }
 }
 /// Return a target set of interesting locations including monsters, objects,
 /// traps, and features.
