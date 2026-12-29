@@ -9,18 +9,18 @@ use angband::data::gamedata::{GameData, GameSeeds, GameState};
 use angband::game::event::EventBus;
 use angband::game::message::Messages;
 use angband::game::paths::Paths;
-use angband::list::monster_flags::{MFLAG_CAMOUFLAGE, MFLAG_VIEW, MFLAG_VISIBLE};
+use angband::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VIEW, MFLAG_VISIBLE};
 use angband::list::player_timed::TMD_IMAGE;
 use angband::list::square_flags::SQUARE_SEEN;
 use angband::list::terrain::{FEAT_FLOOR, FEAT_GRANITE};
-use angband::mon::types::{Monster, MonsterRaceId};
+use angband::mon::types::{Monster, MFLAG_SIZE};
 use angband::player::types::{ChunkId, Player, TMD_MAX};
 use angband::rules::target::{
     target_fix, target_get, target_get_monster, target_is_set, target_okay, target_release,
     target_set_location, target_set_monster, target_sighted,
 };
 use angband::types::cave::SQUARE_SIZE;
-use angband::types::misc::{Loc, MFLAG_SIZE};
+use angband::types::misc::{Loc, MonsterRaceId};
 use angband::types::state::Ui;
 use angband::types::target::Target;
 
