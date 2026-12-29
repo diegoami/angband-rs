@@ -24,7 +24,7 @@ pub use crate::base::util::Log;
 
 pub use crate::data::gamedata::GameData;
 pub use crate::game::paths::Paths;
-pub struct ChunkList;
+pub use crate::gen::ChunkList;
 pub struct Dun;
 pub struct Stores;
 pub struct Lore;
