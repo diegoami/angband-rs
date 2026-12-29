@@ -5,6 +5,41 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Check to see if a map grid is in the panel
+/// Port of `src/game-input.c:panel_contains:310-317`.
+pub fn panel_contains(ui: &mut dyn crate::types::state::Ui, y: u32, x: u32) -> bool {
+    ui.panel_contains(y, x)
+}
+/// Check to see if the map is currently shown
+/// Port of `src/game-input.c:map_is_visible:322-329`.
+pub fn map_is_visible(ui: &mut dyn crate::types::state::Ui) -> bool {
+    ui.map_is_visible()
+}
+
+/// Keep the user interface responsive during extended calculations.
+///
+/// \param user_event will, if true, allow some input events to signal a break
+/// while discarding all other input events.  Which input events signal a break
+/// is at the discretion of the UI layer.  When false, pending input events are
+/// transferred to the UI layer's event queue.
+/// \param messaging will, if one and user_event is true, cause a message to
+/// be displayed about how the player can request a break for the calculations.
+/// If two, clears the message displayed with check_break(true, 1) and
+/// immediately returns false without checking for a break.
+/// \return true if a break was requested (either user_event is true and the
+/// player generated a necessary event or another mechanism, like an asynchronous
+/// signal, window manager, or a front end's interface around the game, requested
+/// a break.
+///
+/// The default implementation does nothing and returns false.  A UI layer's
+/// implementation, via check_break_hook, should do the minimum possible to keep
+/// the UI responsive to events and asynchronous signals that have deferred
+/// processing without waiting for an event or signal.
+/// Port of `src/game-input.c:check_break:363-367`.
+pub fn check_break(ui: &mut dyn crate::types::state::Ui, user_event: bool, messaging: i32) -> bool {
+    ui.check_break(user_event, messaging)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Prompt for a string from the user.
@@ -194,16 +229,6 @@ pub fn get_panel(
 ) {
     todo!()
 }
-/// Check to see if a map grid is in the panel
-/// Port of `src/game-input.c:panel_contains:310-317`.
-pub fn panel_contains(ui: &mut dyn crate::types::state::Ui, y: u32, x: u32) -> bool {
-    todo!()
-}
-/// Check to see if the map is currently shown
-/// Port of `src/game-input.c:map_is_visible:322-329`.
-pub fn map_is_visible(ui: &mut dyn crate::types::state::Ui) -> bool {
-    todo!()
-}
 /// Browse player abilities
 /// Port of `src/game-input.c:view_ability_menu:334-340`.
 pub fn view_ability_menu(
@@ -211,29 +236,6 @@ pub fn view_ability_menu(
     ability_list: &mut [crate::player::types::PlayerAbility],
     num_abilities: i32,
 ) {
-    todo!()
-}
-/// Keep the user interface responsive during extended calculations.
-///
-/// \param user_event will, if true, allow some input events to signal a break
-/// while discarding all other input events.  Which input events signal a break
-/// is at the discretion of the UI layer.  When false, pending input events are
-/// transferred to the UI layer's event queue.
-/// \param messaging will, if one and user_event is true, cause a message to
-/// be displayed about how the player can request a break for the calculations.
-/// If two, clears the message displayed with check_break(true, 1) and
-/// immediately returns false without checking for a break.
-/// \return true if a break was requested (either user_event is true and the
-/// player generated a necessary event or another mechanism, like an asynchronous
-/// signal, window manager, or a front end's interface around the game, requested
-/// a break.
-///
-/// The default implementation does nothing and returns false.  A UI layer's
-/// implementation, via check_break_hook, should do the minimum possible to keep
-/// the UI responsive to events and asynchronous signals that have deferred
-/// processing without waiting for an event or signal.
-/// Port of `src/game-input.c:check_break:363-367`.
-pub fn check_break(ui: &mut dyn crate::types::state::Ui, user_event: bool, messaging: i32) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
