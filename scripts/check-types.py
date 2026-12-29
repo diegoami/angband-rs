@@ -232,7 +232,7 @@ RECORDS = {
         "hack_map": ("event.rs", "EventHackMap"),
     },
     "option.h": {"player_options": ("option.rs", "PlayerOptions")},
-    "target.h": {"target": ("target.rs", "Target")},
+    "target.h": {"target": ("target.rs", "TargetLocation")},
     # T2.29: the records the first audit found unchecked
     "z-rand.h": {"random": ("misc.rs", "RandomValue")},
     "z-util.h": {"my_rational": ("misc.rs", "MyRational")},
@@ -1518,6 +1518,7 @@ def check_defaults(engine, rust, errors):
 # Every other `pub struct`/`enum` of the frame is a C record (RECORDS) or an enum
 # whose C-named variants are probed (check_enums).
 FRAME_EXCLUSIONS = {
+    "Target": "game-owned aggregate of the player targeting globals (target.c:36-51); TargetLocation is checked against the C record",
     "GameEventData": "safe stand-in for the game_event_data union (game-event.h:113-211): its variants are compared by check_event_enum",
     "UiEvent": "safe stand-in for the ui_event union (ui-event.h:224-228): Key/Mouse carry the compared Keypress/Mouseclick; its Default is checked by check_defaults and tests/types_ui.rs",
     "StrBuf": "the carrier of C `char name[N]` arrays: the capacity N of every use is compared as `StrBuf<N>` by the record checks",
