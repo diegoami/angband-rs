@@ -1,0 +1,17 @@
+scenario	operation	set	okay	sighted	x	y	monster
+initial	0	0	0	0	0	0	0
+visible	1	1	1	1	6	3	1
+moved	0	1	1	1	7	4	1
+outside_panel	0	1	1	0	7	4	1
+lost_visibility	0	1	0	0	7	4	1
+camouflage	0	0	0	0	0	0	0
+hallucinating	0	0	0	0	0	0	0
+wall	0	0	0	0	0	0	0
+visible_again	1	1	1	1	6	3	1
+fixed_clear	1	1	1	0	6	3	0
+released_lost_view	0	1	0	0	0	0	0
+point_unseen	0	1	1	0	4	2	0
+point_seen	0	1	1	1	4	2	0
+point_outside_panel	0	1	1	0	4	2	0
+point_edge	0	0	0	0	0	0	0
+clear_point	0	0	0	0	0	0	0
