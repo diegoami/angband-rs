@@ -267,17 +267,6 @@ pub struct TermWin {
     pub next: Option<Box<TermWin>>,
 }
 
-/// A slot in the interface's virtual terminal storage.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct TerminalId(pub usize);
-
-/// Per-frontend ownership of `angband_term[]` and the active `Term`.
-#[derive(Debug, Default)]
-pub struct Terminals {
-    pub windows: [Option<Box<Term>>; ANGBAND_TERM_MAX],
-    pub active: Option<TerminalId>,
-}
-
 /// `struct term` (`ui-term.h:161-235`). Hook order is the C's.
 #[derive(Clone, Debug, Default)]
 pub struct Term {
