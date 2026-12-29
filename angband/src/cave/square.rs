@@ -1372,7 +1372,7 @@ pub fn square_set_trap(c: &mut Chunk<Object, Monster>, grid: Loc, trap: Option<B
 
 /// Port of `src/cave-square.c:square_add_trap:1303-1307`.
 pub fn square_add_trap(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -1390,7 +1390,7 @@ pub fn square_add_trap(
 
 /// Port of `src/cave-square.c:square_add_glyph:1309-1328`.
 pub fn square_add_glyph(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -1417,23 +1417,15 @@ pub fn square_add_glyph(
             return;
         }
     };
+    let trap_index = glyph.expect("a glyph kind").tidx;
     place_trap(
-        game_data,
-        player,
-        rng,
-        messages,
-        event_bus,
-        game_state,
-        c,
-        grid,
-        glyph.expect("a glyph kind").tidx,
-        0,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, trap_index, 0,
     );
 }
 
 /// Port of `src/cave-square.c:square_add_web:1330-1334`.
 pub fn square_add_web(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -1442,9 +1434,11 @@ pub fn square_add_web(
     c: ChunkId,
     grid: Loc,
 ) {
-    let web = lookup_trap(game_data, Some(c"web")).expect("a web kind");
+    let trap_index = lookup_trap(game_data, Some(c"web"))
+        .expect("a web kind")
+        .tidx;
     place_trap(
-        game_data, player, rng, messages, event_bus, game_state, c, grid, web.tidx, 0,
+        game_data, player, rng, messages, event_bus, game_state, c, grid, trap_index, 0,
     );
 }
 
@@ -1556,7 +1550,7 @@ pub fn square_smash_door(
 
 /// Port of `src/cave-square.c:square_unlock_door:1366-1369`.
 pub fn square_unlock_door(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
