@@ -5,6 +5,21 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Calculate the base to-hit value for a monster attack based on race only.
+/// See also: chance_of_spell_hit_base
+///
+/// \param race The monster race
+/// \param effect The attack
+/// Port of `src/mon-attack.c:chance_of_monster_hit_base:337-341`.
+pub fn chance_of_monster_hit_base(
+    race: Option<&crate::mon::types::MonsterRace>,
+    effect: Option<&crate::mon::types::BlowEffect>,
+) -> i32 {
+    let race = race.expect("a monster race");
+    let effect = effect.expect("a monster blow effect");
+    race.level.max(1) * 3 + effect.power
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Have a monster choose a spell to cast.
@@ -23,18 +38,6 @@ pub fn choose_attack_spell(
     f: &mut [crate::types::misc::Bitflag],
     innate: bool,
     non_innate: bool,
-) -> i32 {
-    todo!()
-}
-/// Calculate the base to-hit value for a monster attack based on race only.
-/// See also: chance_of_spell_hit_base
-///
-/// \param race The monster race
-/// \param effect The attack
-/// Port of `src/mon-attack.c:chance_of_monster_hit_base:337-341`.
-pub fn chance_of_monster_hit_base(
-    race: Option<&crate::mon::types::MonsterRace>,
-    effect: Option<&crate::mon::types::BlowEffect>,
 ) -> i32 {
     todo!()
 }
