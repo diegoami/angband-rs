@@ -195,12 +195,9 @@ pub fn do_cmd_locate(
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/ui-knowledge.c:cmp_monsters:4352-4355`.
-pub fn cmp_monsters(
-    game_data: &crate::types::state::GameData,
-    a: Option<&dyn std::any::Any>,
-    b: Option<&dyn std::any::Any>,
-) -> i32 {
+pub fn cmp_monsters(a: &crate::mon::types::MonsterRace, b: &crate::mon::types::MonsterRace) -> i32 {
     todo!()
 }
 /// Identify a character, allow recall of monsters
