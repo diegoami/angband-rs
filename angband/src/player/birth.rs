@@ -1217,19 +1217,34 @@ const ROMAN_NUMERALS: [(&[u8], i32); 13] = [
     (b"I", 1),
 ];
 
-/// `src/player-birth.c:find_roman_suffix_start:1336-1354`,
+/// Find the start of a possible Roman numerals suffix by going back from the
+/// end of the string to a space, then checking that all the remaining chars
+/// are valid Roman numerals.
+///
+/// Return the start position, or NULL if there isn't a valid suffix.
+/// Port of `src/player-birth.c:find_roman_suffix_start:1336-1354`.
+pub fn find_roman_suffix_start(buf: Option<&CStr>) -> Option<&CStr> {
+    let buf = buf?;
+    let name = buf.to_bytes();
+    let offset = name.iter().rposition(|&byte| byte == b' ')? + 1;
+    if name[offset..]
+        .iter()
+        .all(|symbol| b"IVXLCDM".contains(symbol))
+    {
+        CStr::from_bytes_with_nul(&buf.to_bytes_with_nul()[offset..]).ok()
+    } else {
+        None
+    }
+}
+
 /// `src/player-birth.c:int_to_roman:1368-1414` and `src/player-birth.c:roman_to_int:1428-1479`.
 fn advance_roman_suffix(player: &mut Player, messages: &mut Messages, events: &mut EventBus) {
-    let name = CStr::from_bytes_until_nul(&player.full_name.0)
-        .expect("terminated player name")
-        .to_bytes();
-    let Some(offset) = name.iter().rposition(|&byte| byte == b' ').map(|i| i + 1) else {
+    let name = CStr::from_bytes_until_nul(&player.full_name.0).expect("terminated player name");
+    let Some(suffix) = find_roman_suffix_start(Some(name)) else {
         return;
     };
-    let mut suffix = &name[offset..];
-    if !suffix.iter().all(|symbol| b"IVXLCDM".contains(symbol)) {
-        return;
-    }
+    let mut suffix = suffix.to_bytes();
+    let offset = name.to_bytes().len() - suffix.len();
     let mut value = i32::from(!suffix.is_empty());
     while !suffix.is_empty() {
         let (token, amount) = ROMAN_NUMERALS
@@ -1504,15 +1519,6 @@ pub fn do_cmd_accept_character(
     log: &mut dyn crate::types::state::Log,
     cmd: Option<&mut crate::types::state::OpaqueCommand>,
 ) {
-    todo!()
-}
-/// Find the start of a possible Roman numerals suffix by going back from the
-/// end of the string to a space, then checking that all the remaining chars
-/// are valid Roman numerals.
-///
-/// Return the start position, or NULL if there isn't a valid suffix.
-/// Port of `src/player-birth.c:find_roman_suffix_start:1336-1354`.
-pub fn find_roman_suffix_start(buf: Option<&std::ffi::CStr>) -> Option<&mut std::ffi::CStr> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
