@@ -5,11 +5,13 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::types::{loc, loc_diff};
+use crate::cave::square::{square_in_bounds_fully, square_isempty};
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
 use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
-use crate::types::state::GameData;
+use crate::types::state::{GameData, Rng};
 
 /// Convert a location into a row-major index for the given width.
 /// Port of `src/gen-util.c:grid_to_i:115-118`.
@@ -39,6 +41,251 @@ fn grid_indices_round_trip_on_rectangular_grids() {
     assert_eq!(grid_to_i(Loc { x: 3, y: 2 }, 7), 17);
 }
 
+/// Start a search over an inclusive rectangle in row-major order.
+/// The first five slots store the count, width, origin and next index.
+/// Port of `src/gen-util.c:cave_find_init:158-179`.
+pub fn cave_find_init(top_left: Loc, bottom_right: Loc) -> Vec<i32> {
+    let diff = loc_diff(bottom_right, top_left);
+    let width = diff.x + 1;
+    let count = if diff.x < 0 || diff.y < 0 {
+        0
+    } else {
+        width * (diff.y + 1)
+    };
+    let mut state = Vec::with_capacity(5 + count as usize);
+    state.extend([count, width, top_left.x, top_left.y, 0]);
+    state.extend(0..count);
+    state
+}
+
+/// Rewind a search, retaining the current permutation of the candidates.
+/// Port of `src/gen-util.c:cave_find_reset:187-191`.
+pub fn cave_find_reset(state: &mut [i32]) {
+    state[4] = 0;
+}
+
+/// Draw the next grid without replacement.
+/// Port of `src/gen-util.c:cave_find_get_grid:202-227`.
+pub fn cave_find_get_grid(rng: &mut Rng, grid: Option<&mut Loc>, state: &mut [i32]) -> bool {
+    let next = state[4];
+    assert!(next >= 0);
+    let remaining = state[0] - next;
+    if remaining <= 0 {
+        return false;
+    }
+
+    let chosen = next + rng.randint0(remaining);
+    let index = state[5 + chosen as usize];
+    state.swap(5 + next as usize, 5 + chosen as usize);
+    if let Some(grid) = grid {
+        grid.x = state[2] + index % state[1];
+        grid.y = state[3] + index / state[1];
+    }
+    state[4] += 1;
+    true
+}
+
+/// Search the entire rectangle until the predicate succeeds or candidates run out.
+/// Port of `src/gen-util.c:cave_find_in_range:240-252`.
+pub fn cave_find_in_range(
+    rng: &mut Rng,
+    c: &Chunk<Object, Monster>,
+    mut grid: Option<&mut Loc>,
+    top_left: Loc,
+    bottom_right: Loc,
+    pred: &impl Fn(&Chunk<Object, Monster>, Loc) -> bool,
+) -> bool {
+    let mut state = cave_find_init(top_left, bottom_right);
+    let mut candidate = Loc::default();
+    while cave_find_get_grid(rng, Some(&mut candidate), &mut state) {
+        if let Some(grid) = grid.as_deref_mut() {
+            *grid = candidate;
+        }
+        if pred(c, candidate) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Search the chunk for a grid satisfying the predicate.
+/// Port of `src/gen-util.c:cave_find:262-267`.
+pub fn cave_find(
+    rng: &mut Rng,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+    pred: &impl Fn(&Chunk<Object, Monster>, Loc) -> bool,
+) -> bool {
+    cave_find_in_range(
+        rng,
+        c,
+        grid,
+        loc(0, 0),
+        loc(c.width - 1, c.height - 1),
+        pred,
+    )
+}
+
+/// Find an empty floor anywhere in the chunk.
+/// Port of `src/gen-util.c:find_empty:276-279`.
+pub fn find_empty(
+    game_data: &GameData,
+    rng: &mut Rng,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+) -> bool {
+    cave_find(rng, c, grid, &|c, grid| square_isempty(game_data, c, grid))
+}
+
+/// Find an empty floor in an inclusive rectangle inside the chunk.
+/// Port of `src/gen-util.c:find_empty_range:290-295`.
+pub fn find_empty_range(
+    game_data: &GameData,
+    rng: &mut Rng,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+    top_left: Loc,
+    bottom_right: Loc,
+) -> bool {
+    cave_find_in_range(rng, c, grid, top_left, bottom_right, &|c, grid| {
+        square_isempty(game_data, c, grid)
+    })
+}
+
+/// Draw within the requested offsets and accept only interior grids.
+/// Port of `src/gen-util.c:find_nearby_grid:307-314`.
+pub fn find_nearby_grid(
+    rng: &mut Rng,
+    c: &Chunk<Object, Monster>,
+    grid: Option<&mut Loc>,
+    centre: Loc,
+    yd: i32,
+    xd: i32,
+) -> bool {
+    cave_find_in_range(
+        rng,
+        c,
+        grid,
+        loc(centre.x - xd, centre.y - yd),
+        loc(centre.x + xd, centre.y + yd),
+        &square_in_bounds_fully,
+    )
+}
+
+#[test]
+fn town_grid_search_matches_the_pinned_c_order() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::cave::cave_new;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_GRANITE, FEAT_MAX};
+    use crate::list::terrain_flags::TF_FLOOR;
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::state::GameState;
+    use crate::types::trap::TrapKind;
+    use std::fmt::Write;
+
+    let mut data = GameData {
+        features: vec![Feature::default(); FEAT_MAX as usize],
+        ..GameData::default()
+    };
+    flag_on(
+        &mut data.features[FEAT_FLOOR as usize].flags,
+        TF_SIZE,
+        TF_FLOOR,
+    );
+    data.traps.records = vec![
+        TrapKind::default(),
+        TrapKind {
+            name: Some(c"web".into()),
+            desc: Some(c"web".into()),
+            tidx: 1,
+            ..TrapKind::default()
+        },
+    ];
+    data.constants.trap_max = 2;
+    let mut game = GameState::default();
+    let id = cave_new(&data, &mut game, 5, 6).unwrap();
+    let chunk = game.chunk_mut(id).unwrap();
+    for row in &mut chunk.squares {
+        for square in row {
+            square.feat = FEAT_GRANITE as u8;
+        }
+    }
+    chunk.squares[3][2].feat = FEAT_FLOOR as u8;
+    chunk.squares[3][3].feat = FEAT_FLOOR as u8;
+    chunk.squares[3][3].mon = 1;
+
+    let mut output = String::from("seed\tcase\tstep\tfound\tx\ty\tnext_draw\n");
+    let target =
+        |c: &Chunk<Object, Monster>, grid| square_in_bounds_fully(c, grid) && grid == loc(2, 3);
+    let mut rng = Rng::default();
+    for seed in [1, 2, 17, 99, u32::MAX] {
+        rand_state_init(&mut rng, seed);
+        rng.rand_quick = false;
+        let mut emit = |name, step, found, grid: Loc, rng: &mut Rng| {
+            writeln!(
+                output,
+                "{seed}\t{name}\t{step}\t{}\t{}\t{}\t{}",
+                i32::from(found),
+                grid.x,
+                grid.y,
+                rng.randint0(10000)
+            )
+            .unwrap();
+        };
+        let mut state = cave_find_init(loc(-1, 1), loc(2, 3));
+        for step in 0..16 {
+            if step == 3 {
+                cave_find_reset(&mut state);
+            }
+            let mut grid = loc(99, 99);
+            let found = cave_find_get_grid(&mut rng, Some(&mut grid), &mut state);
+            emit("walk-reset", step, found, grid, &mut rng);
+        }
+        let mut state = cave_find_init(loc(1, 2), loc(1, 2));
+        let mut grid = loc(99, 99);
+        let found = cave_find_get_grid(&mut rng, Some(&mut grid), &mut state);
+        emit("single", 0, found, grid, &mut rng);
+
+        for name in [
+            "reversed",
+            "range-target",
+            "whole-target",
+            "whole-empty",
+            "range-full",
+            "range-empty",
+            "near-corner",
+            "near-outside",
+        ] {
+            let mut grid = loc(99, 99);
+            let out = Some(&mut grid);
+            let found = match name {
+                "reversed" => {
+                    cave_find_in_range(&mut rng, chunk, out, loc(3, 2), loc(2, 3), &target)
+                }
+                "range-target" => {
+                    cave_find_in_range(&mut rng, chunk, out, loc(-1, -2), loc(2, 3), &target)
+                }
+                "whole-target" => cave_find(&mut rng, chunk, out, &target),
+                "whole-empty" => find_empty(&data, &mut rng, chunk, out),
+                "range-full" => find_empty_range(&data, &mut rng, chunk, out, loc(3, 2), loc(5, 4)),
+                "range-empty" => {
+                    find_empty_range(&data, &mut rng, chunk, out, loc(1, 2), loc(4, 4))
+                }
+                "near-corner" => find_nearby_grid(&mut rng, chunk, out, loc(0, 0), 2, 3),
+                "near-outside" => find_nearby_grid(&mut rng, chunk, out, loc(-2, -2), 1, 1),
+                _ => unreachable!(),
+            };
+            emit(name, 0, found, grid, &mut rng);
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/town-grid-search.tsv");
+    assert_eq!(output.lines().count(), expected.lines().count());
+    for (actual, expected) in output.lines().zip(expected.lines()) {
+        assert_eq!(actual, expected);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Shuffle an array using Knuth's shuffle.
@@ -46,126 +293,6 @@ fn grid_indices_round_trip_on_rectangular_grids() {
 /// \param n number of shuffle moves
 /// Port of `src/gen-util.c:shuffle:137-146`.
 pub fn shuffle(rng: &mut crate::types::state::Rng, arr: &mut [i32], n: i32) {
-    todo!()
-}
-/// Set up to locate a square in a rectangular region of a chunk.
-///
-/// \param top_left is the upper left corner of the rectangle to be searched.
-/// \param bottom_right is the lower right corner of the rectangle to be
-/// searched.
-/// \return the state for the search.  When no longer needed, the returned
-/// value should be passed to mem_free().
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:cave_find_init:158-179`.
-pub fn cave_find_init(top_left: Loc, bottom_right: Loc) -> Vec<i32> {
-    todo!()
-}
-/// Reset a search created by cave_find_init() to start again from fresh.
-///
-/// \param state is the search state created by cave_find_init().
-/// Port of `src/gen-util.c:cave_find_reset:187-191`.
-pub fn cave_find_reset(state: &mut [i32]) {
-    todo!()
-}
-/// Get the next grid for a search created by cave_find_init().
-///
-/// \param grid is dereferenced and set to the grid to check.
-/// \param state is the search state created by cave_find_init().
-/// \return true if grid was dereferenced and set to the next grid to be
-/// searched; otherwise return false to indicate that there are no more grids
-/// available.
-/// Port of `src/gen-util.c:cave_find_get_grid:202-227`.
-pub fn cave_find_get_grid(
-    rng: &mut crate::types::state::Rng,
-    grid: Option<&mut crate::types::misc::Loc>,
-    state: &mut [i32],
-) -> bool {
-    todo!()
-}
-/// Locate a square in a rectangle which satisfies the given predicate.
-///
-/// \param c current chunk
-/// \param grid found grid
-/// \param top_left top left grid of rectangle
-/// \param bottom_right bottom right grid of rectangle
-/// \param pred square_predicate specifying what we're looking for
-/// \return success
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:cave_find_in_range:240-252`.
-pub fn cave_find_in_range(
-    rng: &mut crate::types::state::Rng,
-    c: &Chunk<Object, Monster>,
-    grid: Option<&mut Loc>,
-    top_left: Loc,
-    bottom_right: Loc,
-    pred: &impl Fn(&Chunk<Object, Monster>, Loc) -> bool,
-) -> bool {
-    todo!()
-}
-/// Locate a square in the dungeon which satisfies the given predicate.
-/// \param c current chunk
-/// \param grid found grid
-/// \param pred square_predicate specifying what we're looking for
-/// \return success
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:cave_find:262-267`.
-pub fn cave_find(
-    rng: &mut crate::types::state::Rng,
-    c: &Chunk<Object, Monster>,
-    grid: Option<&mut Loc>,
-    pred: &impl Fn(&Chunk<Object, Monster>, Loc) -> bool,
-) -> bool {
-    todo!()
-}
-/// Locate an empty square for 0 <= y < ymax, 0 <= x < xmax.
-/// \param c current chunk
-/// \param grid found grid
-/// \return success
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:find_empty:276-279`.
-pub fn find_empty(
-    game_data: &GameData,
-    rng: &mut crate::types::state::Rng,
-    c: &Chunk<Object, Monster>,
-    grid: Option<&mut Loc>,
-) -> bool {
-    todo!()
-}
-/// Locate an empty square in a given rectangle.
-/// \param c current chunk
-/// \param grid found grid
-/// \param top_left top left grid of rectangle
-/// \param bottom_right bottom right grid of rectangle
-/// \return success
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:find_empty_range:290-295`.
-pub fn find_empty_range(
-    game_data: &GameData,
-    rng: &mut crate::types::state::Rng,
-    c: &Chunk<Object, Monster>,
-    grid: Option<&mut Loc>,
-    top_left: Loc,
-    bottom_right: Loc,
-) -> bool {
-    todo!()
-}
-/// Locate a grid within +/- yd, xd of a centre.
-/// \param c current chunk
-/// \param grid found grid
-/// \param centre starting grid
-/// \param yd y-range
-/// \param xd x-range
-/// \return success
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:find_nearby_grid:307-314`.
-pub fn find_nearby_grid(
-    rng: &mut crate::types::state::Rng,
-    c: &Chunk<Object, Monster>,
-    grid: Option<&mut Loc>,
-    centre: Loc,
-    yd: i32,
-    xd: i32,
-) -> bool {
     todo!()
 }
 /// Given two points, pick a valid cardinal direction from one to the other.
