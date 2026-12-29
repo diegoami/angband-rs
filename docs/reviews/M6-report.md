@@ -1,6 +1,6 @@
 # M6 gate audit
 
-The stock character replay and extended monster spoiler match their pinned C captures. The M6 call-path gate remains open. This report records the two completed output comparisons and the call-path audit on verified main [`14e9f01e`](https://github.com/diegoami/angband-rs/commit/14e9f01e4e77ffcd56e357d1a04173ca80a01bbc). [Main push CI 52490893142](https://github.com/diegoami/angband-rs/actions/runs/52490893142)
+The stock character replay and extended monster spoiler match their pinned C captures. The M6 call-path gate remains open. This report records the two completed output comparisons and the call-path audit on verified main [`6580f3ef`](https://github.com/diegoami/angband-rs/commit/6580f3efe8b4113a0e79ca035b29781f8fac9030). [Main push CI 52499475412](https://github.com/diegoami/angband-rs/actions/runs/52499475412)
 
 ## Character birth and monster lore
 
@@ -44,10 +44,10 @@ The broad M6 audit starts at the cumulative claimed C functions through M6. The 
 
 | Trace | Entries | Reachable | Claimed | Declared exclusions | Unclaimed | Reachable Rust placeholders |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Broad M6 audit | 3,263 | 3,407 | 3,246 | 23 | 138 | 188 |
+| Broad M6 audit | 3,278 | 3,407 | 3,261 | 23 | 123 | 171 |
 | Seven numeric and synthetic vector entry points | 7 | 443 | 437 | 6 | 0 | 0 |
-| Stock birth acceptance and extended monster spoiler | 2 | 676 | 669 | 6 | 1 | 11 |
-| Normal level entry | 1 | 393 | 380 | 6 | 7 | 6 |
+| Stock birth acceptance and extended monster spoiler | 2 | 676 | 670 | 6 | 0 | 7 |
+| Normal level entry | 1 | 393 | 387 | 6 | 0 | 0 |
 | Extended monster spoiler | 1 | 237 | 232 | 5 | 0 | 0 |
 
 ```sh
@@ -67,6 +67,8 @@ The broad trace includes stock store initialization, combat, command dispatch, s
 The focused `store_reset` trace passes at [`393f12d80f9d`](https://github.com/diegoami/angband-rs/commit/393f12d80f9d1b92046b4b32e772eff092b886de). It reaches 257 C functions with 252 claims, five declarations, and no unclaimed functions or Rust placeholders. The broad rerun at that commit still has 188 unclaimed C functions and 245 reachable Rust placeholders. [Stock-reset merge CI](https://github.com/diegoami/angband-rs/actions/runs/52394224440)
 
 The normal command insertion and gameplay prompt merges reduced the focused level-entry path to one unclaimed call and one Rust placeholder, `spell_by_index`. On the verified prompt merge `4c756b9d`, the broad audit reports 127 unclaimed C calls and 178 reachable Rust placeholders. The focused spoiler trace still passes. The full stock and spoiler tests also passed locally again on verified command-insertion main `06f0cdfe`, including all 495 birth snapshots, all 990 terminal snapshots, and both CLI boundaries. [Prompt push CI](https://github.com/diegoami/angband-rs/actions/runs/52496185399) · [Command insertion push CI](https://github.com/diegoami/angband-rs/actions/runs/52493331185)
+
+The normal spell queries resolved the remaining level-entry call. On their verified merge, both level entry and the extended spoiler have zero unclaimed calls and zero reachable Rust placeholders. The broad M6 audit still reports 123 unclaimed calls and 171 placeholders. [Spell query PR](https://github.com/diegoami/angband-rs/pull/1085) · [Spell query push CI](https://github.com/diegoami/angband-rs/actions/runs/52499475412)
 
 The ledger now assigns `object_learn_on_use` to P9.3, which owns its live `cmd-obj.c` consumers. The closed calculation task's test fixture sets awareness while preparing its inventory. The remaining object-use learning function stays visible as a placeholder in the M6 trace. [Object commands #111](https://github.com/diegoami/angband-rs/issues/111) · [Calculation task #703](https://github.com/diegoami/angband-rs/issues/703)
 
