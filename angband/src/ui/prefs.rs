@@ -449,6 +449,91 @@ fn parse_prefs_flavor(
     Ok(ParserError::None)
 }
 
+/// Parse a message-type colour override.
+/// Port of `src/ui-prefs.c:parse_prefs_message:994-1023`.
+fn parse_prefs_message(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    use crate::base::color::{color_char_to_attr, color_text_to_attr, Colors};
+    use crate::game::message::{message_color_define, message_lookup_by_name};
+    use std::sync::OnceLock;
+
+    if state(parser).bypass {
+        return Ok(ParserError::None);
+    }
+    let kind = message_lookup_by_name(parser_getsym(parser, log, c"type")?);
+    if kind < 0 {
+        return Ok(ParserError::InvalidMessage);
+    }
+    let attr = parser_getsym(parser, log, c"attr")?;
+    // RGB preferences change the palette values without changing its names or index characters.
+    static COLORS: OnceLock<Colors> = OnceLock::new();
+    let colors = COLORS.get_or_init(Colors::default);
+    let color = match attr.to_bytes() {
+        [_, _, ..] => color_text_to_attr(colors, attr),
+        bytes => color_char_to_attr(colors, bytes.first().copied().unwrap_or(0) as i8),
+    };
+    if color < 0 {
+        return Ok(ParserError::InvalidColor);
+    }
+    message_color_define(state(parser).context.messages, kind as u16, color as u8);
+    Ok(ParserError::None)
+}
+
+#[test]
+fn message_preference_commands_match_pinned_c_colors() {
+    use crate::base::file::StdHost;
+    use crate::game::message::{message_type_color, messages_init};
+    use crate::list::message::{MSG_HIT, MSG_MISS};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut messages,
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+    };
+    let fixture = include_str!("../../../parity/tests/fixtures/message-color-prefs.tsv");
+    let mut count = 0;
+    for line in fixture.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let data = fields[0];
+        let bytes: Vec<_> = (0..data.len() / 2)
+            .map(|index| u8::from_str_radix(&data[2 * index..2 * index + 2], 16).unwrap())
+            .collect();
+        let command = CString::new(bytes).unwrap();
+        let result = process_pref_file_command(&mut context, &command, &mut TestLog).unwrap();
+        assert_eq!(
+            result as i32,
+            fields[1].parse::<i32>().unwrap(),
+            "{command:?}"
+        );
+        for (kind, column) in [MSG_HIT, MSG_MISS, 0, 7].into_iter().zip(&fields[2..]) {
+            assert_eq!(
+                message_type_color(context.messages, kind as u16),
+                column.parse::<u8>().unwrap(),
+                "{command:?}, message kind {kind}",
+            );
+        }
+        count += 1;
+    }
+    assert_eq!(count, 23);
+}
+
 // The visual directives of src/ui-prefs.c:init_parse_prefs:1129-1160.
 fn init_parse_prefs<'p, 'ctx>(
     context: &'p mut VisualPreferenceContext<'ctx>,
@@ -499,6 +584,11 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         c"flavor uint idx int attr int char",
         parse_prefs_flavor,
+    );
+    parser_reg(
+        &mut parser,
+        c"message sym type sym attr",
+        parse_prefs_message,
     );
     parser
 }
