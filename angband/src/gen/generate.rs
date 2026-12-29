@@ -106,6 +106,39 @@ pub fn cleanup_template_parser(data: &mut TemplateTables) {
     cleanup_vault(&mut data.vaults);
 }
 
+/// Locate the first matching profile in the loaded table.
+/// Port of `src/generate.c:find_cave_profile:768-781`.
+fn find_cave_profile(game_data: &crate::types::state::GameData, name: &CStr) -> Option<usize> {
+    game_data
+        .cave_profiles
+        .iter()
+        .take(usize::from(game_data.constants.profile_max))
+        .position(|profile| profile.name.as_deref() == Some(name))
+}
+
+/// Return the index for a profile name or -1 if the name is absent.
+/// Port of `src/generate.c:get_level_profile_index_from_name:1683-1688`.
+pub fn get_level_profile_index_from_name(
+    game_data: &mut crate::types::state::GameData,
+    name: Option<&CStr>,
+) -> i32 {
+    name.and_then(|name| find_cave_profile(game_data, name))
+        .map_or(-1, |index| index as i32)
+}
+
+/// Return the name at a valid index in the loaded catalogue.
+/// Port of `src/generate.c:get_level_profile_name_from_index:1695-1699`.
+pub fn get_level_profile_name_from_index(
+    game_data: &crate::types::state::GameData,
+    i: i32,
+) -> Option<&CStr> {
+    let index = usize::try_from(i).ok()?;
+    if index >= usize::from(game_data.constants.profile_max) {
+        return None;
+    }
+    game_data.cave_profiles.get(index)?.name.as_deref()
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Prepare the level the player is about to enter, either by generating
@@ -151,25 +184,6 @@ pub fn get_room_builder_index_from_name(name: Option<&std::ffi::CStr>) -> i32 {
 /// get_room_builder_count()).
 /// Port of `src/generate.c:get_room_builder_name_from_index:1673-1677`.
 pub fn get_room_builder_name_from_index<'a>(i: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Convert the name of a level profile into its index in the cave_profiles
-/// list.  Return -1 if the name does not match any of the profiles.
-/// Port of `src/generate.c:get_level_profile_index_from_name:1683-1688`.
-pub fn get_level_profile_index_from_name(
-    game_data: &mut crate::types::state::GameData,
-    name: Option<&std::ffi::CStr>,
-) -> i32 {
-    todo!()
-}
-/// Get the name of a level profile given its index.  Return NULL if the index
-/// is out of bounds (less than one or greater than or equal to
-/// z_info->profile_max).
-/// Port of `src/generate.c:get_level_profile_name_from_index:1695-1699`.
-pub fn get_level_profile_name_from_index(
-    game_data: &crate::types::state::GameData,
-    i: i32,
-) -> Option<&std::ffi::CStr> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
