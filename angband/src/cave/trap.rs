@@ -473,7 +473,7 @@ pub fn square_remove_all_traps_with_flag(
 /// Rust ownership signature.
 /// Port of `src/trap.c:place_trap:402-440`.
 pub fn place_trap(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -536,7 +536,7 @@ pub fn square_set_trap_timeout(
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_set_door_lock:749-769`.
 pub fn square_set_door_lock(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
