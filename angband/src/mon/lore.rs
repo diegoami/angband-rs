@@ -1764,6 +1764,87 @@ fn lore_multiplier_speed(
     textblock_append(tb, hooks, c" your speed", &[]);
 }
 
+/// Append the monster AC, HP, and hit chance to a textblock.
+///
+/// Known race flags are passed in for simplicity/efficiency.
+///
+/// \param tb is the textblock we are adding to.
+/// \param race is the monster race we are describing.
+/// \param lore is the known information about the monster race.
+/// \param known_flags is the preprocessed bitfield of race flags known to the
+/// player.
+/// Port of `src/mon-lore.c:lore_append_toughness:1433-1470`.
+pub fn lore_append_toughness(
+    game_data: &GameData,
+    player: &Player,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
+) {
+    use crate::base::rand::{random_chance_scaled, RandomChance};
+    use crate::obj::gear::equipped_item_by_slot_name;
+    use crate::player::attack::{chance_of_melee_hit_base, hit_chance};
+    use VariadicArg::{Signed, Text};
+
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+    if !lore.armour_known {
+        return;
+    }
+    let weapon = equipped_item_by_slot_name(&game_data.bodies.slots, player, c"weapon")
+        .and_then(|id| player.gear_object(id));
+    let hooks = TextHooks::default();
+    textblock_append(
+        tb,
+        &hooks,
+        c"%s has a",
+        &[Text(lore_pronouns(race).0.to_owned())],
+    );
+    if !flag_has(known_flags, RF_SIZE, RF_UNIQUE) {
+        textblock_append(tb, &hooks, c"n average", &[]);
+    }
+    textblock_append(tb, &hooks, c" life rating of ", &[]);
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c"%d",
+        &[Signed(i64::from(race.avg_hp))],
+    );
+    textblock_append(tb, &hooks, c", and an armor rating of ", &[]);
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c"%d",
+        &[Signed(i64::from(race.ac))],
+    );
+
+    let mut chance = RandomChance::default();
+    let score = chance_of_melee_hit_base(game_data, Some(player), weapon);
+    hit_chance(Some(&mut chance), score, race.ac);
+    let percent = random_chance_scaled(chance, 100);
+    textblock_append(tb, &hooks, c".  You have a", &[]);
+    if percent == 8 || percent / 10 == 8 {
+        textblock_append(tb, &hooks, c"n", &[]);
+    }
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c" %d",
+        &[Signed(i64::from(percent))],
+    );
+    textblock_append(
+        tb,
+        &hooks,
+        c"%% chance to hit such a creature in melee (if you can see it).  ",
+        &[],
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -1900,27 +1981,6 @@ pub fn lore_treasure(
     mon: Option<&crate::mon::types::Monster>,
     num_item: i32,
     num_gold: i32,
-) {
-    todo!()
-}
-/// Append the monster AC, HP, and hit chance to a textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_append_toughness:1433-1470`.
-pub fn lore_append_toughness(
-    game_data: &GameData,
-    player: &Player,
-    tb: Option<&mut Textblock>,
-    race: Option<&MonsterRace>,
-    lore: Option<&MonsterLore>,
-    known_flags: &[Bitflag],
 ) {
     todo!()
 }
