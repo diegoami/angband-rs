@@ -1900,16 +1900,8 @@ pub fn monster_swap(
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_wake:690-697`.
 pub fn monster_wake(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
     notify: bool,
     aware_chance: i32,
 ) {
