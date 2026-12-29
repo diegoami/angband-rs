@@ -621,6 +621,45 @@ fn message_preference_commands_match_pinned_c_colors() {
 }
 
 #[test]
+fn headless_sound_preference_syntax_matches_pinned_c() {
+    use crate::base::file::StdHost;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+    };
+    let mut rows = include_str!("../../../parity/tests/fixtures/headless-sound-prefs.tsv").lines();
+    assert_eq!(rows.next(), Some("command\tstatus"));
+    let mut count = 0;
+    for row in rows {
+        let (command, expected) = row.split_once('\t').unwrap();
+        let command = CString::new(command).unwrap();
+        let result = process_pref_file_command(&mut context, &command, &mut TestLog).unwrap();
+        assert_eq!(
+            result as i32,
+            expected.parse::<i32>().unwrap(),
+            "{command:?}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 11);
+}
+
+#[test]
 fn rgb_preferences_match_pinned_c_palette() {
     use crate::base::file::StdHost;
 
@@ -792,6 +831,12 @@ fn keymap_preference_files_match_pinned_c_mappings() {
     }
 }
 
+/// Accept a validated preference whose frontend has no handler.
+/// Port of `src/ui-prefs.c:parse_prefs_dummy:1124-1127`.
+pub fn parse_prefs_dummy(_parser: Option<&mut Parser>) -> ParserError {
+    ParserError::None
+}
+
 // The visual directives of src/ui-prefs.c:init_parse_prefs:1129-1160.
 fn init_parse_prefs<'p, 'ctx>(
     context: &'p mut VisualPreferenceContext<'ctx>,
@@ -864,6 +909,7 @@ fn init_parse_prefs<'p, 'ctx>(
         c"keymap-input int mode str key",
         parse_prefs_keymap_input,
     );
+    crate::sound::register_sound_pref_parser(&mut parser);
     parser
 }
 
@@ -1197,12 +1243,6 @@ pub fn prefs_save(
     dump: Option<&dyn Fn(Option<&mut crate::base::file::AngFile>)>,
     title: Option<&std::ffi::CStr>,
 ) -> bool {
-    todo!()
-}
-/// Port of `src/ui-prefs.c:parse_prefs_dummy:1124-1127`.
-pub fn parse_prefs_dummy(
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Ask for a "user pref line" and process it
