@@ -1623,6 +1623,7 @@ STATE_HOMES = {
     "Messages": "game/message.rs",
     "CommandQueue": "game/cmd/core.rs",
     "EventBus": "game/event.rs",
+    "Terminals": "ui/terminals.rs",
 }
 
 

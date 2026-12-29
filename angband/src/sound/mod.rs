@@ -5,15 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::data::parser::{parser_reg, Parser};
+use crate::types::misc::Errr;
+use crate::ui::prefs::parse_prefs_dummy;
+
+/// Register the sound directive for a frontend without a sound backend.
+/// Port of `src/sound-core.c:register_sound_pref_parser:297-304`.
+pub fn register_sound_pref_parser<T>(parser: &mut Parser<T>) -> Errr {
+    parser_reg(parser, c"sound sym type str sounds", |_, _| {
+        Ok(parse_prefs_dummy(None))
+    })
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Rust ownership signature.
-/// Port of `src/sound-core.c:register_sound_pref_parser:297-304`.
-pub fn register_sound_pref_parser<T>(
-    p: &mut crate::data::parser::Parser<T>,
-) -> crate::types::misc::Errr {
-    todo!()
-}
 /// Set whether all sounds are loaded when the sound preferences are loaded or
 /// a sound is loaded when it is needed.
 ///

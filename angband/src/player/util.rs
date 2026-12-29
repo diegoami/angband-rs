@@ -322,6 +322,50 @@ pub fn player_resting_is_special(count: i16) -> bool {
     matches!(count, REST_COMPLETE | REST_ALL_POINTS | REST_SOME_POINTS)
 }
 
+/// Get the last requested rest count.
+/// Port of `src/player-util.c:player_get_resting_repeat_count:1526-1529`.
+pub fn player_get_resting_repeat_count(game_state: &GameState, _p: Option<&mut Player>) -> i32 {
+    game_state.player_resting_repeat_count
+}
+
+/// Remember the last requested rest count for command repeat.
+/// Port of `src/player-util.c:player_set_resting_repeat_count:1537-1540`.
+pub fn player_set_resting_repeat_count(
+    game_state: &mut GameState,
+    _p: Option<&mut Player>,
+    count: i16,
+) {
+    game_state.player_resting_repeat_count = i32::from(count);
+}
+
+#[test]
+fn resting_repeat_count_matches_pinned_c() {
+    use std::fmt::Write as _;
+
+    let mut game = GameState::default();
+    let other_game = GameState::default();
+    let mut player = Player::default();
+    player.upkeep.resting = 5;
+    let initial = player_get_resting_repeat_count(&game, None);
+    let mut output = format!("initial\t{initial}\n");
+    for (index, count) in [i16::MIN, -3, -2, -1, 0, 1, 9999, i16::MAX]
+        .into_iter()
+        .enumerate()
+    {
+        let mut current = (index % 2 == 1).then_some(&mut player);
+        let before = player_get_resting_repeat_count(&game, current.as_deref_mut());
+        player_set_resting_repeat_count(&mut game, current.as_deref_mut(), count);
+        let after = player_get_resting_repeat_count(&game, current);
+        writeln!(output, "{count}\t{before}\t{after}").unwrap();
+    }
+    assert_eq!(
+        output,
+        include_str!("../../../parity/tests/fixtures/rest-repeat.tsv")
+    );
+    assert_eq!(player.upkeep.resting, 5);
+    assert_eq!(player_get_resting_repeat_count(&other_game, None), 0);
+}
+
 /// Return true while the player has a positive or conditional rest count.
 /// Port of `src/player-util.c:player_is_resting:1397-1401`.
 pub fn player_is_resting(p: Option<&Player>) -> bool {
@@ -1428,28 +1472,6 @@ pub fn player_book_has_unlearned_spells(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) -> bool {
-    todo!()
-}
-/// Get the number of resting turns to repeat.
-///
-/// \param p The current player.
-/// Port of `src/player-util.c:player_get_resting_repeat_count:1526-1529`.
-pub fn player_get_resting_repeat_count(
-    game_state: &crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) -> i32 {
-    todo!()
-}
-/// Set the number of resting turns to repeat.
-///
-/// \param p is the player trying to rest.
-/// \param count is the number of turns requested for rest most recently.
-/// Port of `src/player-util.c:player_set_resting_repeat_count:1537-1540`.
-pub fn player_set_resting_repeat_count(
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    count: i16,
-) {
     todo!()
 }
 /// Take care of bookkeeping after moving the player with monster_swap().
