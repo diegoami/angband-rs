@@ -424,7 +424,7 @@ Open: 3 items, about 9 lane-days.
 | T6.136 | task | 12 | types | 1h | T6.113, T6.49 | merged | [#969](https://github.com/diegoami/angband-rs/issues/969) Type monster lore drop and movement inputs |
 | T6.43 | task | 12 | types | 1h | T6.40, T6.41 | merged | [#773](https://github.com/diegoami/angband-rs/issues/773) Type live monster shape and timer inputs |
 | T6.50 | task | 12 | player | 2d | T6.46, T6.47 | merged | [#786](https://github.com/diegoami/angband-rs/issues/786) Apply live player timed-effect rules |
-| T6.145 | task | 13 | monster | 2h | T6.49, T6.113, T6.136 | in progress | [#987](https://github.com/diegoami/angband-rs/issues/987) Render monster drop lore with pinned text and colors |
+| T6.145 | task | 13 | monster | 2h | T6.49, T6.113, T6.136 | merged | [#987](https://github.com/diegoami/angband-rs/issues/987) Render monster drop lore with pinned text and colors |
 | T6.44 | task | 13 | monster | 1d | T6.4, T6.43 | merged | [#774](https://github.com/diegoami/angband-rs/issues/774) Apply and revert live monster shapes |
 | T6.51 | task | 13 | player | 1h | T6.50 | merged | [#790](https://github.com/diegoami/angband-rs/issues/790) Implement player movement and unlocking calculations |
 | T6.52 | task | 14 | types | 1h | T6.51 | merged | [#792](https://github.com/diegoami/angband-rs/issues/792) Type the best-digger query for pathfinding |
@@ -485,7 +485,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 1 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
