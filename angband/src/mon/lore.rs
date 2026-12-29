@@ -1325,6 +1325,220 @@ pub fn lore_append_abilities(
     }
 }
 
+/// Append the monster's attack spells to a textblock.
+///
+/// Known race flags are passed in for simplicity/efficiency. Note the macros
+/// that are used to simplify the code.
+///
+/// \param tb is the textblock we are adding to.
+/// \param race is the monster race we are describing.
+/// \param lore is the known information about the monster race.
+/// \param known_flags is the preprocessed bitfield of race flags known to the
+/// player.
+/// Rust ownership signature.
+/// Port of `src/mon-lore.c:lore_append_spells:1881-2010`.
+pub fn lore_append_spells(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
+) {
+    use crate::base::bitflag::{flag_diff, flag_is_empty};
+    use crate::base::color::COLOUR_L_RED;
+    use crate::list::mon_race_flags::RF_SMART;
+    use crate::mon::spell::{create_mon_spell_mask, RST_BREATH, RST_INNATE, RST_NONE};
+    use std::sync::OnceLock;
+
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+    static MASKS: OnceLock<([Bitflag; RSF_SIZE], [Bitflag; RSF_SIZE])> = OnceLock::new();
+    let (innate_mask, breath_mask) = MASKS.get_or_init(|| {
+        let mut innate = [0; RSF_SIZE];
+        let mut breath = [0; RSF_SIZE];
+        for (flags, kind) in [(&mut innate, RST_INNATE), (&mut breath, RST_BREATH)] {
+            create_mon_spell_mask(
+                flags,
+                &[
+                    VariadicArg::Signed(i64::from(kind)),
+                    VariadicArg::Signed(i64::from(RST_NONE)),
+                ],
+            );
+        }
+        (innate, breath)
+    });
+    let hooks = TextHooks::default();
+    let pronoun = lore_pronouns(race).0;
+    let may_attack = |tb: &mut Textblock| {
+        textblock_append(tb, &hooks, c"%s may ", &[VariadicArg::Text(pronoun.into())]);
+    };
+
+    let mut innate = lore.spell_flags;
+    flag_inter(&mut innate, innate_mask, RSF_SIZE);
+    flag_diff(&mut innate, breath_mask, RSF_SIZE);
+    let knows_innate = !flag_is_empty(&innate, RSF_SIZE);
+    if knows_innate {
+        may_attack(tb);
+        lore_append_spell_clause(
+            game_data,
+            player,
+            rng,
+            tb,
+            &hooks,
+            race,
+            lore.armour_known,
+            &innate,
+        );
+    }
+
+    let mut breaths = lore.spell_flags;
+    flag_inter(&mut breaths, breath_mask, RSF_SIZE);
+    let knows_breaths = !flag_is_empty(&breaths, RSF_SIZE);
+    if knows_breaths {
+        if knows_innate {
+            textblock_append(tb, &hooks, c", and may ", &[]);
+        } else {
+            may_attack(tb);
+        }
+        textblock_append_c(tb, &hooks, COLOUR_L_RED, c"breathe ", &[]);
+        lore_append_spell_clause(
+            game_data,
+            player,
+            rng,
+            tb,
+            &hooks,
+            race,
+            lore.armour_known,
+            &breaths,
+        );
+    }
+    if (knows_innate || knows_breaths) && race.freq_innate != 0 {
+        lore_append_spell_frequency(
+            tb,
+            &hooks,
+            race.freq_innate,
+            lore.innate_freq_known,
+            lore.cast_innate != 0,
+        );
+        textblock_append(tb, &hooks, c".  ", &[]);
+    }
+
+    let mut spells = lore.spell_flags;
+    flag_diff(&mut spells, innate_mask, RSF_SIZE);
+    flag_diff(&mut spells, breath_mask, RSF_SIZE);
+    if !flag_is_empty(&spells, RSF_SIZE) {
+        may_attack(tb);
+        textblock_append_c(tb, &hooks, COLOUR_L_RED, c"cast spells", &[]);
+        if flag_has(known_flags, RF_SIZE, RF_SMART) {
+            textblock_append(tb, &hooks, c" intelligently", &[]);
+        }
+        textblock_append(tb, &hooks, c" which ", &[]);
+        lore_append_spell_clause(
+            game_data,
+            player,
+            rng,
+            tb,
+            &hooks,
+            race,
+            lore.armour_known,
+            &spells,
+        );
+        if race.freq_spell != 0 {
+            lore_append_spell_frequency(
+                tb,
+                &hooks,
+                race.freq_spell,
+                lore.spell_freq_known,
+                lore.cast_spell != 0,
+            );
+        }
+        textblock_append(tb, &hooks, c".  ", &[]);
+    }
+}
+
+/// Port of `src/mon-lore.c:lore_append_spell_clause:1181-1216`.
+fn lore_append_spell_clause(
+    game_data: &GameData,
+    player: &Player,
+    rng: &mut Rng,
+    tb: &mut Textblock,
+    hooks: &TextHooks,
+    race: &MonsterRace,
+    know_hp: bool,
+    flags: &[Bitflag],
+) {
+    use crate::base::bitflag::{flag_count, flag_next, FLAG_END, FLAG_START};
+    use crate::mon::spell::{mon_spell_lore_damage, mon_spell_lore_description, spell_lore_color};
+
+    let comma = flag_count(flags, RSF_SIZE) > 2;
+    let first = flag_next(flags, RSF_SIZE, FLAG_START);
+    let mut spell = first;
+    while spell != FLAG_END {
+        let color = spell_lore_color(game_data, player, race, spell);
+        let damage = mon_spell_lore_damage(game_data, rng, spell, Some(race), know_hp);
+        let next = flag_next(flags, RSF_SIZE, spell + 1);
+        if spell != first {
+            if comma {
+                textblock_append(tb, hooks, c",", &[]);
+            }
+            if next == FLAG_END {
+                textblock_append(tb, hooks, c" or", &[]);
+            }
+            textblock_append(tb, hooks, c" ", &[]);
+        }
+        let description = mon_spell_lore_description(game_data, spell, Some(race)).unwrap_or(c"");
+        textblock_append_c(
+            tb,
+            hooks,
+            color,
+            c"%s",
+            &[VariadicArg::Text(description.into())],
+        );
+        if damage > 0 {
+            textblock_append_c(
+                tb,
+                hooks,
+                color,
+                c" (%d)",
+                &[VariadicArg::Signed(i64::from(damage))],
+            );
+        }
+        spell = next;
+    }
+}
+
+fn lore_append_spell_frequency(
+    tb: &mut Textblock,
+    hooks: &TextHooks,
+    frequency: i32,
+    known: bool,
+    observed: bool,
+) {
+    use crate::base::color::COLOUR_L_GREEN;
+
+    let frequency = if known {
+        textblock_append(tb, hooks, c"; ", &[]);
+        frequency
+    } else if observed {
+        textblock_append(tb, hooks, c"; about ", &[]);
+        (((frequency + 9) / 10) * 10).max(1)
+    } else {
+        return;
+    };
+    textblock_append_c(tb, hooks, COLOUR_L_GREEN, c"1", &[]);
+    textblock_append(tb, hooks, c" time in ", &[]);
+    textblock_append_c(
+        tb,
+        hooks,
+        COLOUR_L_GREEN,
+        c"%d",
+        &[VariadicArg::Signed(i64::from(100 / frequency))],
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -1498,29 +1712,6 @@ pub fn lore_append_movement(
 pub fn lore_append_toughness(
     game_data: &GameData,
     player: &Player,
-    tb: Option<&mut Textblock>,
-    race: Option<&MonsterRace>,
-    lore: Option<&MonsterLore>,
-    known_flags: &[Bitflag],
-) {
-    todo!()
-}
-/// Append the monster's attack spells to a textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency. Note the macros
-/// that are used to simplify the code.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_append_spells:1881-2010`.
-pub fn lore_append_spells(
-    game_data: &GameData,
-    player: &Player,
-    rng: &mut Rng,
     tb: Option<&mut Textblock>,
     race: Option<&MonsterRace>,
     lore: Option<&MonsterLore>,
