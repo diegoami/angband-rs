@@ -137,6 +137,8 @@ pub struct GameState {
     /// Whether the next rest request consumes an interruption
     /// (`src/player-util.c:player_rest_disturb`).
     pub player_rest_disturb: bool,
+    /// Count requested by the last rest command.
+    pub player_resting_repeat_count: i32,
     pub monster_list_subwindow: Option<MonsterList>,
     pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,
