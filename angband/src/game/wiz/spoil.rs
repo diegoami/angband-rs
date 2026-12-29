@@ -195,13 +195,17 @@ pub fn spoil_artifact(
     todo!()
 }
 /// Create a brief spoiler file for monsters
+/// Rust ownership signature.
 /// Port of `src/wiz-spoil.c:spoil_mon_desc:494-628`.
 pub fn spoil_mon_desc(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    host: &mut dyn crate::base::file::Host,
+    hooks: &TextHooks,
+    colors: &Colors,
+    build_id: &std::ffi::CStr,
     fname: Option<&std::ffi::CStr>,
 ) {
     todo!()
