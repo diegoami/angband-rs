@@ -14,11 +14,17 @@ use crate::types::misc::{Errr, Loc, ObjectRef};
 const CMD_QUEUE_SIZE: usize = 20;
 const PR_STATE: u32 = 0x0000_8000;
 
+// `src/cmd-core.h:cmd_return_codes`.
+const CMD_OK: i32 = 0;
+const CMD_ARG_NOT_PRESENT: i32 = -1;
+const CMD_ARG_WRONG_TYPE: i32 = -2;
+
 /// A typed queued argument from `src/cmd-core.h:cmd_arg_data`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CommandArgumentValue {
     Item(Option<ObjectRef>),
     Number(i32),
+    Choice(i32),
     Direction(i32),
     Point(Loc),
     String(Option<CString>),
@@ -339,6 +345,87 @@ pub(crate) fn cmd_set_arg(cmd: &mut QueuedCommand, name: &CStr, value: CommandAr
     cmd.args[index] = Some(CommandArgument { name, value });
 }
 
+/// Copy a matching payload into the output only if its type is correct.
+/// Port of `src/cmd-core.c:cmd_get_arg:630-646`.
+fn cmd_get_arg<'a, T>(
+    cmd: &'a QueuedCommand,
+    name: &CStr,
+    output: &mut T,
+    payload: impl FnOnce(&'a CommandArgumentValue) -> Option<T>,
+) -> i32 {
+    let slot = cmd.args.iter().find(|argument| match argument {
+        Some(argument) => argument.name.as_c_str() == name,
+        // The C lookup compares empty slots' names too. Their type is unset.
+        None => name.to_bytes().is_empty(),
+    });
+    match slot {
+        None => CMD_ARG_NOT_PRESENT,
+        Some(argument) => match argument
+            .as_ref()
+            .and_then(|argument| payload(&argument.value))
+        {
+            None => CMD_ARG_WRONG_TYPE,
+            Some(value) => {
+                *output = value;
+                CMD_OK
+            }
+        },
+    }
+}
+
+/// Set the named choice argument.
+/// Port of `src/cmd-core.c:cmd_set_arg_choice:674-679`.
+pub fn cmd_set_arg_choice(cmd: &mut QueuedCommand, arg: &CStr, choice: i32) {
+    cmd_set_arg(cmd, arg, CommandArgumentValue::Choice(choice));
+}
+
+/// Read the named choice argument.
+/// Port of `src/cmd-core.c:cmd_get_arg_choice:684-693`.
+pub fn cmd_get_arg_choice(cmd: &QueuedCommand, arg: &CStr, choice: &mut i32) -> i32 {
+    cmd_get_arg(cmd, arg, choice, |value| match value {
+        CommandArgumentValue::Choice(choice) => Some(*choice),
+        _ => None,
+    })
+}
+
+/// Store an owned copy of the named string argument.
+/// Port of `src/cmd-core.c:cmd_set_arg_string:810-815`.
+pub fn cmd_set_arg_string(cmd: &mut QueuedCommand, arg: &CStr, str: Option<&CStr>) {
+    cmd_set_arg(
+        cmd,
+        arg,
+        CommandArgumentValue::String(str.map(CStr::to_owned)),
+    );
+}
+
+/// Borrow the named string argument from its command record.
+/// Port of `src/cmd-core.c:cmd_get_arg_string:823-832`.
+pub fn cmd_get_arg_string<'a>(
+    cmd: &'a QueuedCommand,
+    arg: &CStr,
+    str: &mut Option<&'a CStr>,
+) -> i32 {
+    cmd_get_arg(cmd, arg, str, |value| match value {
+        CommandArgumentValue::String(str) => Some(str.as_deref()),
+        _ => None,
+    })
+}
+
+/// Set the named direction argument.
+/// Port of `src/cmd-core.c:cmd_set_arg_direction:873-878`.
+pub fn cmd_set_arg_direction(cmd: &mut QueuedCommand, arg: &CStr, dir: i32) {
+    cmd_set_arg(cmd, arg, CommandArgumentValue::Direction(dir));
+}
+
+/// Read the named direction argument.
+/// Port of `src/cmd-core.c:cmd_get_arg_direction:883-892`.
+pub fn cmd_get_arg_direction(cmd: &QueuedCommand, arg: &CStr, dir: &mut i32) -> i32 {
+    cmd_get_arg(cmd, arg, dir, |value| match value {
+        CommandArgumentValue::Direction(direction) => Some(*direction),
+        _ => None,
+    })
+}
+
 /// Set the named item argument.
 /// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_item:1032-1037`.
@@ -351,6 +438,15 @@ pub fn cmd_set_arg_item(cmd: &mut QueuedCommand, arg: &CStr, item: Option<Object
 /// Port of `src/cmd-core.c:cmd_set_arg_number:1084-1089`.
 pub fn cmd_set_arg_number(cmd: &mut QueuedCommand, arg: &CStr, amount: i32) {
     cmd_set_arg(cmd, arg, CommandArgumentValue::Number(amount));
+}
+
+/// Read the named number argument.
+/// Port of `src/cmd-core.c:cmd_get_arg_number:1094-1103`.
+pub fn cmd_get_arg_number(cmd: &QueuedCommand, arg: &CStr, amount: &mut i32) -> i32 {
+    cmd_get_arg(cmd, arg, amount, |value| match value {
+        CommandArgumentValue::Number(amount) => Some(*amount),
+        _ => None,
+    })
 }
 
 #[test]
@@ -973,18 +1069,6 @@ pub fn cmd_disable_repeat_floor_item(
 ) {
     todo!()
 }
-/// Set arg 'n' to 'choice'
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_set_arg_choice:674-679`.
-pub fn cmd_set_arg_choice(cmd: &mut QueuedCommand, arg: &CStr, choice: i32) {
-    todo!()
-}
-/// Retrive an argument 'n' if it's a choice
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_get_arg_choice:684-693`.
-pub fn cmd_get_arg_choice(cmd: &QueuedCommand, arg: &CStr, choice: &mut i32) -> i32 {
-    todo!()
-}
 /// Get a spell from the user, trying the command first but then prompting
 ///
 /// \param cmd is the command to use.
@@ -1047,25 +1131,6 @@ pub fn cmd_get_effect_from_list(
 ) -> i32 {
     todo!()
 }
-/// Set arg 'n' to given string
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_set_arg_string:810-815`.
-pub fn cmd_set_arg_string(cmd: &mut QueuedCommand, arg: &CStr, str: Option<&CStr>) {
-    todo!()
-}
-/// Retrieve arg 'n' if a string
-///
-/// Note that the command itself retains ownership of the pointer returned in
-/// *str:  the caller should not free that pointer.
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_get_arg_string:823-832`.
-pub fn cmd_get_arg_string<'a>(
-    cmd: &'a QueuedCommand,
-    arg: &CStr,
-    str: &mut Option<&'a CStr>,
-) -> i32 {
-    todo!()
-}
 /// Get a string, first from the command or failing that prompt the user
 ///
 /// Note that the command itself retains ownership of the pointer returned in
@@ -1081,18 +1146,6 @@ pub fn cmd_get_string(
     title: Option<&std::ffi::CStr>,
     prompt: Option<&std::ffi::CStr>,
 ) -> i32 {
-    todo!()
-}
-/// Set arg 'n' to given direction
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_set_arg_direction:873-878`.
-pub fn cmd_set_arg_direction(cmd: &mut QueuedCommand, arg: &CStr, dir: i32) {
-    todo!()
-}
-/// Retrieve arg 'n' if a direction
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_get_arg_direction:883-892`.
-pub fn cmd_get_arg_direction(cmd: &QueuedCommand, arg: &CStr, dir: &mut i32) -> i32 {
     todo!()
 }
 /// Get a direction, first from command or prompt otherwise
@@ -1196,12 +1249,6 @@ pub fn cmd_get_item(
     filter: Option<&dyn Fn(Option<&crate::obj::types::Object>) -> bool>,
     mode: i32,
 ) -> i32 {
-    todo!()
-}
-/// Get argument 'n' as a number
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_get_arg_number:1094-1103`.
-pub fn cmd_get_arg_number(cmd: &QueuedCommand, arg: &CStr, amt: &mut i32) -> i32 {
     todo!()
 }
 /// Get argument 'n' as a number; failing that, prompt for input
