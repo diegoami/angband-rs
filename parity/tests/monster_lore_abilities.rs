@@ -6,7 +6,6 @@ use angband::data::gamedata::{GameData, GameSeeds};
 use angband::game::paths::Paths;
 use angband::list::mon_race_flags::RF_MAX;
 use angband::mon::lore::{cheat_monster_lore, lore_append_abilities, monster_flags_known};
-use angband::mon::types::MonsterLore;
 use angband::types::misc::RF_SIZE;
 use angband_parity::transcript::sha256_hex;
 
@@ -36,18 +35,19 @@ fn stock_ability_lore_matches_pinned_c_text_and_colors() {
         }
         races += 1;
         for profile in 0..4 {
-            let mut lore = MonsterLore::default();
+            let mut lore = state.lore.records[index].clone();
             match profile {
                 0 => cheat_monster_lore(&data, &mut state, Some(&mut lore), Some(race)),
                 1 => lore.flags = race.flags,
                 2 => {
+                    lore.flags = [0; RF_SIZE];
                     for flag in (1..RF_MAX).step_by(2) {
                         if flag_has(&race.flags, RF_SIZE, flag) {
                             flag_on(&mut lore.flags, RF_SIZE, flag);
                         }
                     }
                 }
-                _ => {}
+                _ => lore.flags = [0; RF_SIZE],
             }
             let mut known = [0; RF_SIZE];
             monster_flags_known(Some(&lore), Some(race), &mut known);
