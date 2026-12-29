@@ -5,6 +5,15 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::cave::cave_monster;
+use crate::cave::square::{square_in_bounds_fully, square_isseen};
+use crate::game::input::panel_contains;
+use crate::list::player_timed::TMD_IMAGE;
+use crate::mon::predicate::{monster_is_in_view, monster_is_obvious, monster_is_visible};
+use crate::rules::project::{projectable, PROJECT_NONE};
+use crate::types::misc::Loc;
+use crate::types::target::TargetLocation;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Monster health description
@@ -35,7 +44,21 @@ pub fn target_able(
     c: crate::player::types::ChunkId,
     m: Option<&crate::mon::types::Monster>,
 ) -> bool {
-    todo!()
+    let Some(monster) = m else {
+        return false;
+    };
+    monster.race.is_some()
+        && monster_is_obvious(Some(monster))
+        && projectable(
+            game_data,
+            game_state,
+            player,
+            c,
+            player.grid,
+            monster.grid,
+            PROJECT_NONE,
+        )
+        && player.timed.get(TMD_IMAGE as usize).copied().unwrap_or(0) == 0
 }
 /// Update (if necessary) and verify (if possible) the target.
 ///
@@ -49,7 +72,23 @@ pub fn target_okay(
     c: crate::player::types::ChunkId,
     target: &mut crate::types::target::Target,
 ) -> bool {
-    todo!()
+    if !target.set {
+        return false;
+    }
+    if target.midx <= 0 {
+        return target.grid.x != 0 && target.grid.y != 0;
+    }
+
+    let monster = game_state
+        .chunk(c)
+        .and_then(|chunk| target_get_monster(chunk, target));
+    if let Some(monster) =
+        monster.filter(|monster| target_able(game_data, player, game_state, c, Some(monster)))
+    {
+        target.grid = monster.grid;
+        return true;
+    }
+    false
 }
 /// Set the target to a monster (or nobody); if target is fixed, don't unset
 /// Rust ownership signature.
@@ -62,7 +101,22 @@ pub fn target_set_monster(
     target: &mut crate::types::target::Target,
     mon: Option<&crate::mon::types::Monster>,
 ) -> bool {
-    todo!()
+    if let Some(monster) =
+        mon.filter(|monster| target_able(game_data, player, game_state, c, Some(monster)))
+    {
+        target.set = true;
+        target.midx = monster.midx;
+        target.grid = monster.grid;
+        return true;
+    }
+    if target.fixed {
+        target.midx = 0;
+        return true;
+    }
+    target.set = false;
+    target.midx = 0;
+    target.grid = Loc::default();
+    false
 }
 /// Set the target to a location
 /// Port of `src/target.c:target_set_location:180-198`.
@@ -72,18 +126,25 @@ pub fn target_set_location(
     y: i32,
     x: i32,
 ) {
-    todo!()
+    let grid = Loc { x, y };
+    target.set = square_in_bounds_fully(chunk, grid);
+    target.midx = 0;
+    target.grid = if target.set { grid } else { Loc::default() };
 }
 /// Tell the UI the target is set
 /// Rust ownership signature.
 /// Port of `src/target.c:target_is_set:203-206`.
 pub fn target_is_set(target: &crate::types::target::Target) -> bool {
-    todo!()
+    target.set
 }
 /// Fix the target
 /// Port of `src/target.c:target_fix:211-215`.
 pub fn target_fix(target: &mut crate::types::target::Target) {
-    todo!()
+    target.old = TargetLocation {
+        grid: target.grid,
+        midx: target.midx,
+    };
+    target.fixed = true;
 }
 /// Release the target
 /// Port of `src/target.c:target_release:220-232`.
@@ -91,7 +152,13 @@ pub fn target_release(
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     target: &mut crate::types::target::Target,
 ) {
-    todo!()
+    target.fixed = false;
+    if target.old.midx != 0
+        && !cave_monster(chunk, target.old.midx)
+            .is_some_and(|monster| monster.race.is_some() && monster_is_in_view(Some(monster)))
+    {
+        target.grid = Loc::default();
+    }
 }
 /// Sorting hook -- comp function -- by "distance to player"
 ///
@@ -149,7 +216,7 @@ pub fn target_get(
     target: &crate::types::target::Target,
     grid: Option<&mut crate::types::misc::Loc>,
 ) {
-    todo!()
+    *grid.expect("a target location destination") = target.grid;
 }
 /// Returns the currently targeted monster index.
 /// Rust ownership signature.
@@ -158,7 +225,7 @@ pub fn target_get_monster<'a>(
     chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     target: &crate::types::target::Target,
 ) -> Option<&'a crate::mon::types::Monster> {
-    todo!()
+    cave_monster(chunk, target.midx)
 }
 /// True if the player's current target is in LOS.
 /// Rust ownership signature.
@@ -171,7 +238,20 @@ pub fn target_sighted(
     target: &mut crate::types::target::Target,
     ui: &mut dyn crate::types::state::Ui,
 ) -> bool {
-    todo!()
+    if !target_okay(game_data, player, game_state, c, target)
+        || !panel_contains(ui, target.grid.y as u32, target.grid.x as u32)
+    {
+        return false;
+    }
+
+    let Some(chunk) = game_state.chunk(c) else {
+        return false;
+    };
+    if target.midx == 0 {
+        square_isseen(chunk, target.grid)
+    } else {
+        monster_is_visible(target_get_monster(chunk, target))
+    }
 }
 /// Return a target set of interesting locations including monsters, objects,
 /// traps, and features.
