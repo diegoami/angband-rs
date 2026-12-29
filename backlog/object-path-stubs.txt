@@ -4,9 +4,6 @@
 # whole-file claims used for source coverage. A reachable stub fails the path
 # audit unless the third column explicitly exempts that milestone. The owner
 # authorized the eight M5 randart and spoiler file exceptions for #714.
-src/datafile.c:write_elements                T5.19         M5
-src/datafile.c:write_flags                   T5.19         M5
-src/datafile.c:write_mods                    T5.19         M5
 src/obj-curse.c:do_curse_effect              P9.4
 src/obj-curse.h:init_curse_knowledge         P9.4
 src/obj-gear.c:equip_describe                P9.3
