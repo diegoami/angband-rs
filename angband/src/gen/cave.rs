@@ -5,12 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::cave::square::{square_isfloor, square_isshop};
+use crate::base::rand::rand_range;
+use crate::base::types::loc;
+use crate::cave::square::{
+    feat_is_shop, square_isfloor, square_isperm, square_isshop, square_set_feat,
+};
+use crate::gen::room::fill_rectangle;
+use crate::list::square_flags::SQUARE_NONE;
+use crate::list::terrain::{FEAT_GRANITE, FEAT_MAX, FEAT_PASS_RUBBLE, FEAT_PERM, FEAT_RUBBLE};
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
+use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{AngbandConstants, Loc};
-use crate::types::state::GameData;
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 
 /// Compute the inclusive northwest and southeast corners of a town lot.
 /// Port of `src/gen-cave.c:get_lot_bounds:2263-2291`.
@@ -149,6 +157,382 @@ fn town_lots_match_pinned_c_bounds_and_terrain_checks() {
                     i32::from(lot_has_shop(&data, chunk, crossroads, lot, 6, 4))
                 );
                 assert_eq!(rows.next(), Some(actual.as_str()));
+            }
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
+/// Build a town store and place its entrance at the selected grid.
+/// Port of `src/gen-cave.c:build_store:2342-2479`.
+fn build_store(
+    data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    state: &mut GameState,
+    chunk: ChunkId,
+    shop: i32,
+    crossroads: Loc,
+    lot: Loc,
+    lot_width: i32,
+    lot_height: i32,
+) {
+    // The pinned MIN/MAX macros evaluate the random operand again when it wins.
+    macro_rules! min_draw {
+        ($bound:expr, $draw:expr) => {{
+            let bound = $bound;
+            if bound > $draw {
+                $draw
+            } else {
+                bound
+            }
+        }};
+    }
+    macro_rules! max_draw {
+        ($bound:expr, $draw:expr) => {{
+            let bound = $bound;
+            if bound < $draw {
+                $draw
+            } else {
+                bound
+            }
+        }};
+    }
+
+    let (nw, se) = get_lot_bounds(&data.constants, crossroads, lot, lot_width, lot_height);
+    let chunk_ref = state.chunk(chunk).expect("the town chunk");
+    let floor_at = |x, y| square_isfloor(data, chunk_ref, loc(x, y));
+    let mut door = Loc::default();
+    let (mut west, mut north, mut east, mut south);
+
+    if lot.x < -1 || lot.x > 1 {
+        if lot.y == -1 {
+            door.y = max_draw!(nw.y + 1, se.y - rng.randint0(2));
+            south = door.y;
+            north = door.y - 2;
+        } else {
+            door.y = min_draw!(se.y - 1, nw.y + rng.randint0(2));
+            north = door.y;
+            south = door.y + 2;
+        }
+        door.x = rand_range(rng, nw.x + 1, se.x - 2);
+        west = rand_range(rng, nw.x.max(door.x - 2), door.x);
+        if !floor_at(west - 1, door.y) {
+            west += 1;
+            door.x = door.x.max(west);
+        }
+        east = rand_range(rng, west + 2, (door.x + 2).min(se.x));
+        if east - west > 1 && !floor_at(east + 1, door.y) {
+            east -= 1;
+            door.x = door.x.min(east);
+        }
+    } else if lot.y < -1 || lot.y > 1 {
+        if lot.x == -1 {
+            door.x = max_draw!(nw.x + 1, se.x - rng.randint0(2) - rng.randint0(2));
+            east = door.x;
+            west = door.x - 2;
+        } else {
+            door.x = min_draw!(se.x - 1, nw.x + rng.randint0(2) + rng.randint0(2));
+            west = door.x;
+            east = door.x + 2;
+        }
+        door.y = rand_range(rng, nw.y, se.y - 1);
+        north = rand_range(rng, nw.y.max(door.y - 2), door.y);
+        if !floor_at(door.x, north - 1) {
+            north += 1;
+            door.y = door.y.max(north);
+        }
+        south = rand_range(rng, (north + 1).max(door.y), se.y.min(door.y + 2));
+        if south - north > 1 && !floor_at(door.x, south + 1) {
+            south -= 1;
+            door.y = door.y.min(south);
+        }
+    } else {
+        if lot.x < 0 {
+            door.x = se.x - 1 - rng.randint0(2);
+            east = min_draw!(se.x, door.x + rng.randint0(2));
+            west = rand_range(rng, nw.x.max(door.x - 2), east - 2);
+        } else {
+            door.x = nw.x + 1 + rng.randint0(2);
+            west = max_draw!(nw.x, door.x - rng.randint0(2));
+            east = rand_range(rng, west + 2, se.x.min(door.x + 2));
+        }
+        if lot.y < 0 {
+            door.y = se.y - rng.randint0(2);
+            south = door.y;
+            if east == door.x || west == door.x {
+                south += rng.randint0(2);
+            }
+            north = nw.y.max(door.y - 2);
+            if south - north > 1 && !floor_at(door.x, north - 1) {
+                north += 1;
+                door.y = north.max(door.y);
+            }
+        } else {
+            door.y = nw.y + rng.randint0(2);
+            north = door.y;
+            if east == door.x || west == door.x {
+                north -= rng.randint0(2);
+            }
+            south = se.y.min(door.y + 2);
+            if south - north > 1 && !floor_at(door.x, south + 1) {
+                south -= 1;
+                door.y = south.min(door.y);
+            }
+        }
+        if lot.x < 0 && east - west > 1 && !floor_at(west - 1, door.y) {
+            west += 1;
+            door.x = west.max(door.x);
+        } else if lot.x > 0 && east - west > 1 && !floor_at(east + 1, door.y) {
+            east -= 1;
+            door.x = east.min(door.x);
+        }
+    }
+
+    fill_rectangle(
+        data,
+        player,
+        rng,
+        messages,
+        events,
+        state,
+        chunk,
+        north.max(nw.y),
+        west.max(nw.x),
+        south.min(se.y),
+        east.min(se.x),
+        FEAT_PERM,
+        SQUARE_NONE,
+    );
+    for feat in 0..FEAT_MAX {
+        if feat_is_shop(data, feat) && i32::from(data.features[feat as usize].shopnum) == shop + 1 {
+            square_set_feat(
+                data, player, rng, messages, events, state, chunk, door, feat,
+            );
+        }
+    }
+}
+
+/// Place a ruined building and rubble in a town lot.
+/// Port of `src/gen-cave.c:build_ruin:2481-2528`.
+fn build_ruin(
+    data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    state: &mut GameState,
+    chunk: ChunkId,
+    crossroads: Loc,
+    lot: Loc,
+    lot_width: i32,
+    lot_height: i32,
+) {
+    let (nw, se) = get_lot_bounds(&data.constants, crossroads, lot, lot_width, lot_height);
+    if se.x - nw.x < 1 || se.y - nw.y < 1 {
+        return;
+    }
+    let width = rand_range(rng, 1, lot_width - 2);
+    let height = rand_range(rng, 1, lot_height - 2);
+    let offset_x = rand_range(rng, 1, lot_width - 1 - width);
+    let offset_y = rand_range(rng, 1, lot_height - 1 - height);
+    let west = nw.x + offset_x;
+    let north = nw.y + offset_y;
+    let south = se.y - (lot_height - (height + offset_y));
+    let east = se.x - (lot_width - (width + offset_x));
+    fill_rectangle(
+        data,
+        player,
+        rng,
+        messages,
+        events,
+        state,
+        chunk,
+        north,
+        west,
+        south,
+        east,
+        FEAT_GRANITE,
+        SQUARE_NONE,
+    );
+
+    for x in nw.x..=se.x {
+        for y in nw.y..=se.y {
+            let grid = loc(x, y);
+            let feature = if (west..=east).contains(&x) && (north..=south).contains(&y) {
+                (rng.randint0(4) == 0).then_some(FEAT_RUBBLE)
+            } else {
+                let c = state.chunk(chunk).expect("the town chunk");
+                let perm_at = |x, y| square_isperm(data, c, loc(x, y));
+                (rng.randint0(3) == 0
+                    && square_isfloor(data, c, grid)
+                    && (x > nw.x || x == 2 || !perm_at(x - 1, y))
+                    && (x < se.x
+                        || x == i32::from(data.constants.town_wid) - 2
+                        || !perm_at(x + 1, y))
+                    && (y > nw.y || y == 2 || !perm_at(x, y - 1))
+                    && (y < se.y
+                        || y == i32::from(data.constants.town_hgt) - 2
+                        || !perm_at(x, y + 1)))
+                .then_some(FEAT_PASS_RUBBLE)
+            };
+            if let Some(feature) = feature {
+                square_set_feat(
+                    data, player, rng, messages, events, state, chunk, grid, feature,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn town_store_and_ruin_placement_matches_pinned_c_changes() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::cave::cave_new;
+    use crate::list::square_flags::SQUARE_WALL_OUTER;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_HOME, FEAT_STORE_GENERAL};
+    use crate::list::terrain_flags::{TF_FLOOR, TF_PERMANENT, TF_ROCK, TF_SHOP};
+    use crate::types::cave::{Feature, SQUARE_SIZE, TF_SIZE};
+    use std::fmt::Write;
+
+    const WIDTH: i32 = 38;
+    const HEIGHT: i32 = 24;
+    let mut data = GameData {
+        features: vec![Feature::default(); FEAT_MAX as usize],
+        ..GameData::default()
+    };
+    data.constants.town_wid = WIDTH as u16;
+    data.constants.town_hgt = HEIGHT as u16;
+    flag_on(
+        &mut data.features[FEAT_FLOOR as usize].flags,
+        TF_SIZE,
+        TF_FLOOR,
+    );
+    flag_on(
+        &mut data.features[FEAT_PERM as usize].flags,
+        TF_SIZE,
+        TF_PERMANENT,
+    );
+    for feat in [FEAT_GRANITE, FEAT_PERM, FEAT_RUBBLE, FEAT_PASS_RUBBLE] {
+        flag_on(&mut data.features[feat as usize].flags, TF_SIZE, TF_ROCK);
+    }
+    for feat in FEAT_STORE_GENERAL..=FEAT_HOME {
+        let entry = &mut data.features[feat as usize];
+        flag_on(&mut entry.flags, TF_SIZE, TF_SHOP);
+        flag_on(&mut entry.flags, TF_SIZE, TF_PERMANENT);
+        entry.shopnum = (feat - FEAT_STORE_GENERAL + 1) as u8;
+    }
+    let mut rng = Rng::default();
+    let mut player = Player::default();
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let crossroads = loc(18, 11);
+    let lots = [
+        (-2, -1),
+        (2, 1),
+        (-1, -2),
+        (1, 2),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+        (-2, 1),
+        (2, -1),
+        (-4, -1),
+        (3, 1),
+    ];
+    let expected = include_str!("../../../parity/tests/fixtures/town-buildings.tsv");
+    let mut rows = expected.lines();
+    assert_eq!(rows.next(), Some("case\ty\tx\tvalue\tflags"));
+    let mut case = 0;
+    for seed in [1, 17, 101, 2026, 65535] {
+        for (shop, (x, y)) in lots.into_iter().enumerate() {
+            let lot = loc(x, y);
+            let (nw, se) = get_lot_bounds(&data.constants, crossroads, lot, 6, 4);
+            for blocked in [false, true] {
+                let mut state = GameState::default();
+                let id = cave_new(&data, &mut state, HEIGHT, WIDTH).unwrap();
+                let chunk = state.chunk_mut(id).unwrap();
+                for y in 0..HEIGHT {
+                    for x in 0..WIDTH {
+                        let neighbor = ((x == nw.x - 1 || x == se.x + 1) && y == (nw.y + se.y) / 2)
+                            || ((y == nw.y - 1 || y == se.y + 1) && x == (nw.x + se.x) / 2);
+                        let feat = if blocked && neighbor {
+                            FEAT_PERM
+                        } else {
+                            FEAT_FLOOR
+                        };
+                        let tile = &mut chunk.squares[y as usize][x as usize];
+                        tile.feat = feat as u8;
+                        chunk.feat_count[feat as usize] += 1;
+                        if (x + y) % 3 == 0 {
+                            flag_on(&mut tile.info, SQUARE_SIZE, SQUARE_WALL_OUTER);
+                        }
+                    }
+                }
+                let before = chunk.squares.clone();
+                rand_state_init(&mut rng, seed);
+                rng.rand_quick = false;
+                if shop < 8 {
+                    build_store(
+                        &mut data,
+                        &mut player,
+                        &mut rng,
+                        &mut messages,
+                        &mut events,
+                        &mut state,
+                        id,
+                        shop as i32,
+                        crossroads,
+                        lot,
+                        6,
+                        4,
+                    );
+                } else {
+                    build_ruin(
+                        &mut data,
+                        &mut player,
+                        &mut rng,
+                        &mut messages,
+                        &mut events,
+                        &mut state,
+                        id,
+                        crossroads,
+                        lot,
+                        6,
+                        4,
+                    );
+                }
+                let chunk = state.chunk(id).unwrap();
+                let mut check = |actual: String| {
+                    assert_eq!(
+                        Some(actual.as_str()),
+                        rows.next(),
+                        "seed {seed}, lot {lot:?}, blocked {blocked}"
+                    );
+                };
+                check(format!("{case}\t-2\t-2\t{}\t-", rng.randint0(100000)));
+                for (feat, count) in chunk.feat_count.iter().take(FEAT_MAX as usize).enumerate() {
+                    if *count > 0 {
+                        check(format!("{case}\t-1\t{feat}\t{count}\t-"));
+                    }
+                }
+                for (y, (current, old)) in chunk.squares.iter().zip(&before).enumerate() {
+                    for (x, (tile, old_tile)) in current.iter().zip(old).enumerate() {
+                        if tile.feat == old_tile.feat && tile.info == old_tile.info {
+                            continue;
+                        }
+                        let mut record = format!("{case}\t{y}\t{x}\t{}\t", tile.feat);
+                        for flag in tile.info {
+                            write!(record, "{flag:02x}").unwrap();
+                        }
+                        check(record);
+                    }
+                }
+                case += 1;
             }
         }
     }
