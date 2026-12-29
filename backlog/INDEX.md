@@ -405,7 +405,7 @@ Open: 3 items, about 9 lane-days.
 | T6.40 | task | 9 | monster | 1d | T6.28, T6.38 | merged | [#767](https://github.com/diegoami/angband-rs/issues/767) Implement reusable monster timed-effect rules |
 | T6.88 | task | 9 | monster | 2h | T3.7, T6.38 | merged | [#868](https://github.com/diegoami/angband-rs/issues/868) Select monster spell descriptions at the race's spell power |
 | T6.128 | task | 10 | types | 1h | T6.88 | merged | [#953](https://github.com/diegoami/angband-rs/issues/953) Type read-only monster spell damage inputs |
-| T6.133 | task | 10 | world | 2h | T6.124, T6.127 | in progress | [#963](https://github.com/diegoami/angband-rs/issues/963) Save and index chunk terrain |
+| T6.133 | task | 10 | world | 2h | T6.124, T6.127 | merged | [#963](https://github.com/diegoami/angband-rs/issues/963) Save and index chunk terrain |
 | T6.37 | task | 10 | monster | 1d | T6.34, T6.36 | merged | [#756](https://github.com/diegoami/angband-rs/issues/756) Implement summon-based race selection for shape changes |
 | T6.45 | task | 10 | types | 1h | T6.35 | merged | [#777](https://github.com/diegoami/angband-rs/issues/777) Store player rest interruption and elapsed turns |
 | T6.48 | task | 10 | types | 1h | T6.34 | merged | [#784](https://github.com/diegoami/angband-rs/issues/784) Type monster slot allocation and drop counts |
@@ -474,7 +474,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 1 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
