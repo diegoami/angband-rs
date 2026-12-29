@@ -1,0 +1,633 @@
+query	class	first	second	result
+spell	0	-1	1	-,0
+spell	0	-1	50	-,0
+spell	0	0	1	-,0
+spell	0	0	50	-,0
+book	0	33	1	-1,0,0
+book	0	33	3	-1,0,0
+book	0	33	4	-1,0,0
+book	0	32	1	-1,0,0
+book	0	32	4	-1,0,0
+book	0	30	1	-1,0,0
+book	0	30	4	-1,0,0
+book	0	31	1	-1,0,0
+book	0	31	3	-1,0,0
+book	0	31	4	-1,0,0
+book	0	33	1	-1,0,0
+book	0	33	2	-1,0,0
+book	0	33	3	-1,0,0
+book	0	33	4	-1,0,0
+book	0	33	5	-1,0,0
+book	0	31	1	-1,0,0
+book	0	31	2	-1,0,0
+book	0	31	3	-1,0,0
+book	0	31	4	-1,0,0
+book	0	31	5	-1,0,0
+book	0	32	1	-1,0,0
+book	0	32	2	-1,0,0
+book	0	32	3	-1,0,0
+book	0	32	4	-1,0,0
+book	0	32	5	-1,0,0
+book	0	30	1	-1,0,0
+book	0	30	2	-1,0,0
+book	0	30	3	-1,0,0
+book	0	30	4	-1,0,0
+book	0	30	5	-1,0,0
+spell	1	-1	1	-,0
+spell	1	-1	50	-,0
+spell	1	0	1	0,0,1,1,22,4,Magic Missile,0
+spell	1	0	50	0,0,1,1,22,4,Magic Missile,0
+spell	1	1	1	1,0,1,2,26,4,Light Room,1
+spell	1	1	50	1,0,1,2,26,4,Light Room,1
+spell	1	2	1	2,0,1,1,20,2,Find Traps, Doors & Stairs,1
+spell	1	2	50	2,0,1,1,20,2,Find Traps, Doors & Stairs,1
+spell	1	3	1	3,0,2,2,22,4,Phase Door,0
+spell	1	3	50	3,0,2,2,22,4,Phase Door,0
+spell	1	4	1	4,0,2,2,34,4,Electric Arc,0
+spell	1	4	50	4,0,2,2,34,4,Electric Arc,1
+spell	1	5	1	5,0,3,2,24,4,Detect Monsters,0
+spell	1	5	50	5,0,3,2,24,4,Detect Monsters,1
+spell	1	6	1	6,0,6,5,33,5,Fire Ball,0
+spell	1	6	50	6,0,6,5,33,5,Fire Ball,0
+spell	1	7	1	7,1,5,5,28,6,Recharging,0
+spell	1	7	50	7,1,5,5,28,6,Recharging,1
+spell	1	8	1	8,1,8,7,25,8,Identify Rune,0
+spell	1	8	50	8,1,8,7,25,8,Identify Rune,1
+spell	1	9	1	9,1,10,3,60,5,Treasure Detection,0
+spell	1	9	50	9,1,10,3,60,5,Treasure Detection,0
+spell	1	10	1	10,1,13,5,40,6,Frost Bolt,0
+spell	1	10	50	10,1,13,5,40,6,Frost Bolt,1
+spell	1	11	1	11,1,15,6,40,8,Reveal Monsters,0
+spell	1	11	50	11,1,15,6,40,8,Reveal Monsters,1
+spell	1	12	1	12,1,20,5,30,12,Acid Spray,0
+spell	1	12	50	12,1,20,5,30,12,Acid Spray,0
+spell	1	13	1	13,2,5,5,30,6,Disable Traps, Destroy Doors,0
+spell	1	13	50	13,2,5,5,30,6,Disable Traps, Destroy Doors,1
+spell	1	14	1	14,2,7,6,35,5,Teleport Self,0
+spell	1	14	50	14,2,7,6,35,5,Teleport Self,1
+spell	1	15	1	15,2,15,10,30,12,Teleport Other,0
+spell	1	15	50	15,2,15,10,30,12,Teleport Other,0
+spell	1	16	1	16,2,20,20,65,20,Resistance,0
+spell	1	16	50	16,2,20,20,65,20,Resistance,1
+spell	1	17	1	17,2,22,2,30,12,Tap Magical Energy,0
+spell	1	17	50	17,2,22,2,30,12,Tap Magical Energy,1
+spell	1	18	1	18,2,25,10,50,20,Mana Channel,0
+spell	1	18	50	18,2,25,10,50,20,Mana Channel,0
+spell	1	19	1	19,3,13,9,40,12,Door Creation,0
+spell	1	19	50	19,3,13,9,40,12,Door Creation,1
+spell	1	20	1	20,3,25,8,60,30,Mana Bolt,0
+spell	1	20	50	20,3,25,8,60,30,Mana Bolt,1
+spell	1	21	1	21,3,28,17,65,20,Teleport Level,0
+spell	1	21	50	21,3,28,17,65,20,Teleport Level,0
+spell	1	22	1	22,3,30,10,70,30,Detection,0
+spell	1	22	50	22,3,30,10,70,30,Detection,1
+spell	1	23	1	23,3,35,30,80,40,Dimension Door,0
+spell	1	23	50	23,3,35,30,80,40,Dimension Door,1
+spell	1	24	1	24,3,40,12,90,40,Thrust Away,0
+spell	1	24	50	24,3,40,12,90,40,Thrust Away,0
+spell	1	25	1	25,4,20,5,40,16,Shock Wave,0
+spell	1	25	50	25,4,20,5,40,16,Shock Wave,1
+spell	1	26	1	26,4,30,10,50,20,Explosion,0
+spell	1	26	50	26,4,30,10,50,20,Explosion,1
+spell	1	27	1	27,4,35,45,95,25,Banishment,0
+spell	1	27	50	27,4,35,45,95,25,Banishment,0
+spell	1	28	1	28,4,40,75,90,100,Mass Banishment,0
+spell	1	28	50	28,4,40,75,90,100,Mass Banishment,1
+spell	1	29	1	29,4,45,16,85,200,Mana Storm,0
+spell	1	29	50	29,4,45,16,85,200,Mana Storm,1
+spell	1	30	1	-,0
+spell	1	30	50	-,0
+book	1	33	1	-1,0,0
+book	1	33	3	-1,0,0
+book	1	33	4	-1,0,0
+book	1	32	1	-1,0,0
+book	1	32	4	-1,0,0
+book	1	30	1	0,4,4
+book	1	30	4	3,3,1
+book	1	31	1	-1,0,0
+book	1	31	3	-1,0,0
+book	1	31	4	-1,0,0
+book	1	33	1	-1,0,0
+book	1	33	2	-1,0,0
+book	1	33	3	-1,0,0
+book	1	33	4	-1,0,0
+book	1	33	5	-1,0,0
+book	1	31	1	-1,0,0
+book	1	31	2	-1,0,0
+book	1	31	3	-1,0,0
+book	1	31	4	-1,0,0
+book	1	31	5	-1,0,0
+book	1	32	1	-1,0,0
+book	1	32	2	-1,0,0
+book	1	32	3	-1,0,0
+book	1	32	4	-1,0,0
+book	1	32	5	-1,0,0
+book	1	30	1	0,4,4
+book	1	30	2	1,3,4
+book	1	30	3	2,3,3
+book	1	30	4	3,3,1
+book	1	30	5	4,2,1
+spell	2	-1	1	-,0
+spell	2	-1	50	-,0
+spell	2	0	1	0,0,1,1,23,2,Detect Life,0
+spell	2	0	50	0,0,1,1,23,2,Detect Life,0
+spell	2	1	1	1,0,1,2,20,10,Fox Form,1
+spell	2	1	50	1,0,1,2,20,10,Fox Form,1
+spell	2	2	1	2,0,2,2,25,2,Remove Hunger,0
+spell	2	2	50	2,0,2,2,25,2,Remove Hunger,1
+spell	2	3	1	3,0,3,2,27,4,Stinking Cloud,0
+spell	2	3	50	3,0,3,2,27,4,Stinking Cloud,0
+spell	2	4	1	4,0,5,3,30,5,Confuse Monster,0
+spell	2	4	50	4,0,5,3,30,5,Confuse Monster,1
+spell	2	5	1	5,0,6,4,30,5,Slow Monster,0
+spell	2	5	50	5,0,6,4,30,5,Slow Monster,1
+spell	2	6	1	6,1,4,4,30,4,Cure Poison,0
+spell	2	6	50	6,1,4,4,30,4,Cure Poison,0
+spell	2	7	1	7,1,7,6,32,5,Resist Poison,0
+spell	2	7	50	7,1,7,6,32,5,Resist Poison,1
+spell	2	8	1	8,1,8,3,25,5,Turn Stone to Mud,0
+spell	2	8	50	8,1,8,3,25,5,Turn Stone to Mud,1
+spell	2	9	1	9,1,9,4,35,6,Sense Surroundings,0
+spell	2	9	50	9,1,9,4,35,6,Sense Surroundings,0
+spell	2	10	1	10,1,12,6,35,8,Lightning Strike,0
+spell	2	10	50	10,1,12,6,35,8,Lightning Strike,1
+spell	2	11	1	11,1,14,5,40,12,Earth Rising,0
+spell	2	11	50	11,1,14,5,40,12,Earth Rising,1
+spell	2	12	1	12,2,20,10,45,15,Trance,0
+spell	2	12	50	12,2,20,10,45,15,Trance,0
+spell	2	13	1	13,2,25,15,50,15,Mass Sleep,0
+spell	2	13	50	13,2,25,15,50,15,Mass Sleep,1
+spell	2	14	1	14,2,30,20,75,50,Become Pukel-man,0
+spell	2	14	50	14,2,30,20,75,50,Become Pukel-man,1
+spell	2	15	1	15,2,35,20,80,80,Eagle's Flight,0
+spell	2	15	50	15,2,35,20,80,80,Eagle's Flight,0
+spell	2	16	1	16,2,40,20,85,100,Bear Form,0
+spell	2	16	50	16,2,40,20,85,100,Bear Form,1
+spell	2	17	1	17,3,20,20,60,16,Tremor,0
+spell	2	17	50	17,3,20,20,60,16,Tremor,1
+spell	2	18	1	18,3,25,12,65,15,Haste Self,0
+spell	2	18	50	18,3,25,12,65,15,Haste Self,0
+spell	2	19	1	19,3,35,70,90,90,Revitalize,0
+spell	2	19	50	19,3,35,70,90,90,Revitalize,1
+spell	2	20	1	20,3,37,20,90,100,Rapid Regeneration,0
+spell	2	20	50	20,3,37,20,90,100,Rapid Regeneration,1
+spell	2	21	1	21,3,40,20,90,100,Herbal Curing,0
+spell	2	21	50	21,3,40,20,90,100,Herbal Curing,0
+spell	2	22	1	22,4,30,14,85,20,Meteor Swarm,0
+spell	2	22	50	22,4,30,14,85,20,Meteor Swarm,1
+spell	2	23	1	23,4,35,20,60,25,Rift,0
+spell	2	23	50	23,4,35,20,60,25,Rift,1
+spell	2	24	1	24,4,37,25,75,24,Ice Storm,0
+spell	2	24	50	24,4,37,25,75,24,Ice Storm,0
+spell	2	25	1	25,4,40,30,75,50,Volcanic Eruption,0
+spell	2	25	50	25,4,40,30,75,50,Volcanic Eruption,1
+spell	2	26	1	26,4,43,35,75,100,River of Lightning,0
+spell	2	26	50	26,4,43,35,75,100,River of Lightning,1
+spell	2	27	1	-,0
+spell	2	27	50	-,0
+book	2	33	1	-1,0,0
+book	2	33	3	-1,0,0
+book	2	33	4	-1,0,0
+book	2	32	1	0,3,4
+book	2	32	4	3,2,1
+book	2	30	1	-1,0,0
+book	2	30	4	-1,0,0
+book	2	31	1	-1,0,0
+book	2	31	3	-1,0,0
+book	2	31	4	-1,0,0
+book	2	33	1	-1,0,0
+book	2	33	2	-1,0,0
+book	2	33	3	-1,0,0
+book	2	33	4	-1,0,0
+book	2	33	5	-1,0,0
+book	2	31	1	-1,0,0
+book	2	31	2	-1,0,0
+book	2	31	3	-1,0,0
+book	2	31	4	-1,0,0
+book	2	31	5	-1,0,0
+book	2	32	1	0,3,4
+book	2	32	2	1,3,4
+book	2	32	3	2,3,0
+book	2	32	4	3,2,1
+book	2	32	5	4,3,0
+book	2	30	1	-1,0,0
+book	2	30	2	-1,0,0
+book	2	30	3	-1,0,0
+book	2	30	4	-1,0,0
+book	2	30	5	-1,0,0
+spell	3	-1	1	-,0
+spell	3	-1	50	-,0
+spell	3	0	1	0,0,1,1,10,2,Call Light,0
+spell	3	0	50	0,0,1,1,10,2,Call Light,0
+spell	3	1	1	1,0,1,1,10,4,Detect Evil,1
+spell	3	1	50	1,0,1,1,10,4,Detect Evil,1
+spell	3	2	1	2,0,1,2,15,4,Minor Healing,1
+spell	3	2	50	2,0,1,2,15,4,Minor Healing,1
+spell	3	3	1	3,0,1,2,20,4,Bless,0
+spell	3	3	50	3,0,1,2,20,4,Bless,0
+spell	3	4	1	4,0,3,4,25,4,Sense Invisible,0
+spell	3	4	50	4,0,3,4,25,4,Sense Invisible,1
+spell	3	5	1	5,0,5,2,30,5,Heroism,0
+spell	3	5	50	5,0,5,2,30,5,Heroism,1
+spell	3	6	1	6,1,7,7,40,4,Orb of Draining,0
+spell	3	6	50	6,1,7,7,40,4,Orb of Draining,0
+spell	3	7	1	7,1,7,6,30,5,Spear of Light,0
+spell	3	7	50	7,1,7,6,30,5,Spear of Light,1
+spell	3	8	1	8,1,10,14,55,6,Dispel Undead,0
+spell	3	8	50	8,1,10,14,55,6,Dispel Undead,1
+spell	3	9	1	9,1,12,20,70,10,Dispel Evil,0
+spell	3	9	50	9,1,12,20,70,10,Dispel Evil,0
+spell	3	10	1	10,1,14,8,42,5,Protection from Evil,0
+spell	3	10	50	10,1,14,8,42,5,Protection from Evil,1
+spell	3	11	1	11,1,16,6,38,8,Remove Curse,0
+spell	3	11	50	11,1,16,6,38,8,Remove Curse,1
+spell	3	12	1	12,2,10,4,30,8,Portal,0
+spell	3	12	50	12,2,10,4,30,8,Portal,0
+spell	3	13	1	13,2,20,30,90,50,Remembrance,0
+spell	3	13	50	13,2,20,30,90,50,Remembrance,1
+spell	3	14	1	14,2,25,30,75,10,Word of Recall,0
+spell	3	14	50	14,2,25,30,75,10,Word of Recall,1
+spell	3	15	1	15,2,30,50,80,100,Healing,0
+spell	3	15	50	15,2,30,50,80,100,Healing,0
+spell	3	16	1	16,2,35,70,90,130,Restoration,0
+spell	3	16	50	16,2,35,70,90,130,Restoration,1
+spell	3	17	1	17,2,37,50,80,150,Clairvoyance,0
+spell	3	17	50	17,2,37,50,80,150,Clairvoyance,1
+spell	3	18	1	18,3,35,50,80,230,Enchant Weapon,0
+spell	3	18	50	18,3,35,50,80,230,Enchant Weapon,0
+spell	3	19	1	19,3,37,60,85,250,Enchant Armour,0
+spell	3	19	50	19,3,37,60,85,250,Enchant Armour,1
+spell	3	20	1	20,3,25,20,70,40,Smite Evil,0
+spell	3	20	50	20,3,25,20,70,40,Smite Evil,1
+spell	3	21	1	21,3,20,40,90,35,Glyph of Warding,0
+spell	3	21	50	21,3,20,40,90,35,Glyph of Warding,0
+spell	3	22	1	22,3,42,40,80,300,Demon Bane,0
+spell	3	22	50	22,3,42,40,80,300,Demon Bane,1
+spell	3	23	1	23,4,25,25,80,250,Banish Evil,0
+spell	3	23	50	23,4,25,25,80,250,Banish Evil,1
+spell	3	24	1	24,4,35,35,80,115,Word of Destruction,0
+spell	3	24	50	24,4,35,35,80,115,Word of Destruction,0
+spell	3	25	1	25,4,39,32,95,20,Holy Word,0
+spell	3	25	50	25,4,39,32,95,20,Holy Word,1
+spell	3	26	1	26,4,40,10,75,130,Spear of Oromë,0
+spell	3	26	50	26,4,40,10,75,130,Spear of Oromë,1
+spell	3	27	1	27,4,42,40,85,200,Light of Varda,0
+spell	3	27	50	27,4,42,40,85,200,Light of Varda,0
+spell	3	28	1	-,0
+spell	3	28	50	-,0
+book	3	33	1	-1,0,0
+book	3	33	3	-1,0,0
+book	3	33	4	-1,0,0
+book	3	32	1	-1,0,0
+book	3	32	4	-1,0,0
+book	3	30	1	-1,0,0
+book	3	30	4	-1,0,0
+book	3	31	1	0,3,4
+book	3	31	3	2,3,1
+book	3	31	4	3,3,0
+book	3	33	1	-1,0,0
+book	3	33	2	-1,0,0
+book	3	33	3	-1,0,0
+book	3	33	4	-1,0,0
+book	3	33	5	-1,0,0
+book	3	31	1	0,3,4
+book	3	31	2	1,3,4
+book	3	31	3	2,3,1
+book	3	31	4	3,3,0
+book	3	31	5	4,2,0
+book	3	32	1	-1,0,0
+book	3	32	2	-1,0,0
+book	3	32	3	-1,0,0
+book	3	32	4	-1,0,0
+book	3	32	5	-1,0,0
+book	3	30	1	-1,0,0
+book	3	30	2	-1,0,0
+book	3	30	3	-1,0,0
+book	3	30	4	-1,0,0
+book	3	30	5	-1,0,0
+spell	4	-1	1	-,0
+spell	4	-1	50	-,0
+spell	4	0	1	0,0,1,1,22,2,Nether Bolt,0
+spell	4	0	50	0,0,1,1,22,2,Nether Bolt,0
+spell	4	1	1	1,0,2,4,25,3,Sense Invisible,0
+spell	4	1	50	1,0,2,4,25,3,Sense Invisible,1
+spell	4	2	1	2,0,3,3,10,4,Create Darkness,0
+spell	4	2	50	2,0,3,3,10,4,Create Darkness,1
+spell	4	3	1	3,0,3,4,20,10,Bat Form,0
+spell	4	3	50	3,0,3,4,20,10,Bat Form,0
+spell	4	4	1	4,0,4,4,10,6,Read Minds,0
+spell	4	4	50	4,0,4,4,10,6,Read Minds,1
+spell	4	5	1	5,1,7,0,50,3,Tap Unlife,0
+spell	4	5	50	5,1,7,0,50,3,Tap Unlife,1
+spell	4	6	1	6,1,10,6,40,5,Crush,0
+spell	4	6	50	6,1,10,6,40,5,Crush,0
+spell	4	7	1	7,1,12,5,50,5,Sleep Evil,0
+spell	4	7	50	7,1,12,5,50,5,Sleep Evil,1
+spell	4	8	1	8,1,15,10,50,10,Shadow Shift,0
+spell	4	8	50	8,1,15,10,50,10,Shadow Shift,1
+spell	4	9	1	9,1,16,12,50,15,Disenchant,0
+spell	4	9	50	9,1,16,12,50,15,Disenchant,0
+spell	4	10	1	10,2,17,4,40,12,Frighten,0
+spell	4	10	50	10,2,17,4,40,12,Frighten,1
+spell	4	11	1	11,2,20,5,50,10,Vampire Strike,0
+spell	4	11	50	11,2,20,5,50,10,Vampire Strike,1
+spell	4	12	1	12,2,22,20,50,10,Dispel Life,0
+spell	4	12	50	12,2,22,20,50,10,Dispel Life,0
+spell	4	13	1	13,2,25,10,60,12,Dark Spear,0
+spell	4	13	50	13,2,25,10,60,12,Dark Spear,1
+spell	4	14	1	14,2,28,20,60,80,Warg Form,0
+spell	4	14	50	14,2,28,20,60,80,Warg Form,1
+spell	4	15	1	15,3,25,25,80,25,Banish Spirits,0
+spell	4	15	50	15,3,25,25,80,25,Banish Spirits,0
+spell	4	16	1	16,3,30,20,75,25,Annihilate,0
+spell	4	16	50	16,3,30,20,75,25,Annihilate,1
+spell	4	17	1	17,3,35,35,80,115,Grond's Blow,0
+spell	4	17	50	17,3,35,35,80,115,Grond's Blow,1
+spell	4	18	1	18,3,38,15,90,100,Unleash Chaos,0
+spell	4	18	50	18,3,38,15,90,100,Unleash Chaos,0
+spell	4	19	1	19,3,40,50,80,150,Fume of Mordor,0
+spell	4	19	50	19,3,40,50,80,150,Fume of Mordor,1
+spell	4	20	1	20,3,43,16,80,200,Storm of Darkness,0
+spell	4	20	50	20,3,43,16,80,200,Storm of Darkness,1
+spell	4	21	1	21,4,27,0,20,20,Power Sacrifice,0
+spell	4	21	50	21,4,27,0,20,20,Power Sacrifice,0
+spell	4	22	1	22,4,32,16,60,110,Zone of Unmagic,0
+spell	4	22	50	22,4,32,16,60,110,Zone of Unmagic,1
+spell	4	23	1	23,4,37,20,60,140,Vampire Form,0
+spell	4	23	50	23,4,37,20,60,140,Vampire Form,1
+spell	4	24	1	24,4,40,50,60,180,Curse,0
+spell	4	24	50	24,4,40,50,60,180,Curse,0
+spell	4	25	1	25,4,45,40,60,250,Command,0
+spell	4	25	50	25,4,45,40,60,250,Command,1
+spell	4	26	1	-,0
+spell	4	26	50	-,0
+book	4	33	1	0,3,3
+book	4	33	3	2,3,2
+book	4	33	4	3,3,0
+book	4	32	1	-1,0,0
+book	4	32	4	-1,0,0
+book	4	30	1	-1,0,0
+book	4	30	4	-1,0,0
+book	4	31	1	-1,0,0
+book	4	31	3	-1,0,0
+book	4	31	4	-1,0,0
+book	4	33	1	0,3,3
+book	4	33	2	1,2,3
+book	4	33	3	2,3,2
+book	4	33	4	3,3,0
+book	4	33	5	4,2,0
+book	4	31	1	-1,0,0
+book	4	31	2	-1,0,0
+book	4	31	3	-1,0,0
+book	4	31	4	-1,0,0
+book	4	31	5	-1,0,0
+book	4	32	1	-1,0,0
+book	4	32	2	-1,0,0
+book	4	32	3	-1,0,0
+book	4	32	4	-1,0,0
+book	4	32	5	-1,0,0
+book	4	30	1	-1,0,0
+book	4	30	2	-1,0,0
+book	4	30	3	-1,0,0
+book	4	30	4	-1,0,0
+book	4	30	5	-1,0,0
+spell	5	-1	1	-,0
+spell	5	-1	50	-,0
+spell	5	0	1	0,0,1,2,20,4,Bless,0
+spell	5	0	50	0,0,1,2,20,4,Bless,0
+spell	5	1	1	1,0,3,2,10,4,Detect Evil,0
+spell	5	1	50	1,0,3,2,10,4,Detect Evil,1
+spell	5	2	1	2,0,5,3,10,2,Call Light,0
+spell	5	2	50	2,0,5,3,10,2,Call Light,1
+spell	5	3	1	3,0,7,3,15,4,Minor Healing,0
+spell	5	3	50	3,0,7,3,15,4,Minor Healing,0
+spell	5	4	1	4,0,8,4,25,4,Sense Invisible,0
+spell	5	4	50	4,0,8,4,25,4,Sense Invisible,1
+spell	5	5	1	5,0,12,5,30,5,Heroism,0
+spell	5	5	50	5,0,12,5,30,5,Heroism,1
+spell	5	6	1	6,1,15,8,42,5,Protection from Evil,0
+spell	5	6	50	6,1,15,8,42,5,Protection from Evil,0
+spell	5	7	1	7,1,20,12,38,8,Remove Curse,0
+spell	5	7	50	7,1,20,12,38,8,Remove Curse,1
+spell	5	8	1	8,1,25,30,75,10,Word of Recall,0
+spell	5	8	50	8,1,25,30,75,10,Word of Recall,1
+spell	5	9	1	9,1,30,50,80,100,Healing,0
+spell	5	9	50	9,1,30,50,80,100,Healing,0
+spell	5	10	1	10,1,37,50,80,150,Clairvoyance,0
+spell	5	10	50	10,1,37,50,80,150,Clairvoyance,1
+spell	5	11	1	11,2,25,20,70,40,Smite Evil,0
+spell	5	11	50	11,2,25,20,70,40,Smite Evil,1
+spell	5	12	1	12,2,30,40,80,150,Demon Bane,0
+spell	5	12	50	12,2,30,40,80,150,Demon Bane,0
+spell	5	13	1	13,2,35,50,80,230,Enchant Weapon,0
+spell	5	13	50	13,2,35,50,80,230,Enchant Weapon,1
+spell	5	14	1	14,2,37,60,85,250,Enchant Armour,0
+spell	5	14	50	14,2,37,60,85,250,Enchant Armour,1
+spell	5	15	1	15,2,40,50,30,300,Single Combat,0
+spell	5	15	50	15,2,40,50,30,300,Single Combat,0
+spell	5	16	1	-,0
+spell	5	16	50	-,0
+book	5	33	1	-1,0,0
+book	5	33	3	-1,0,0
+book	5	33	4	-1,0,0
+book	5	32	1	-1,0,0
+book	5	32	4	-1,0,0
+book	5	30	1	-1,0,0
+book	5	30	4	-1,0,0
+book	5	31	1	0,3,4
+book	5	31	3	1,3,1
+book	5	31	4	2,2,0
+book	5	33	1	-1,0,0
+book	5	33	2	-1,0,0
+book	5	33	3	-1,0,0
+book	5	33	4	-1,0,0
+book	5	33	5	-1,0,0
+book	5	31	1	0,3,4
+book	5	31	2	-1,0,0
+book	5	31	3	1,3,1
+book	5	31	4	2,2,0
+book	5	31	5	-1,0,0
+book	5	32	1	-1,0,0
+book	5	32	2	-1,0,0
+book	5	32	3	-1,0,0
+book	5	32	4	-1,0,0
+book	5	32	5	-1,0,0
+book	5	30	1	-1,0,0
+book	5	30	2	-1,0,0
+book	5	30	3	-1,0,0
+book	5	30	4	-1,0,0
+book	5	30	5	-1,0,0
+spell	6	-1	1	-,0
+spell	6	-1	50	-,0
+spell	6	0	1	0,0,5,1,50,4,Detect Monsters,0
+spell	6	0	50	0,0,5,1,50,4,Detect Monsters,0
+spell	6	1	1	1,0,7,2,55,4,Phase Door,0
+spell	6	1	50	1,0,7,2,55,4,Phase Door,1
+spell	6	2	1	2,0,10,3,60,5,Object Detection,0
+spell	6	2	50	2,0,10,3,60,5,Object Detection,1
+spell	6	3	1	3,0,12,3,50,5,Detect Stairs,0
+spell	6	3	50	3,0,12,3,50,5,Detect Stairs,0
+spell	6	4	1	4,0,20,10,50,6,Recharging,0
+spell	6	4	50	4,0,20,10,50,6,Recharging,1
+spell	6	5	1	5,0,25,3,40,8,Reveal Monsters,0
+spell	6	5	50	5,0,25,3,40,8,Reveal Monsters,1
+spell	6	6	1	6,1,17,6,35,5,Teleport Self,0
+spell	6	6	50	6,1,17,6,35,5,Teleport Self,0
+spell	6	7	1	7,1,23,20,40,20,Hit and Run,0
+spell	6	7	50	7,1,23,20,40,20,Hit and Run,1
+spell	6	8	1	8,1,30,10,30,50,Teleport Other,0
+spell	6	8	50	8,1,30,10,30,50,Teleport Other,1
+spell	6	9	1	9,1,35,17,65,80,Teleport Level,0
+spell	6	9	50	9,1,35,17,65,80,Teleport Level,0
+spell	6	10	1	-,0
+spell	6	10	50	-,0
+book	6	33	1	-1,0,0
+book	6	33	3	-1,0,0
+book	6	33	4	-1,0,0
+book	6	32	1	-1,0,0
+book	6	32	4	-1,0,0
+book	6	30	1	0,3,3
+book	6	30	4	1,2,0
+book	6	31	1	-1,0,0
+book	6	31	3	-1,0,0
+book	6	31	4	-1,0,0
+book	6	33	1	-1,0,0
+book	6	33	2	-1,0,0
+book	6	33	3	-1,0,0
+book	6	33	4	-1,0,0
+book	6	33	5	-1,0,0
+book	6	31	1	-1,0,0
+book	6	31	2	-1,0,0
+book	6	31	3	-1,0,0
+book	6	31	4	-1,0,0
+book	6	31	5	-1,0,0
+book	6	32	1	-1,0,0
+book	6	32	2	-1,0,0
+book	6	32	3	-1,0,0
+book	6	32	4	-1,0,0
+book	6	32	5	-1,0,0
+book	6	30	1	0,3,3
+book	6	30	2	-1,0,0
+book	6	30	3	-1,0,0
+book	6	30	4	1,2,0
+book	6	30	5	-1,0,0
+spell	7	-1	1	-,0
+spell	7	-1	50	-,0
+spell	7	0	1	0,0,3,1,25,2,Remove Hunger,0
+spell	7	0	50	0,0,3,1,25,2,Remove Hunger,0
+spell	7	1	1	1,0,5,2,23,2,Detect Life,0
+spell	7	1	50	1,0,5,2,23,2,Detect Life,1
+spell	7	2	1	2,0,9,6,30,4,Herbal Curing,0
+spell	7	2	50	2,0,9,6,30,4,Herbal Curing,1
+spell	7	3	1	3,0,12,10,32,5,Resist Poison,0
+spell	7	3	50	3,0,12,10,32,5,Resist Poison,0
+spell	7	4	1	4,0,15,5,25,5,Turn Stone to Mud,0
+spell	7	4	50	4,0,15,5,25,5,Turn Stone to Mud,1
+spell	7	5	1	5,0,20,8,35,8,Sense Surroundings,0
+spell	7	5	50	5,0,20,8,35,8,Sense Surroundings,1
+spell	7	6	1	6,1,20,20,40,40,Cover Tracks,0
+spell	7	6	50	6,1,20,20,40,40,Cover Tracks,0
+spell	7	7	1	7,1,22,20,40,40,Create Arrows,0
+spell	7	7	50	7,1,22,20,40,40,Create Arrows,1
+spell	7	8	1	8,1,25,12,65,15,Haste Self,0
+spell	7	8	50	8,1,25,12,65,15,Haste Self,1
+spell	7	9	1	9,1,30,30,40,60,Decoy,0
+spell	7	9	50	9,1,30,30,40,60,Decoy,0
+spell	7	10	1	10,1,40,60,95,120,Brand Ammunition,0
+spell	7	10	50	10,1,40,60,95,120,Brand Ammunition,1
+spell	7	11	1	-,0
+spell	7	11	50	-,0
+book	7	33	1	-1,0,0
+book	7	33	3	-1,0,0
+book	7	33	4	-1,0,0
+book	7	32	1	0,3,4
+book	7	32	4	1,3,0
+book	7	30	1	-1,0,0
+book	7	30	4	-1,0,0
+book	7	31	1	-1,0,0
+book	7	31	3	-1,0,0
+book	7	31	4	-1,0,0
+book	7	33	1	-1,0,0
+book	7	33	2	-1,0,0
+book	7	33	3	-1,0,0
+book	7	33	4	-1,0,0
+book	7	33	5	-1,0,0
+book	7	31	1	-1,0,0
+book	7	31	2	-1,0,0
+book	7	31	3	-1,0,0
+book	7	31	4	-1,0,0
+book	7	31	5	-1,0,0
+book	7	32	1	0,3,4
+book	7	32	2	-1,0,0
+book	7	32	3	-1,0,0
+book	7	32	4	1,3,0
+book	7	32	5	-1,0,0
+book	7	30	1	-1,0,0
+book	7	30	2	-1,0,0
+book	7	30	3	-1,0,0
+book	7	30	4	-1,0,0
+book	7	30	5	-1,0,0
+spell	8	-1	1	-,0
+spell	8	-1	50	-,0
+spell	8	0	1	0,0,1,1,15,2,Seek Battle,0
+spell	8	0	50	0,0,1,1,15,2,Seek Battle,0
+spell	8	1	1	1,0,3,2,20,4,Berserk Strength,0
+spell	8	1	50	1,0,3,2,20,4,Berserk Strength,1
+spell	8	2	1	2,0,5,4,25,6,Whirlwind Attack,0
+spell	8	2	50	2,0,5,4,25,6,Whirlwind Attack,1
+spell	8	3	1	3,0,7,3,20,8,Shatter Stone,0
+spell	8	3	50	3,0,7,3,20,8,Shatter Stone,0
+spell	8	4	1	4,0,10,5,30,10,Leap into Battle,0
+spell	8	4	50	4,0,10,5,30,10,Leap into Battle,1
+spell	8	5	1	5,0,13,8,30,12,Grim Purpose,0
+spell	8	5	50	5,0,13,8,30,12,Grim Purpose,1
+spell	8	6	1	6,1,15,6,35,14,Maim Foe,0
+spell	8	6	50	6,1,15,6,35,14,Maim Foe,0
+spell	8	7	1	7,1,18,8,30,16,Howl of the Damned,0
+spell	8	7	50	7,1,18,8,30,16,Howl of the Damned,1
+spell	8	8	1	8,1,24,10,32,20,Relentless Taunting,0
+spell	8	8	50	8,1,24,10,32,20,Relentless Taunting,1
+spell	8	9	1	9,1,28,18,35,30,Venom,0
+spell	8	9	50	9,1,28,18,35,30,Venom,0
+spell	8	10	1	10,1,32,30,40,100,Werewolf Form,0
+spell	8	10	50	10,1,32,30,40,100,Werewolf Form,1
+spell	8	11	1	11,2,30,25,37,80,Bloodlust,0
+spell	8	11	50	11,2,30,25,37,80,Bloodlust,1
+spell	8	12	1	12,2,34,45,60,120,Unholy Reprieve,0
+spell	8	12	50	12,2,34,45,60,120,Unholy Reprieve,0
+spell	8	13	1	13,2,38,16,50,150,Forceful Blow,0
+spell	8	13	50	13,2,38,16,50,150,Forceful Blow,1
+spell	8	14	1	14,2,44,39,55,175,Quake,0
+spell	8	14	50	14,2,44,39,55,175,Quake,1
+spell	8	15	1	-,0
+spell	8	15	50	-,0
+book	8	33	1	0,3,4
+book	8	33	3	1,3,1
+book	8	33	4	2,2,0
+book	8	32	1	-1,0,0
+book	8	32	4	-1,0,0
+book	8	30	1	-1,0,0
+book	8	30	4	-1,0,0
+book	8	31	1	-1,0,0
+book	8	31	3	-1,0,0
+book	8	31	4	-1,0,0
+book	8	33	1	0,3,4
+book	8	33	2	-1,0,0
+book	8	33	3	1,3,1
+book	8	33	4	2,2,0
+book	8	33	5	-1,0,0
+book	8	31	1	-1,0,0
+book	8	31	2	-1,0,0
+book	8	31	3	-1,0,0
+book	8	31	4	-1,0,0
+book	8	31	5	-1,0,0
+book	8	32	1	-1,0,0
+book	8	32	2	-1,0,0
+book	8	32	3	-1,0,0
+book	8	32	4	-1,0,0
+book	8	32	5	-1,0,0
+book	8	30	1	-1,0,0
+book	8	30	2	-1,0,0
+book	8	30	3	-1,0,0
+book	8	30	4	-1,0,0
+book	8	30	5	-1,0,0

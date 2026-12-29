@@ -27,13 +27,15 @@ use crate::game::message::msg;
 use crate::game::world::is_daytime;
 use crate::gen::cave::town_gen;
 use crate::gen::chunk::chunk_validate_objects;
-use crate::list::options::{OPT_BIRTH_LEVELS_PERSIST, OPT_CHEAT_ROOM};
+use crate::list::options::{OPT_BIRTH_LEVELS_PERSIST, OPT_BIRTH_LOSE_ARTS, OPT_CHEAT_ROOM};
 use crate::list::square_flags::{
     SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
 };
 use crate::mon::make::wipe_mon_list;
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
-use crate::types::cave::{Connector, SQUARE_SIZE};
+use crate::types::cave::{Chunk, Connector, SQUARE_SIZE};
 use crate::types::event::GameEventType;
 use crate::types::misc::{AngbandConstants, ConnectorId, Loc};
 use crate::types::slots;
@@ -236,7 +238,8 @@ pub fn prepare_next_level(
             continue;
         }
 
-        let actual = game_state.chunk(town).expect("the generated town");
+        let actual = game_state.chunk_mut(town).expect("the generated town");
+        actual.feeling = calc_obj_feeling(actual, player) + calc_mon_feeling(actual);
         chunk_validate_objects(actual);
         let (height, width, depth, obj_max) =
             (actual.height, actual.width, actual.depth, actual.obj_max);
@@ -273,6 +276,93 @@ pub fn prepare_next_level(
         return Ok(());
     }
     Err(quit(log, Some(c"cave_generate() failed 100 times!")))
+}
+
+/// Calculate the rating for objects on a newly generated level.
+/// Port of `src/generate.c:calc_obj_feeling:712-737`.
+fn calc_obj_feeling(chunk: &Chunk<Object, Monster>, player: &Player) -> u8 {
+    if chunk.depth == 0 {
+        return 0;
+    }
+    if chunk.good_item && player.opts.opt[OPT_BIRTH_LOSE_ARTS as usize] {
+        return 10;
+    }
+
+    let rating = chunk.obj_rating / chunk.depth as u32;
+    if chunk.good_item && rating <= 640 {
+        return 60;
+    }
+    match rating {
+        0..=10 => 100,
+        11..=40 => 90,
+        41..=160 => 80,
+        161..=640 => 70,
+        641..=2_500 => 60,
+        2_501..=10_000 => 50,
+        10_001..=40_000 => 40,
+        40_001..=160_000 => 30,
+        _ => 20,
+    }
+}
+
+/// Calculate the rating for monsters on a newly generated level.
+/// Port of `src/generate.c:calc_mon_feeling:743-762`.
+fn calc_mon_feeling(chunk: &Chunk<Object, Monster>) -> u8 {
+    if chunk.depth == 0 {
+        return 0;
+    }
+    match chunk.mon_rating / chunk.depth as u32 {
+        0..=50 => 9,
+        51..=150 => 8,
+        151..=400 => 7,
+        401..=800 => 6,
+        801..=1_500 => 5,
+        1_501..=2_500 => 4,
+        2_501..=4_500 => 3,
+        4_501..=7_000 => 2,
+        _ => 1,
+    }
+}
+
+#[test]
+fn generated_level_feelings_match_pinned_thresholds() {
+    let rows = include_str!("../../../parity/tests/fixtures/generation-feelings.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), 1_020);
+    let mut game_state = GameState::default();
+    let cave = cave_new(&GameData::default(), &mut game_state, 1, 1).unwrap();
+    let chunk = game_state.chunk_mut(cave).unwrap();
+    let mut player = Player::default();
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [depth, rating, artifact, lose_arts, object, monster, combined] = fields.as_slice()
+        else {
+            panic!("invalid feeling oracle row {row}");
+        };
+        chunk.depth = depth.parse().unwrap();
+        chunk.good_item = *artifact == "1";
+        chunk.obj_rating = rating.parse().unwrap();
+        chunk.mon_rating = chunk.obj_rating;
+        player.opts.opt[OPT_BIRTH_LOSE_ARTS as usize] = *lose_arts == "1";
+        let object_feeling = calc_obj_feeling(chunk, &player);
+        let monster_feeling = calc_mon_feeling(chunk);
+        assert_eq!(
+            object_feeling,
+            object.parse().unwrap(),
+            "object feeling for {row}"
+        );
+        assert_eq!(
+            monster_feeling,
+            monster.parse().unwrap(),
+            "monster feeling for {row}"
+        );
+        assert_eq!(
+            object_feeling + monster_feeling,
+            combined.parse().unwrap(),
+            "combined feeling for {row}"
+        );
+    }
 }
 
 /// Release the monsters and arena storage for a discarded level.

@@ -36,6 +36,7 @@ use crate::types::state::{
 use types::{Player, PY_MAX_LEVEL, TMD_MAX};
 
 // Upkeep masks from src/player-calcs.h.
+const PR_MANA: u32 = 0x0000_0080;
 const PU_BONUS: u32 = 0x0000_0001;
 const PU_HP: u32 = 0x0000_0004;
 const PU_MANA: u32 = 0x0000_0008;
@@ -437,6 +438,94 @@ fn adjust_level(
     );
 }
 
+/// Return the pinned filesystem stem for a player name.
+/// Port of `src/player.c:player_safe_name:402-437`.
+pub fn player_safe_name(
+    safe: &mut [u8],
+    safelen: usize,
+    name: Option<&std::ffi::CStr>,
+    _strip_suffix: bool,
+) {
+    if safe.is_empty() {
+        return;
+    }
+    let name = name.map_or(&[][..], std::ffi::CStr::to_bytes);
+    // The pinned implementation removes a recognized suffix for both flag values.
+    let end = birth::roman_suffix_offset(name).map_or(name.len(), |offset| offset - 1);
+    let copy_len = end.min(safelen).min(safe.len() - 1);
+    for (out, &byte) in safe[..copy_len].iter_mut().zip(name) {
+        *out = if byte.is_ascii_alphanumeric() {
+            byte
+        } else {
+            b'_'
+        };
+    }
+    safe[copy_len] = 0;
+    if copy_len == 0 {
+        let capacity = safelen.min(safe.len());
+        crate::base::util::my_strcpy(safe, c"PLAYER", capacity);
+    }
+}
+
+#[test]
+fn player_filename_stems_match_pinned_c_bytes() {
+    use std::ffi::CStr;
+    use std::fmt::Write;
+
+    let names: [Option<&CStr>; 11] = [
+        None,
+        Some(c""),
+        Some(c"Arden"),
+        Some(c"Arden II"),
+        Some(c"Arden iv"),
+        Some(c"Arden XLVII"),
+        Some(c"Arden "),
+        Some(c"Léa D"),
+        Some(c" IV"),
+        Some(c"a-b/c!"),
+        Some(c"two words 9"),
+    ];
+    let mut rows = include_str!("../../../parity/tests/fixtures/player-safe-name.tsv").lines();
+    assert_eq!(rows.next(), Some("name\tlimit\tstrip_suffix\tbytes_hex"));
+    for (index, name) in names.into_iter().enumerate() {
+        for limit in [0, 1, 6, 9, 23] {
+            for strip_suffix in [false, true] {
+                let mut out = [b'!'; 24];
+                player_safe_name(&mut out, limit, name, strip_suffix);
+                let mut actual = format!("{index}\t{limit}\t{}\t", i32::from(strip_suffix));
+                for byte in out {
+                    write!(actual, "{byte:02x}").unwrap();
+                }
+                assert_eq!(rows.next(), Some(actual.as_str()));
+            }
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
+/// Add integer mana and announce the change through the ordinary message path.
+/// Port of `src/player.c:player_restore_mana:364-376`.
+pub fn player_restore_mana(
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: Option<&mut Player>,
+    amt: i32,
+) -> bool {
+    let Some(player) = p else {
+        return false;
+    };
+    let old_mana = player.csp;
+    player.csp = player.csp.wrapping_add(amt as i16).min(player.msp);
+    player.upkeep.redraw |= PR_MANA;
+    msg(
+        messages,
+        event_bus,
+        Some(c"You feel some of your energies returning."),
+        &[],
+    );
+    player.csp != old_mana
+}
+
 pub mod attack;
 pub mod birth;
 pub mod calcs;
@@ -453,15 +542,6 @@ pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Port of `src/player.c:player_restore_mana:364-376`.
-pub fn player_restore_mana(
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
-    amt: i32,
-) -> bool {
-    todo!()
-}
 /// Construct a random player name appropriate for the setting.
 ///
 /// \param buf is the buffer to contain the name.  Must have space for at
@@ -477,18 +557,6 @@ pub fn player_random_name(
     buf: &mut [u8],
     buflen: usize,
 ) -> usize {
-    todo!()
-}
-/// Return a version of the player's name safe for use in filesystems.
-///
-/// XXX This does not belong here.
-/// Port of `src/player.c:player_safe_name:402-437`.
-pub fn player_safe_name(
-    safe: &mut [u8],
-    safelen: usize,
-    name: Option<&std::ffi::CStr>,
-    strip_suffix: bool,
-) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
