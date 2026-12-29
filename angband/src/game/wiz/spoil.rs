@@ -118,18 +118,20 @@ pub fn spoil_mon_desc(
     todo!()
 }
 /// Create a spoiler file for monsters (-SHAWN-)
+/// Rust ownership signature.
 /// Port of `src/wiz-spoil.c:spoil_mon_info:642-749`.
 pub fn spoil_mon_info(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
+    game_data: &crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+    player: &crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    host: &mut dyn crate::base::file::Host,
+    hooks: &TextHooks,
+    colors: &Colors,
+    build_id: &std::ffi::CStr,
     fname: Option<&std::ffi::CStr>,
 ) {
     todo!()
