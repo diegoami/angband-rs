@@ -379,7 +379,7 @@ Open: 3 items, about 9 lane-days.
 | T6.42 | task | 4 | player | 1h | T6.2, T6.12 | merged | [#769](https://github.com/diegoami/angband-rs/issues/769) Implement player rest and protection queries |
 | T6.6 | task | 4 | monster | 4d | T6.2, T5.10, T6.25 | merged | [#701](https://github.com/diegoami/angband-rs/issues/701) Monster knowledge and lore formatting |
 | T6.86 | task | 4 | types | 1h | T4.3, T6.39 | merged | [#866](https://github.com/diegoami/angband-rs/issues/866) Represent the generation grid search state and predicates |
-| T6.106 | task | 5 | monster | 2h | T3.7, T6.6 | in progress | [#908](https://github.com/diegoami/angband-rs/issues/908) Resolve monster blow lookup and base hit chance |
+| T6.106 | task | 5 | monster | 2h | T3.7, T6.6 | merged | [#908](https://github.com/diegoami/angband-rs/issues/908) Resolve monster blow lookup and base hit chance |
 | T6.3 | task | 5 | monster | 3d | T6.2, T5.10, T6.20, T6.24, T6.29 | merged | [#698](https://github.com/diegoami/angband-rs/issues/698) Monster predicates and utility queries |
 | T6.62 | task | 5 | types | 1h | T3.4, T6.11 | merged | [#814](https://github.com/diegoami/angband-rs/issues/814) Type character generation and history inputs |
 | T6.83 | task | 5 | monster | 2h | T6.6 | open | [#862](https://github.com/diegoami/angband-rs/issues/862) Render monster awareness and companions in lore |
@@ -460,7 +460,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 3 items, about 1 lane-days.
+Open: 2 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
