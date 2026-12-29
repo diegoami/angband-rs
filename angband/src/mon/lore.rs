@@ -1796,7 +1796,12 @@ pub fn lore_append_toughness(
     let weapon = equipped_item_by_slot_name(&game_data.bodies.slots, player, c"weapon")
         .and_then(|id| player.gear_object(id));
     let hooks = TextHooks::default();
-    textblock_append(tb, &hooks, c"%s has a", &[Text(lore_pronouns(race).0.to_owned())]);
+    textblock_append(
+        tb,
+        &hooks,
+        c"%s has a",
+        &[Text(lore_pronouns(race).0.to_owned())],
+    );
     if !flag_has(known_flags, RF_SIZE, RF_UNIQUE) {
         textblock_append(tb, &hooks, c"n average", &[]);
     }
