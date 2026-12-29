@@ -29,7 +29,7 @@ use crate::obj::source::EffectSource;
 use crate::obj::util::format_custom_message;
 use crate::player::calcs::{handle_stuff, PlayerDisplay};
 use crate::player::player_flags;
-use crate::player::types::{ChunkId, Player};
+use crate::player::types::{ChunkId, Player, PlayerState};
 use crate::player::types::{TimedGrade, TimedGradeId};
 use crate::player::util::{
     disturb, player_fix_scramble, player_is_immune, player_of_has, player_scramble_stats,
@@ -485,6 +485,37 @@ pub fn player_set_timed(
     notify
 }
 
+fn timed_failure_prevents(player: &Player, state: &PlayerState, code: i32, property: i32) -> bool {
+    match code {
+        TMD_FAIL_FLAG_OBJECT => flag_has(&state.flags, OF_SIZE, property),
+        TMD_FAIL_FLAG_RESIST | TMD_FAIL_FLAG_VULN => {
+            assert!((0..crate::list::elements::ELEM_MAX).contains(&property));
+            let level = state.el_info[property as usize].res_level;
+            if code == TMD_FAIL_FLAG_RESIST {
+                level > 0
+            } else {
+                level < 0
+            }
+        }
+        TMD_FAIL_FLAG_PLAYER => flag_has(&state.pflags, PF_SIZE, property),
+        TMD_FAIL_FLAG_TIMED_EFFECT => player.timed[timed_index(property)] != 0,
+        _ => panic!("unknown timed-effect failure code {code}"),
+    }
+}
+
+/// Check whether a timed effect can increase using the player's known protections.
+pub fn player_inc_check_lore(table: &TimedTable, player: &Player, idx: i32) -> bool {
+    let mut failure = table.records[timed_index(idx)].fail;
+    while let Some(id) = failure {
+        let entry = &table.failures[id.0];
+        if timed_failure_prevents(player, &player.known_state, entry.code, entry.idx) {
+            return false;
+        }
+        failure = entry.next;
+    }
+    true
+}
+
 /// Check the failure rules, with learning enabled only for live checks.
 /// Port of `src/player-timed.c:player_inc_check:925-1031`.
 pub fn player_inc_check(
@@ -493,6 +524,9 @@ pub fn player_inc_check(
     idx: i32,
     lore: bool,
 ) -> bool {
+    if lore {
+        return player_inc_check_lore(&context.data.timed_effects, context.player, idx);
+    }
     let index = timed_index(idx);
     let mut failure = context.data.timed_effects.records[index].fail;
     while let Some(id) = failure {
@@ -500,9 +534,6 @@ pub fn player_inc_check(
         let (code, property) = (entry.code, entry.idx);
         failure = entry.next;
         let prevented = match code {
-            TMD_FAIL_FLAG_OBJECT if lore => {
-                flag_has(&context.player.known_state.flags, OF_SIZE, property)
-            }
             TMD_FAIL_FLAG_OBJECT => {
                 let actor = context.state.cave.and_then(|id| {
                     let chunk = context.state.chunk(id)?;
@@ -527,29 +558,10 @@ pub fn player_inc_check(
             }
             TMD_FAIL_FLAG_RESIST | TMD_FAIL_FLAG_VULN => {
                 assert!((0..crate::list::elements::ELEM_MAX).contains(&property));
-                let state = if lore {
-                    &context.player.known_state
-                } else {
-                    hooks.learn_element(context, property);
-                    &context.player.state
-                };
-                let level = state.el_info[property as usize].res_level;
-                if code == TMD_FAIL_FLAG_RESIST {
-                    level > 0
-                } else {
-                    level < 0
-                }
+                hooks.learn_element(context, property);
+                timed_failure_prevents(context.player, &context.player.state, code, property)
             }
-            TMD_FAIL_FLAG_PLAYER => {
-                let state = if lore {
-                    &context.player.known_state
-                } else {
-                    &context.player.state
-                };
-                flag_has(&state.pflags, PF_SIZE, property)
-            }
-            TMD_FAIL_FLAG_TIMED_EFFECT => context.player.timed[timed_index(property)] != 0,
-            _ => panic!("unknown timed-effect failure code {code}"),
+            _ => timed_failure_prevents(context.player, &context.player.state, code, property),
         };
         if prevented {
             return false;
