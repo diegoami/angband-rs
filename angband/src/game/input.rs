@@ -57,8 +57,13 @@ pub fn get_string(prompt: Option<&std::ffi::CStr>, buf: &mut [u8], len: usize) -
 /// \param prompt is the prompt to the user, and should take the form "Prompt: "
 /// \param max is the maximum value to accept
 /// \return the quantity
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_quantity:75-82`.
-pub fn get_quantity(prompt: Option<&std::ffi::CStr>, max: i32) -> i32 {
+pub fn get_quantity(
+    ui: &mut dyn crate::types::state::Ui,
+    prompt: Option<&std::ffi::CStr>,
+    max: i32,
+) -> i32 {
     todo!()
 }
 /// Verify something with the user
@@ -68,8 +73,9 @@ pub fn get_quantity(prompt: Option<&std::ffi::CStr>, max: i32) -> i32 {
 ///
 /// get_check_hook() should be set to a function which asks the user for a
 /// "y/n" answer
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_check:93-100`.
-pub fn get_check(prompt: Option<&std::ffi::CStr>) -> bool {
+pub fn get_check(ui: &mut dyn crate::types::state::Ui, prompt: Option<&std::ffi::CStr>) -> bool {
     todo!()
 }
 /// Prompts for a keypress
