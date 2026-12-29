@@ -5,12 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::flag_has;
+use crate::base::color::COLOUR_DARK;
 use crate::base::dice::dice_random_value_with;
 use crate::base::rand::{damroll, randcalc};
-use crate::list::effects::{EF_LASH, EF_TIMED_INC};
+use crate::list::effects::{EF_BALL, EF_BOLT, EF_BREATH, EF_LASH, EF_TELEPORT_LEVEL, EF_TIMED_INC};
+use crate::list::elements::{
+    ELEM_FORCE, ELEM_ICE, ELEM_NEXUS, ELEM_PLASMA, ELEM_SOUND, ELEM_WATER,
+};
 use crate::list::mon_spells::{RSF_COUNT, RSF_MAX};
-use crate::mon::types::{MonsterRace, MonsterSpell};
-use crate::types::misc::Aspect;
+use crate::list::object_flags::{OF_PROT_CONF, OF_PROT_STUN};
+use crate::mon::types::{MonsterRace, MonsterSpell, MonsterSpellLevel};
+use crate::player::timed::player_inc_check_lore;
+use crate::player::types::{Player, SKILL_SAVE};
+use crate::types::misc::{Aspect, OF_SIZE};
 use crate::types::state::{GameData, Rng};
 
 // src/mon-spell.h:mon_spell_type:30-45.
@@ -170,6 +178,16 @@ pub fn mon_spell_lore_description<'a>(
     }
     let power = race?.spell_power;
     let spell = monster_spell_by_index(game_data, index)?;
+    spell_lore_level(game_data, spell, power)?
+        .lore_desc
+        .as_deref()
+}
+
+fn spell_lore_level<'a>(
+    game_data: &'a GameData,
+    spell: &MonsterSpell,
+    power: i32,
+) -> Option<&'a MonsterSpellLevel> {
     let levels = &game_data.monster_spells.levels;
     let mut level = levels.get(spell.level?.0)?;
     while let Some(next) = level.next.and_then(|id| levels.get(id.0)) {
@@ -178,7 +196,102 @@ pub fn mon_spell_lore_description<'a>(
         }
         level = next;
     }
-    level.lore_desc.as_deref()
+    Some(level)
+}
+
+/// Select the spell's recall color from the player's known defenses.
+/// Port of `src/mon-lore.c:spell_color:59-169`.
+pub fn spell_lore_color(
+    game_data: &GameData,
+    player: &Player,
+    race: &MonsterRace,
+    index: i32,
+) -> u8 {
+    let Some(spell) = monster_spell_by_index(game_data, index) else {
+        return COLOUR_DARK;
+    };
+    let Some(level) = spell_lore_level(game_data, spell, race.spell_power) else {
+        return COLOUR_DARK;
+    };
+    let (base, resist, immune) = (
+        level.lore_attr,
+        level.lore_attr_resist,
+        level.lore_attr_immune,
+    );
+    if resist == 0 && immune == 0 {
+        return base;
+    }
+
+    let known = &player.known_state;
+    let saved = known.skills[SKILL_SAVE] >= 100;
+    if level.save_message.is_some() && saved {
+        return if immune != 0 { immune } else { resist };
+    }
+
+    let effects = &game_data.monster_spells.effects;
+    let Some(effect) = spell.effect.and_then(|id| effects.effect(id)) else {
+        return base;
+    };
+    let effect_type = i32::from(effect.index);
+    let resistance = |element: i32| {
+        known
+            .el_info
+            .get(element as usize)
+            .map_or(0, |info| info.res_level)
+    };
+    let protection = |flag| flag_has(&known.flags, OF_SIZE, flag);
+    if level.save_message.is_some() {
+        return match effect_type {
+            EF_TELEPORT_LEVEL if resistance(ELEM_NEXUS) > 0 => resist,
+            EF_TELEPORT_LEVEL => base,
+            EF_TIMED_INC => {
+                if player_inc_check_lore(&game_data.timed_effects, player, effect.subtype) {
+                    base
+                } else {
+                    resist
+                }
+            }
+            _ if immune != 0 => {
+                let mut next = Some(effect);
+                while let Some(step) = next {
+                    if i32::from(step.index) == EF_TIMED_INC
+                        && player_inc_check_lore(&game_data.timed_effects, player, step.subtype)
+                    {
+                        return base;
+                    }
+                    next = step.next.and_then(|id| effects.effect(id));
+                }
+                resist
+            }
+            _ => base,
+        };
+    }
+
+    if !matches!(effect_type, EF_BOLT | EF_BALL | EF_BREATH) {
+        return base;
+    }
+    match effect.subtype {
+        ELEM_SOUND if resistance(ELEM_SOUND) > 0 => immune,
+        ELEM_SOUND if protection(OF_PROT_STUN) => resist,
+        ELEM_SOUND => base,
+        ELEM_NEXUS if resistance(ELEM_NEXUS) > 0 => immune,
+        ELEM_NEXUS if saved => resist,
+        ELEM_NEXUS => base,
+        ELEM_FORCE | ELEM_ICE | ELEM_PLASMA | ELEM_WATER => {
+            if protection(OF_PROT_STUN)
+                && (effect.subtype != ELEM_WATER || protection(OF_PROT_CONF))
+            {
+                resist
+            } else {
+                base
+            }
+        }
+        element => match resistance(element) {
+            3 => immune,
+            level if level > 0 => resist,
+            _ => base,
+        },
+    }
 }
 
 fn spell_type_includes(index: i32, flags: i32) -> bool {
