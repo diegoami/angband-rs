@@ -1539,6 +1539,312 @@ fn lore_append_spell_frequency(
     );
 }
 
+/// Append the monster type, location, and movement patterns to a textblock.
+///
+/// Known race flags are passed in for simplicity/efficiency.
+///
+/// \param tb is the textblock we are adding to.
+/// \param race is the monster race we are describing.
+/// \param lore is the known information about the monster race.
+/// \param known_flags is the preprocessed bitfield of race flags known to the
+/// player.
+/// Port of `src/mon-lore.c:lore_append_movement:1324-1420`.
+pub fn lore_append_movement(
+    player: &crate::player::types::Player,
+    tb: Option<&mut crate::base::textblock::Textblock>,
+    race: Option<&crate::mon::types::MonsterRace>,
+    lore: Option<&crate::mon::types::MonsterLore>,
+    known_flags: &[crate::types::misc::Bitflag],
+) {
+    use crate::base::bitflag::{flag_next, FLAG_END, FLAG_START};
+    use crate::base::color::COLOUR_L_GREEN;
+    use crate::list::mon_race_flags::{RF_FORCE_DEPTH, RF_NEVER_MOVE, RF_RAND_25, RF_RAND_50};
+    use crate::list::options::OPT_EFFECTIVE_SPEED;
+    use crate::mon::types::MonsterFlagType::{RFT_MAX, RFT_RACE_A, RFT_RACE_N};
+    use crate::mon::util::describe_race_flag;
+    use std::sync::OnceLock;
+
+    let (Some(tb), Some(race), Some(_)) = (tb, race, lore) else {
+        return;
+    };
+    static MASKS: OnceLock<([Bitflag; RF_SIZE], [Bitflag; RF_SIZE])> = OnceLock::new();
+    let (adjectives, nouns) = MASKS.get_or_init(|| {
+        let mut adjectives = [0; RF_SIZE];
+        let mut nouns = [0; RF_SIZE];
+        for (flags, kind) in [(&mut adjectives, RFT_RACE_A), (&mut nouns, RFT_RACE_N)] {
+            create_mon_flag_mask(
+                flags,
+                &[
+                    VariadicArg::Signed(i64::from(kind as i32)),
+                    VariadicArg::Signed(i64::from(RFT_MAX as i32)),
+                ],
+            );
+        }
+        (adjectives, nouns)
+    });
+    let hooks = TextHooks::default();
+    textblock_append(tb, &hooks, c"This", &[]);
+
+    let mut flags = race.flags;
+    flag_inter(&mut flags, adjectives, RF_SIZE);
+    let mut flag = flag_next(&flags, RF_SIZE, FLAG_START);
+    while flag != FLAG_END {
+        let description = describe_race_flag(flag).expect("a race adjective");
+        textblock_append_c(
+            tb,
+            &hooks,
+            COLOUR_L_BLUE,
+            c" %s",
+            &[VariadicArg::Text(description.into())],
+        );
+        flag = flag_next(&flags, RF_SIZE, flag + 1);
+    }
+    let mut flags = race.flags;
+    flag_inter(&mut flags, nouns, RF_SIZE);
+    let noun_flag = flag_next(&flags, RF_SIZE, FLAG_START);
+    let noun = if noun_flag == FLAG_END {
+        c"creature"
+    } else {
+        describe_race_flag(noun_flag).expect("a race noun")
+    };
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c" %s",
+        &[VariadicArg::Text(noun.into())],
+    );
+
+    if race.level == 0 {
+        textblock_append(tb, &hooks, c" lives in the town", &[]);
+    } else {
+        let depth = i64::from(race.level);
+        let color = if depth > i64::from(player.max_depth) {
+            COLOUR_RED
+        } else {
+            COLOUR_L_BLUE
+        };
+        let location = if flag_has(known_flags, RF_SIZE, RF_FORCE_DEPTH) {
+            c" is found at depths of "
+        } else {
+            c" is normally found at depths of "
+        };
+        textblock_append(tb, &hooks, location, &[]);
+        textblock_append_c(tb, &hooks, color, c"%d", &[VariadicArg::Signed(depth * 50)]);
+        textblock_append(tb, &hooks, c" feet (level ", &[]);
+        textblock_append_c(tb, &hooks, color, c"%d", &[VariadicArg::Signed(depth)]);
+        textblock_append(tb, &hooks, c")", &[]);
+    }
+
+    textblock_append(tb, &hooks, c", and moves", &[]);
+    let modifier = match (
+        flag_has(known_flags, RF_SIZE, RF_RAND_50),
+        flag_has(known_flags, RF_SIZE, RF_RAND_25),
+    ) {
+        (true, true) => Some(c" extremely erratically"),
+        (true, false) => Some(c" somewhat erratically"),
+        (false, true) => Some(c" a bit erratically"),
+        (false, false) => None,
+    };
+    if let Some(modifier) = modifier {
+        textblock_append(tb, &hooks, modifier, &[]);
+        if race.speed != 110 {
+            textblock_append(tb, &hooks, c", and", &[]);
+        }
+    }
+    textblock_append(tb, &hooks, c" ", &[]);
+    if player.opts.opt[OPT_EFFECTIVE_SPEED as usize] {
+        lore_multiplier_speed(tb, &hooks, race, player);
+    } else {
+        lore_adjective_speed(tb, &hooks, race);
+    }
+    if flag_has(known_flags, RF_SIZE, RF_NEVER_MOVE) {
+        textblock_append(tb, &hooks, c", but ", &[]);
+        textblock_append_c(
+            tb,
+            &hooks,
+            COLOUR_L_GREEN,
+            c"does not deign to chase intruders",
+            &[],
+        );
+    }
+    textblock_append(tb, &hooks, c".  ", &[]);
+}
+
+/// Port of `src/mon-lore.c:lore_describe_speed:959-988`.
+fn lore_describe_speed(speed: u8) -> &'static CStr {
+    match speed {
+        0 => c"erroneously",
+        1..=89 => c"incredibly slowly",
+        90..=99 => c"very slowly",
+        100..=109 => c"slowly",
+        110 => c"normal speed",
+        111..=115 => c"fairly quickly",
+        116..=120 => c"quickly",
+        121..=130 => c"very quickly",
+        131..=u8::MAX => c"incredibly quickly",
+    }
+}
+
+/// Port of `src/mon-lore.c:lore_adjective_speed:996-1004`.
+fn lore_adjective_speed(tb: &mut Textblock, hooks: &TextHooks, race: &MonsterRace) {
+    use crate::base::color::COLOUR_GREEN;
+
+    if race.speed == 110 {
+        textblock_append(tb, hooks, c"at ", &[]);
+    }
+    let speed = lore_describe_speed(race.speed as u8);
+    textblock_append_c(
+        tb,
+        hooks,
+        COLOUR_GREEN,
+        c"%s",
+        &[VariadicArg::Text(speed.into())],
+    );
+}
+
+/// Port of `src/mon-lore.c:lore_multiplier_speed:1012-1050`.
+fn lore_multiplier_speed(
+    tb: &mut Textblock,
+    hooks: &TextHooks,
+    race: &MonsterRace,
+    player: &Player,
+) {
+    use crate::base::color::COLOUR_L_GREEN;
+    use crate::game::world::EXTRACT_ENERGY;
+    use std::cmp::Ordering;
+
+    let player_speed = player.state.speed;
+    let race_speed = race.speed;
+    let energy = |speed: i32| i64::from(EXTRACT_ENERGY[speed as usize]);
+    let relative_to_normal = 10 * energy(race_speed) / energy(110);
+    textblock_append(tb, hooks, c"at ", &[]);
+    textblock_append_c(
+        tb,
+        hooks,
+        COLOUR_L_BLUE,
+        c"%d.%dx",
+        &[
+            VariadicArg::Signed(relative_to_normal / 10),
+            VariadicArg::Signed(relative_to_normal % 10),
+        ],
+    );
+    textblock_append(tb, hooks, c" normal speed, which is ", &[]);
+    let color = match player_speed.cmp(&race_speed) {
+        Ordering::Greater => COLOUR_L_GREEN,
+        Ordering::Less => COLOUR_RED,
+        Ordering::Equal => {
+            textblock_append(tb, hooks, c"the same as you", &[]);
+            return;
+        }
+    };
+
+    let relative_to_player = 100 * energy(race_speed) / energy(player_speed);
+    let whole = VariadicArg::Signed(relative_to_player / 100);
+    let hundredths = relative_to_player % 100;
+    if hundredths == 0 {
+        textblock_append_c(tb, hooks, color, c"%dx", &[whole]);
+    } else if hundredths % 10 == 0 {
+        textblock_append_c(
+            tb,
+            hooks,
+            color,
+            c"%d.%dx",
+            &[whole, VariadicArg::Signed(hundredths / 10)],
+        );
+    } else {
+        textblock_append_c(
+            tb,
+            hooks,
+            color,
+            c"%d.%02dx",
+            &[whole, VariadicArg::Signed(hundredths)],
+        );
+    }
+    textblock_append(tb, hooks, c" your speed", &[]);
+}
+
+/// Append the monster AC, HP, and hit chance to a textblock.
+///
+/// Known race flags are passed in for simplicity/efficiency.
+///
+/// \param tb is the textblock we are adding to.
+/// \param race is the monster race we are describing.
+/// \param lore is the known information about the monster race.
+/// \param known_flags is the preprocessed bitfield of race flags known to the
+/// player.
+/// Port of `src/mon-lore.c:lore_append_toughness:1433-1470`.
+pub fn lore_append_toughness(
+    game_data: &GameData,
+    player: &Player,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
+) {
+    use crate::base::rand::{random_chance_scaled, RandomChance};
+    use crate::obj::gear::equipped_item_by_slot_name;
+    use crate::player::attack::{chance_of_melee_hit_base, hit_chance};
+    use VariadicArg::{Signed, Text};
+
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+    if !lore.armour_known {
+        return;
+    }
+    let weapon = equipped_item_by_slot_name(&game_data.bodies.slots, player, c"weapon")
+        .and_then(|id| player.gear_object(id));
+    let hooks = TextHooks::default();
+    textblock_append(
+        tb,
+        &hooks,
+        c"%s has a",
+        &[Text(lore_pronouns(race).0.to_owned())],
+    );
+    if !flag_has(known_flags, RF_SIZE, RF_UNIQUE) {
+        textblock_append(tb, &hooks, c"n average", &[]);
+    }
+    textblock_append(tb, &hooks, c" life rating of ", &[]);
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c"%d",
+        &[Signed(i64::from(race.avg_hp))],
+    );
+    textblock_append(tb, &hooks, c", and an armor rating of ", &[]);
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c"%d",
+        &[Signed(i64::from(race.ac))],
+    );
+
+    let mut chance = RandomChance::default();
+    let score = chance_of_melee_hit_base(game_data, Some(player), weapon);
+    hit_chance(Some(&mut chance), score, race.ac);
+    let percent = random_chance_scaled(chance, 100);
+    textblock_append(tb, &hooks, c".  You have a", &[]);
+    if percent == 8 || percent / 10 == 8 {
+        textblock_append(tb, &hooks, c"n", &[]);
+    }
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c" %d",
+        &[Signed(i64::from(percent))],
+    );
+    textblock_append(
+        tb,
+        &hooks,
+        c"%% chance to hit such a creature in melee (if you can see it).  ",
+        &[],
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -1675,47 +1981,6 @@ pub fn lore_treasure(
     mon: Option<&crate::mon::types::Monster>,
     num_item: i32,
     num_gold: i32,
-) {
-    todo!()
-}
-/// Append the monster type, location, and movement patterns to a textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_append_movement:1324-1420`.
-pub fn lore_append_movement(
-    player: &crate::player::types::Player,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &[crate::types::misc::Bitflag],
-) {
-    todo!()
-}
-/// Append the monster AC, HP, and hit chance to a textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_append_toughness:1433-1470`.
-pub fn lore_append_toughness(
-    game_data: &GameData,
-    player: &Player,
-    tb: Option<&mut Textblock>,
-    race: Option<&MonsterRace>,
-    lore: Option<&MonsterLore>,
-    known_flags: &[Bitflag],
 ) {
     todo!()
 }

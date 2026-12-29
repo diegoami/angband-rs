@@ -5,6 +5,25 @@
     clippy::doc_lazy_continuation
 )]
 
+/// Frontend visuals used by monster recall.
+#[derive(Clone, Copy)]
+pub struct LoreVisuals<'a> {
+    /// Alternate glyphs indexed by monster race.
+    pub monsters: &'a [crate::ui::prefs::VisualGlyph],
+    pub tile_width: u8,
+    pub tile_height: u8,
+}
+
+impl Default for LoreVisuals<'_> {
+    fn default() -> Self {
+        Self {
+            monsters: &[],
+            tile_width: 1,
+            tile_height: 1,
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Place a monster recall title into a textblock.
@@ -15,10 +34,11 @@
 ///
 /// \param tb is the textblock we are placing the title into.
 /// \param race is the monster race we are describing.
+/// Rust ownership signature.
 /// Port of `src/ui-mon-lore.c:lore_title:38-76`.
 pub fn lore_title(
     player: &crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
+    visuals: LoreVisuals<'_>,
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
 ) {
@@ -33,16 +53,14 @@ pub fn lore_title(
 /// \param spoilers indicates what information is used; `true` will display full
 /// information without subjective information and monster flavor,
 /// while `false` only shows what the player knows.
+/// Rust ownership signature.
 /// Port of `src/ui-mon-lore.c:lore_description:89-151`.
 pub fn lore_description(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
+    game_data: &crate::types::state::GameData,
     game_state: &mut crate::types::state::GameState,
+    player: &crate::player::types::Player,
+    rng: &mut crate::types::state::Rng,
+    visuals: LoreVisuals<'_>,
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     original_lore: Option<&crate::mon::types::MonsterLore>,
