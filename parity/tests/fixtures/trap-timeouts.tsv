@@ -1,0 +1,10 @@
+caller	active	seen	visible	player_trap	occupied	notify	index	time	changed	timers	known	known_mark	redraw	events	messages
+0	1	1	1	1	1	1	-1	12	1	1:12,2:12,1:12	1:12,2:12,1:12	1	16777216	mmmr	1:You have disabled the alpha mechanism.|1:You have disabled the beta mechanism.|1:You have disabled the alpha mechanism.
+0	1	1	1	1	1	1	1	300	1	1:44,2:7,1:44	1:44,2:7,1:44	1	16777216	mmr	2:You have disabled the alpha mechanism.
+0	1	0	1	1	1	0	2	-1	1	1:3,2:255,1:5	2:99	1	0	-	-
+0	1	1	1	1	1	1	9	5	0	1:3,2:7,1:5	1:3,2:7,1:5	1	16777216	r	-
+0	1	1	0	1	1	0	-2	0	1	1:0,2:0,1:0	-	0	16777216	r	-
+0	1	1	1	1	0	1	-1	12	0	-	-	0	16777216	r	-
+0	0	1	1	1	1	1	2	7	1	1:3,2:7,1:5	2:99	1	0	m	1:You have disabled the beta mechanism.
+1	1	1	1	1	1	0	0	0	-1	1:10,2:10,1:10	1:10,2:10,1:10	1	16777216	r	-
+1	1	1	1	0	1	0	0	0	-1	1:3,2:7,1:5	2:99	1	0	-	-

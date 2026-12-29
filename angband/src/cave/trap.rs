@@ -9,9 +9,9 @@ use crate::base::bitflag::{flag_has, flag_off, flag_on};
 use crate::base::rand::randcalc;
 use crate::cave::map::{square_light_spot, square_note_spot};
 use crate::cave::square::{
-    feat_is_floor, feat_is_trap_holding, square, square_iscloseddoor, square_isplayertrap,
-    square_isseen, square_istrap, square_istrappable, square_isvisibletrap, square_object,
-    square_trap,
+    feat_is_floor, feat_is_trap_holding, square, square_in_bounds, square_iscloseddoor,
+    square_isplayertrap, square_isseen, square_istrap, square_istrappable, square_isvisibletrap,
+    square_object, square_trap,
 };
 use crate::game::message::msg;
 use crate::list::options::OPT_BIRTH_LEVELS_PERSIST;
@@ -24,7 +24,7 @@ use crate::player::quest::is_quest;
 use crate::player::types::{ChunkId, Player, SKILL_SEARCH};
 use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Aspect, Loc, TrapKindId, TRF_SIZE};
-use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
 use crate::types::trap::{Trap, TrapKind};
 
 /// Find a trap kind based on its short description
@@ -626,17 +626,8 @@ pub fn hit_trap(
 ) {
     todo!()
 }
-/// Disable traps for the specified number of turns in the given location
-///
-/// \param c is the chunk to modify.
-/// \param grid is the square to modify.
-/// \param domsg will, if true, cause a message to be displayed when a trap
-/// is disabled.
-/// \param t_idx will, if non-negative, cause only traps with the given trap
-/// index to be disabled.
-/// \param time is the number of turns to disable thr trap.
-/// \return whether any traps were disabled.
-/// Rust ownership signature.
+/// Set the timeout of every trap on the grid, or only those with the given nonnegative index.
+/// Return whether any traps matched.
 /// Port of `src/trap.c:square_set_trap_timeout:668-711`.
 pub fn square_set_trap_timeout(
     game_data: &GameData,
@@ -650,7 +641,38 @@ pub fn square_set_trap_timeout(
     t_idx: i32,
     time: i32,
 ) -> bool {
-    todo!()
+    let chunk = level_mut(game_state, c);
+    assert!(square_in_bounds(chunk, grid));
+    let mut trap = chunk.squares[grid.y as usize][grid.x as usize]
+        .trap
+        .as_deref_mut();
+    let mut disabled = false;
+    while let Some(current) = trap {
+        if t_idx < 0 || t_idx == i32::from(current.t_idx) {
+            current.timeout = time as u8;
+            disabled = true;
+            if domsg {
+                let kind = current.kind.expect("a trap on the grid has a kind");
+                let name = game_data.traps.records[usize::from(kind.0)]
+                    .name
+                    .as_ref()
+                    .expect("a trap kind has a name");
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"You have disabled the %s."),
+                    &[VariadicArg::Text(name.clone())],
+                );
+            }
+        }
+        trap = current.next.as_deref_mut();
+    }
+
+    if square_isseen(chunk, grid) {
+        square_memorize_traps(game_state, player, event_bus, c, grid);
+        square_light_spot(game_state, player, event_bus, c, grid);
+    }
+    disabled
 }
 /// Port of `src/trap.h:wipe_trap_list:106-106`.
 pub fn wipe_trap_list(
