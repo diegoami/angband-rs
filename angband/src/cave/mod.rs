@@ -15,14 +15,15 @@
 
 use std::ffi::CStr;
 
-use crate::base::types::{loc_eq, loc_is_zero, loc_sum};
+use crate::base::types::{loc, loc_eq, loc_is_zero, loc_sum};
+use crate::cave::trap::square_free_trap;
 use crate::list::terrain::FEAT_COUNT;
 use crate::mon::types::Monster;
 use crate::obj::pile::{object_delete, object_pile_free};
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
-use crate::types::cave::{Chunk, Heatmap, Square, SQUARE_SIZE};
-use crate::types::misc::{Loc, ObjectContainer, ObjectId};
+use crate::types::cave::{Chunk, Connector, Heatmap, Square, SQUARE_SIZE};
+use crate::types::misc::{ConnectorId, Loc, ObjectContainer, ObjectId};
 use crate::types::slots;
 use crate::types::state::{GameData, GameState, Rng};
 
@@ -525,12 +526,25 @@ pub fn next_grid(grid: Loc, dir: i32) -> Loc {
     }
 }
 
-/// Release orphaned objects and floor piles before dropping the chunk's storage.
+/// Release a linked list of cave connections without moving other arena entries.
+/// Port of `src/cave.c:cave_connectors_free:382-391`.
+pub fn cave_connectors_free(connectors: &mut [Option<Connector>], join: Option<ConnectorId>) {
+    let mut next = join;
+    while let Some(id) = next {
+        next = connectors
+            .get_mut(id.0 as usize)
+            .and_then(Option::take)
+            .and_then(|current| current.next);
+    }
+}
+
+/// Release connectors, orphaned objects, traps and floor piles before dropping the chunk.
 /// Port of `src/cave.c:cave_free:396-432`.
 pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: ChunkId) {
     let Some(mut chunk) = game_state.chunks.get_mut(c.0).and_then(Option::take) else {
         return;
     };
+    cave_connectors_free(&mut game_state.connectors, chunk.join);
     let is_current = game_state.cave == Some(c);
     let remembered = player.as_ref().and_then(|player| player.cave);
     let is_remembered = remembered == Some(c);
@@ -560,19 +574,19 @@ pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: Chu
             );
         }
     }
-    for head in chunk
-        .squares
-        .iter()
-        .flatten()
-        .filter_map(|square| square.obj)
-    {
-        object_pile_free(
-            container,
-            tracked,
-            &mut chunk.objects,
-            known.as_deref_mut(),
-            Some(head),
-        );
+    for y in 0..chunk.squares.len() {
+        for x in 0..chunk.squares[y].len() {
+            square_free_trap(&mut chunk, loc(x as i32, y as i32));
+            if let Some(head) = chunk.squares[y][x].obj {
+                object_pile_free(
+                    container,
+                    tracked,
+                    &mut chunk.objects,
+                    known.as_deref_mut(),
+                    Some(head),
+                );
+            }
+        }
     }
 }
 
@@ -1343,11 +1357,6 @@ pub mod view;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Free a linked list of cave connections.
-/// Port of `src/cave.c:cave_connectors_free:382-391`.
-pub fn cave_connectors_free(join: Option<&mut crate::types::cave::Connector>) {
-    todo!()
-}
 /// Randomly select a staircase terrain appropriate for the given conditions.
 ///
 /// \param depth is the depth index of the level where the staircase would be
