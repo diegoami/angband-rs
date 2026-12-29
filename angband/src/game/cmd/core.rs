@@ -608,16 +608,15 @@ fn command_repeat_counts_match_the_pinned_c_ring() {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Make a deep copy of a command and its arguments.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_copy:179-191`.
-pub fn cmd_copy(
-    dest: Option<&mut crate::types::state::OpaqueCommand>,
-    src: Option<&crate::types::state::OpaqueCommand>,
-) {
+pub fn cmd_copy(dest: &mut QueuedCommand, src: &QueuedCommand) {
     todo!()
 }
 /// Release any resources for the command's arguments.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_release:196-207`.
-pub fn cmd_release(cmd: Option<&mut crate::types::state::OpaqueCommand>) {
+pub fn cmd_release(cmd: &mut QueuedCommand) {
     todo!()
 }
 /// Return the verb that goes alongside the given command.
@@ -649,22 +648,15 @@ pub fn cmdq_pop(
 }
 /// Inserts a command in the queue to be carried out, with the given
 /// number of repeats.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_push_repeat:428-445`.
-pub fn cmdq_push_repeat(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    c: crate::types::cmd::CmdCode,
-    nrepeats: i32,
-) -> crate::types::misc::Errr {
+pub fn cmdq_push_repeat(command_queue: &mut CommandQueue, c: CmdCode, nrepeats: i32) -> Errr {
     todo!()
 }
 /// Inserts a command in the queue to be carried out.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_push:450-453`.
-pub fn cmdq_push(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    c: crate::types::cmd::CmdCode,
-) -> crate::types::misc::Errr {
+pub fn cmdq_push(command_queue: &mut CommandQueue, c: CmdCode) -> Errr {
     todo!()
 }
 /// Shorthand to execute all commands in the queue right now, no waiting
@@ -691,11 +683,9 @@ pub fn cmdq_execute(
     todo!()
 }
 /// Remove all commands from the queue and release any allocated resources.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_release:476-487`.
-pub fn cmdq_release(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &crate::types::state::GameState,
-) {
+pub fn cmdq_release(command_queue: &mut CommandQueue) {
     todo!()
 }
 /// Do not allow the current command to be repeated by the user using the
