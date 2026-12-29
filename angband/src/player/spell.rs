@@ -6,8 +6,12 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::player::types::{MagicRealmId, PlayerClass};
+use crate::obj::types::Object;
+use crate::player::types::{ClassBook, ClassSpell, MagicRealmId, Player, PlayerClass};
 use crate::types::state::GameData;
+
+// A learned spell is recorded in the player's spell flags (`src/player.h:86`).
+const PY_SPELL_LEARNED: u8 = 0x01;
 
 /// Get the spellbook structure from any object which is a book
 /// Port of `src/player-spell.c:object_kind_to_book:216-231`.
@@ -59,6 +63,80 @@ pub fn class_magic_realms(
     realms
 }
 
+/// Get the spellbook structure from an object which is a book the player can
+/// cast from
+/// Rust ownership signature.
+/// Port of `src/player-spell.c:player_object_to_book:237-248`.
+pub fn player_object_to_book<'a>(
+    game_data: &'a GameData,
+    p: Option<&Player>,
+    obj: Option<&Object>,
+) -> Option<&'a ClassBook> {
+    let class = game_data.classes.records.get(p?.r#class?.0 as usize)?;
+    let obj = obj?;
+    class
+        .magic
+        .books
+        .iter()
+        .take(class.magic.num_books.max(0) as usize)
+        .find(|book| i32::from(obj.tval) == book.tval && i32::from(obj.sval) == book.sval)
+}
+
+/// Rust ownership signature.
+/// Port of `src/player-spell.c:spell_by_index:250-265`.
+pub fn spell_by_index<'a>(
+    game_data: &'a GameData,
+    p: Option<&Player>,
+    index: i32,
+) -> Option<&'a ClassSpell> {
+    let class = game_data.classes.records.get(p?.r#class?.0 as usize)?;
+    if !(0..class.magic.total_spells).contains(&index) {
+        return None;
+    }
+    class
+        .magic
+        .books
+        .iter()
+        .take(class.magic.num_books.max(0) as usize)
+        .flat_map(|book| book.spells.iter().take(book.num_spells.max(0) as usize))
+        .nth(index as usize)
+}
+
+/// Return the number of castable spells in the spellbook 'obj'.
+/// Rust ownership signature.
+/// Port of `src/player-spell.c:spell_book_count_spells:299-314`.
+pub fn spell_book_count_spells(
+    game_data: &GameData,
+    p: Option<&Player>,
+    obj: Option<&Object>,
+    tester: Option<&dyn Fn(Option<&Player>, i32) -> bool>,
+) -> i32 {
+    let Some(book) = player_object_to_book(game_data, p, obj) else {
+        return 0;
+    };
+    book.spells
+        .iter()
+        .take(book.num_spells.max(0) as usize)
+        .filter(|spell| tester.expect("a spell tester")(p, spell.sidx))
+        .count() as i32
+}
+
+/// True if the spell can be studied.
+/// Rust ownership signature.
+/// Port of `src/player-spell.c:spell_okay_to_study:345-350`.
+pub fn spell_okay_to_study(game_data: &GameData, p: Option<&Player>, spell_index: i32) -> bool {
+    let Some(player) = p else {
+        return false;
+    };
+    spell_by_index(game_data, Some(player), spell_index).is_some_and(|spell| {
+        spell.slevel <= i32::from(player.lev)
+            && player
+                .spell_flags
+                .get(spell_index as usize)
+                .is_some_and(|flags| flags & PY_SPELL_LEARNED == 0)
+    })
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Initialise player spells
@@ -71,22 +149,6 @@ pub fn player_spells_init(p: Option<&mut crate::player::types::Player>) {
 pub fn player_spells_free(p: Option<&mut crate::player::types::Player>) {
     todo!()
 }
-/// Get the spellbook structure from an object which is a book the player can
-/// cast from
-/// Port of `src/player-spell.c:player_object_to_book:237-248`.
-pub fn player_object_to_book<'a>(
-    p: Option<&'a crate::player::types::Player>,
-    obj: Option<&'a crate::obj::types::Object>,
-) -> Option<&'a crate::player::types::ClassBook> {
-    todo!()
-}
-/// Port of `src/player-spell.c:spell_by_index:250-265`.
-pub fn spell_by_index(
-    p: Option<&crate::player::types::Player>,
-    index: i32,
-) -> Option<&crate::player::types::ClassSpell> {
-    todo!()
-}
 /// Collect spells from a book into the spells[] array, allocating
 /// appropriate memory.
 /// Port of `src/player-spell.c:spell_collect_from_book:271-293`.
@@ -94,15 +156,6 @@ pub fn spell_collect_from_book(
     p: Option<&crate::player::types::Player>,
     obj: Option<&crate::obj::types::Object>,
     spells: &mut Vec<i32>,
-) -> i32 {
-    todo!()
-}
-/// Return the number of castable spells in the spellbook 'obj'.
-/// Port of `src/player-spell.c:spell_book_count_spells:299-314`.
-pub fn spell_book_count_spells(
-    p: Option<&crate::player::types::Player>,
-    obj: Option<&crate::obj::types::Object>,
-    tester: Option<&dyn Fn(Option<&crate::player::types::Player>, i32) -> bool>,
 ) -> i32 {
     todo!()
 }
@@ -119,11 +172,6 @@ pub fn spell_okay_list(
 /// True if the spell is castable.
 /// Port of `src/player-spell.c:spell_okay_to_cast:337-340`.
 pub fn spell_okay_to_cast(p: Option<&crate::player::types::Player>, spell: i32) -> bool {
-    todo!()
-}
-/// True if the spell can be studied.
-/// Port of `src/player-spell.c:spell_okay_to_study:345-350`.
-pub fn spell_okay_to_study(p: Option<&crate::player::types::Player>, spell_index: i32) -> bool {
     todo!()
 }
 /// True if the spell is browsable.
