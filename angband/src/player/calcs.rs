@@ -205,6 +205,29 @@ const ADJ_DEX_TA: [i32; 38] = [
     10, 11, 12, 13, 14, 15, 15, 15,
 ];
 
+// Dexterity protection from theft and falling (src/player-calcs.c:640-680).
+pub(crate) const ADJ_DEX_SAFE: [i32; 38] = [
+    0, 1, 2, 3, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 15, 15, 20, 25, 30, 35, 40, 45, 50, 60,
+    70, 80, 90, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+
+#[test]
+fn dexterity_protection_matches_the_pinned_table() {
+    let rows = include_str!("../../../parity/tests/fixtures/dexterity-safety.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), ADJ_DEX_SAFE.len());
+    for (index, row) in rows.enumerate() {
+        let (expected_index, value) = row.split_once('\t').unwrap();
+        assert_eq!(index, expected_index.parse().unwrap());
+        assert_eq!(
+            ADJ_DEX_SAFE[index],
+            value.parse().unwrap(),
+            "dexterity index {index}"
+        );
+    }
+}
+
 // src/player-calcs.c:adj_str_td:272-312.
 const ADJ_STR_TD: [i32; 38] = [
     -2, -2, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10,
