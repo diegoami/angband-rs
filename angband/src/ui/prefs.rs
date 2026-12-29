@@ -28,6 +28,7 @@ use crate::rules::project::proj_name_to_idx;
 use crate::types::cave::{LIGHTING_DARK, LIGHTING_LIT, LIGHTING_LOS, LIGHTING_TORCH};
 use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
 use crate::types::state::VariadicArg;
+use crate::ui::keymap::Keymaps;
 use std::ffi::CString;
 
 use crate::base::util::{Log, Quit, TextHooks};
@@ -49,9 +50,10 @@ pub struct VisualGlyph {
     pub ch: Wchar,
 }
 
-/// The visual tables configured by the graphics preference reader.
+/// Persistent visual and input settings configured by the preference reader.
 pub struct VisualPreferences {
     pub colors: Colors,
+    pub keymaps: Keymaps,
     pub monsters: Vec<VisualGlyph>,
     pub objects: Vec<VisualGlyph>,
     pub features: [Vec<VisualGlyph>; LIGHTING_COUNT],
@@ -64,6 +66,7 @@ impl Default for VisualPreferences {
     fn default() -> Self {
         Self {
             colors: Colors::default(),
+            keymaps: Keymaps::default(),
             monsters: Vec::new(),
             objects: Vec::new(),
             features: Default::default(),
@@ -912,6 +915,34 @@ pub fn textui_prefs_free(visuals: &mut VisualPreferences) {
     visuals.features = Default::default();
     visuals.traps = Default::default();
     visuals.flavors = Vec::new();
+}
+
+#[test]
+fn glyph_cleanup_preserves_configured_keymaps() {
+    use crate::ui::keymap::{keymap_add, keymap_find};
+    use crate::ui::types::{Keypress, UiEventType};
+
+    let mut visuals = VisualPreferences::default();
+    visuals.monsters.push(VisualGlyph::default());
+    let trigger = Keypress {
+        r#type: UiEventType::EVT_KBRD,
+        code: u32::from(b'x'),
+        mods: 0,
+    };
+    let action = Keypress {
+        code: u32::from(b'y'),
+        ..trigger
+    };
+    let mapping = [action, Keypress::default()];
+    keymap_add(&mut visuals.keymaps, 0, trigger, &mapping, true);
+
+    textui_prefs_free(&mut visuals);
+
+    assert!(visuals.monsters.is_empty());
+    assert_eq!(
+        keymap_find(&visuals.keymaps, 0, trigger),
+        Some(mapping.as_slice())
+    );
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
