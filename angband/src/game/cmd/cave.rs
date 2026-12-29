@@ -7,11 +7,8 @@
 
 use crate::game::message::msg;
 use crate::list::options::OPT_BIRTH_FEELINGS;
-use crate::mon::types::Monster;
-use crate::obj::types::Object;
-use crate::player::types::Player;
+use crate::player::types::{ChunkId, Player};
 use crate::player::util::disturb;
-use crate::types::cave::Chunk;
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, VariadicArg};
 use std::ffi::CStr;
 
@@ -49,7 +46,7 @@ const MON_FEELING_TEXT: [&CStr; 10] = [
 pub fn display_feeling(
     game_data: &GameData,
     player: &mut Player,
-    chunk: &Chunk<Object, Monster>,
+    chunk_id: ChunkId,
     messages: &mut Messages,
     command_queue: &mut CommandQueue,
     event_bus: &mut EventBus,
@@ -69,8 +66,10 @@ pub fn display_feeling(
         return;
     }
 
-    let obj_feeling = usize::from(chunk.feeling / 10);
-    let mon_feeling = usize::from(chunk.feeling % 10);
+    let chunk = game_state.chunk(chunk_id).expect("a chunk of the game");
+    let (feeling, feeling_squares) = (chunk.feeling, chunk.feeling_squares);
+    let obj_feeling = usize::from(feeling / 10);
+    let mon_feeling = usize::from(feeling % 10);
     if obj_only {
         disturb(command_queue, event_bus, game_state, Some(player));
         msg(
@@ -81,7 +80,7 @@ pub fn display_feeling(
         );
         return;
     }
-    if chunk.feeling_squares < game_data.constants.feeling_need {
+    if feeling_squares < game_data.constants.feeling_need {
         msg(
             messages,
             event_bus,
@@ -115,7 +114,7 @@ pub fn display_feeling(
 pub fn do_cmd_feeling(
     game_data: &GameData,
     player: &mut Player,
-    chunk: &Chunk<Object, Monster>,
+    chunk_id: ChunkId,
     messages: &mut Messages,
     command_queue: &mut CommandQueue,
     event_bus: &mut EventBus,
@@ -124,7 +123,7 @@ pub fn do_cmd_feeling(
     display_feeling(
         game_data,
         player,
-        chunk,
+        chunk_id,
         messages,
         command_queue,
         event_bus,
@@ -141,9 +140,8 @@ fn level_feelings_match_pinned_c_messages_and_disturbance() {
     let mut game_data = GameData::default();
     game_data.constants.feeling_need = 20;
     let mut game = GameState::default();
-    let mut level = GameState::default();
-    let id = cave_new(&game_data, &mut level, 5, 6).unwrap();
-    let chunk = level.chunk_mut(id).unwrap();
+    let id = cave_new(&game_data, &mut game, 5, 6).unwrap();
+    game.cave = Some(id);
     let mut rows = include_str!("../../../../parity/tests/fixtures/level-feeling.tsv").lines();
     assert_eq!(rows.next(), Some("mode\tfeeling\trunning\tupdate\tmessage"));
     for row in rows {
@@ -156,6 +154,7 @@ fn level_feelings_match_pinned_c_messages_and_disturbance() {
         };
         player.opts.opt[OPT_BIRTH_FEELINGS as usize] = mode != 0;
         player.upkeep.running = 3;
+        let chunk = game.chunk_mut(id).unwrap();
         chunk.feeling = feeling;
         chunk.feeling_squares = if mode == 2 { 19 } else { 20 };
         let mut messages = Messages::default();
@@ -166,7 +165,7 @@ fn level_feelings_match_pinned_c_messages_and_disturbance() {
             do_cmd_feeling(
                 &game_data,
                 &mut player,
-                chunk,
+                id,
                 &mut messages,
                 &mut queue,
                 &mut event_bus,
@@ -176,7 +175,7 @@ fn level_feelings_match_pinned_c_messages_and_disturbance() {
             display_feeling(
                 &game_data,
                 &mut player,
-                chunk,
+                id,
                 &mut messages,
                 &mut queue,
                 &mut event_bus,
