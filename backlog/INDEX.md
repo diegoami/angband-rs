@@ -355,7 +355,7 @@ Open: 3 items, about 9 lane-days.
 | ID | Kind | Wave | Lane | Days | Needs | Status | Title |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T6.0 | task | 0 | process | 1d | T5.24 | merged | [#693](https://github.com/diegoami/angband-rs/issues/693) Source refresh |
-| T6.108 | task | 0 | player | 2h | T2.1, T5.59 | in progress | [#912](https://github.com/diegoami/angband-rs/issues/912) Calculate physical hit chances and rolls |
+| T6.108 | task | 0 | player | 2h | T2.1, T5.59 | merged | [#912](https://github.com/diegoami/angband-rs/issues/912) Calculate physical hit chances and rolls |
 | T6.20 | task | 0 | process | 1d | T5.24, T5.10 | merged | [#715](https://github.com/diegoami/angband-rs/issues/715) Distinguish M5 path claims from Rust implementations |
 | T6.21 | task | 0 | object | 1d | T5.24, T5.140 | merged | [#716](https://github.com/diegoami/angband-rs/issues/716) Populate generated artifact description metadata |
 | T6.22 | task | 0 | object | 1d | T5.24, T5.18 | merged | [#717](https://github.com/diegoami/angband-rs/issues/717) Correct object-info layout and strengthen synthetic export tests |
@@ -460,7 +460,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 3 items, about 1 lane-days.
+Open: 2 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
