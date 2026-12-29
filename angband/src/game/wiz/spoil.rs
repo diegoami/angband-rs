@@ -5,6 +5,75 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CString;
+
+use crate::base::bitflag::flag_has;
+use crate::base::color::{attr_to_text, Colors};
+use crate::base::textblock::{textblock_append, Textblock};
+use crate::base::util::{text_wcsz, text_wctomb, TextHooks};
+use crate::list::mon_race_flags::{RF_QUESTOR, RF_UNIQUE};
+use crate::mon::types::MonsterRace;
+use crate::types::misc::RF_SIZE;
+use crate::types::state::VariadicArg::{Signed, Text};
+
+/// Append the name and statistics lines for a named monster in an extended spoiler.
+/// Port of the record header in `src/wiz-spoil.c:spoil_mon_info:685-726`.
+pub fn append_monster_spoiler_header(
+    block: &mut Textblock,
+    hooks: &TextHooks,
+    colors: &Colors,
+    race: &MonsterRace,
+    index: i32,
+) {
+    let Some(name) = race.name.as_ref() else {
+        return;
+    };
+    let prefix = if flag_has(&race.flags, RF_SIZE, RF_QUESTOR) {
+        c"[Q] "
+    } else if flag_has(&race.flags, RF_SIZE, RF_UNIQUE) {
+        c"[U] "
+    } else {
+        c"The "
+    };
+    textblock_append(block, hooks, prefix, &[]);
+    textblock_append(
+        block,
+        hooks,
+        c"%s  (%s",
+        &[
+            Text(name.clone()),
+            Text(CString::new(attr_to_text(colors, race.d_attr)).expect("a colour name")),
+        ],
+    );
+    let mut symbol = vec![0; text_wcsz(hooks) as usize];
+    let len = text_wctomb(hooks, &mut symbol, race.d_char);
+    if len > 0 {
+        symbol.truncate(len as usize);
+        // A converted NUL is the empty symbol when formatted as a C string.
+        if symbol == [0] {
+            symbol.clear();
+        }
+        let symbol = CString::new(symbol).expect("a converted symbol");
+        textblock_append(block, hooks, c" '%s')\n", &[Text(symbol)]);
+    } else {
+        textblock_append(block, hooks, c" (invalid character))\n", &[]);
+    }
+    textblock_append(
+        block,
+        hooks,
+        c"=== Num:%d  Lev:%d  Rar:%d  Spd:%+d  Hp:%d  Ac:%d  Exp:%ld\n",
+        &[
+            Signed(i64::from(index)),
+            Signed(i64::from(race.level)),
+            Signed(i64::from(race.rarity)),
+            Signed(i64::from(race.speed) - 110),
+            Signed(i64::from(race.avg_hp)),
+            Signed(i64::from(race.ac)),
+            Signed(i64::from(race.mexp)),
+        ],
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Create a spoiler file for items
