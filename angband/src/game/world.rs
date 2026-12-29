@@ -364,7 +364,7 @@ pub fn process_player(
 ) {
     todo!()
 }
-/// Housekeeping on arriving on a new level.
+/// Housekeeping on arriving on a new level
 /// Rust ownership signature.
 /// Port of `src/game-world.c:on_new_level:932-988`.
 pub fn on_new_level(
