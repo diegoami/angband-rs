@@ -5,6 +5,18 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::types::loc_sum;
+use crate::cave::DDGRID_DDD;
+use crate::cave::square::{square_in_bounds, square_isnoflow};
+use crate::list::player_timed::TMD_COVERTRACKS;
+use crate::mon::types::Monster;
+use crate::obj::types::Object;
+use crate::player::types::Player;
+use crate::types::cave::Chunk;
+use crate::types::misc::Loc;
+use crate::types::state::{GameData, Log};
+use std::collections::VecDeque;
+
 // Energy per 100 movement energy units, in groups of ten speeds (game-world.c:68-90).
 #[rustfmt::skip]
 const EXTRACT_ENERGY: [u8; 200] = [
@@ -77,7 +89,7 @@ fn level_entry_emits_the_pinned_ambient_sound() {
     use crate::game::event::event_add_handler;
     use crate::list::options::OPT_USE_SOUND;
     use crate::player::types::Player;
-    use crate::types::event::{GameEventData, EVENT_SOUND};
+    use crate::types::event::{EVENT_SOUND, GameEventData};
     use crate::types::state::{EventBus, GameData, GameState};
     use std::cell::Cell;
 
@@ -130,6 +142,151 @@ fn level_entry_emits_the_pinned_ambient_sound() {
     player.opts.opt[OPT_USE_SOUND as usize] = false;
     play_ambient_sound(&data, &mut player, &mut bus, &state);
     assert_eq!(SOUND.take(), None);
+}
+
+/// Recompute the noise monsters can follow, and store its origin and falloff.
+/// Port of `src/game-world.c:make_noise:1173-1238`.
+pub fn make_noise(
+    game_data: &GameData,
+    chunk: &mut Chunk<Object, Monster>,
+    _log: &mut dyn Log,
+    player: Option<&mut Player>,
+    origin: Option<&Loc>,
+    falloff: Option<&u16>,
+) {
+    let player = player.expect("noise has a source player");
+    let source = origin.copied().unwrap_or(player.grid);
+    let increment = falloff.copied().unwrap_or_else(|| {
+        if player.timed[TMD_COVERTRACKS as usize] != 0 {
+            4
+        } else {
+            1
+        }
+    });
+    player.noise_grid = source;
+    player.noise_falloff = increment;
+    forget_noise(chunk);
+    chunk.noise.grids[source.y as usize][source.x as usize] = 0;
+
+    let mut pending = VecDeque::from([source]);
+    while let Some(next) = pending.pop_front() {
+        let noise = chunk.noise.grids[next.y as usize][next.x as usize].wrapping_add(increment);
+        if i32::from(noise) >= game_data.constants.max_hearing {
+            continue;
+        }
+        for offset in &DDGRID_DDD[..8] {
+            let grid = loc_sum(next, *offset);
+            if !square_in_bounds(chunk, grid) || square_isnoflow(game_data, chunk, grid) {
+                continue;
+            }
+            let cell = &mut chunk.noise.grids[grid.y as usize][grid.x as usize];
+            if *cell == 0 && grid != player.grid {
+                *cell = noise;
+                pending.push_back(grid);
+            }
+        }
+    }
+}
+
+/// Clear the previous noise in the interior of the chunk.
+/// Port of `src/game-world.c:forget_noise:1244-1253`.
+pub fn forget_noise(chunk: &mut Chunk<Object, Monster>) {
+    for y in 1..chunk.height - 1 {
+        for x in 1..chunk.width - 1 {
+            chunk.noise.grids[y as usize][x as usize] = 0;
+        }
+    }
+}
+
+#[test]
+fn player_noise_matches_pinned_c_heatmaps() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::types::loc;
+    use crate::cave::cave_new;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_GRANITE, FEAT_MAX, FEAT_PERM};
+    use crate::list::terrain_flags::TF_NO_FLOW;
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::state::GameState;
+    use std::fmt::Write;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut data = GameData {
+        features: vec![Feature::default(); FEAT_MAX as usize],
+        ..GameData::default()
+    };
+    for feature in [FEAT_GRANITE, FEAT_PERM] {
+        flag_on(
+            &mut data.features[feature as usize].flags,
+            TF_SIZE,
+            TF_NO_FLOW,
+        );
+    }
+    let mut game = GameState::default();
+    let id = cave_new(&data, &mut game, 7, 9).unwrap();
+    let chunk = game.chunk_mut(id).unwrap();
+    for y in 0..7 {
+        for x in 0..9 {
+            let edge = y == 0 || y == 6 || x == 0 || x == 8;
+            let feature = if edge {
+                FEAT_PERM
+            } else if x == 4 && y != 5 {
+                FEAT_GRANITE
+            } else {
+                FEAT_FLOOR
+            };
+            chunk.squares[y][x].feat = feature as u8;
+            chunk.noise.grids[y][x] = if edge { 77 } else { 88 };
+        }
+    }
+    let mut player = Player {
+        grid: loc(2, 1),
+        timed: vec![0; crate::list::player_timed::TMD_MAX as usize],
+        ..Player::default()
+    };
+    let mut log = TestLog;
+    let mut output = String::from("step\tx\ty\tnoise\tsource_x\tsource_y\tfalloff\n");
+    data.constants.max_hearing = 20;
+    for step in 0..5 {
+        match step {
+            0 => make_noise(&data, chunk, &mut log, Some(&mut player), None, None),
+            1 => {
+                player.timed[TMD_COVERTRACKS as usize] = 50;
+                make_noise(&data, chunk, &mut log, Some(&mut player), None, None);
+            }
+            2 | 3 => {
+                if step == 3 {
+                    data.constants.max_hearing = 2;
+                }
+                make_noise(
+                    &data,
+                    chunk,
+                    &mut log,
+                    Some(&mut player),
+                    Some(&loc(6, 2)),
+                    Some(&2),
+                );
+            }
+            4 => forget_noise(chunk),
+            _ => unreachable!(),
+        }
+        for (y, row) in chunk.noise.grids.iter().enumerate() {
+            for (x, noise) in row.iter().enumerate() {
+                writeln!(
+                    output,
+                    "{step}\t{x}\t{y}\t{noise}\t{}\t{}\t{}",
+                    player.noise_grid.x, player.noise_grid.y, player.noise_falloff
+                )
+                .unwrap();
+            }
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/player-noise.tsv");
+    assert_eq!(output.lines().count(), expected.lines().count());
+    for (actual, expected) in output.lines().zip(expected.lines()) {
+        assert_eq!(actual, expected);
+    }
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -250,48 +407,6 @@ pub fn run_game_loop(
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-) {
-    todo!()
-}
-/// Recompute the noise, from the player, that monsters can use to track the
-/// player.
-///
-/// \param p is the player making the noise.
-/// \param origin will, if not NULL, cause the position in *origin to be
-/// used as the source of the noise rather than p->grid.
-/// \param falloff will, if not NULL, cause the falloff with an additional
-/// grid of distance to be *falloff rather than a value dependent on the current
-/// state in p.
-///
-/// Every turn, the character makes enough noise that nearby monsters can use
-/// it to home in.
-///
-/// This function actually just computes distance from the player; this is
-/// used in combination with the player's stealth value to determine what
-/// monsters can hear.  We mark the player's grid with 0, then fill in the noise
-/// field of every grid that the player can reach with that "noise"
-/// (actally distance) plus the number of steps needed to reach that grid
-/// - so higher values mean further from the player.
-///
-/// Monsters use this information by moving to adjacent grids with lower noise
-/// values, thereby homing in on the player even though twisty tunnels and
-/// mazes.  Monsters have a hearing value, which is the largest sound value
-/// they can detect.
-/// Port of `src/game-world.c:make_noise:1173-1238`.
-pub fn make_noise(
-    game_data: &crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    origin: Option<&crate::types::misc::Loc>,
-    falloff: Option<&u16>,
-) {
-    todo!()
-}
-/// Remove all noise caused by the player.
-/// Port of `src/game-world.c:forget_noise:1244-1253`.
-pub fn forget_noise(
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
 ) {
     todo!()
 }
