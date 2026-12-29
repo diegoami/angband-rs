@@ -6,18 +6,21 @@
 )]
 
 use crate::base::rand::rand_range;
-use crate::base::types::loc;
+use crate::base::types::{loc, loc_sum, rand_loc};
 use crate::cave::square::{
-    feat_is_shop, square_isfloor, square_isperm, square_isshop, square_set_feat,
+    feat_is_shop, square_in_bounds, square_isfloor, square_isperm, square_isrock, square_isshop,
+    square_set_feat, square_upgrade_mineral,
 };
+use crate::cave::{DDD, DDGRID};
 use crate::gen::room::fill_rectangle;
+use crate::gen::util::find_nearby_grid;
 use crate::list::square_flags::SQUARE_NONE;
 use crate::list::terrain::{FEAT_GRANITE, FEAT_MAX, FEAT_PASS_RUBBLE, FEAT_PERM, FEAT_RUBBLE};
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
-use crate::types::misc::{AngbandConstants, Loc};
+use crate::types::misc::{AngbandConstants, Loc, StreamerProfile};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 
 /// Compute the inclusive northwest and southeast corners of a town lot.
@@ -396,7 +399,6 @@ fn town_store_and_ruin_placement_matches_pinned_c_changes() {
     use crate::list::terrain::{FEAT_FLOOR, FEAT_HOME, FEAT_STORE_GENERAL};
     use crate::list::terrain_flags::{TF_FLOOR, TF_PERMANENT, TF_ROCK, TF_SHOP};
     use crate::types::cave::{Feature, SQUARE_SIZE, TF_SIZE};
-    use std::fmt::Write;
 
     const WIDTH: i32 = 38;
     const HEIGHT: i32 = 24;
@@ -507,31 +509,187 @@ fn town_store_and_ruin_placement_matches_pinned_c_changes() {
                     );
                 }
                 let chunk = state.chunk(id).unwrap();
-                let mut check = |actual: String| {
-                    assert_eq!(
-                        Some(actual.as_str()),
-                        rows.next(),
-                        "seed {seed}, lot {lot:?}, blocked {blocked}"
+                let context = format!("seed {seed}, lot {lot:?}, blocked {blocked}");
+                check_town_terrain_snapshot(
+                    &mut rows,
+                    case,
+                    rng.randint0(100000),
+                    chunk,
+                    &before,
+                    &context,
+                );
+                case += 1;
+            }
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
+/// Cut a vein through granite using the current generation profile.
+/// Port of `src/gen-cave.c:build_streamer:107-143`.
+fn build_streamer(
+    data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    state: &mut GameState,
+    chunk: ChunkId,
+    profile: &StreamerProfile,
+    feat: i32,
+    chance: i32,
+) {
+    let c = state.chunk(chunk).expect("the generation chunk");
+    let mut grid = rand_loc(rng, loc(c.width / 2, c.height / 2), 15, 10);
+    let direction = DDD[rng.randint0(8) as usize] as usize;
+    loop {
+        let mut change = Loc::default();
+        for _ in 0..profile.den {
+            let c = state.chunk(chunk).expect("the generation chunk");
+            find_nearby_grid(rng, c, Some(&mut change), grid, profile.rng, profile.rng);
+            if square_in_bounds(c, change) && square_isrock(data, c, change) {
+                square_set_feat(
+                    data, player, rng, messages, events, state, chunk, change, feat,
+                );
+                if rng.one_in_(chance) {
+                    square_upgrade_mineral(
+                        data, player, rng, messages, events, state, chunk, change,
                     );
+                }
+            }
+        }
+        grid = loc_sum(grid, DDGRID[direction]);
+        if !square_in_bounds(state.chunk(chunk).expect("the generation chunk"), grid) {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+fn check_town_terrain_snapshot(
+    rows: &mut std::str::Lines<'_>,
+    case: i32,
+    next_draw: i32,
+    chunk: &Chunk<Object, Monster>,
+    before: &[Vec<crate::types::cave::Square>],
+    context: &str,
+) {
+    use std::fmt::Write;
+
+    let mut check = |actual: String| {
+        assert_eq!(Some(actual.as_str()), rows.next(), "{context}");
+    };
+    check(format!("{case}\t-2\t-2\t{next_draw}\t-"));
+    for (feat, count) in chunk.feat_count.iter().take(FEAT_MAX as usize).enumerate() {
+        if *count > 0 {
+            check(format!("{case}\t-1\t{feat}\t{count}\t-"));
+        }
+    }
+    for (y, (current, old)) in chunk.squares.iter().zip(before).enumerate() {
+        for (x, (tile, old_tile)) in current.iter().zip(old).enumerate() {
+            if tile.feat == old_tile.feat && tile.info == old_tile.info {
+                continue;
+            }
+            let mut record = format!("{case}\t{y}\t{x}\t{}\t", tile.feat);
+            for flag in tile.info {
+                write!(record, "{flag:02x}").unwrap();
+            }
+            check(record);
+        }
+    }
+}
+
+#[test]
+fn town_streamers_match_the_pinned_c_changes_and_rng() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::cave::cave_new;
+    use crate::list::square_flags::SQUARE_WALL_OUTER;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_LAVA, FEAT_MAGMA, FEAT_QUARTZ, FEAT_SECRET};
+    use crate::list::terrain_flags::{TF_BRIGHT, TF_DOOR_ANY, TF_GRANITE};
+    use crate::types::cave::{Feature, SQUARE_SIZE, TF_SIZE};
+
+    let mut data = GameData {
+        features: vec![Feature::default(); FEAT_MAX as usize],
+        ..GameData::default()
+    };
+    for feat in [FEAT_GRANITE, FEAT_SECRET] {
+        flag_on(&mut data.features[feat as usize].flags, TF_SIZE, TF_GRANITE);
+    }
+    flag_on(
+        &mut data.features[FEAT_SECRET as usize].flags,
+        TF_SIZE,
+        TF_DOOR_ANY,
+    );
+    flag_on(
+        &mut data.features[FEAT_LAVA as usize].flags,
+        TF_SIZE,
+        TF_BRIGHT,
+    );
+
+    let mut rng = Rng::default();
+    let mut player = Player::default();
+    let mut messages = Messages::default();
+    let mut events = EventBus::default();
+    let expected = include_str!("../../../parity/tests/fixtures/terrain-streamers.tsv");
+    let mut rows = expected.lines();
+    assert_eq!(rows.next(), Some("case\ty\tx\tvalue\tflags"));
+    let mut case = 0;
+    for seed in [1, 17, 101, 2026, 65535] {
+        for (feat, chance) in [(FEAT_LAVA, 0), (FEAT_MAGMA, 3), (FEAT_QUARTZ, 1)] {
+            for (den, spread) in [(1, 0), (1, 1), (3, 2), (7, 3)] {
+                let mut state = GameState::default();
+                let id = cave_new(&data, &mut state, 24, 38).unwrap();
+                let c = state.chunk_mut(id).unwrap();
+                for y in 0..24 {
+                    for x in 0..38 {
+                        let feature = if x == 0 || y == 0 || x == 37 || y == 23 {
+                            FEAT_PERM
+                        } else if (x + 2 * y) % 13 == 0 {
+                            FEAT_SECRET
+                        } else if y == 8 || x % 9 == 0 {
+                            FEAT_FLOOR
+                        } else {
+                            FEAT_GRANITE
+                        };
+                        let tile = &mut c.squares[y][x];
+                        tile.feat = feature as u8;
+                        c.feat_count[feature as usize] += 1;
+                        if (x + y) % 3 == 0 {
+                            flag_on(&mut tile.info, SQUARE_SIZE, SQUARE_WALL_OUTER);
+                        }
+                    }
+                }
+                let before = c.squares.clone();
+                let profile = StreamerProfile {
+                    den,
+                    rng: spread,
+                    ..StreamerProfile::default()
                 };
-                check(format!("{case}\t-2\t-2\t{}\t-", rng.randint0(100000)));
-                for (feat, count) in chunk.feat_count.iter().take(FEAT_MAX as usize).enumerate() {
-                    if *count > 0 {
-                        check(format!("{case}\t-1\t{feat}\t{count}\t-"));
-                    }
-                }
-                for (y, (current, old)) in chunk.squares.iter().zip(&before).enumerate() {
-                    for (x, (tile, old_tile)) in current.iter().zip(old).enumerate() {
-                        if tile.feat == old_tile.feat && tile.info == old_tile.info {
-                            continue;
-                        }
-                        let mut record = format!("{case}\t{y}\t{x}\t{}\t", tile.feat);
-                        for flag in tile.info {
-                            write!(record, "{flag:02x}").unwrap();
-                        }
-                        check(record);
-                    }
-                }
+                rand_state_init(&mut rng, seed);
+                rng.rand_quick = false;
+                build_streamer(
+                    &mut data,
+                    &mut player,
+                    &mut rng,
+                    &mut messages,
+                    &mut events,
+                    &mut state,
+                    id,
+                    &profile,
+                    feat,
+                    chance,
+                );
+                let context =
+                    format!("seed {seed}, terrain {feat}, density {den}, spread {spread}");
+                check_town_terrain_snapshot(
+                    &mut rows,
+                    case,
+                    rng.randint0(100000),
+                    state.chunk(id).unwrap(),
+                    &before,
+                    &context,
+                );
                 case += 1;
             }
         }

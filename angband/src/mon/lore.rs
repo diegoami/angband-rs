@@ -10,14 +10,16 @@ use crate::base::bitflag::{
     flag_copy, flag_has, flag_inter, flag_is_equal, flag_is_subset, flag_on, flag_setall,
     flag_union, flag_wipe,
 };
-use crate::base::textblock::{textblock_append, Textblock};
+use crate::base::color::COLOUR_L_BLUE;
+use crate::base::textblock::{textblock_append, textblock_append_c, Textblock};
 use crate::base::util::TextHooks;
 use crate::data::lore::LoreTable;
-use crate::list::mon_race_flags::RF_MAX;
+use crate::list::mon_race_flags::{RF_FEMALE, RF_GROUP_AI, RF_MALE, RF_MAX};
 use crate::mon::types::{MonsterLore, MonsterRace};
 use crate::player::types::Player;
 use crate::types::misc::{AngbandConstants, Bitflag, MonsterRaceId, RF_SIZE, RSF_SIZE};
 use crate::types::state::{GameData, GameState, VariadicArg};
+use std::ffi::CStr;
 
 /// Request a recall redraw when the player is tracking this race.
 fn mark_lore_redraw(player: Option<&mut Player>, race: &MonsterRace) {
@@ -615,6 +617,104 @@ fn synthetic_flavor_uses_the_captured_textblock_structure() {
         .all(|&attr| attr == COLOUR_WHITE));
 }
 
+/// Port of `src/mon-lore.c:lore_describe_awareness:918-949`.
+fn lore_describe_awareness(sleep: i16) -> &'static CStr {
+    const DESCRIPTIONS: [(i16, &CStr); 10] = [
+        (200, c"prefers to ignore"),
+        (95, c"pays very little attention to"),
+        (75, c"pays little attention to"),
+        (45, c"tends to overlook"),
+        (25, c"takes quite a while to see"),
+        (10, c"takes a while to see"),
+        (5, c"is fairly observant of"),
+        (3, c"is observant of"),
+        (1, c"is very observant of"),
+        (0, c"is vigilant for"),
+    ];
+    DESCRIPTIONS
+        .iter()
+        .find_map(|&(threshold, text)| (sleep > threshold).then_some(text))
+        .unwrap_or(c"is ever vigilant for")
+}
+
+/// Ports `src/mon-lore.c:lore_monster_sex:1055-1063` and
+/// `src/mon-lore.c:lore_pronoun_nominative:1075-1092`.
+fn lore_pronouns(race: &MonsterRace) -> (&'static CStr, &'static CStr) {
+    if flag_has(&race.flags, RF_SIZE, RF_FEMALE) {
+        (c"She", c"she")
+    } else if flag_has(&race.flags, RF_SIZE, RF_MALE) {
+        (c"He", c"he")
+    } else {
+        (c"It", c"it")
+    }
+}
+
+/// Append the known alertness and hearing range.
+/// Port of `src/mon-lore.c:lore_append_awareness:1820-1838`.
+pub fn lore_append_awareness(
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &mut [Bitflag],
+) {
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+    if !lore.sleep_known {
+        return;
+    }
+
+    let (subject, lower_subject) = lore_pronouns(race);
+    let hooks = TextHooks::default();
+    textblock_append(
+        tb,
+        &hooks,
+        c"%s %s intruders, which %s may notice from ",
+        &[
+            VariadicArg::Text(subject.into()),
+            VariadicArg::Text(lore_describe_awareness(race.sleep as i16).into()),
+            VariadicArg::Text(lower_subject.into()),
+        ],
+    );
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_L_BLUE,
+        c"%d",
+        &[VariadicArg::Signed(10 * i64::from(race.hearing))],
+    );
+    textblock_append(tb, &hooks, c" feet.  ", &[]);
+}
+
+/// Append the presence of companions and known pack behaviour.
+/// Port of `src/mon-lore.c:lore_append_friends:1850-1867`.
+pub fn lore_append_friends(
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &mut [Bitflag],
+) {
+    let (Some(tb), Some(race), Some(_)) = (tb, race, lore) else {
+        return;
+    };
+    if race.friends.is_none() && race.friends_base.is_none() {
+        return;
+    }
+
+    let (subject, _) = lore_pronouns(race);
+    let hooks = TextHooks::default();
+    textblock_append(
+        tb,
+        &hooks,
+        c"%s may appear with other monsters",
+        &[VariadicArg::Text(subject.into())],
+    );
+    if flag_has(known_flags, RF_SIZE, RF_GROUP_AI) {
+        textblock_append(tb, &hooks, c" and hunts in packs", &[]);
+    }
+    textblock_append(tb, &hooks, c".  ", &[]);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -877,39 +977,6 @@ pub fn lore_append_drop(
 /// Port of `src/mon-lore.c:lore_append_abilities:1653-1809`.
 pub fn lore_append_abilities(
     game_state: &mut crate::types::state::GameState,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
-) {
-    todo!()
-}
-/// Append how the monster reacts to intruders and at what distance it does so.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Port of `src/mon-lore.c:lore_append_awareness:1820-1838`.
-pub fn lore_append_awareness(
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
-) {
-    todo!()
-}
-/// Append information about what other races the monster appears with and if
-/// they work together.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Port of `src/mon-lore.c:lore_append_friends:1850-1867`.
-pub fn lore_append_friends(
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
