@@ -362,7 +362,6 @@ Open: 3 items, about 9 lane-days.
 | T6.89 | task | 0 | world | 2h | T4.3 | merged | [#870](https://github.com/diegoami/angband-rs/issues/870) Locate town lots and test their terrain |
 | T6.94 | task | 0 | types | 1h | T2.2, T3.7 | merged | [#885](https://github.com/diegoami/angband-rs/issues/885) Type the monster spoiler ordering comparator |
 | T6.1 | task | 1 | parity | 2d | T6.0, T4.6 | merged | [#694](https://github.com/diegoami/angband-rs/issues/694) Capture numeric character and monster evidence |
-| T6.102 | task | 1 | monster | 2h | T3.7, T6.94 | merged | [#900](https://github.com/diegoami/angband-rs/issues/900) Sort extended monster spoiler races as C does |
 | T6.23 | task | 1 | process | 1h | T6.21 | merged | [#721](https://github.com/diegoami/angband-rs/issues/721) Record the randart description wording divergence |
 | T6.93 | task | 1 | world | 3h | T4.3, T6.84 | merged | [#883](https://github.com/diegoami/angband-rs/issues/883) Draw and fill terrain rectangles for town generation |
 | T6.2 | task | 2 | process | 1d | T6.1 | merged | [#695](https://github.com/diegoami/angband-rs/issues/695) Audit M6 call paths and Rust ownership |
@@ -444,7 +443,7 @@ Open: 3 items, about 9 lane-days.
 | T6.78 | task | 26 | rules | 2d | T5.14, T6.77 | merged | [#854](https://github.com/diegoami/angband-rs/issues/854) Stock stores during character birth |
 | T6.81 | task | 27 | frontend | 1d | T6.76, T6.78, T6.79 | merged | [#856](https://github.com/diegoami/angband-rs/issues/856) Compare stock character dumps at birth acceptance |
 | T6.87 | task | 28 | frontend | 1d | T6.81, T6.80, T6.59, T5.15 | merged | [#867](https://github.com/diegoami/angband-rs/issues/867) Apply the level and object commands for stock character replay |
-| T6.19 | task | 29 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93, T6.102 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
+| T6.19 | task | 29 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
 | P6.8 | package | 0 | player | 2d | T4.6 | broken | [#76](https://github.com/diegoami/angband-rs/issues/76) Port player.c, player-race.c, player-class.c and player-properties.c |
