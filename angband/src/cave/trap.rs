@@ -565,6 +565,55 @@ pub fn square_set_door_lock(
     }
 }
 
+/// Set the timeout of every trap on the grid, or only those with the given nonnegative index.
+/// Return whether any traps matched.
+/// Port of `src/trap.c:square_set_trap_timeout:668-711`.
+pub fn square_set_trap_timeout(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    domsg: bool,
+    t_idx: i32,
+    time: i32,
+) -> bool {
+    let chunk = level_mut(game_state, c);
+    assert!(square_in_bounds(chunk, grid));
+    let mut trap = chunk.squares[grid.y as usize][grid.x as usize]
+        .trap
+        .as_deref_mut();
+    let mut disabled = false;
+    while let Some(current) = trap {
+        if t_idx < 0 || t_idx == i32::from(current.t_idx) {
+            current.timeout = time as u8;
+            disabled = true;
+            if domsg {
+                let kind = current.kind.expect("a trap on the grid has a kind");
+                let name = game_data.traps.records[usize::from(kind.0)]
+                    .name
+                    .as_ref()
+                    .expect("a trap kind has a name");
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"You have disabled the %s."),
+                    &[VariadicArg::Text(name.clone())],
+                );
+            }
+        }
+        trap = current.next.as_deref_mut();
+    }
+
+    if square_isseen(chunk, grid) {
+        square_memorize_traps(game_state, player, event_bus, c, grid);
+        square_light_spot(game_state, player, event_bus, c, grid);
+    }
+    disabled
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Remove one trap from a grid.
@@ -625,54 +674,6 @@ pub fn hit_trap(
     delayed: i32,
 ) {
     todo!()
-}
-/// Set the timeout of every trap on the grid, or only those with the given nonnegative index.
-/// Return whether any traps matched.
-/// Port of `src/trap.c:square_set_trap_timeout:668-711`.
-pub fn square_set_trap_timeout(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    c: ChunkId,
-    grid: Loc,
-    domsg: bool,
-    t_idx: i32,
-    time: i32,
-) -> bool {
-    let chunk = level_mut(game_state, c);
-    assert!(square_in_bounds(chunk, grid));
-    let mut trap = chunk.squares[grid.y as usize][grid.x as usize]
-        .trap
-        .as_deref_mut();
-    let mut disabled = false;
-    while let Some(current) = trap {
-        if t_idx < 0 || t_idx == i32::from(current.t_idx) {
-            current.timeout = time as u8;
-            disabled = true;
-            if domsg {
-                let kind = current.kind.expect("a trap on the grid has a kind");
-                let name = game_data.traps.records[usize::from(kind.0)]
-                    .name
-                    .as_ref()
-                    .expect("a trap kind has a name");
-                msg(
-                    messages,
-                    event_bus,
-                    Some(c"You have disabled the %s."),
-                    &[VariadicArg::Text(name.clone())],
-                );
-            }
-        }
-        trap = current.next.as_deref_mut();
-    }
-
-    if square_isseen(chunk, grid) {
-        square_memorize_traps(game_state, player, event_bus, c, grid);
-        square_light_spot(game_state, player, event_bus, c, grid);
-    }
-    disabled
 }
 /// Port of `src/trap.h:wipe_trap_list:106-106`.
 pub fn wipe_trap_list(
