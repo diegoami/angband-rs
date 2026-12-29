@@ -10,6 +10,7 @@
     clippy::doc_lazy_continuation
 )]
 
+pub mod angles;
 pub mod cave;
 pub mod chunk;
 pub mod generate;
