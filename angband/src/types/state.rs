@@ -62,7 +62,7 @@ pub use crate::data::gamedata::GameState;
 pub use crate::game::cmd::core::CommandQueue;
 pub use crate::game::event::EventBus;
 pub use crate::game::message::Messages;
-pub struct Terminals;
+pub use crate::ui::types::Terminals;
 pub struct VaList;
 
 #[derive(Clone, Debug, PartialEq)]
