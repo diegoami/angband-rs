@@ -411,7 +411,7 @@ Open: 3 items, about 9 lane-days.
 | T6.48 | task | 10 | types | 1h | T6.34 | merged | [#784](https://github.com/diegoami/angband-rs/issues/784) Type monster slot allocation and drop counts |
 | T6.8 | task | 10 | monster | 1d | T6.3, T6.4, T6.35 | merged | [#705](https://github.com/diegoami/angband-rs/issues/705) Monster list collection and ordering |
 | T6.120 | task | 11 | types | 1h | T6.30, T6.45 | merged | [#936](https://github.com/diegoami/angband-rs/issues/936) Type cave connector storage and cleanup |
-| T6.135 | task | 11 | monster | 3h | T6.88, T6.128 | in progress | [#966](https://github.com/diegoami/angband-rs/issues/966) Calculate monster spell lore damage |
+| T6.135 | task | 11 | monster | 3h | T6.88, T6.128 | merged | [#966](https://github.com/diegoami/angband-rs/issues/966) Calculate monster spell lore damage |
 | T6.41 | task | 11 | monster | 1d | T6.3, T6.34, T6.37, T6.38 | merged | [#768](https://github.com/diegoami/angband-rs/issues/768) Select preferred and summon-based monster shapes |
 | T6.46 | task | 11 | player | 1d | T6.26, T6.42, T6.45 | merged | [#778](https://github.com/diegoami/angband-rs/issues/778) Implement player rest cancellation and disturbance |
 | T6.47 | task | 11 | types | 1h | T6.45, T6.12 | merged | [#782](https://github.com/diegoami/angband-rs/issues/782) Type live player timed-effect inputs |
@@ -475,7 +475,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 1 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
