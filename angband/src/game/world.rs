@@ -6,8 +6,8 @@
 )]
 
 use crate::base::types::loc_sum;
-use crate::cave::DDGRID_DDD;
 use crate::cave::square::{square_in_bounds, square_isnoflow};
+use crate::cave::DDGRID_DDD;
 use crate::list::player_timed::TMD_COVERTRACKS;
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
@@ -89,7 +89,7 @@ fn level_entry_emits_the_pinned_ambient_sound() {
     use crate::game::event::event_add_handler;
     use crate::list::options::OPT_USE_SOUND;
     use crate::player::types::Player;
-    use crate::types::event::{EVENT_SOUND, GameEventData};
+    use crate::types::event::{GameEventData, EVENT_SOUND};
     use crate::types::state::{EventBus, GameData, GameState};
     use std::cell::Cell;
 
