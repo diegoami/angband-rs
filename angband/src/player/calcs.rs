@@ -288,6 +288,8 @@ const PR_STATUS: u32 = 0x00002000;
 const PR_DTRAP: u32 = 0x00004000;
 const PR_STATE: u32 = 0x00008000;
 const PR_MAP: u32 = 0x00010000;
+/// A map update has queued changes for the frontend to refresh.
+pub const PR_REFRESH_MAP: u32 = 0x0002_0000;
 const PR_INVEN: u32 = 0x00040000;
 const PR_EQUIP: u32 = 0x00080000;
 const PR_MESSAGE: u32 = 0x00100000;
@@ -1658,6 +1660,17 @@ pub fn update_stuff(
 /// Rust ownership signature.
 /// Port of `src/player-calcs.c:redraw_stuff:2678-2723`.
 pub fn redraw_stuff(event_bus: &mut EventBus, display: &PlayerDisplay<'_>, p: &mut Player) {
+    redraw_stuff_with_map_update(event_bus, display, p, |_| {});
+}
+
+/// Run redraw upkeep with a host that can update a whole map for the live player.
+/// The callback runs during the map event, before the original redraw flags are cleared.
+pub fn redraw_stuff_with_map_update(
+    event_bus: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    p: &mut Player,
+    update_map: impl FnOnce(&mut Player),
+) {
     let mut redraw = p.upkeep.redraw;
     if redraw == 0 || !display.character_generated {
         return;
@@ -1677,6 +1690,7 @@ pub fn redraw_stuff(event_bus: &mut EventBus, display: &PlayerDisplay<'_>, p: &m
     }
     if redraw & PR_MAP != 0 {
         event_signal_point(event_bus, EVENT_MAP, -1, -1);
+        update_map(p);
     }
     p.upkeep.redraw &= !redraw;
     if (display.map_is_visible)() {
