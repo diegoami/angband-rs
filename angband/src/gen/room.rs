@@ -316,20 +316,16 @@ pub fn random_vault<'a>(
 /// \param c the current chunk
 /// \param grid is the coordinates for the grid to be modified
 /// \param flag the SQUARE_* flag we are marking with
+/// Rust ownership signature.
 /// Port of `src/gen-room.c:set_marked_granite:425-429`.
 pub fn set_marked_granite(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     grid: crate::types::misc::Loc,
     flag: i32,
 ) {
@@ -372,20 +368,16 @@ pub fn set_marked_granite(
 /// - Mixing these rooms (using normal floor) with rectangular ones on a
 /// regular basis produces a somewhat chaotic looking dungeon.  However,
 /// this code does works well for lakes, etc.
+/// Rust ownership signature.
 /// Port of `src/gen-room.c:generate_starburst_room:569-893`.
 pub fn generate_starburst_room(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     y1: i32,
     x1: i32,
     y2: i32,
