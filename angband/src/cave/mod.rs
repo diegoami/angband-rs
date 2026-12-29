@@ -15,7 +15,8 @@
 
 use std::ffi::CStr;
 
-use crate::base::types::{loc_eq, loc_is_zero, loc_sum};
+use crate::base::types::{loc, loc_eq, loc_is_zero, loc_sum};
+use crate::cave::trap::square_free_trap;
 use crate::list::terrain::FEAT_COUNT;
 use crate::mon::types::Monster;
 use crate::obj::pile::{object_delete, object_pile_free};
@@ -537,7 +538,7 @@ pub fn cave_connectors_free(connectors: &mut [Option<Connector>], join: Option<C
     }
 }
 
-/// Release connectors, orphaned objects and floor piles before dropping the chunk.
+/// Release connectors, orphaned objects, traps and floor piles before dropping the chunk.
 /// Port of `src/cave.c:cave_free:396-432`.
 pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: ChunkId) {
     let Some(mut chunk) = game_state.chunks.get_mut(c.0).and_then(Option::take) else {
@@ -573,19 +574,19 @@ pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: Chu
             );
         }
     }
-    for head in chunk
-        .squares
-        .iter()
-        .flatten()
-        .filter_map(|square| square.obj)
-    {
-        object_pile_free(
-            container,
-            tracked,
-            &mut chunk.objects,
-            known.as_deref_mut(),
-            Some(head),
-        );
+    for y in 0..chunk.squares.len() {
+        for x in 0..chunk.squares[y].len() {
+            square_free_trap(&mut chunk, loc(x as i32, y as i32));
+            if let Some(head) = chunk.squares[y][x].obj {
+                object_pile_free(
+                    container,
+                    tracked,
+                    &mut chunk.objects,
+                    known.as_deref_mut(),
+                    Some(head),
+                );
+            }
+        }
     }
 }
 
