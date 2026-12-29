@@ -517,11 +517,11 @@ pub fn write_mods(fff: Option<&mut AngFile>, values: &[i32]) {
 
 /// Write value lines for a set of resistances.
 /// Port of `src/datafile.c:write_elements:607-672`.
-pub fn write_elements(fff: Option<&mut AngFile>, elements: &[ElementInfo]) {
+pub fn write_elements(fff: Option<&mut AngFile>, el_info: &[ElementInfo]) {
     write_data_values(
         fff,
         &super::p_race::ELEMENT_NAMES,
-        elements.iter().map(|element| i32::from(element.res_level)),
+        el_info.iter().map(|element| i32::from(element.res_level)),
         "RES_",
     );
 }
