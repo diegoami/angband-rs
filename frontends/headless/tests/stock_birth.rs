@@ -485,3 +485,100 @@ fn level_entry_matches_pinned_c_housekeeping() {
         assert_eq!(digest(&dump), *expected, "dump for {label}");
     }
 }
+
+#[test]
+fn every_stock_terminal_dump_matches_the_pinned_c_bytes() {
+    use angband_headless::player_dump::write_player_dump;
+    use angband_headless::stock_terminal::{
+        apply_stock_terminal_setup, start_stock_terminal_replay,
+    };
+
+    let paths = paths();
+    let mut cases = include_str!("fixtures/stock-player-dumps.tsv").lines();
+    assert_eq!(cases.next(), Some("seed\trace\tclass\tlevel\trows\tsha256"));
+    let mut matches = 0;
+    for seed in SEEDS {
+        for race in 0..11 {
+            for class in 0..9 {
+                let profile = StockBirth {
+                    seed,
+                    race,
+                    class,
+                    name: Some(c"M6Fixture"),
+                };
+                let mut character = start_stock_terminal_replay(&paths, profile, &mut TestLog)
+                    .unwrap_or_else(|error| panic!("stock town {seed}/{race}/{class}: {error}"));
+                for level in [1, 5] {
+                    let case = cases.next().expect("missing stock terminal profile");
+                    let fields: Vec<_> = case.split('\t').collect();
+                    let [c_seed, c_race, c_class, c_level, c_rows, c_digest] = fields.as_slice()
+                    else {
+                        panic!("invalid stock terminal profile {case}");
+                    };
+                    assert_eq!(
+                        (seed, race, class, level),
+                        (
+                            c_seed.parse().unwrap(),
+                            c_race.parse().unwrap(),
+                            c_class.parse().unwrap(),
+                            c_level.parse().unwrap()
+                        )
+                    );
+                    if level == 5 {
+                        apply_stock_terminal_setup(&mut character).unwrap_or_else(|error| {
+                            panic!("stock setup {seed}/{race}/{class}: {error:?}")
+                        });
+                    }
+                    let mut out = Vec::new();
+                    write_player_dump(
+                        &mut out,
+                        &character.data,
+                        &character.state,
+                        &character.player,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        out.iter().filter(|&&byte| byte == b'\n').count(),
+                        c_rows.parse::<usize>().unwrap(),
+                        "rows for {case}"
+                    );
+                    assert_eq!(digest(&out), *c_digest, "bytes for {case}");
+                    matches += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(matches, 990);
+    assert_eq!(cases.next(), None);
+}
+
+#[test]
+fn the_headless_command_writes_both_stock_terminal_boundaries() {
+    let paths = paths();
+    let manifest = include_str!("fixtures/stock-player-dumps.tsv");
+    for level in ["1", "5"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_angband-headless"))
+            .args([
+                "dump-player-at-terminal",
+                paths.gamedata.to_str().unwrap(),
+                paths.user.to_str().unwrap(),
+                "17",
+                "0",
+                "0",
+                level,
+                "M6Fixture",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let case = manifest
+            .lines()
+            .find(|row| row.starts_with(&format!("17\t0\t0\t{level}\t")))
+            .unwrap();
+        assert_eq!(digest(&output.stdout), case.rsplit('\t').next().unwrap());
+    }
+}
