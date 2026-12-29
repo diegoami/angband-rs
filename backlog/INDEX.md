@@ -473,7 +473,7 @@ Open: 3 items, about 9 lane-days.
 | T6.80 | task | 25 | parity | 1h | T1.3, T6.10 | merged | [#853](https://github.com/diegoami/angband-rs/issues/853) Record the stock C player dump matrix |
 | T6.126 | task | 26 | types | 1h | T6.9, T6.122 | merged | [#949](https://github.com/diegoami/angband-rs/issues/949) Type the ordinary town generation entry |
 | T6.137 | task | 26 | parity | 2h | T6.80, T6.122 | merged | [#971](https://github.com/diegoami/angband-rs/issues/971) Record ordinary C town generation and residents |
-| T6.154 | task | 26 | types | 1h | T6.100 | in progress | [#1005](https://github.com/diegoami/angband-rs/issues/1005) Borrow level feelings from the game arena |
+| T6.154 | task | 26 | types | 1h | T6.100 | merged | [#1005](https://github.com/diegoami/angband-rs/issues/1005) Borrow level feelings from the game arena |
 | T6.76 | task | 26 | frontend | 1d | T6.10, T6.16 | merged | [#849](https://github.com/diegoami/angband-rs/issues/849) Write the headless player dump records |
 | T6.78 | task | 26 | rules | 2d | T5.14, T6.77 | merged | [#854](https://github.com/diegoami/angband-rs/issues/854) Stock stores during character birth |
 | T6.140 | task | 27 | world | 3h | T6.122, T6.126, T6.137, T6.138 | merged | [#977](https://github.com/diegoami/angband-rs/issues/977) Generate and restore the ordinary Rust town |
@@ -495,7 +495,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 1 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
