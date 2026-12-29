@@ -390,6 +390,7 @@ Open: 3 items, about 9 lane-days.
 | T6.83 | task | 5 | monster | 2h | T6.6 | merged | [#862](https://github.com/diegoami/angband-rs/issues/862) Render monster awareness and companions in lore |
 | T6.95 | task | 5 | world | 3h | T4.3, T6.86 | merged | [#887](https://github.com/diegoami/angband-rs/issues/887) Search town grids with the pinned RNG order |
 | T6.110 | task | 6 | world | 3h | T4.3, T6.95, T6.104 | merged | [#916](https://github.com/diegoami/angband-rs/issues/916) Generate town lava and mineral streamers |
+| T6.113 | task | 6 | monster | 3h | T6.6, T6.83 | merged | [#921](https://github.com/diegoami/angband-rs/issues/921) Render lore disclosure, kill history and experience |
 | T6.4 | task | 6 | monster | 1d | T6.2, T6.25, T6.3 | merged | [#699](https://github.com/diegoami/angband-rs/issues/699) Monster description and name formatting |
 | T6.5 | task | 6 | monster | 1d | T6.2, T6.24, T6.30, T6.3 | merged | [#700](https://github.com/diegoami/angband-rs/issues/700) Monster group bookkeeping |
 | T6.32 | task | 7 | types | 1h | T6.4, T6.3 | merged | [#749](https://github.com/diegoami/angband-rs/issues/749) Add game-owned monster message queue types and signatures |
@@ -405,6 +406,7 @@ Open: 3 items, about 9 lane-days.
 | T6.40 | task | 9 | monster | 1d | T6.28, T6.38 | merged | [#767](https://github.com/diegoami/angband-rs/issues/767) Implement reusable monster timed-effect rules |
 | T6.88 | task | 9 | monster | 2h | T3.7, T6.38 | merged | [#868](https://github.com/diegoami/angband-rs/issues/868) Select monster spell descriptions at the race's spell power |
 | T6.128 | task | 10 | types | 1h | T6.88 | merged | [#953](https://github.com/diegoami/angband-rs/issues/953) Type read-only monster spell damage inputs |
+| T6.133 | task | 10 | world | 2h | T6.124, T6.127 | merged | [#963](https://github.com/diegoami/angband-rs/issues/963) Save and index chunk terrain |
 | T6.37 | task | 10 | monster | 1d | T6.34, T6.36 | merged | [#756](https://github.com/diegoami/angband-rs/issues/756) Implement summon-based race selection for shape changes |
 | T6.45 | task | 10 | types | 1h | T6.35 | merged | [#777](https://github.com/diegoami/angband-rs/issues/777) Store player rest interruption and elapsed turns |
 | T6.48 | task | 10 | types | 1h | T6.34 | merged | [#784](https://github.com/diegoami/angband-rs/issues/784) Type monster slot allocation and drop counts |
@@ -414,6 +416,7 @@ Open: 3 items, about 9 lane-days.
 | T6.46 | task | 11 | player | 1d | T6.26, T6.42, T6.45 | merged | [#778](https://github.com/diegoami/angband-rs/issues/778) Implement player rest cancellation and disturbance |
 | T6.47 | task | 11 | types | 1h | T6.45, T6.12 | merged | [#782](https://github.com/diegoami/angband-rs/issues/782) Type live player timed-effect inputs |
 | T6.49 | task | 11 | monster | 1d | T6.48 | merged | [#785](https://github.com/diegoami/angband-rs/issues/785) Implement monster construction counts and slot allocation |
+| T6.129 | task | 12 | world | 2h | T6.120 | merged | [#955](https://github.com/diegoami/angband-rs/issues/955) Release cave connector chains on level teardown |
 | T6.43 | task | 12 | types | 1h | T6.40, T6.41 | merged | [#773](https://github.com/diegoami/angband-rs/issues/773) Type live monster shape and timer inputs |
 | T6.50 | task | 12 | player | 2d | T6.46, T6.47 | merged | [#786](https://github.com/diegoami/angband-rs/issues/786) Apply live player timed-effect rules |
 | T6.44 | task | 13 | monster | 1d | T6.4, T6.43 | merged | [#774](https://github.com/diegoami/angband-rs/issues/774) Apply and revert live monster shapes |
@@ -459,7 +462,7 @@ Open: 3 items, about 9 lane-days.
 | T6.78 | task | 26 | rules | 2d | T5.14, T6.77 | merged | [#854](https://github.com/diegoami/angband-rs/issues/854) Stock stores during character birth |
 | T6.81 | task | 27 | frontend | 1d | T6.76, T6.78, T6.79 | merged | [#856](https://github.com/diegoami/angband-rs/issues/856) Compare stock character dumps at birth acceptance |
 | T6.87 | task | 28 | frontend | 1d | T6.81, T6.80, T6.59, T5.15 | merged | [#867](https://github.com/diegoami/angband-rs/issues/867) Apply the level and object commands for stock character replay |
-| T6.19 | task | 29 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93, T6.95, T6.104, T6.110, T6.98, T6.105, T6.91, T6.118, T6.85, T6.122, T6.101, T6.88, T6.120, T6.126, T6.124, T6.127, T6.128 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
+| T6.19 | task | 29 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93, T6.95, T6.104, T6.110, T6.98, T6.105, T6.91, T6.118, T6.85, T6.122, T6.101, T6.88, T6.120, T6.126, T6.124, T6.127, T6.128, T6.113, T6.133, T6.129 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
 | P6.8 | package | 0 | player | 2d | T4.6 | broken | [#76](https://github.com/diegoami/angband-rs/issues/76) Port player.c, player-race.c, player-class.c and player-properties.c |
