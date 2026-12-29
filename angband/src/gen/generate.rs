@@ -5,7 +5,12 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::util::{quit, Quit};
+use crate::base::bitflag::flag_off;
+use crate::base::types::loc;
+use crate::base::util::{quit, Log, Quit};
+use crate::cave::map::{cave_illuminate, cave_known};
+use crate::cave::square::square_isstairs;
+use crate::cave::{cave_free, cave_monster_max, cave_new};
 use crate::data::datafile::{
     run_parser, run_parser_with_contextual_finish, FileParseError, FileParser, FileParserContext,
 };
@@ -16,10 +21,26 @@ use crate::data::room_template::{
     cleanup_room, finish_parse_room, init_parse_room, run_parse_room,
 };
 use crate::data::vault::{cleanup_vault, finish_parse_vault, init_parse_vault, run_parse_vault};
-use crate::game::event::event_signal_message;
+use crate::game::event::{event_signal_flag, event_signal_message, event_signal_string};
+use crate::game::input::check_break;
+use crate::game::message::msg;
+use crate::game::world::is_daytime;
+use crate::gen::cave::town_gen;
+use crate::gen::chunk::chunk_validate_objects;
+use crate::list::options::{OPT_BIRTH_LEVELS_PERSIST, OPT_CHEAT_ROOM};
+use crate::list::square_flags::{
+    SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
+};
+use crate::mon::make::wipe_mon_list;
+use crate::player::types::{ChunkId, Player};
+use crate::types::cave::{Connector, SQUARE_SIZE};
 use crate::types::event::GameEventType;
-use crate::types::misc::AngbandConstants;
-use crate::types::state::EventBus;
+use crate::types::misc::{AngbandConstants, ConnectorId, Loc};
+use crate::types::slots;
+use crate::types::state::{
+    ChunkList, CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng, Ui,
+};
+use crate::types::target::Target;
 use std::ffi::CStr;
 
 /// Owned data from the three template parsers in `src/generate.c:641-659`.
@@ -139,31 +160,175 @@ pub fn get_level_profile_name_from_index(
     game_data.cave_profiles.get(index)?.name.as_deref()
 }
 
+/// Prepare the first town on the ordinary level-entry route.
+/// Port of the initial town path in `src/generate.c:prepare_next_level:1390-1639`.
+pub fn prepare_next_level(
+    paths: &Paths,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    chunk_list: &mut ChunkList,
+    target: &mut Target,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    seasonal_allowed: bool,
+) -> Result<(), Quit> {
+    if game_state.character_dungeon || player.depth != 0 || player.upkeep.arena_level {
+        return Err(quit(
+            log,
+            Some(c"Only initial town preparation is available."),
+        ));
+    }
+    let profile = find_cave_profile(game_data, c"town")
+        .map(|index| game_data.cave_profiles[index].str.clone())
+        .ok_or_else(|| quit(log, Some(c"Cannot find the town generation profile.")))?;
+
+    for _ in 0..100 {
+        check_break(ui, false, 0);
+        event_signal_string(
+            event_bus,
+            GameEventType::EVENT_GEN_LEVEL_START,
+            Some("town"),
+        );
+        let mut reason = None;
+        let Some(town) = town_gen(
+            paths,
+            game_data,
+            game_state,
+            player,
+            &profile,
+            chunk_list,
+            rng,
+            messages,
+            command_queue,
+            event_bus,
+            log,
+            0,
+            0,
+            Some(&mut reason),
+            seasonal_allowed,
+        )?
+        else {
+            event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, false);
+            continue;
+        };
+        if let Err(request) = finish_town_terrain(game_data, game_state, town, log) {
+            cave_clear(game_data, game_state, target, player, town);
+            return Err(request);
+        }
+        if cave_monster_max(game_state.chunk(town).expect("the generated town"))
+            >= i32::from(game_data.constants.level_monster_max)
+        {
+            if player.opts.opt[OPT_CHEAT_ROOM as usize] {
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"Generation restarted: too many monsters."),
+                    &[],
+                );
+            }
+            cave_clear(game_data, game_state, target, player, town);
+            event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, false);
+            continue;
+        }
+
+        let actual = game_state.chunk(town).expect("the generated town");
+        chunk_validate_objects(actual);
+        let (height, width, depth, obj_max) =
+            (actual.height, actual.width, actual.depth, actual.obj_max);
+        let Some(known) = cave_new(game_data, game_state, height, width) else {
+            cave_clear(game_data, game_state, target, player, town);
+            return Err(quit(log, Some(c"Out of memory!")));
+        };
+        let memory = game_state
+            .chunk_mut(known)
+            .expect("the new remembered town");
+        let slots = usize::from(obj_max) + 1;
+        if memory
+            .objects
+            .try_reserve(slots.saturating_sub(memory.objects.len()))
+            .is_err()
+        {
+            cave_free(game_state, Some(player), known);
+            cave_clear(game_data, game_state, target, player, town);
+            return Err(quit(log, Some(c"Out of memory!")));
+        }
+        memory.depth = depth;
+        memory.obj_max = obj_max;
+        memory.objects.resize_with(slots, || None);
+        game_state.cave = Some(town);
+        player.cave = Some(known);
+        event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, true);
+        cave_known(game_data, game_state, player);
+        if player.opts.opt[OPT_BIRTH_LEVELS_PERSIST as usize] {
+            let daytime = is_daytime(game_data, game_state);
+            cave_illuminate(game_data, game_state, player, town, daytime);
+        }
+        player.noise_grid = Loc::default();
+        game_state.character_dungeon = true;
+        return Ok(());
+    }
+    Err(quit(log, Some(c"cave_generate() failed 100 times!")))
+}
+
+/// Release the monsters and arena storage for a discarded level.
+/// Port of `src/generate.c:cave_clear:1041-1048`.
+fn cave_clear(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    target: &mut Target,
+    player: &mut Player,
+    cave: ChunkId,
+) {
+    wipe_mon_list(game_data, target, game_state, cave, Some(player));
+    cave_free(game_state, Some(player), cave);
+}
+
+/// Clear generation markers and preserve the stair connectors for the new town.
+fn finish_town_terrain(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    town: ChunkId,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    let chunk = game_state.chunks[town.0]
+        .as_mut()
+        .expect("the generated town");
+    for y in 0..chunk.height {
+        for x in 0..chunk.width {
+            let grid = loc(x, y);
+            let stairs = square_isstairs(game_data, chunk, grid);
+            let tile = &mut chunk.squares[y as usize][x as usize];
+            for flag in [
+                SQUARE_WALL_INNER,
+                SQUARE_WALL_OUTER,
+                SQUARE_WALL_SOLID,
+                SQUARE_MON_RESTRICT,
+            ] {
+                flag_off(&mut tile.info, SQUARE_SIZE, flag);
+            }
+            if stairs {
+                let connector = Connector {
+                    grid,
+                    feat: tile.feat,
+                    info: tile.info,
+                    next: chunk.join,
+                };
+                let id = slots::try_insert(&mut game_state.connectors, connector)
+                    .map_err(|_| quit(log, Some(c"Out of memory!")))?;
+                chunk.join = Some(ConnectorId(u32::try_from(id).expect("a connector ID")));
+            }
+        }
+    }
+    Ok(())
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Prepare the level the player is about to enter, either by generating
-/// or reloading
-///
-/// \param p is the current player struct, in practice the global player
-/// Rust ownership signature.
-/// Port of `src/generate.c:prepare_next_level:1390-1639`.
-pub fn prepare_next_level(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    player: &mut crate::player::types::Player,
-    chunk_list: &mut crate::types::state::ChunkList,
-    target: &mut crate::types::target::Target,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    seasonal_allowed: bool,
-) -> Result<(), crate::base::util::Quit> {
-    todo!()
-}
 /// Return the number of room builders available.
 /// Port of `src/generate.c:get_room_builder_count:1644-1647`.
 pub fn get_room_builder_count() -> i32 {
