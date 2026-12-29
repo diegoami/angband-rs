@@ -7,13 +7,12 @@
 
 use crate::base::color::COLOUR_WHITE;
 use crate::types::misc::{Errr, Wchar};
-use crate::types::state::Terminals;
 use crate::ui::types::Term;
 
 const BLANK_ATTRIBUTE: i32 = COLOUR_WHITE as i32;
 const BLANK_CHARACTER: Wchar = b' ' as Wchar;
 
-fn active_terminal_mut(terminals: &mut Terminals) -> Option<&mut Term> {
+fn active_terminal_mut(terminals: &mut crate::types::state::Terminals) -> Option<&mut Term> {
     terminals
         .windows
         .get_mut(terminals.active?.0)?
@@ -22,6 +21,7 @@ fn active_terminal_mut(terminals: &mut Terminals) -> Option<&mut Term> {
 
 #[test]
 fn terminal_clearing_operations_match_pinned_c() {
+    use crate::types::state::Terminals;
     use crate::ui::terminals::TerminalId;
     use crate::ui::types::TermWin;
 
@@ -121,7 +121,7 @@ fn terminal_clearing_operations_match_pinned_c() {
 
 /// Clear the active terminal's requested screen and mark its rows dirty.
 /// Port of `src/ui-term.c:Term_clear:2390-2430`.
-pub fn term_clear(terminals: &mut Terminals) -> Errr {
+pub fn term_clear(terminals: &mut crate::types::state::Terminals) -> Errr {
     let Some(terminal) = active_terminal_mut(terminals) else {
         return -1;
     };
@@ -161,7 +161,7 @@ pub fn term_clear(terminals: &mut Terminals) -> Errr {
 
 /// Erase changed foreground cells in a row of the requested screen.
 /// Port of `src/ui-term.c:Term_erase:2320-2384`.
-pub fn term_erase(terminals: &mut Terminals, x: i32, y: i32, n: i32) -> Errr {
+pub fn term_erase(terminals: &mut crate::types::state::Terminals, x: i32, y: i32, n: i32) -> Errr {
     let Some(terminal) = active_terminal_mut(terminals) else {
         return -1;
     };
