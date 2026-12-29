@@ -361,7 +361,6 @@ Open: 3 items, about 9 lane-days.
 | T6.84 | task | 0 | types | 1h | T4.6 | merged | [#861](https://github.com/diegoami/angband-rs/issues/861) Give town rectangle helpers access to the generation chunk |
 | T6.89 | task | 0 | world | 2h | T4.3 | merged | [#870](https://github.com/diegoami/angband-rs/issues/870) Locate town lots and test their terrain |
 | T6.94 | task | 0 | types | 1h | T2.2, T3.7 | merged | [#885](https://github.com/diegoami/angband-rs/issues/885) Type the monster spoiler ordering comparator |
-| T6.99 | task | 0 | types | 1h | T4.2, T4.6, T5.17 | merged | [#895](https://github.com/diegoami/angband-rs/issues/895) Type level-entry targeting state and access |
 | T6.1 | task | 1 | parity | 2d | T6.0, T4.6 | merged | [#694](https://github.com/diegoami/angband-rs/issues/694) Capture numeric character and monster evidence |
 | T6.23 | task | 1 | process | 1h | T6.21 | merged | [#721](https://github.com/diegoami/angband-rs/issues/721) Record the randart description wording divergence |
 | T6.2 | task | 2 | process | 1d | T6.1 | merged | [#695](https://github.com/diegoami/angband-rs/issues/695) Audit M6 call paths and Rust ownership |
@@ -419,6 +418,7 @@ Open: 3 items, about 9 lane-days.
 | T6.9 | task | 17 | monster | 4d | T6.3, T6.4, T6.5, T6.6, T6.34, T5.15, T3.12, T6.49, T6.54, T6.55, T6.56, T6.57 | merged | [#706](https://github.com/diegoami/angband-rs/issues/706) Monster construction and placement |
 | T6.61 | task | 18 | player | 1d | T6.60, T6.4, T6.20 | merged | [#810](https://github.com/diegoami/angband-rs/issues/810) Process inventory notices and queue ignored drops |
 | T6.82 | task | 18 | game | 1h | T2.12, T6.9 | merged | [#863](https://github.com/diegoami/angband-rs/issues/863) Select ambient sound on level entry |
+| T6.99 | task | 18 | types | 1h | T4.2, T4.6, T5.17, T6.9 | merged | [#895](https://github.com/diegoami/angband-rs/issues/895) Type level-entry targeting state and access |
 | T6.13 | task | 19 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.53, T6.59, T6.61 | merged | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
 | T6.66 | task | 19 | player | 1d | T6.61, T6.63, T6.65 | merged | [#822](https://github.com/diegoami/angband-rs/issues/822) Observe equipment resistances and learn monster counters |
 | T6.74 | task | 19 | types | 1h | T6.61 | merged | [#841](https://github.com/diegoami/angband-rs/issues/841) Type direction and point command arguments |
