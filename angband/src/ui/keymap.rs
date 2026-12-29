@@ -8,7 +8,7 @@
 use crate::ui::types::{Keypress, UiEventType};
 
 // The two modes in `src/ui-keymap.h:32-37`.
-const KEYMAP_MODE_COUNT: usize = 2;
+pub(crate) const KEYMAP_MODE_COUNT: usize = 2;
 
 struct KeymapEntry {
     trigger: Keypress,
