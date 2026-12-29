@@ -1,0 +1,12 @@
+command	status
+sound:cue:sample	0
+sound:unregistered:synthetic one two	0
+sound:CUE:A:b:c	0
+sound: cue : spaced declaration 	0
+sound:CUE: 	0
+sound:CUE:	32
+sound::sample	32
+sound:CUE	32
+sound:	32
+sound	32
+sounds:CUE:sample	54
