@@ -9,6 +9,14 @@
     clippy::doc_lazy_continuation
 )]
 
+/// The host's local calendar date at death (`src/score.c:236-240`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScoreDate {
+    pub year: i32,
+    pub month: u8,
+    pub day: u8,
+}
+
 pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
@@ -43,13 +51,17 @@ pub fn highscore_add(
 ///
 /// Bug:  takes a player argument, but still accesses a bit of global state,
 /// player_uid, referring to the player
+/// Rust ownership signature.
 /// Port of `src/score.c:build_score:216-256`.
 pub fn build_score(
+    game_data: &crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
-    entry: Option<&mut crate::types::score::HighScore>,
-    p: Option<&crate::player::types::Player>,
-    died_from: Option<&std::ffi::CStr>,
-    death_time: Option<&i64>,
+    build_id: &std::ffi::CStr,
+    player_uid: u32,
+    entry: &mut crate::types::score::HighScore,
+    p: &crate::player::types::Player,
+    died_from: &std::ffi::CStr,
+    death_time: Option<ScoreDate>,
 ) {
     todo!()
 }

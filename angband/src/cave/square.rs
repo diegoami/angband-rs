@@ -1599,6 +1599,7 @@ pub fn square_destroy_trap(
 
 /// Port of `src/cave-square.c:square_disable_trap:1385-1389`.
 pub fn square_disable_trap(
+    game_data: &GameData,
     game_state: &mut GameState,
     player: &mut Player,
     messages: &mut Messages,
@@ -1610,7 +1611,7 @@ pub fn square_disable_trap(
         return;
     }
     square_set_trap_timeout(
-        game_state, player, messages, event_bus, c, grid, false, -1, 10,
+        game_data, game_state, player, messages, event_bus, c, grid, false, -1, 10,
     );
 }
 
