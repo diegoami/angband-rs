@@ -74,6 +74,95 @@ pub fn append_monster_spoiler_header(
     );
 }
 
+/// Create a spoiler file for monsters (-SHAWN-)
+/// Port of `src/wiz-spoil.c:spoil_mon_info:642-749`.
+pub fn spoil_mon_info(
+    paths: &crate::types::state::Paths,
+    game_data: &crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
+    player: &crate::player::types::Player,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    host: &mut dyn crate::base::file::Host,
+    hooks: &TextHooks,
+    colors: &Colors,
+    build_id: &std::ffi::CStr,
+    fname: Option<&std::ffi::CStr>,
+) {
+    use crate::base::file::{file_close, file_open, path_build, FileMode, FileType};
+    use crate::base::textblock::{textblock_new, textblock_to_file};
+    use crate::game::message::msg;
+    use crate::ui::knowledge::monster_spoiler_order;
+    use crate::ui::mon_lore::{lore_description, LoreVisuals};
+    use std::ffi::CStr;
+
+    let mut filename = [0; 1024];
+    let capacity = filename.len();
+    path_build(host, &mut filename, capacity, Some(&paths.user), fname);
+    let path = CStr::from_bytes_until_nul(&filename).expect("a terminated spoiler path");
+    let Some(mut file) = file_open(host, path, FileMode::Write, FileType::Text) else {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Cannot create spoiler file."),
+            &[],
+        );
+        return;
+    };
+
+    let mut preamble = textblock_new();
+    textblock_append(
+        &mut preamble,
+        hooks,
+        c"Monster Spoilers for %s\n",
+        &[Text(build_id.into())],
+    );
+    textblock_append(
+        &mut preamble,
+        hooks,
+        c"------------------------------------------\n\n",
+        &[],
+    );
+    textblock_to_file(&preamble, hooks, Some(&mut file), 0, 75);
+
+    for index in monster_spoiler_order(game_data) {
+        let race = &game_data.monsters.records[index];
+        let lore = game_state.lore.records[index].clone();
+        let mut block = textblock_new();
+        append_monster_spoiler_header(&mut block, hooks, colors, race, index as i32);
+        lore_description(
+            game_data,
+            game_state,
+            player,
+            rng,
+            LoreVisuals::default(),
+            Some(&mut block),
+            Some(race),
+            Some(&lore),
+            true,
+        );
+        textblock_append(&mut block, hooks, c"\n", &[]);
+        textblock_to_file(&block, hooks, Some(&mut file), 0, 75);
+    }
+
+    if file_close(file) {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Successfully created a spoiler file."),
+            &[],
+        );
+    } else {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Cannot close spoiler file."),
+            &[],
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Create a spoiler file for items
@@ -106,30 +195,17 @@ pub fn spoil_artifact(
     todo!()
 }
 /// Create a brief spoiler file for monsters
+/// Rust ownership signature.
 /// Port of `src/wiz-spoil.c:spoil_mon_desc:494-628`.
 pub fn spoil_mon_desc(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    fname: Option<&std::ffi::CStr>,
-) {
-    todo!()
-}
-/// Create a spoiler file for monsters (-SHAWN-)
-/// Port of `src/wiz-spoil.c:spoil_mon_info:642-749`.
-pub fn spoil_mon_info(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    host: &mut dyn crate::base::file::Host,
+    hooks: &TextHooks,
+    colors: &Colors,
+    build_id: &std::ffi::CStr,
     fname: Option<&std::ffi::CStr>,
 ) {
     todo!()
