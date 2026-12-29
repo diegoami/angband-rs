@@ -363,6 +363,7 @@ Open: 3 items, about 9 lane-days.
 | T6.89 | task | 0 | world | 2h | T4.3 | merged | [#870](https://github.com/diegoami/angband-rs/issues/870) Locate town lots and test their terrain |
 | T6.90 | task | 0 | world | 2h | T3.8 | merged | [#877](https://github.com/diegoami/angband-rs/issues/877) Look up level generation profiles in the loaded order |
 | T6.91 | task | 0 | monster | 2h | T2.9, T3.7 | merged | [#879](https://github.com/diegoami/angband-rs/issues/879) Write the extended monster spoiler record headers |
+| T6.92 | task | 0 | object | 1h | T5.7 | merged | [#881](https://github.com/diegoami/angband-rs/issues/881) Recognize trapped chests during player search |
 | T6.94 | task | 0 | types | 1h | T2.2, T3.7 | merged | [#885](https://github.com/diegoami/angband-rs/issues/885) Type the monster spoiler ordering comparator |
 | T6.97 | task | 0 | types | 1h | T4.3, T4.4, T4.25 | merged | [#890](https://github.com/diegoami/angband-rs/issues/890) Type trap placement and lock visibility updates |
 | T6.98 | task | 0 | world | 1h | T1.15 | merged | [#892](https://github.com/diegoami/angband-rs/issues/892) Port the grid angle lookup table for town starbursts |
@@ -448,6 +449,7 @@ Open: 3 items, about 9 lane-days.
 | T6.82 | task | 18 | game | 1h | T2.12, T6.9 | merged | [#863](https://github.com/diegoami/angband-rs/issues/863) Select ambient sound on level entry |
 | T6.99 | task | 18 | types | 1h | T4.2, T4.6, T5.17, T6.9 | merged | [#895](https://github.com/diegoami/angband-rs/issues/895) Type level-entry targeting state and access |
 | T6.13 | task | 19 | player | 5d | T6.7, T6.11, T6.12, T5.10, T5.17, T6.51, T6.53, T6.59, T6.61 | merged | [#703](https://github.com/diegoami/angband-rs/issues/703) Character calculations and inventory state |
+| T6.143 | task | 19 | player | 2h | T6.59, T6.61 | merged | [#983](https://github.com/diegoami/angband-rs/issues/983) Run whole-map frontend updates during redraw upkeep |
 | T6.66 | task | 19 | player | 1d | T6.61, T6.63, T6.65 | merged | [#822](https://github.com/diegoami/angband-rs/issues/822) Observe equipment resistances and learn monster counters |
 | T6.74 | task | 19 | types | 1h | T6.61 | merged | [#841](https://github.com/diegoami/angband-rs/issues/841) Type direction and point command arguments |
 | T6.96 | task | 19 | world | 2h | T4.3, T6.82 | merged | [#888](https://github.com/diegoami/angband-rs/issues/888) Propagate player noise through the level |
@@ -466,6 +468,7 @@ Open: 3 items, about 9 lane-days.
 | T6.15 | task | 24 | player | 2d | T6.12, T6.14, T6.26, T6.42, T6.51, T6.52, T6.53, T6.71, T6.72 | merged | [#708](https://github.com/diegoami/angband-rs/issues/708) Player utility calculations |
 | T6.100 | task | 25 | world | 2h | T4.2, T6.13, T6.15 | merged | [#896](https://github.com/diegoami/angband-rs/issues/896) Announce level feelings on the M6 level-entry route |
 | T6.122 | task | 25 | world | 4h | T6.15, T6.110, T6.118 | merged | [#941](https://github.com/diegoami/angband-rs/issues/941) Generate the first stock town layout |
+| T6.141 | task | 25 | types | 1h | T6.15, T6.71 | merged | [#979](https://github.com/diegoami/angband-rs/issues/979) Type live inputs for level-entry searching |
 | T6.16 | task | 25 | player | 1d | T6.10, T3.12 | merged | [#710](https://github.com/diegoami/angband-rs/issues/710) Player history storage and lookup |
 | T6.17 | task | 25 | player | 1d | T6.10, T3.12 | merged | [#711](https://github.com/diegoami/angband-rs/issues/711) Player quest state queries |
 | T6.18 | task | 25 | player | 4d | T6.13, T5.17, T4.6, T6.15, T6.39, T6.73, T6.74 | merged | [#709](https://github.com/diegoami/angband-rs/issues/709) Character pathfinding and full cave comparison |
@@ -481,7 +484,7 @@ Open: 3 items, about 9 lane-days.
 | T6.144 | task | 28 | types | 1h | T6.85, T6.90, T6.140 | merged | [#985](https://github.com/diegoami/angband-rs/issues/985) Type the ordinary level preparation route |
 | T6.87 | task | 28 | frontend | 1d | T6.81, T6.80, T6.59, T5.15 | merged | [#867](https://github.com/diegoami/angband-rs/issues/867) Apply the level and object commands for stock character replay |
 | T6.148 | task | 29 | world | 4h | T6.85, T6.87, T6.90, T6.140, T6.142, T6.144 | merged | [#992](https://github.com/diegoami/angband-rs/issues/992) Prepare the first stock town from birth |
-| T6.19 | task | 30 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93, T6.95, T6.104, T6.110, T6.98, T6.105, T6.91, T6.118, T6.85, T6.122, T6.101, T6.88, T6.120, T6.126, T6.124, T6.127, T6.128, T6.113, T6.133, T6.129, T6.135, T6.138, T6.137, T6.97, T6.140, T6.90, T6.136, T6.139, T6.142, T6.144, T6.145, T6.148, T6.96, T6.147, T6.107, T6.99, T6.100, T6.115, T6.152 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
+| T6.19 | task | 30 | process | 1d | T6.8, T6.9, T6.15, T6.16, T6.17, T6.18, T6.20, T6.21, T6.22, T6.23, T6.65, T6.75, T6.77, T6.76, T6.79, T6.80, T6.78, T6.81, T6.82, T6.83, T6.84, T6.86, T6.87, T6.89, T6.94, T6.93, T6.95, T6.104, T6.110, T6.98, T6.105, T6.91, T6.118, T6.85, T6.122, T6.101, T6.88, T6.120, T6.126, T6.124, T6.127, T6.128, T6.113, T6.133, T6.129, T6.135, T6.138, T6.137, T6.97, T6.140, T6.90, T6.136, T6.139, T6.142, T6.144, T6.145, T6.148, T6.96, T6.147, T6.107, T6.99, T6.100, T6.115, T6.152, T6.143, T6.92, T6.141 | open | [#712](https://github.com/diegoami/angband-rs/issues/712) M6 exit and milestone review |
 | P6.1 | package | 0 | parity | 2d | T4.6 | broken | [#74](https://github.com/diegoami/angband-rs/issues/74) The character vectors and the monster spoilers |
 | P6.5 | package | 0 | monster | 3d | T4.6 | broken | [#75](https://github.com/diegoami/angband-rs/issues/75) Port mon-timed.c and mon-list.c |
 | P6.8 | package | 0 | player | 2d | T4.6 | broken | [#76](https://github.com/diegoami/angband-rs/issues/76) Port player.c, player-race.c, player-class.c and player-properties.c |
