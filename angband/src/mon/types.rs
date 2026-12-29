@@ -12,7 +12,7 @@ use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterBaseId, MonsterId, MonsterRaceId, ObjectId, ObjectKindId,
     RandomValue, Wchar,
 };
-use crate::types::target::Target;
+use crate::types::target::TargetLocation;
 use std::ffi::CString;
 
 /// Byte length of `MFLAG` sets (`monster.h:35-43`; `z-bitflag.h:27,42-44`).
@@ -490,7 +490,7 @@ pub struct Monster {
     /// Known player state
     pub known_pstate: MonsterLearnedPlayer,
     /// Monster target
-    pub target: Target,
+    pub target: TargetLocation,
     /// Monster group details
     pub group_info: [MonsterGroupInfo; GROUP_MAX],
     /// Monster location heatmap. This is running state, not a saved field:
