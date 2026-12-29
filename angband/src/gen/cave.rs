@@ -8,11 +8,15 @@
 use crate::base::bitflag::flag_off;
 use crate::base::rand::rand_range;
 use crate::base::types::{loc, loc_sum, rand_loc};
+use crate::base::util::{quit, Log, Quit};
+use crate::cave::map::cave_illuminate;
 use crate::cave::square::{
     feat_is_shop, square_in_bounds, square_isfiery, square_isfloor, square_isperm, square_isrock,
     square_isshop, square_set_feat, square_upgrade_mineral,
 };
-use crate::cave::{DDD, DDGRID};
+use crate::cave::{cave_free, cave_new, DDD, DDGRID};
+use crate::game::world::is_daytime;
+use crate::gen::chunk::{chunk_copy, chunk_find_name, chunk_list_remove};
 use crate::gen::room::{draw_rectangle, fill_rectangle, generate_starburst_room};
 use crate::gen::util::find_nearby_grid;
 use crate::list::square_flags::{SQUARE_NONE, SQUARE_ROOM};
@@ -20,13 +24,16 @@ use crate::list::terrain::{
     FEAT_FLOOR, FEAT_GRANITE, FEAT_LAVA, FEAT_MAX, FEAT_MORE, FEAT_PASS_RUBBLE, FEAT_PERM,
     FEAT_RUBBLE,
 };
+use crate::mon::make::pick_and_place_distant_monster;
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::player::util::player_place;
 use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{AngbandConstants, Loc, StreamerProfile};
-use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
+use crate::types::state::{
+    ChunkList, CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng,
+};
 
 /// Compute the inclusive northwest and southeast corners of a town lot.
 /// Port of `src/gen-cave.c:get_lot_bounds:2263-2291`.
@@ -1041,6 +1048,102 @@ fn first_town_layout_matches_pinned_c_tiles_player_and_rng() {
     assert_eq!(cases, 10);
 }
 
+/// Generate a new town or restore the saved terrain, then light and populate it.
+/// Port of `src/gen-cave.c:town_gen:2684-2736`.
+pub fn town_gen(
+    paths: &Paths,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    profile: &StreamerProfile,
+    chunk_list: &mut ChunkList,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    log: &mut dyn Log,
+    _min_height: i32,
+    _min_width: i32,
+    _p_error: Option<&mut Option<&'static std::ffi::CStr>>,
+    seasonal_allowed: bool,
+) -> Result<Option<ChunkId>, Quit> {
+    let daytime = is_daytime(game_data, game_state);
+    let residents = if daytime {
+        game_data.constants.town_monsters_day
+    } else {
+        game_data.constants.town_monsters_night
+    };
+    let saved = chunk_find_name(chunk_list, game_state, Some(c"Town"));
+    let town = cave_new(
+        game_data,
+        game_state,
+        i32::from(game_data.constants.town_hgt),
+        i32::from(game_data.constants.town_wid),
+    )
+    .ok_or_else(|| quit(log, Some(c"Out of memory!")))?;
+
+    let depth = saved.map_or(i32::from(player.depth), |old| {
+        game_state.chunk(old).expect("the saved town").depth
+    });
+    game_state.chunk_mut(town).expect("the new town").depth = depth;
+    if let Some(old) = saved {
+        let saved_town = game_state.chunk(old).expect("the saved town");
+        let stairs = saved_town.squares.iter().enumerate().find_map(|(y, row)| {
+            row.iter()
+                .position(|tile| i32::from(tile.feat) == FEAT_MORE)
+                .map(|x| loc(x as i32, y as i32))
+        });
+        let Some(stairs) = stairs else {
+            cave_free(game_state, Some(player), town);
+            return Err(quit(log, Some(c"Saved town is missing its down stair.")));
+        };
+        if !chunk_copy(
+            game_data,
+            game_state,
+            log,
+            town,
+            Some(player),
+            old,
+            0,
+            0,
+            0,
+            false,
+        ) {
+            cave_free(game_state, Some(player), town);
+            return Err(quit(log, Some(c"chunk_copy() level bounds failed!")));
+        }
+        chunk_list_remove(chunk_list, game_state, Some(c"Town"));
+        cave_free(game_state, Some(player), old);
+        player_place(game_state.chunk_mut(town), Some(player), stairs);
+    } else {
+        town_gen_layout(
+            game_data, player, rng, messages, event_bus, game_state, town, profile,
+        );
+    }
+
+    cave_illuminate(game_data, game_state, player, town, daytime);
+    for _ in 0..residents {
+        pick_and_place_distant_monster(
+            paths,
+            game_data,
+            player,
+            rng,
+            messages,
+            command_queue,
+            event_bus,
+            game_state,
+            log,
+            town,
+            player.grid,
+            3,
+            true,
+            depth,
+            seasonal_allowed,
+        );
+    }
+    Ok(Some(town))
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Generate a new dungeon level.
@@ -1160,38 +1263,6 @@ pub fn cavern_gen<'a>(
     p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
-    todo!()
-}
-/// Town logic flow for generation of new town.
-/// \param p is the player
-/// \param min_height is the minimum expected height, in grids, for the level.
-/// \param min_width is the minimum expected width, in grids, for the level.
-/// \param p_error will be dereferenced and set to a the address of a constant
-/// string describing the failure when the returned chunk is NULL.
-/// \return a pointer to the generated chunk
-/// We start with a fully wiped cave of normal floors. This function does NOT do
-/// anything about the owners of the stores, nor the contents thereof. It only
-/// handles the physical layout.  This level builder ignores the minimum height
-/// and width.
-/// Rust ownership signature.
-/// Port of `src/gen-cave.c:town_gen:2684-2736`.
-pub fn town_gen(
-    paths: &crate::types::state::Paths,
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    profile: &StreamerProfile,
-    chunk_list: &mut crate::types::state::ChunkList,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut EventBus,
-    log: &mut dyn crate::base::util::Log,
-    min_height: i32,
-    min_width: i32,
-    p_error: Option<&mut Option<&'static std::ffi::CStr>>,
-    seasonal_allowed: bool,
-) -> Result<Option<ChunkId>, crate::base::util::Quit> {
     todo!()
 }
 /// Generate a new dungeon level.
