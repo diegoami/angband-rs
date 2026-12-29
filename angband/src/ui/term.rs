@@ -5,6 +5,9 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::types::misc::{Errr, Wchar};
+use crate::ui::types::Term;
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Clear all the terminals.
@@ -218,22 +221,17 @@ pub fn term_fresh(
     todo!()
 }
 /// Set the cursor visibility
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_set_cursor:2059-2069`.
-pub fn term_set_cursor(
-    terminals: &mut crate::types::state::Terminals,
-    v: bool,
-) -> crate::types::misc::Errr {
+pub fn term_set_cursor(term: &mut Term, v: bool) -> Errr {
     todo!()
 }
 /// Place the cursor at a given location
 ///
 /// Note -- "illegal" requests do not move the cursor.
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_gotoxy:2077-2095`.
-pub fn term_gotoxy(
-    terminals: &mut crate::types::state::Terminals,
-    x: i32,
-    y: i32,
-) -> crate::types::misc::Errr {
+pub fn term_gotoxy(term: &mut Term, x: i32, y: i32) -> Errr {
     todo!()
 }
 /// At a given location, place an attr/char
@@ -371,42 +369,29 @@ pub fn term_redraw_section(
     todo!()
 }
 /// Extract the cursor visibility
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_get_cursor:2507-2514`.
-pub fn term_get_cursor(
-    terminals: &mut crate::types::state::Terminals,
-    v: Option<&mut bool>,
-) -> crate::types::misc::Errr {
+pub fn term_get_cursor(term: &Term, v: &mut bool) -> Errr {
     todo!()
 }
 /// Extract the current window size
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_get_size:2520-2525`.
-pub fn term_get_size(
-    terminals: &mut crate::types::state::Terminals,
-    w: Option<&mut i32>,
-    h: Option<&mut i32>,
-) -> crate::types::misc::Errr {
+pub fn term_get_size(term: Option<&Term>, w: &mut i32, h: &mut i32) -> Errr {
     todo!()
 }
 /// Extract the current cursor location
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_locate:2531-2542`.
-pub fn term_locate(
-    terminals: &mut crate::types::state::Terminals,
-    x: Option<&mut i32>,
-    y: Option<&mut i32>,
-) -> crate::types::misc::Errr {
+pub fn term_locate(term: &Term, x: &mut i32, y: &mut i32) -> Errr {
     todo!()
 }
 /// At a given location, determine the "current" attr and char
 /// Note that this refers to what will be on the window after the
 /// next call to "Term_fresh()".  It may or may not already be there.
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_what:2550-2565`.
-pub fn term_what(
-    terminals: &mut crate::types::state::Terminals,
-    x: i32,
-    y: i32,
-    a: Option<&mut i32>,
-    c: Option<&mut crate::types::misc::Wchar>,
-) -> crate::types::misc::Errr {
+pub fn term_what(term: &Term, x: i32, y: i32, a: &mut i32, c: &mut Wchar) -> Errr {
     todo!()
 }
 /// Flush and forget the input

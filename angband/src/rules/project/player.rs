@@ -5,36 +5,77 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
+use crate::base::rand::randcalc;
+use crate::list::projections::{PROJ_ACID, PROJ_COLD, PROJ_ICE};
+use crate::mon::types::Monster;
+use crate::obj::gear::minus_ac;
+use crate::obj::knowledge::equip_learn_element;
+use crate::obj::types::Object;
+use crate::player::types::Player;
+use crate::types::cave::Chunk;
+use crate::types::misc::Aspect;
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, Stores};
 
-/// Adjust damage according to resistance or vulnerability.
-///
-/// \param p is the player
-/// \param type is the attack type we are checking.
-/// \param dam is the unadjusted damage.
-/// \param dam_aspect is the calc we want (min, avg, max, random).
-/// \param resist is the degree of resistance (-1 = vuln, 3 = immune).
-/// \param actual will, if true, cause the player to learn about resistances
-/// that affected the damage.  If actual is false, the player's knowledge
-/// is not changed by the damage calculation.
+/// Adjust projection damage using resistance, vulnerability, and acid armour.
 /// Port of `src/project-player.c:adjust_dam:48-98`.
 pub fn adjust_dam(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    chunk: &Chunk<Object, Monster>,
+    stores: &mut Stores,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    mut p: Option<&mut Player>,
     r#type: i32,
-    dam: i32,
-    dam_aspect: crate::types::misc::Aspect,
-    resist: i32,
+    mut dam: i32,
+    dam_aspect: Aspect,
+    mut resist: i32,
     actual: bool,
 ) -> i32 {
-    todo!()
+    if let Some(player) = p.as_deref_mut().filter(|player| player.race.is_some()) {
+        let element = if r#type == PROJ_ICE {
+            PROJ_COLD
+        } else {
+            r#type
+        };
+        resist = player
+            .state
+            .el_info
+            .get(element as usize)
+            .map_or(0, |info| i32::from(info.res_level));
+        if actual {
+            equip_learn_element(game_data, game_state, messages, event_bus, player, element);
+        }
+    }
+    if resist == 3 {
+        return 0;
+    }
+    if r#type == PROJ_ACID && minus_ac(game_data, rng, messages, event_bus, game_state, p) {
+        dam = (dam + 1) / 2;
+    }
+    if resist == -1 {
+        return dam * 4 / 3;
+    }
+
+    let projection = &game_data.projections[r#type as usize];
+    // The highest denominator yields the lowest damage, and vice versa.
+    let denominator_aspect = match dam_aspect {
+        Aspect::MINIMISE => Aspect::MAXIMISE,
+        Aspect::MAXIMISE => Aspect::MINIMISE,
+        other => other,
+    };
+    let denominator = randcalc(rng, projection.denominator, 0, denominator_aspect);
+    if denominator != 0 {
+        for _ in 0..resist {
+            dam = dam * projection.numerator / denominator;
+        }
+    }
+    dam
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Called from project() to affect the player
 ///
 /// Called for projections with the PROJECT_PLAY flag set, which includes

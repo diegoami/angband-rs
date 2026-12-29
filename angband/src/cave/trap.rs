@@ -6,20 +6,24 @@
 )]
 
 use crate::base::bitflag::{flag_has, flag_off, flag_on};
-use crate::cave::map::square_light_spot;
+use crate::base::rand::randcalc;
+use crate::cave::map::{square_light_spot, square_note_spot};
 use crate::cave::square::{
-    square, square_iscloseddoor, square_isplayertrap, square_isseen, square_istrap,
-    square_istrappable, square_isvisibletrap, square_object, square_trap,
+    feat_is_floor, feat_is_trap_holding, square, square_iscloseddoor, square_isplayertrap,
+    square_isseen, square_istrap, square_istrappable, square_isvisibletrap, square_object,
+    square_trap,
 };
 use crate::game::message::msg;
+use crate::list::options::OPT_BIRTH_LEVELS_PERSIST;
 use crate::list::square_flags::SQUARE_TRAP;
-use crate::list::trap_flags::TRF_TRAP;
 use crate::list::trap_flags::TRF_VISIBLE;
+use crate::list::trap_flags::{TRF_DOWN, TRF_FLOOR, TRF_TRAP};
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
+use crate::player::quest::is_quest;
 use crate::player::types::{ChunkId, Player, SKILL_SEARCH};
 use crate::types::cave::{Chunk, SQUARE_SIZE};
-use crate::types::misc::{Loc, TrapKindId, TRF_SIZE};
+use crate::types::misc::{Aspect, Loc, TrapKindId, TRF_SIZE};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use crate::types::trap::{Trap, TrapKind};
 
@@ -426,6 +430,141 @@ pub fn square_free_trap(c: &mut Chunk<Object, Monster>, grid: Loc) {
     }
 }
 
+/// Pick a random player trap from its depth and terrain weighted catalogue.
+/// Port of `src/trap.c:pick_trap:321-392`.
+fn pick_trap(
+    game_data: &GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    c: &Chunk<Object, Monster>,
+    feat: i32,
+    trap_level: i32,
+) -> Option<usize> {
+    if c.depth == 0 || !feat_is_trap_holding(game_data, feat) {
+        return None;
+    }
+    let depth = i32::from(player.depth);
+    let allow_trapdoors = depth < i32::from(game_data.constants.max_depth) - 1
+        && !player.opts.opt[OPT_BIRTH_LEVELS_PERSIST as usize]
+        && !is_quest(game_data, Some(player), depth);
+    let floor = feat_is_floor(game_data, feat);
+    let mut cumulative = Vec::new();
+    let mut total = 0;
+    for (index, kind) in game_data
+        .traps
+        .records
+        .iter()
+        .take(usize::from(game_data.constants.trap_max))
+        .enumerate()
+    {
+        if kind.name.is_none()
+            || kind.rarity == 0
+            || !flag_has(&kind.flags, TRF_SIZE, TRF_TRAP)
+            || kind.min_depth > trap_level
+            || (floor && !flag_has(&kind.flags, TRF_SIZE, TRF_FLOOR))
+            || (!allow_trapdoors && flag_has(&kind.flags, TRF_SIZE, TRF_DOWN))
+        {
+            continue;
+        }
+        total += 100 / kind.rarity;
+        cumulative.push((index, total));
+    }
+    if total == 0 {
+        return None;
+    }
+    let pick = rng.randint0(total);
+    cumulative
+        .into_iter()
+        .find(|&(_, bound)| pick < bound)
+        .map(|(index, _)| index)
+}
+
+/// Place the requested trap or pick a valid player trap for the square.
+/// Port of `src/trap.c:place_trap:402-440`.
+pub fn place_trap(
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    c: ChunkId,
+    grid: Loc,
+    t_idx: i32,
+    trap_level: i32,
+) {
+    let cave = level(game_state, c);
+    let index = if (1..i32::from(game_data.constants.trap_max)).contains(&t_idx) {
+        t_idx as usize
+    } else {
+        if !square_player_trap_allowed(game_data, cave, grid) {
+            return;
+        }
+        let feat = i32::from(square(cave, grid).expect("an eligible grid").feat);
+        let Some(index) = pick_trap(game_data, player, rng, cave, feat, trap_level) else {
+            return;
+        };
+        index
+    };
+    let kind = &game_data.traps.records[index];
+    if player.upkeep.arena_level && flag_has(&kind.flags, TRF_SIZE, TRF_DOWN) {
+        return;
+    }
+    let cave = level_mut(game_state, c);
+    let tile = &mut cave.squares[grid.y as usize][grid.x as usize];
+    tile.trap = Some(Box::new(Trap {
+        t_idx: index as u8,
+        kind: Some(TrapKindId(index as u16)),
+        next: tile.trap.take(),
+        grid,
+        power: randcalc(rng, kind.power, trap_level, Aspect::RANDOMISE) as u8,
+        timeout: 0,
+        flags: kind.flags,
+    }));
+    sqinfo_on(cave, grid, SQUARE_TRAP);
+    square_note_spot(
+        game_data, game_state, player, rng, messages, event_bus, c, grid,
+    );
+    square_light_spot(game_state, player, event_bus, c, grid);
+}
+
+/// Add a lock if needed and set the power of every lock on this closed door.
+/// Port of `src/trap.c:square_set_door_lock:749-769`.
+pub fn square_set_door_lock(
+    game_data: &mut GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    c: ChunkId,
+    grid: Loc,
+    power: i32,
+) {
+    let cave = level(game_state, c);
+    if !square_iscloseddoor(game_data, cave, grid) {
+        return;
+    }
+    let lock = lookup_trap(game_data, Some(c"door lock"))
+        .expect("a door lock kind")
+        .tidx;
+    if !square_trap_specific(cave, grid, lock) {
+        place_trap(
+            game_data, player, rng, messages, event_bus, game_state, c, grid, lock, 0,
+        );
+    }
+    let cave = level_mut(game_state, c);
+    let mut trap = cave.squares[grid.y as usize][grid.x as usize]
+        .trap
+        .as_deref_mut();
+    while let Some(current) = trap {
+        if current.kind == Some(TrapKindId(lock as u16)) {
+            current.power = power as u8;
+        }
+        trap = current.next.as_deref_mut();
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Remove one trap from a grid.
@@ -466,29 +605,6 @@ pub fn square_remove_all_traps_with_flag(
 ) -> bool {
     todo!()
 }
-/// Make a new trap of the given type.  Return true if successful.
-///
-/// We choose a player trap at random if the index is not legal. This means that
-/// things which are not player traps must be picked by passing a valid index.
-///
-/// This should be the only function that places traps in the dungeon
-/// except the savefile loading code.
-/// Rust ownership signature.
-/// Port of `src/trap.c:place_trap:402-440`.
-pub fn place_trap(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    c: ChunkId,
-    grid: Loc,
-    t_idx: i32,
-    trap_level: i32,
-) {
-    todo!()
-}
 /// Hit a trap.
 /// Port of `src/trap.c:hit_trap:537-654`.
 pub fn hit_trap(
@@ -523,6 +639,7 @@ pub fn hit_trap(
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_set_trap_timeout:668-711`.
 pub fn square_set_trap_timeout(
+    game_data: &GameData,
     game_state: &mut GameState,
     player: &mut Player,
     messages: &mut Messages,
@@ -533,22 +650,6 @@ pub fn square_set_trap_timeout(
     t_idx: i32,
     time: i32,
 ) -> bool {
-    todo!()
-}
-/// Lock a closed door to a given power
-/// Rust ownership signature.
-/// Port of `src/trap.c:square_set_door_lock:749-769`.
-pub fn square_set_door_lock(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    c: ChunkId,
-    grid: Loc,
-    power: i32,
-) {
     todo!()
 }
 /// Port of `src/trap.h:wipe_trap_list:106-106`.
