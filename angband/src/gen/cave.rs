@@ -1461,24 +1461,19 @@ pub fn gauntlet_gen<'a>(
 /// \param min_height is the minimum expected height, in grids, for the level
 /// \param min_width is the minimum expected width, in grids, for the level
 /// \return a pointer to the generated chunk
+/// Rust ownership signature.
 /// Port of `src/gen-cave.c:arena_gen:4010-4046`.
-pub fn arena_gen<'a>(
-    paths: &'a crate::types::state::Paths,
-    game_data: &'a mut crate::types::state::GameData,
-    chunk: &'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &'a mut crate::types::state::Stores,
-    lore: &'a mut crate::types::state::Lore,
-    rng: &'a mut crate::types::state::Rng,
-    messages: &'a mut crate::types::state::Messages,
-    command_queue: &'a mut crate::types::state::CommandQueue,
-    event_bus: &'a mut crate::types::state::EventBus,
-    game_state: &'a mut crate::types::state::GameState,
-    log: &'a mut dyn crate::types::state::Log,
-    p: Option<&'a mut crate::player::types::Player>,
+pub fn arena_gen(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    events: &mut EventBus,
     min_height: i32,
     min_width: i32,
-) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
-{
+) -> Option<ChunkId> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

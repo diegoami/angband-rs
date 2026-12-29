@@ -974,21 +974,15 @@ pub fn cmd_disable_repeat_floor_item(
     todo!()
 }
 /// Set arg 'n' to 'choice'
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_choice:674-679`.
-pub fn cmd_set_arg_choice(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    choice: i32,
-) {
+pub fn cmd_set_arg_choice(cmd: &mut QueuedCommand, arg: &CStr, choice: i32) {
     todo!()
 }
 /// Retrive an argument 'n' if it's a choice
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_choice:684-693`.
-pub fn cmd_get_arg_choice(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    choice: Option<&mut i32>,
-) -> i32 {
+pub fn cmd_get_arg_choice(cmd: &QueuedCommand, arg: &CStr, choice: &mut i32) -> i32 {
     todo!()
 }
 /// Get a spell from the user, trying the command first but then prompting
@@ -1054,23 +1048,21 @@ pub fn cmd_get_effect_from_list(
     todo!()
 }
 /// Set arg 'n' to given string
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_string:810-815`.
-pub fn cmd_set_arg_string(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    str: Option<&std::ffi::CStr>,
-) {
+pub fn cmd_set_arg_string(cmd: &mut QueuedCommand, arg: &CStr, str: Option<&CStr>) {
     todo!()
 }
 /// Retrieve arg 'n' if a string
 ///
 /// Note that the command itself retains ownership of the pointer returned in
 /// *str:  the caller should not free that pointer.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_string:823-832`.
-pub fn cmd_get_arg_string(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    str: Option<&mut Option<&std::ffi::CStr>>,
+pub fn cmd_get_arg_string<'a>(
+    cmd: &'a QueuedCommand,
+    arg: &CStr,
+    str: &mut Option<&'a CStr>,
 ) -> i32 {
     todo!()
 }
@@ -1092,21 +1084,15 @@ pub fn cmd_get_string(
     todo!()
 }
 /// Set arg 'n' to given direction
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_direction:873-878`.
-pub fn cmd_set_arg_direction(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    dir: i32,
-) {
+pub fn cmd_set_arg_direction(cmd: &mut QueuedCommand, arg: &CStr, dir: i32) {
     todo!()
 }
 /// Retrieve arg 'n' if a direction
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_direction:883-892`.
-pub fn cmd_get_arg_direction(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    dir: Option<&mut i32>,
-) -> i32 {
+pub fn cmd_get_arg_direction(cmd: &QueuedCommand, arg: &CStr, dir: &mut i32) -> i32 {
     todo!()
 }
 /// Get a direction, first from command or prompt otherwise
@@ -1213,12 +1199,9 @@ pub fn cmd_get_item(
     todo!()
 }
 /// Get argument 'n' as a number
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_number:1094-1103`.
-pub fn cmd_get_arg_number(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    amt: Option<&mut i32>,
-) -> i32 {
+pub fn cmd_get_arg_number(cmd: &QueuedCommand, arg: &CStr, amt: &mut i32) -> i32 {
     todo!()
 }
 /// Get argument 'n' as a number; failing that, prompt for input

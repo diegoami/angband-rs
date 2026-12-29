@@ -137,18 +137,33 @@ pub fn spell_okay_to_study(game_data: &GameData, p: Option<&Player>, spell_index
     })
 }
 
+/// Allocate the flags and learning order for the player's class spells.
+/// Port of `src/player-spell.c:player_spells_init:139-153`.
+pub fn player_spells_init(game_data: &GameData, p: &mut Player) {
+    let Some(class) = p
+        .r#class
+        .and_then(|id| game_data.classes.records.get(id.0 as usize))
+    else {
+        return;
+    };
+    let count = class.magic.total_spells;
+    if count > 0 {
+        p.spell_flags = vec![0; count as usize];
+        p.spell_order = vec![99; count as usize];
+    }
+}
+
+/// Release the player's spell flags and learning order.
+/// Port of `src/player-spell.c:player_spells_free:158-162`.
+pub fn player_spells_free(p: Option<&mut Player>) {
+    if let Some(player) = p {
+        player.spell_flags = Vec::new();
+        player.spell_order = Vec::new();
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Initialise player spells
-/// Port of `src/player-spell.c:player_spells_init:139-153`.
-pub fn player_spells_init(p: Option<&mut crate::player::types::Player>) {
-    todo!()
-}
-/// Free player spells
-/// Port of `src/player-spell.c:player_spells_free:158-162`.
-pub fn player_spells_free(p: Option<&mut crate::player::types::Player>) {
-    todo!()
-}
 /// Collect spells from a book into the spells[] array, allocating
 /// appropriate memory.
 /// Port of `src/player-spell.c:spell_collect_from_book:271-293`.

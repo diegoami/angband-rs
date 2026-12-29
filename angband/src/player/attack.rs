@@ -7,11 +7,14 @@
 
 use crate::base::bitflag::flag_has;
 use crate::base::rand::{random_chance_check, RandomChance};
+use crate::list::message::{MSG_HIT, MSG_SHOOT_HIT};
 use crate::list::object_flags::OF_EXPLODE;
+use crate::mon::types::Monster;
 use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
 use crate::obj::util::{obj_is_throwing, object_to_hit};
 use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
+use crate::types::misc::{AngbandConstants, CriticalLevel, OCriticalLevel};
 use crate::types::state::{GameData, Rng};
 
 // Scale each point of hit bonus into the base score (`src/player.h:90`).
@@ -127,6 +130,151 @@ fn is_debuffed(monster: &crate::mon::types::Monster) -> bool {
 /// Port of `src/player-attack.c:player_damage_bonus:657-660`.
 fn player_damage_bonus(state: &crate::player::types::PlayerState) -> i32 {
     state.to_d
+}
+
+fn critical_damage(mut level: &CriticalLevel, power: i32, damage: i32) -> (i32, u32) {
+    while power >= level.cutoff {
+        let Some(next) = level.next.as_deref() else {
+            break;
+        };
+        level = next;
+    }
+    (level.add + level.mult * damage, level.msgt as u32)
+}
+
+/// Roll ordinary ranged critical damage and the accompanying message type.
+/// Port of `src/player-attack.c:critical_shot:306-346`.
+pub fn critical_shot(
+    constants: &AngbandConstants,
+    rng: &mut Rng,
+    p: &Player,
+    mon: &Monster,
+    weight: i32,
+    plus: i32,
+    damage: i32,
+    launched: bool,
+) -> (i32, u32) {
+    let mut to_hit = p.state.to_h + plus;
+    if is_debuffed(mon) {
+        to_hit += constants.r_crit_debuff_toh;
+    }
+    let skill_bonus = if launched {
+        constants.r_crit_chance_launched_toh_skill_scl * p.state.skills[SKILL_TO_HIT_BOW]
+    } else {
+        constants.r_crit_chance_thrown_toh_skill_scl * p.state.skills[SKILL_TO_HIT_THROW]
+    };
+    let chance = constants.r_crit_chance_weight_scl * weight
+        + constants.r_crit_chance_toh_scl * to_hit
+        + constants.r_crit_chance_level_scl * i32::from(p.lev)
+        + constants.r_crit_chance_offset
+        + skill_bonus;
+    if rng.randint1(constants.r_crit_chance_range) <= chance {
+        if let Some(level) = constants.r_crit_level_head.as_deref() {
+            let power = constants.r_crit_power_weight_scl * weight
+                + rng.randint1(constants.r_crit_power_random);
+            return critical_damage(level, power, damage);
+        }
+    }
+    (damage, MSG_SHOOT_HIT as u32)
+}
+
+/// Roll ordinary melee critical damage and the accompanying message type.
+/// Port of `src/player-attack.c:critical_melee:399-434`.
+pub fn critical_melee(
+    constants: &AngbandConstants,
+    rng: &mut Rng,
+    p: &Player,
+    mon: &Monster,
+    weight: i32,
+    plus: i32,
+    damage: i32,
+) -> (i32, u32) {
+    let mut to_hit = p.state.to_h + plus;
+    if is_debuffed(mon) {
+        to_hit += constants.m_crit_debuff_toh;
+    }
+    let chance = constants.m_crit_chance_weight_scl * weight
+        + constants.m_crit_chance_toh_scl * to_hit
+        + constants.m_crit_chance_level_scl * i32::from(p.lev)
+        + constants.m_crit_chance_toh_skill_scl * p.state.skills[SKILL_TO_HIT_MELEE]
+        + constants.m_crit_chance_offset;
+    if rng.randint1(constants.m_crit_chance_range) <= chance {
+        if let Some(level) = constants.m_crit_level_head.as_deref() {
+            let power = constants.m_crit_power_weight_scl * weight
+                + rng.randint1(constants.m_crit_power_random);
+            return critical_damage(level, power, damage);
+        }
+    }
+    (damage, MSG_HIT as u32)
+}
+
+fn o_critical_dice(rng: &mut Rng, mut level: &OCriticalLevel) -> (i32, u32) {
+    while let Some(next) = level.next.as_deref() {
+        if rng.one_in_(level.chance as i32) {
+            break;
+        }
+        level = next;
+    }
+    (level.added_dice as i32, level.msgt as u32)
+}
+
+/// Roll extra O-combat ranged damage dice and the accompanying message type.
+/// Port of `src/player-attack.c:o_critical_shot:351-393`.
+pub fn o_critical_shot(
+    data: &GameData,
+    rng: &mut Rng,
+    p: &Player,
+    mon: &Monster,
+    missile: &Object,
+    launcher: Option<&Object>,
+) -> (i32, u32) {
+    let constants = &data.constants;
+    let mut power = chance_of_missile_hit_base(data, Some(p), Some(missile), launcher);
+    if is_debuffed(mon) {
+        power += constants.o_r_crit_debuff_toh;
+    }
+    power = if launcher.is_some() {
+        power * constants.o_r_crit_power_launched_toh_scl_num
+            / constants.o_r_crit_power_launched_toh_scl_den
+    } else {
+        power * constants.o_r_crit_power_thrown_toh_scl_num
+            / constants.o_r_crit_power_thrown_toh_scl_den
+    };
+    let numerator = power * constants.o_r_crit_chance_power_scl_num;
+    let denominator =
+        power * constants.o_r_crit_chance_power_scl_den + constants.o_r_crit_chance_add_den;
+    if rng.randint1(denominator) <= numerator {
+        if let Some(level) = constants.o_r_crit_level_head.as_deref() {
+            return o_critical_dice(rng, level);
+        }
+    }
+    (0, MSG_SHOOT_HIT as u32)
+}
+
+/// Roll extra O-combat melee damage dice and the accompanying message type.
+/// Port of `src/player-attack.c:o_critical_melee:439-474`.
+pub fn o_critical_melee(
+    data: &GameData,
+    rng: &mut Rng,
+    p: &Player,
+    mon: &Monster,
+    weapon: Option<&Object>,
+) -> (i32, u32) {
+    let constants = &data.constants;
+    let mut power = chance_of_melee_hit_base(data, Some(p), weapon);
+    if is_debuffed(mon) {
+        power += constants.o_m_crit_debuff_toh;
+    }
+    power = power * constants.o_m_crit_power_toh_scl_num / constants.o_m_crit_power_toh_scl_den;
+    let numerator = power * constants.o_m_crit_chance_power_scl_num;
+    let denominator =
+        power * constants.o_m_crit_chance_power_scl_den + constants.o_m_crit_chance_add_den;
+    if rng.randint1(denominator) <= numerator {
+        if let Some(level) = constants.o_m_crit_level_head.as_deref() {
+            return o_critical_dice(rng, level);
+        }
+    }
+    (0, MSG_SHOOT_HIT as u32)
 }
 
 // Deadliness bonus to percentage adjustment (`src/player-attack.c:231-249`).
@@ -291,6 +439,141 @@ fn target_hit_and_damage_queries_match_pinned_c() {
         let damage = player_damage_bonus(&player.state);
         let actual = format!("{case}	{melee}	{ranged}	{debuffed}	{damage}");
         assert_eq!(rows.next(), Some(actual.as_str()));
+    }
+    assert_eq!(rows.next(), None);
+}
+
+#[test]
+fn target_hit_scores_and_critical_rolls_match_the_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::base::util::TextHooks;
+    use crate::data::constants::{finish_parse_constants, init_parse_constants};
+    use crate::data::parser::{parser_parse, ParserError};
+    use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VISIBLE};
+    use crate::list::mon_timed::{
+        MON_TMD_CONF, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_SLEEP, MON_TMD_STUN,
+    };
+    use crate::list::object_flags::OF_THROWING;
+    use crate::mon::types::MFLAG_SIZE;
+    use crate::types::misc::Loc;
+    use crate::types::state::Log;
+    use std::ffi::CString;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut parser = init_parse_constants().unwrap();
+    let mut log = TestLog;
+    let hooks = TextHooks::default();
+    let source = include_str!("../../../engine/angband/lib/gamedata/constants.txt");
+    for line in source.lines() {
+        let line = CString::new(line).unwrap();
+        assert_eq!(
+            parser_parse(&mut parser, &line, &hooks, &mut log).unwrap(),
+            ParserError::None
+        );
+    }
+    let mut data = GameData {
+        constants: finish_parse_constants(parser, &mut log).unwrap(),
+        ..GameData::default()
+    };
+    let fixture = include_str!("../../../parity/tests/fixtures/critical-attacks.tsv");
+    let mut rows = fixture.lines();
+    assert_eq!(rows.next(), Some("mode\tseed\tmelee_hit\tmissile_hit\tdebuff\tmelee\tmissile\to_melee\to_missile\tnext_rng"));
+    let timers = [
+        MON_TMD_CONF,
+        MON_TMD_HOLD,
+        MON_TMD_FEAR,
+        MON_TMD_STUN,
+        MON_TMD_SLEEP,
+    ];
+    for mode in 0..10 {
+        if mode == 9 {
+            data.constants.m_crit_level_head = None;
+            data.constants.r_crit_level_head = None;
+            data.constants.o_m_crit_level_head = None;
+            data.constants.o_r_crit_level_head = None;
+        }
+        for seed in 0..24 {
+            let mut p = Player {
+                grid: Loc { x: 11, y: 12 },
+                lev: 1 + (seed % 50) as i16,
+                ..Player::default()
+            };
+            p.state.to_h = if mode == 8 { 1000 } else { seed * 5 - 45 };
+            p.state.bless_wield = seed % 2 == 1;
+            p.state.skills[SKILL_TO_HIT_MELEE] = -7 + seed * 21;
+            p.state.skills[SKILL_TO_HIT_BOW] = 2 + seed * 13;
+            p.state.skills[SKILL_TO_HIT_THROW] = -2 + seed * 17;
+            let mut mon = Monster {
+                grid: Loc {
+                    x: 1 + seed,
+                    y: 7 + mode,
+                },
+                ..Monster::default()
+            };
+            if mode % 3 != 0 {
+                flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+            }
+            if mode % 3 == 2 {
+                flag_on(&mut mon.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+            }
+            if (1..=timers.len() as i32).contains(&mode) {
+                mon.m_timed[timers[mode as usize - 1] as usize] = 5;
+            }
+            if mode == 6 {
+                mon.m_timed[MON_TMD_STUN as usize] = -1;
+            }
+            let weapon = Object {
+                to_h: (19 - seed) as i16,
+                ..Object::default()
+            };
+            let mut missile = Object {
+                to_h: (seed - 15) as i16,
+                ..Object::default()
+            };
+            let launcher = Object {
+                to_h: (7 - mode) as i16,
+                ..Object::default()
+            };
+            if mode % 2 == 0 {
+                flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
+            }
+            let held = (seed % 4 != 0).then_some(&weapon);
+            let bow = (seed % 3 == 0).then_some(&launcher);
+            let weight = 7 + seed * 42;
+            let plus = seed * 3 - 25;
+            let damage = 3 + mode * 4;
+            let mut rng = Rng::default();
+            rand_state_init(&mut rng, (2345 + 17 * mode + seed) as u32);
+            rng.rand_quick = false;
+            let melee_hit = chance_of_melee_hit(&data, &p, held, &mon);
+            let missile_hit = chance_of_missile_hit(&data, &p, &missile, bow, &mon);
+            let debuff = u8::from(is_debuffed(&mon));
+            let (melee, melee_msg) =
+                critical_melee(&data.constants, &mut rng, &p, &mon, weight, plus, damage);
+            let (shot, shot_msg) = critical_shot(
+                &data.constants,
+                &mut rng,
+                &p,
+                &mon,
+                weight,
+                plus,
+                damage,
+                bow.is_some(),
+            );
+            let (extra_melee, extra_melee_msg) = o_critical_melee(&data, &mut rng, &p, &mon, held);
+            let (extra_shot, extra_shot_msg) =
+                o_critical_shot(&data, &mut rng, &p, &mon, &missile, bow);
+            let next_rng = rng.randint0(100_000);
+            let actual = format!("{mode}\t{seed}\t{melee_hit}\t{missile_hit}\t{debuff}\t{melee},{melee_msg}\t{shot},{shot_msg}\t{extra_melee},{extra_melee_msg}\t{extra_shot},{extra_shot_msg}\t{next_rng}");
+            assert_eq!(
+                Some(actual.as_str()),
+                rows.next(),
+                "mode {mode}, seed {seed}"
+            );
+        }
     }
     assert_eq!(rows.next(), None);
 }
