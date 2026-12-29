@@ -36,6 +36,7 @@ use crate::types::state::{
 use types::{Player, PY_MAX_LEVEL, TMD_MAX};
 
 // Upkeep masks from src/player-calcs.h.
+const PR_MANA: u32 = 0x0000_0080;
 const PU_BONUS: u32 = 0x0000_0001;
 const PU_HP: u32 = 0x0000_0004;
 const PU_MANA: u32 = 0x0000_0008;
@@ -502,6 +503,29 @@ fn player_filename_stems_match_pinned_c_bytes() {
     assert_eq!(rows.next(), None);
 }
 
+/// Add integer mana and announce the change through the ordinary message path.
+/// Port of `src/player.c:player_restore_mana:364-376`.
+pub fn player_restore_mana(
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: Option<&mut Player>,
+    amt: i32,
+) -> bool {
+    let Some(player) = p else {
+        return false;
+    };
+    let old_mana = player.csp;
+    player.csp = player.csp.wrapping_add(amt as i16).min(player.msp);
+    player.upkeep.redraw |= PR_MANA;
+    msg(
+        messages,
+        event_bus,
+        Some(c"You feel some of your energies returning."),
+        &[],
+    );
+    player.csp != old_mana
+}
+
 pub mod attack;
 pub mod birth;
 pub mod calcs;
@@ -518,15 +542,6 @@ pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Port of `src/player.c:player_restore_mana:364-376`.
-pub fn player_restore_mana(
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
-    amt: i32,
-) -> bool {
-    todo!()
-}
 /// Construct a random player name appropriate for the setting.
 ///
 /// \param buf is the buffer to contain the name.  Must have space for at
