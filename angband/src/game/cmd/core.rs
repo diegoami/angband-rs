@@ -514,12 +514,10 @@ fn command_insertion_and_record_lifecycle_match_the_pinned_c() {
         CmdCode::CMD_IGNORE,
     ]);
     codes.sort_unstable_by_key(|&code| code as i32);
-    assert!(
-        codes
-            .iter()
-            .enumerate()
-            .all(|(index, &code)| index as i32 == code as i32)
-    );
+    assert!(codes
+        .iter()
+        .enumerate()
+        .all(|(index, &code)| index as i32 == code as i32));
     let mut output = String::from("query\tvalue\tresult\n");
     let mut queue = CommandQueue::default();
     for code in codes {
@@ -794,7 +792,7 @@ mod notice_queue_tests {
     use crate::list::terrain_flags::TF_SHOP;
     use crate::obj::gear::gear_insert_end;
     use crate::obj::ignore::ignore_drop;
-    use crate::obj::types::{DetachedObject, OBJ_NOTICE_IGNORE, Object};
+    use crate::obj::types::{DetachedObject, Object, OBJ_NOTICE_IGNORE};
     use crate::player::calcs::{PN_COMBINE, PU_INVEN};
     use crate::player::types::{EquipSlot, EquipSlotId, Player};
     use crate::types::cave::{Feature, TF_SIZE};
