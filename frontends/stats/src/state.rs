@@ -19,7 +19,7 @@ pub use angband::data::gamedata::GameState;
 pub use angband::game::cmd::core::CommandQueue;
 pub use angband::game::event::EventBus;
 pub use angband::game::message::Messages;
-pub struct Terminals;
+pub use angband::ui::terminals::Terminals;
 pub struct VaList;
 
 #[derive(Clone, Debug, PartialEq)]

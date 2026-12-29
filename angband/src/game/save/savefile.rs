@@ -5,10 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::file::{file_read, AngFile};
+use crate::base::file::{file_open, file_read, file_skip, AngFile, FileMode, FileType, StdHost};
 use crate::game::event::event_signal_message;
 use crate::list::message::MSG_BIRTH;
 use crate::types::event::GameEventType;
+use crate::types::savefile::SaveReader;
 use crate::types::state::EventBus;
 use std::ffi::{CStr, CString};
 
@@ -60,6 +61,120 @@ fn next_blockheader(file: &mut AngFile) -> Result<Option<BlockHeader>, ()> {
         version,
         padded_size,
     }))
+}
+
+/// Read one complete padded payload before a decoder can see it.
+/// Port of `src/savefile.c:load_block:526-542`.
+fn load_block(file: &mut AngFile, block: &BlockHeader, reader: &mut SaveReader) -> bool {
+    let codec = &mut reader.codec;
+    codec.buffer.clear();
+    codec.buffer_pos = 0;
+    codec.buffer_check = 0;
+    let mut remaining = block.padded_size as usize;
+    let mut bytes = [0; 8192];
+    while remaining > 0 {
+        let count = remaining.min(bytes.len());
+        if file_read(file, &mut bytes, count) != count as i32
+            || codec.buffer.try_reserve(count).is_err()
+        {
+            codec.buffer.clear();
+            return false;
+        }
+        codec.buffer.extend_from_slice(&bytes[..count]);
+        remaining -= count;
+    }
+    true
+}
+
+/// Skip an uninterpreted padded payload.
+/// Port of `src/savefile.c:skip_block:547-550`.
+fn skip_block(file: &mut AngFile, block: &BlockHeader) -> bool {
+    i32::try_from(block.padded_size).is_ok_and(|size| file_skip(file, size))
+}
+
+/// Trim the owned payload to the preview's C string capacity.
+/// Port of `src/savefile.c:get_desc:590-593`.
+fn get_desc(reader: &mut SaveReader) -> Option<&CStr> {
+    let buffer = &mut reader.codec.buffer;
+    let length = buffer.iter().position(|&byte| byte == 0)?;
+    buffer.truncate(length.min(119) + 1);
+    *buffer.last_mut()? = 0;
+    CStr::from_bytes_with_nul(buffer).ok()
+}
+
+/// Read the description of a saved game with the normal block scanner.
+/// Port of `src/savefile.c:savefile_get_description:599-626`.
+pub fn savefile_get_description<'a>(
+    save_reader: &'a mut SaveReader,
+    path: Option<&CStr>,
+) -> Option<&'a CStr> {
+    let mut file = file_open(&mut StdHost, path?, FileMode::Read, FileType::Text)?;
+    if !check_header(&mut file) {
+        return Some(c"Invalid savefile");
+    }
+    while let Ok(Some(block)) = next_blockheader(&mut file) {
+        if block.name.as_c_str() == c"description" {
+            return Some(if load_block(&mut file, &block, save_reader) {
+                get_desc(save_reader).unwrap_or(c"")
+            } else {
+                c""
+            });
+        }
+        if !skip_block(&mut file, &block) {
+            break;
+        }
+    }
+    Some(c"")
+}
+
+#[test]
+fn saved_game_descriptions_match_pinned_c() {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn decode_hex(input: &str) -> Vec<u8> {
+        (0..input.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+            .collect()
+    }
+
+    let path = std::env::temp_dir().join(format!(
+        "angband-save-description-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    ));
+    let c_path = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let mut reader = SaveReader::default();
+    let mut rows = include_str!("../../../../parity/tests/fixtures/save-description.tsv").lines();
+    assert_eq!(rows.next(), Some("case\tinput\tpreview"));
+    let mut seen = 0;
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [case, input, expected] = fields.as_slice() else {
+            panic!("invalid fixture row {row}");
+        };
+        if *input != "missing" {
+            fs::write(&path, decode_hex(input)).unwrap();
+        }
+        let expected = expected.strip_prefix("hex:").map(decode_hex);
+        let actual = savefile_get_description(&mut reader, Some(&c_path)).map(CStr::to_bytes);
+        assert_eq!(actual, expected.as_deref(), "{case}");
+        seen += 1;
+    }
+    assert_eq!(seen, 13);
+
+    let unterminated = b"SaveVNLAdescription\0\0\0\0\0\x01\0\0\0\x04\0\0\0\0\0\0\0abcd";
+    fs::write(&path, unterminated).unwrap();
+    assert_eq!(
+        savefile_get_description(&mut reader, Some(&c_path)),
+        Some(c"")
+    );
+
+    fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -267,14 +382,6 @@ pub fn savefile_save(
     save_writer: &mut crate::types::savefile::SaveWriter,
     path: Option<&std::ffi::CStr>,
 ) -> bool {
-    todo!()
-}
-/// Try to get the 'description' block from a savefile.  Fail gracefully.
-/// Port of `src/savefile.c:savefile_get_description:599-626`.
-pub fn savefile_get_description<'a>(
-    save_reader: &'a mut crate::types::savefile::SaveReader,
-    path: Option<&'a std::ffi::CStr>,
-) -> Option<&'a std::ffi::CStr> {
     todo!()
 }
 /// Load a savefile.

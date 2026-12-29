@@ -2238,11 +2238,11 @@ pub fn wipe_monster_lore(
 ///
 /// \param mon points to the monster being probed.
 /// \param p is the player doing the probing.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_do_probe:780-786`.
 pub fn lore_do_probe(
-    game_data: &crate::types::state::GameData,
-    lore: &mut crate::types::state::Lore,
-    game_state: &mut crate::types::state::GameState,
+    game_data: &GameData,
+    game_state: &mut GameState,
     p: Option<&mut crate::player::types::Player>,
     mon: Option<&crate::mon::types::Monster>,
 ) {
@@ -2276,12 +2276,14 @@ pub fn lore_treasure(
 /// \param name is the filename
 ///
 /// \returns true on success, false otherwise.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_save:2306-2319`.
 pub fn lore_save(
     paths: &crate::types::state::Paths,
+    game_data: &GameData,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    game_state: &mut GameState,
     name: Option<&std::ffi::CStr>,
 ) -> bool {
     todo!()
