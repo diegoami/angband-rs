@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 
 // Energy per 100 movement energy units, in groups of ten speeds (game-world.c:68-90).
 #[rustfmt::skip]
-const EXTRACT_ENERGY: [u8; 200] = [
+pub(crate) const EXTRACT_ENERGY: [u8; 200] = [
      1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
      1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
      1,  1,  1,  1,  1,  1,  1,  1,  1,  1,
@@ -392,11 +392,9 @@ pub fn level_by_name<'a>(
     todo!()
 }
 /// Find a level by its depth
+/// Rust ownership signature.
 /// Port of `src/game-world.c:level_by_depth:110-120`.
-pub fn level_by_depth(
-    game_state: &crate::types::state::GameState,
-    depth: i32,
-) -> Option<&mut crate::types::state::OpaqueLevel> {
+pub fn level_by_depth(game_data: &GameData, depth: i32) -> Option<&crate::data::world::WorldLevel> {
     todo!()
 }
 /// Handle things that need updating once every 10 game turns
