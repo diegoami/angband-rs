@@ -1,13 +1,21 @@
-//! High scores (`score.c` and `score-util.c`, M9).
-//!
-//! The root receives `score.c`'s generated functions and T1.20 adds `util`.
-//! No score file is read or written by this M1 skeleton.
+//! High score records and table operations (`score.c` and `score-util.c`).
 #![allow(dead_code, unused_variables)]
 #![allow(
     clippy::too_many_arguments,
     clippy::type_complexity,
     clippy::doc_lazy_continuation
 )]
+
+use std::ffi::CStr;
+
+use crate::base::file::{
+    file_close, file_open, file_read, path_build, FileMode, FileType, StdHost,
+};
+use crate::game::paths::Paths;
+use crate::types::score::HighScore;
+
+// The sum of the fixed field widths in `src/score.h:49-64`.
+const SCORE_RECORD_LEN: usize = 126;
 
 /// The host's local calendar date at death (`src/score.c:236-240`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,28 +25,81 @@ pub struct ScoreDate {
     pub day: u8,
 }
 
+/// Decode the on-disk fields in `src/score.h:49-64` order without relying on Rust layout.
+fn decode_score_record(bytes: &[u8; SCORE_RECORD_LEN]) -> HighScore {
+    let mut score = HighScore::default();
+    let mut remaining = bytes.as_slice();
+    for field in [
+        &mut score.what.0[..],
+        &mut score.pts.0,
+        &mut score.gold.0,
+        &mut score.turns.0,
+        &mut score.day.0,
+        &mut score.who.0,
+        &mut score.uid.0,
+        &mut score.p_r.0,
+        &mut score.p_c.0,
+        &mut score.cur_lev.0,
+        &mut score.cur_dun.0,
+        &mut score.max_lev.0,
+        &mut score.max_dun.0,
+        &mut score.how.0,
+    ] {
+        let (value, rest) = remaining.split_at(field.len());
+        field.copy_from_slice(value);
+        remaining = rest;
+    }
+    score
+}
+
+/// Read and regularize the configured score table, returning the number of records read.
+/// Port of `src/score.c:highscore_read:37-66`.
+pub fn highscore_read(paths: &Paths, scores: &mut [HighScore], sz: usize) -> usize {
+    let scores = &mut scores[..sz];
+    scores.fill(HighScore::default());
+
+    let mut host = StdHost;
+    let mut filename = [0; 1024];
+    let capacity = filename.len();
+    path_build(
+        &host,
+        &mut filename,
+        capacity,
+        Some(&paths.scores),
+        Some(c"scores.raw"),
+    );
+    let filename = CStr::from_bytes_until_nul(&filename).expect("a terminated score file path");
+    let Some(mut file) = file_open(&mut host, filename, FileMode::Read, FileType::Text) else {
+        return 0;
+    };
+
+    let mut read = 0;
+    for score in scores.iter_mut() {
+        let mut bytes = [0; SCORE_RECORD_LEN];
+        if file_read(&mut file, &mut bytes, SCORE_RECORD_LEN) <= 0 {
+            break;
+        }
+        *score = decode_score_record(&bytes);
+        read += 1;
+    }
+    file_close(file);
+    util::highscore_regularize(scores, (read + 1).min(sz));
+    read
+}
+
+/// Insert an entry in the bounded score table and return its row.
+/// Port of `src/score.c:highscore_add:72-82`.
+pub fn highscore_add(entry: Option<&HighScore>, scores: &mut [HighScore], sz: usize) -> usize {
+    let slot = util::highscore_where(entry, scores, sz);
+    scores.copy_within(slot..sz - 1, slot + 1);
+    scores[slot] = *entry.expect("a score to insert");
+    slot
+}
+
 pub mod util;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Read in a highscore file.
-/// Port of `src/score.c:highscore_read:37-66`.
-pub fn highscore_read(
-    paths: &crate::types::state::Paths,
-    scores: &mut [crate::types::score::HighScore],
-    sz: usize,
-) -> usize {
-    todo!()
-}
-/// Place an entry into a high score array
-/// Port of `src/score.c:highscore_add:72-82`.
-pub fn highscore_add(
-    entry: Option<&crate::types::score::HighScore>,
-    scores: &mut [crate::types::score::HighScore],
-    sz: usize,
-) -> usize {
-    todo!()
-}
 /// Fill in a score record for the given player.
 ///
 /// \param entry points to the record to fill in.
