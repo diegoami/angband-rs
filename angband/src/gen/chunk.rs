@@ -5,6 +5,79 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
+use crate::cave::cave_new;
+use crate::player::types::ChunkId;
+use crate::types::state::{ChunkList, GameData, GameState};
+
+/// Save the terrain and square flags in a new chunk with independent storage.
+/// Port of `src/gen-chunk.c:chunk_write:46-62`.
+pub fn chunk_write(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    c: ChunkId,
+) -> Option<ChunkId> {
+    let source = game_state.chunk(c)?;
+    let saved = cave_new(game_data, game_state, source.height, source.width)?;
+    let [source, snapshot] = game_state
+        .chunk_pair_mut(c, saved)
+        .expect("the source and newly allocated snapshot are live");
+    for (source_row, snapshot_row) in source.squares.iter().zip(&mut snapshot.squares) {
+        for (original, copied) in source_row.iter().zip(snapshot_row) {
+            copied.feat = original.feat;
+            copied.info = original.info;
+        }
+    }
+    Some(saved)
+}
+
+/// Append a live chunk ID to the saved level list in insertion order.
+/// Port of `src/gen-chunk.c:chunk_list_add:69-79`.
+pub fn chunk_list_add(chunk_list: &mut ChunkList, c: ChunkId) {
+    chunk_list.ids.push(c);
+}
+
+fn saved_chunk_position(
+    chunk_list: &ChunkList,
+    game_state: &GameState,
+    name: &CStr,
+) -> Option<usize> {
+    chunk_list.ids.iter().position(|&id| {
+        game_state
+            .chunk(id)
+            .and_then(|chunk| chunk.name.as_deref())
+            .map(str::as_bytes)
+            == Some(name.to_bytes())
+    })
+}
+
+/// Remove the first matching saved entry. The game arena still owns its chunk.
+/// Port of `src/gen-chunk.c:chunk_list_remove:86-107`.
+pub fn chunk_list_remove(
+    chunk_list: &mut ChunkList,
+    game_state: &GameState,
+    name: Option<&CStr>,
+) -> bool {
+    let Some(index) = name.and_then(|name| saved_chunk_position(chunk_list, game_state, name))
+    else {
+        return false;
+    };
+    chunk_list.ids.remove(index);
+    true
+}
+
+/// Find the first saved chunk with the given name.
+/// Port of `src/gen-chunk.c:chunk_find_name:114-123`.
+pub fn chunk_find_name(
+    chunk_list: &ChunkList,
+    game_state: &GameState,
+    name: Option<&CStr>,
+) -> Option<ChunkId> {
+    let index = saved_chunk_position(chunk_list, game_state, name?)?;
+    Some(chunk_list.ids[index])
+}
+
 /// Rotate, reflect, then translate a point in a rectangular chunk.
 /// Port of `src/gen-chunk.c:symmetry_transform:169-193`.
 pub fn symmetry_transform(
@@ -57,54 +130,6 @@ fn chunk_symmetry_matches_pinned_c_coordinates() {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Write the terrain info of a chunk to memory and return a pointer to it
-///
-/// \param c chunk being written
-/// \return the memory location of the chunk
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_write:46-62`.
-pub fn chunk_write(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    c: crate::player::types::ChunkId,
-) -> Option<crate::player::types::ChunkId> {
-    todo!()
-}
-/// Add an entry to the chunk list - any problems with the length of this will
-/// be more in the memory used by the chunks themselves rather than the list
-/// \param c the chunk being added to the list
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_list_add:69-79`.
-pub fn chunk_list_add(
-    chunk_list: &mut crate::types::state::ChunkList,
-    c: crate::player::types::ChunkId,
-) {
-    todo!()
-}
-/// Remove an entry from the chunk list, return whether it was found
-/// \param name the name of the chunk being removed from the list
-/// \return whether it was found; success means it was successfully removed
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_list_remove:86-107`.
-pub fn chunk_list_remove(
-    chunk_list: &mut crate::types::state::ChunkList,
-    game_state: &crate::types::state::GameState,
-    name: Option<&std::ffi::CStr>,
-) -> bool {
-    todo!()
-}
-/// Find a chunk by name
-/// \param name the name of the chunk being sought
-/// \return the pointer to the chunk
-/// Rust ownership signature.
-/// Port of `src/gen-chunk.c:chunk_find_name:114-123`.
-pub fn chunk_find_name(
-    chunk_list: &crate::types::state::ChunkList,
-    game_state: &crate::types::state::GameState,
-    name: Option<&std::ffi::CStr>,
-) -> Option<crate::player::types::ChunkId> {
-    todo!()
-}
 /// Find a chunk by pointer
 /// \param c the actual pointer to the sought chunk
 /// \return if it was found
