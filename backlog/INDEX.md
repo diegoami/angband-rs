@@ -438,7 +438,7 @@ Open: 3 items, about 9 lane-days.
 | T6.53 | task | 15 | player | 1d | T6.52 | merged | [#793](https://github.com/diegoami/angband-rs/issues/793) Select the best available digging tool |
 | T6.55 | task | 15 | monster | 1d | T6.54, T6.6, T6.46 | merged | [#797](https://github.com/diegoami/angband-rs/issues/797) Update monster visibility and sightings |
 | T6.56 | task | 15 | monster | 1d | T6.54, T6.49, T5.15 | merged | [#798](https://github.com/diegoami/angband-rs/issues/798) Create and place mimicked objects |
-| T6.156 | task | 16 | world | 2h | T6.152 | in progress | [#1009](https://github.com/diegoami/angband-rs/issues/1009) Restore artifact creation status for discarded levels |
+| T6.156 | task | 16 | world | 2h | T6.152 | merged | [#1009](https://github.com/diegoami/angband-rs/issues/1009) Restore artifact creation status for discarded levels |
 | T6.57 | task | 16 | monster | 1d | T6.56, T5.15 | merged | [#802](https://github.com/diegoami/angband-rs/issues/802) Generate monster placement drops |
 | T6.59 | task | 16 | player | 1d | T6.58, T6.50, T6.55 | merged | [#806](https://github.com/diegoami/angband-rs/issues/806) Apply player upkeep and redraw rules |
 | T6.65 | task | 16 | types | 1h | T6.3, T6.55, T6.23 | merged | [#818](https://github.com/diegoami/angband-rs/issues/818) Type timed resistance learning inputs |
@@ -497,7 +497,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 1 lane-days.
+Open: 1 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
