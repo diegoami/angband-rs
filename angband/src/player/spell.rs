@@ -140,8 +140,9 @@ pub fn spell_okay_to_study(game_data: &GameData, p: Option<&Player>, spell_index
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Initialise player spells
+/// Rust ownership signature.
 /// Port of `src/player-spell.c:player_spells_init:139-153`.
-pub fn player_spells_init(p: Option<&mut crate::player::types::Player>) {
+pub fn player_spells_init(game_data: &GameData, p: &mut Player) {
     todo!()
 }
 /// Free player spells
