@@ -5,13 +5,166 @@
     clippy::doc_lazy_continuation
 )]
 
-// BEGIN GENERATED SIGNATURE STUBS
+use crate::base::file::{file_read, AngFile};
+use crate::game::event::event_signal_message;
+use crate::list::message::MSG_BIRTH;
+use crate::types::event::GameEventType;
+use crate::types::state::EventBus;
+use std::ffi::{CStr, CString};
 
 /// Tell the UI something about loading the game.
 /// Port of `src/savefile.c:note:180-183`.
-pub fn note(event_bus: &mut crate::types::state::EventBus, message: Option<&std::ffi::CStr>) {
-    todo!()
+pub fn note(event_bus: &mut EventBus, message: Option<&CStr>) {
+    let message = message.map(CStr::to_string_lossy);
+    event_signal_message(
+        event_bus,
+        GameEventType::EVENT_INITSTATUS,
+        MSG_BIRTH,
+        message.as_deref(),
+    );
 }
+
+#[derive(Debug, PartialEq, Eq)]
+struct BlockHeader {
+    name: CString,
+    version: u32,
+    padded_size: u32,
+}
+
+/// Read and check the save magic and variant identifier.
+/// Port of `src/savefile.c:check_header:461-470`.
+fn check_header(file: &mut AngFile) -> bool {
+    let mut header = [0; 8];
+    let length = header.len();
+    file_read(file, &mut header, length) == length as i32 && &header == b"SaveVNLA"
+}
+
+/// Read a block header, distinguishing clean EOF from a malformed header.
+/// Port of `src/savefile.c:next_blockheader:475-502`.
+fn next_blockheader(file: &mut AngFile) -> Result<Option<BlockHeader>, ()> {
+    let mut header = [0; 28];
+    let length = header.len();
+    match file_read(file, &mut header, length) {
+        0 => return Ok(None),
+        count if count == length as i32 && header[15] == 0 => {}
+        _ => return Err(()),
+    }
+    let name = CStr::from_bytes_until_nul(&header[..16])
+        .expect("the block name is terminated")
+        .to_owned();
+    let version = u32::from_le_bytes(header[16..20].try_into().unwrap());
+    let size = u32::from_le_bytes(header[20..24].try_into().unwrap());
+    let padded_size = size.wrapping_add(3) & !3;
+    Ok(Some(BlockHeader {
+        name,
+        version,
+        padded_size,
+    }))
+}
+
+#[test]
+fn headers_and_loading_notice_match_pinned_c() {
+    use crate::base::file::{file_open, FileMode, FileType, StdHost};
+    use crate::game::event::event_add_handler;
+    use crate::types::event::GameEventData;
+    use crate::types::misc::HostDataId;
+    use std::fs;
+    use std::sync::Mutex;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NOTICES: Mutex<Vec<(Option<String>, i32)>> = Mutex::new(Vec::new());
+    fn observe_note(event: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        assert_eq!(event, GameEventType::EVENT_INITSTATUS);
+        let Some(GameEventData::Message(message)) = data else {
+            panic!("expected a loading message");
+        };
+        NOTICES
+            .lock()
+            .unwrap()
+            .push((message.msg.clone(), message.r#type));
+    }
+
+    let path = std::env::temp_dir().join(format!(
+        "angband-save-headers-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos(),
+    ));
+    let c_path = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let mut bus = EventBus::default();
+    event_add_handler(
+        &mut bus,
+        GameEventType::EVENT_INITSTATUS,
+        observe_note,
+        None,
+    );
+
+    let mut cases = 0;
+    let mut rows = include_str!("../../../../parity/tests/fixtures/save-headers.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("kind\tinput\tstatus\tname\tversion\tsize\tnext_byte")
+    );
+    for row in rows {
+        let fields: Vec<&str> = row.split('\t').collect();
+        if let ["note", text, expected_type] = fields.as_slice() {
+            let text = (*text != "-").then(|| CString::new(*text).unwrap());
+            note(&mut bus, text.as_deref());
+            let expected = text.map(|value| value.into_string().unwrap());
+            let actual = NOTICES.lock().unwrap().pop().unwrap();
+            assert_eq!(actual, (expected, expected_type.parse().unwrap()), "{row}");
+        } else {
+            let [kind, input, expected_status, expected_name, expected_version, expected_size, expected_byte] =
+                fields.as_slice()
+            else {
+                panic!("unexpected header row {row}");
+            };
+            let bytes: Vec<u8> = if *input == "-" {
+                Vec::new()
+            } else {
+                (0..input.len())
+                    .step_by(2)
+                    .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+                    .collect()
+            };
+            fs::write(&path, bytes).unwrap();
+            let mut file = file_open(&mut StdHost, &c_path, FileMode::Read, FileType::Raw).unwrap();
+            let (status, name, version, size) = if *kind == "magic" {
+                (i32::from(check_header(&mut file)), CString::default(), 0, 0)
+            } else {
+                match next_blockheader(&mut file) {
+                    Ok(Some(block)) => (0, block.name, block.version, block.padded_size),
+                    Ok(None) => (1, CString::default(), 0, 0),
+                    Err(()) => (-1, CString::default(), 0, 0),
+                }
+            };
+            let mut next = [0];
+            let next_byte = if file_read(&mut file, &mut next, 1) == 1 {
+                i32::from(next[0])
+            } else {
+                -1
+            };
+            assert_eq!(status, expected_status.parse::<i32>().unwrap(), "{row}");
+            let expected_name = if *expected_name == "-" {
+                ""
+            } else {
+                expected_name
+            };
+            assert_eq!(name.as_bytes(), expected_name.as_bytes(), "{row}");
+            assert_eq!(version, expected_version.parse::<u32>().unwrap(), "{row}");
+            assert_eq!(size, expected_size.parse::<u32>().unwrap(), "{row}");
+            assert_eq!(next_byte, expected_byte.parse::<i32>().unwrap(), "{row}");
+        }
+        cases += 1;
+    }
+    assert_eq!(cases, 65);
+    fs::remove_file(path).unwrap();
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// ------------------------------------------------------------------------
 /// Accessor functions
 /// ------------------------------------------------------------------------
