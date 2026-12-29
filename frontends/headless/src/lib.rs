@@ -10,6 +10,7 @@ pub mod player_dump;
 pub mod state;
 pub mod stock_birth;
 pub mod stock_setup;
+pub mod stock_terminal;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
