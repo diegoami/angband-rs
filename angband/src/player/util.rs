@@ -907,6 +907,96 @@ fn damage_reduction_and_confusion_match_pinned_turns() {
     }
 }
 
+/// Search for traps or secret doors
+/// Rust ownership signature.
+/// Port of `src/player-util.c:search:1676-1712`.
+pub fn search(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+) {
+    use crate::cave::square::{square_issecretdoor, square_object};
+    use crate::cave::view::no_light;
+    use crate::gen::util::place_closed_door;
+    use crate::list::player_timed::{TMD_BLIND, TMD_IMAGE};
+    use crate::obj::chest::is_trapped_chest;
+    use crate::obj::ignore::ignore_item_ok;
+    use crate::types::slots;
+
+    let Some(cave_id) = game_state.cave else {
+        return;
+    };
+    let timed = |effect: i32| player.timed.get(effect as usize).copied().unwrap_or(0) != 0;
+    if timed(TMD_BLIND) || no_light(game_state, player) || timed(TMD_CONFUSED) || timed(TMD_IMAGE) {
+        return;
+    }
+
+    for y in player.grid.y - 1..=player.grid.y + 1 {
+        for x in player.grid.x - 1..=player.grid.x + 1 {
+            let grid = Loc { x, y };
+            let cave = game_state.chunk(cave_id).expect("a level in play");
+            if square_issecretdoor(game_data, cave, grid) {
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"You have found a secret door."),
+                    &[],
+                );
+                place_closed_door(
+                    game_data, player, rng, messages, event_bus, game_state, cave_id, grid,
+                );
+                disturb(command_queue, event_bus, game_state, Some(player));
+            }
+
+            let cave = game_state.chunk(cave_id).expect("a level in play");
+            let mut item = square_object(cave, grid);
+            while let Some(object) =
+                item.and_then(|id| game_state.chunk(cave_id).and_then(|cave| cave.object(id)))
+            {
+                item = object.next;
+                let Some((memory_id, known_id)) = player.cave.zip(object.known) else {
+                    continue;
+                };
+                let Some(known) = game_state
+                    .chunk(memory_id)
+                    .and_then(|memory| memory.object(known_id))
+                else {
+                    continue;
+                };
+                if ignore_item_ok(
+                    game_data,
+                    game_state,
+                    Some(player),
+                    Some(object),
+                    Some(known),
+                ) || !is_trapped_chest(Some(object))
+                    || known.pval == object.pval
+                {
+                    continue;
+                }
+                let pval = object.pval;
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"You have discovered a trap on the chest!"),
+                    &[],
+                );
+                let memory = game_state
+                    .chunk_mut(memory_id)
+                    .expect("the remembered level");
+                slots::get_mut(&mut memory.objects, usize::from(known_id.0))
+                    .expect("the remembered chest")
+                    .pval = pval;
+                disturb(command_queue, event_bus, game_state, Some(player));
+            }
+        }
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Increment to the next or decrement to the preceeding level
@@ -1365,20 +1455,6 @@ pub fn player_handle_post_move(
     p: Option<&mut crate::player::types::Player>,
     eval_trap: bool,
     is_involuntary: bool,
-) {
-    todo!()
-}
-/// Search for traps or secret doors
-/// Rust ownership signature.
-/// Port of `src/player-util.c:search:1676-1712`.
-pub fn search(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
 ) {
     todo!()
 }
