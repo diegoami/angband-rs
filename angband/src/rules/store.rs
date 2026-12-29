@@ -792,20 +792,18 @@ pub fn home_carry(
     todo!()
 }
 /// Update the stores on the return to town.
+/// Rust ownership signature.
 /// Port of `src/store.c:store_update:1422-1463`.
 pub fn store_update(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-) {
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    log: &mut dyn Log,
+    daycount: &mut u16,
+) -> Result<(), Quit> {
     todo!()
 }
 /// Return the quantity of a given item in the pack (include quiver).

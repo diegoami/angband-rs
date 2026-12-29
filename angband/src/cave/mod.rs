@@ -15,14 +15,17 @@
 
 use std::ffi::CStr;
 
-use crate::base::types::{loc_eq, loc_is_zero, loc_sum};
-use crate::list::terrain::FEAT_COUNT;
+use crate::base::types::{loc, loc_eq, loc_is_zero, loc_sum};
+use crate::cave::trap::square_free_trap;
+use crate::game::world::level_by_depth;
+use crate::gen::chunk::chunk_find_name;
+use crate::list::terrain::{FEAT_COUNT, FEAT_LESS, FEAT_MORE, FEAT_NONE};
 use crate::mon::types::Monster;
 use crate::obj::pile::{object_delete, object_pile_free};
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
-use crate::types::cave::{Chunk, Heatmap, Square, SQUARE_SIZE};
-use crate::types::misc::{Loc, ObjectContainer, ObjectId};
+use crate::types::cave::{Chunk, Connector, Heatmap, Square, SQUARE_SIZE};
+use crate::types::misc::{ConnectorId, Loc, ObjectContainer, ObjectId};
 use crate::types::slots;
 use crate::types::state::{GameData, GameState, Rng};
 
@@ -525,12 +528,85 @@ pub fn next_grid(grid: Loc, dir: i32) -> Loc {
     }
 }
 
-/// Release orphaned objects and floor piles before dropping the chunk's storage.
+/// Randomly select a staircase terrain appropriate for the given conditions.
+///
+/// \param depth is the depth index of the level where the staircase would be
+/// placed.
+/// \param persist indicates whether persistent levels are used.
+/// \param quest indicates whetether the level in question has a quest.
+/// \param forced_descent indicates whether going up is forbidden.
+/// \param grid holds the coordinates of the location where the staircase would
+/// be placed.
+/// \return the feature index selected or FEAT_NONE if it is not possible
+/// to select a staircase for depth, p, and grid.
+///
+/// The random selection uses a uniform distribution over the types of
+/// staircases that satisfy the constraints.
+/// Port of `src/cave.c:random_staircase_terrain:741-845`.
+pub fn random_staircase_terrain(
+    game_data: &crate::types::state::GameData,
+    chunk_list: &mut crate::types::state::ChunkList,
+    rng: &mut crate::types::state::Rng,
+    game_state: &crate::types::state::GameState,
+    depth: i32,
+    persist: bool,
+    quest: bool,
+    forced_descent: bool,
+    grid: crate::types::misc::Loc,
+) -> i32 {
+    let blocked_by_saved_level = |direction, opposing_feature| {
+        if level_by_depth(game_data, depth + direction).is_some() {
+            return true;
+        }
+        let mut next = level_by_depth(game_data, depth + 2 * direction)
+            .and_then(|level| chunk_find_name(chunk_list, game_state, Some(&level.name)))
+            .and_then(|chunk| game_state.chunk(chunk))
+            .and_then(|chunk| chunk.join);
+        while let Some(connector) =
+            next.and_then(|id| slots::get(&game_state.connectors, id.0 as usize))
+        {
+            if i32::from(connector.feat) == opposing_feature && loc_eq(connector.grid, grid) {
+                return true;
+            }
+            next = connector.next;
+        }
+        false
+    };
+    let up = depth > 0 && !forced_descent && (!persist || !blocked_by_saved_level(-1, FEAT_MORE));
+    let down = depth < i32::from(game_data.constants.max_depth) - 1
+        && !quest
+        && (!persist || !blocked_by_saved_level(1, FEAT_LESS));
+    let choices = [up.then_some(FEAT_LESS), down.then_some(FEAT_MORE)];
+    let count = i32::from(up) + i32::from(down);
+    if count == 0 {
+        return FEAT_NONE;
+    }
+    choices
+        .into_iter()
+        .flatten()
+        .nth(rng.randint0(count) as usize)
+        .expect("the random index selects one of the allowed staircases")
+}
+
+/// Release a linked list of cave connections without moving other arena entries.
+/// Port of `src/cave.c:cave_connectors_free:382-391`.
+pub fn cave_connectors_free(connectors: &mut [Option<Connector>], join: Option<ConnectorId>) {
+    let mut next = join;
+    while let Some(id) = next {
+        next = connectors
+            .get_mut(id.0 as usize)
+            .and_then(Option::take)
+            .and_then(|current| current.next);
+    }
+}
+
+/// Release connectors, orphaned objects, traps and floor piles before dropping the chunk.
 /// Port of `src/cave.c:cave_free:396-432`.
 pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: ChunkId) {
     let Some(mut chunk) = game_state.chunks.get_mut(c.0).and_then(Option::take) else {
         return;
     };
+    cave_connectors_free(&mut game_state.connectors, chunk.join);
     let is_current = game_state.cave == Some(c);
     let remembered = player.as_ref().and_then(|player| player.cave);
     let is_remembered = remembered == Some(c);
@@ -560,19 +636,19 @@ pub fn cave_free(game_state: &mut GameState, player: Option<&mut Player>, c: Chu
             );
         }
     }
-    for head in chunk
-        .squares
-        .iter()
-        .flatten()
-        .filter_map(|square| square.obj)
-    {
-        object_pile_free(
-            container,
-            tracked,
-            &mut chunk.objects,
-            known.as_deref_mut(),
-            Some(head),
-        );
+    for y in 0..chunk.squares.len() {
+        for x in 0..chunk.squares[y].len() {
+            square_free_trap(&mut chunk, loc(x as i32, y as i32));
+            if let Some(head) = chunk.squares[y][x].obj {
+                object_pile_free(
+                    container,
+                    tracked,
+                    &mut chunk.objects,
+                    known.as_deref_mut(),
+                    Some(head),
+                );
+            }
+        }
     }
 }
 
@@ -1343,43 +1419,6 @@ pub mod view;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Free a linked list of cave connections.
-/// Rust ownership signature.
-/// Port of `src/cave.c:cave_connectors_free:382-391`.
-pub fn cave_connectors_free(
-    connectors: &mut [Option<crate::types::cave::Connector>],
-    join: Option<crate::types::misc::ConnectorId>,
-) {
-    todo!()
-}
-/// Randomly select a staircase terrain appropriate for the given conditions.
-///
-/// \param depth is the depth index of the level where the staircase would be
-/// placed.
-/// \param persist indicates whether persistent levels are used.
-/// \param quest indicates whetether the level in question has a quest.
-/// \param forced_descent indicates whether going up is forbidden.
-/// \param grid holds the coordinates of the location where the staircase would
-/// be placed.
-/// \return the feature index selected or FEAT_NONE if it is not possible
-/// to select a staircase for depth, p, and grid.
-///
-/// The random selection uses a uniform distribution over the types of
-/// staircases that satisfy the constraints.
-/// Port of `src/cave.c:random_staircase_terrain:741-845`.
-pub fn random_staircase_terrain(
-    game_data: &crate::types::state::GameData,
-    chunk_list: &mut crate::types::state::ChunkList,
-    rng: &mut crate::types::state::Rng,
-    game_state: &crate::types::state::GameState,
-    depth: i32,
-    persist: bool,
-    quest: bool,
-    forced_descent: bool,
-    grid: crate::types::misc::Loc,
-) -> i32 {
-    todo!()
-}
 /// Port of `src/cave.h:cave_update_flow:245-245`.
 pub fn cave_update_flow(
     c: Option<
