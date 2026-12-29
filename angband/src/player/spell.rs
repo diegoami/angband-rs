@@ -73,18 +73,22 @@ pub fn player_spells_free(p: Option<&mut crate::player::types::Player>) {
 }
 /// Get the spellbook structure from an object which is a book the player can
 /// cast from
+/// Rust ownership signature.
 /// Port of `src/player-spell.c:player_object_to_book:237-248`.
 pub fn player_object_to_book<'a>(
-    p: Option<&'a crate::player::types::Player>,
-    obj: Option<&'a crate::obj::types::Object>,
+    game_data: &'a GameData,
+    p: Option<&crate::player::types::Player>,
+    obj: Option<&crate::obj::types::Object>,
 ) -> Option<&'a crate::player::types::ClassBook> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-spell.c:spell_by_index:250-265`.
-pub fn spell_by_index(
+pub fn spell_by_index<'a>(
+    game_data: &'a GameData,
     p: Option<&crate::player::types::Player>,
     index: i32,
-) -> Option<&crate::player::types::ClassSpell> {
+) -> Option<&'a crate::player::types::ClassSpell> {
     todo!()
 }
 /// Collect spells from a book into the spells[] array, allocating
@@ -98,8 +102,10 @@ pub fn spell_collect_from_book(
     todo!()
 }
 /// Return the number of castable spells in the spellbook 'obj'.
+/// Rust ownership signature.
 /// Port of `src/player-spell.c:spell_book_count_spells:299-314`.
 pub fn spell_book_count_spells(
+    game_data: &GameData,
     p: Option<&crate::player::types::Player>,
     obj: Option<&crate::obj::types::Object>,
     tester: Option<&dyn Fn(Option<&crate::player::types::Player>, i32) -> bool>,
@@ -122,8 +128,13 @@ pub fn spell_okay_to_cast(p: Option<&crate::player::types::Player>, spell: i32) 
     todo!()
 }
 /// True if the spell can be studied.
+/// Rust ownership signature.
 /// Port of `src/player-spell.c:spell_okay_to_study:345-350`.
-pub fn spell_okay_to_study(p: Option<&crate::player::types::Player>, spell_index: i32) -> bool {
+pub fn spell_okay_to_study(
+    game_data: &GameData,
+    p: Option<&crate::player::types::Player>,
+    spell_index: i32,
+) -> bool {
     todo!()
 }
 /// True if the spell is browsable.

@@ -19,6 +19,34 @@ pub trait Ui {
     fn check_break(&mut self, _user_event: bool, _messaging: i32) -> bool {
         false
     }
+
+    /// Ask for a quantity in the frontend.
+    fn get_quantity(&mut self, _prompt: Option<&std::ffi::CStr>, _max: i32) -> i32 {
+        0
+    }
+
+    /// Ask for yes or no in the frontend.
+    fn get_check(&mut self, _prompt: Option<&std::ffi::CStr>) -> bool {
+        false
+    }
+
+    /// Ask for an aiming direction in the frontend.
+    fn get_aim_dir(&mut self, _dir: Option<&mut i32>) -> bool {
+        false
+    }
+
+    /// Return a frontend-specific debug response, or let the engine ask.
+    fn confirm_debug(&mut self) -> Option<bool> {
+        None
+    }
+
+    /// Browse the supplied ability list in the frontend.
+    fn view_abilities(
+        &mut self,
+        _abilities: &mut [crate::player::types::PlayerAbility],
+        _num_abilities: i32,
+    ) {
+    }
 }
 pub use crate::base::util::Log;
 
