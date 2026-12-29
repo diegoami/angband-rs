@@ -6,12 +6,13 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::base::rand::{random_chance_check, RandomChance};
 use crate::list::object_flags::OF_EXPLODE;
 use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
 use crate::obj::util::{obj_is_throwing, object_to_hit};
 use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
-use crate::types::state::GameData;
+use crate::types::state::{GameData, Rng};
 
 // Scale each point of hit bonus into the base score (`src/player.h:90`).
 const BTH_PLUS_ADJ: i32 = 3;
@@ -78,6 +79,56 @@ pub fn chance_of_missile_hit_base(
     skill + bonus * BTH_PLUS_ADJ
 }
 
+/// Compute melee accuracy against a specific monster.
+/// Port of `src/player-attack.c:chance_of_melee_hit:104-110`.
+fn chance_of_melee_hit(
+    game_data: &GameData,
+    player: &Player,
+    weapon: Option<&Object>,
+    monster: &crate::mon::types::Monster,
+) -> i32 {
+    let chance = chance_of_melee_hit_base(game_data, Some(player), weapon);
+    if crate::mon::predicate::monster_is_visible(Some(monster)) {
+        chance
+    } else {
+        chance / 2
+    }
+}
+
+/// Compute missile accuracy against a specific monster.
+/// Port of `src/player-attack.c:chance_of_missile_hit:156-165`.
+fn chance_of_missile_hit(
+    game_data: &GameData,
+    player: &Player,
+    missile: &Object,
+    launcher: Option<&Object>,
+    monster: &crate::mon::types::Monster,
+) -> i32 {
+    let chance = chance_of_missile_hit_base(game_data, Some(player), Some(missile), launcher)
+        - crate::cave::view::distance(player.grid, monster.grid);
+    if crate::mon::predicate::monster_is_obvious(Some(monster)) {
+        chance
+    } else {
+        chance / 2
+    }
+}
+
+/// Check the timed effects that make a critical hit more likely.
+/// Port of `src/player-attack.c:is_debuffed:293-299`.
+fn is_debuffed(monster: &crate::mon::types::Monster) -> bool {
+    use crate::list::mon_timed::{MON_TMD_CONF, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_STUN};
+
+    [MON_TMD_CONF, MON_TMD_HOLD, MON_TMD_FEAR, MON_TMD_STUN]
+        .into_iter()
+        .any(|effect| monster.m_timed[effect as usize] > 0)
+}
+
+/// Return the calculated player damage bonus.
+/// Port of `src/player-attack.c:player_damage_bonus:657-660`.
+fn player_damage_bonus(state: &crate::player::types::PlayerState) -> i32 {
+    state.to_d
+}
+
 // Deadliness bonus to percentage adjustment (`src/player-attack.c:231-249`).
 const DEADLINESS_CONVERSION: [u8; 151] = [
     0, 5, 10, 14, 18, 22, 26, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 75, 78,
@@ -105,34 +156,147 @@ pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
     *die_average *= percent;
 }
 
+/// Roll a physical attack against the specified armor class.
+/// Port of `src/player-attack.c:test_hit:174-179`.
+pub fn test_hit(rng: &mut Rng, to_hit: i32, ac: i32) -> bool {
+    let mut chance = RandomChance::default();
+    hit_chance(Some(&mut chance), to_hit, ac);
+    random_chance_check(rng, chance)
+}
+
+/// Calculate the exact hit chance on the pinned 10,000-point scale.
+/// Port of `src/player-attack.c:hit_chance:196-220`.
+pub fn hit_chance(chance: Option<&mut RandomChance>, to_hit: i32, ac: i32) {
+    const FULL: i32 = 10000;
+    const ALWAYS_HIT: i32 = 1200;
+    const ALWAYS_MISS: i32 = 500;
+    let chance = chance.expect("a hit chance output");
+    let to_hit = to_hit.max(9);
+    let rate = FULL * (to_hit - ac * 2 / 3).max(0) / to_hit;
+    chance.numerator = rate * (FULL - ALWAYS_HIT - ALWAYS_MISS) / FULL + ALWAYS_HIT;
+    chance.denominator = FULL;
+}
+
+#[test]
+fn physical_hit_rolls_match_the_pinned_c_chances() {
+    use crate::base::rand::rand_state_init;
+
+    let mut rng = Rng::default();
+    rand_state_init(&mut rng, 17);
+    rng.rand_quick = false;
+    let mut rows = include_str!("../../../parity/tests/fixtures/hit-chance.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("to_hit\tac\tnumerator\tdenominator\thit\tnext_draw")
+    );
+    for to_hit in [-20, 0, 8, 9, 10, 26, 75, 120, 400] {
+        for ac in [-45, -1, 0, 1, 4, 12, 14, 30, 94, 210, 499] {
+            let mut chance = RandomChance::default();
+            hit_chance(Some(&mut chance), to_hit, ac);
+            let hit = i32::from(test_hit(&mut rng, to_hit, ac));
+            let actual = format!(
+                "{to_hit}\t{ac}\t{}\t{}\t{hit}\t{}",
+                chance.numerator,
+                chance.denominator,
+                rng.randint0(10000)
+            );
+            assert_eq!(rows.next(), Some(actual.as_str()));
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
+#[test]
+fn target_hit_and_damage_queries_match_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::list::mon_temp_flags::{MFLAG_CAMOUFLAGE, MFLAG_VISIBLE};
+    use crate::list::mon_timed::{
+        MON_TMD_CONF, MON_TMD_FAST, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_SLEEP, MON_TMD_SLOW,
+        MON_TMD_STUN,
+    };
+    use crate::list::object_flags::OF_THROWING;
+    use crate::mon::types::{Monster, MFLAG_SIZE};
+    use crate::player::types::PlayerState;
+    use crate::types::misc::Loc;
+
+    let mut rows = include_str!("../../../parity/tests/fixtures/target-hit-queries.tsv").lines();
+    assert_eq!(rows.next(), Some("case	melee	missile	debuffed	damage"));
+    let data = GameData::default();
+    let timers = [
+        MON_TMD_CONF,
+        MON_TMD_HOLD,
+        MON_TMD_FEAR,
+        MON_TMD_STUN,
+        MON_TMD_SLEEP,
+        MON_TMD_SLOW,
+        MON_TMD_FAST,
+    ];
+    for case in 0..128 {
+        let mut player = Player {
+            grid: Loc { x: 4, y: 9 },
+            state: PlayerState {
+                to_h: [-15, -3, 0, 7][(case / 32) as usize],
+                to_d: case - 63,
+                bless_wield: case & 16 != 0,
+                ..PlayerState::default()
+            },
+            ..Player::default()
+        };
+        player.state.skills[SKILL_TO_HIT_MELEE] = 15 + case % 33;
+        player.state.skills[SKILL_TO_HIT_BOW] = 25 + case % 37;
+        player.state.skills[SKILL_TO_HIT_THROW] = 11 + case % 43;
+        let mut monster = Monster {
+            grid: Loc {
+                x: case % 25 - 8,
+                y: case % 31 - 2,
+            },
+            ..Monster::default()
+        };
+        let weapon = Object {
+            to_h: (case % 7 - 3) as i16,
+            ..Object::default()
+        };
+        let mut missile = Object {
+            to_h: (case % 13 - 6) as i16,
+            ..Object::default()
+        };
+        let launcher = Object {
+            to_h: (case % 11 - 5) as i16,
+            ..Object::default()
+        };
+        if case & 1 != 0 {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        }
+        if case & 2 != 0 {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+        }
+        if case & 4 != 0 {
+            flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
+        }
+        if case % 8 != 0 {
+            monster.m_timed[timers[(case % 8 - 1) as usize] as usize] =
+                if case & 64 != 0 { -3 } else { 3 };
+        }
+
+        let melee =
+            chance_of_melee_hit(&data, &player, (case & 8 != 0).then_some(&weapon), &monster);
+        let ranged = chance_of_missile_hit(
+            &data,
+            &player,
+            &missile,
+            (case & 16 != 0).then_some(&launcher),
+            &monster,
+        );
+        let debuffed = i32::from(is_debuffed(&monster));
+        let damage = player_damage_bonus(&player.state);
+        let actual = format!("{case}	{melee}	{ranged}	{debuffed}	{damage}");
+        assert_eq!(rows.next(), Some(actual.as_str()));
+    }
+    assert_eq!(rows.next(), None);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Determine if a hit roll is successful against the target AC.
-/// See also: hit_chance
-///
-/// \param to_hit To total to-hit value to use
-/// \param ac The AC to roll against
-/// Port of `src/player-attack.c:test_hit:174-179`.
-pub fn test_hit(rng: &mut crate::types::state::Rng, to_hit: i32, ac: i32) -> bool {
-    todo!()
-}
-/// Return a random_chance by reference, which represents the likelihood of a
-/// hit roll succeeding for the given to_hit and ac values. The hit calculation
-/// will:
-///
-/// Always hit 12% of the time
-/// Always miss 5% of the time
-/// Put a floor of 9 on the to-hit value
-/// Roll between 0 and the to-hit value
-/// The outcome must be >= AC*2/3 to be considered a hit
-///
-/// \param chance The random_chance to return-by-reference
-/// \param to_hit The to-hit value to use
-/// \param ac The AC to roll against
-/// Port of `src/player-attack.c:hit_chance:196-220`.
-pub fn hit_chance(chance: Option<&mut crate::base::rand::RandomChance>, to_hit: i32, ac: i32) {
-    todo!()
-}
 /// Attack the monster at the given location with a single blow.
 /// Port of `src/player-attack.c:py_attack_real:717-891`.
 pub fn py_attack_real(
