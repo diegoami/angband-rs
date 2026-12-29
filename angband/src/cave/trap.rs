@@ -417,14 +417,17 @@ pub fn square_door_power(game_data: &GameData, c: &Chunk<Object, Monster>, grid:
     0
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Free memory for all traps on a grid
-/// Rust ownership signature.
+/// Release a grid's trap chain one node at a time.
 /// Port of `src/trap.c:square_free_trap:114-123`.
 pub fn square_free_trap(c: &mut Chunk<Object, Monster>, grid: Loc) {
-    todo!()
+    let mut trap = c.squares[grid.y as usize][grid.x as usize].trap.take();
+    while let Some(mut current) = trap {
+        trap = current.next.take();
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Remove one trap from a grid.
 ///
 /// \param c is the chunk to modify.
@@ -473,7 +476,7 @@ pub fn square_remove_all_traps_with_flag(
 /// Rust ownership signature.
 /// Port of `src/trap.c:place_trap:402-440`.
 pub fn place_trap(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,
@@ -536,7 +539,7 @@ pub fn square_set_trap_timeout(
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_set_door_lock:749-769`.
 pub fn square_set_door_lock(
-    game_data: &GameData,
+    game_data: &mut GameData,
     player: &mut Player,
     rng: &mut Rng,
     messages: &mut Messages,

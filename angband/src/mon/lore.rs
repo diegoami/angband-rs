@@ -10,11 +10,11 @@ use crate::base::bitflag::{
     flag_copy, flag_has, flag_inter, flag_is_equal, flag_is_subset, flag_on, flag_setall,
     flag_union, flag_wipe,
 };
-use crate::base::color::COLOUR_L_BLUE;
+use crate::base::color::{COLOUR_BLUE, COLOUR_L_BLUE, COLOUR_RED};
 use crate::base::textblock::{textblock_append, textblock_append_c, Textblock};
 use crate::base::util::TextHooks;
 use crate::data::lore::LoreTable;
-use crate::list::mon_race_flags::{RF_FEMALE, RF_GROUP_AI, RF_MALE, RF_MAX};
+use crate::list::mon_race_flags::{RF_FEMALE, RF_GROUP_AI, RF_MALE, RF_MAX, RF_UNIQUE};
 use crate::mon::types::{MonsterLore, MonsterRace};
 use crate::player::types::Player;
 use crate::types::misc::{AngbandConstants, Bitflag, MonsterRaceId, RF_SIZE, RSF_SIZE};
@@ -406,7 +406,7 @@ use crate::base::color::COLOUR_WHITE;
 #[cfg(test)]
 use crate::base::textblock::{textblock_attrs, textblock_new, textblock_text};
 #[cfg(test)]
-use crate::list::mon_race_flags::{RF_COLD_BLOOD, RF_INVISIBLE, RF_MULTIPLY, RF_UNIQUE};
+use crate::list::mon_race_flags::{RF_COLD_BLOOD, RF_INVISIBLE, RF_MULTIPLY};
 #[cfg(test)]
 use crate::list::mon_spells::RSF_BLINK;
 #[cfg(test)]
@@ -715,6 +715,272 @@ pub fn lore_append_friends(
     textblock_append(tb, &hooks, c".  ", &[]);
 }
 
+/// Disclose all of a race's lore without requesting a UI redraw.
+/// Port of `src/mon-lore.c:cheat_monster_lore:708-717`.
+pub fn cheat_monster_lore(
+    game_data: &GameData,
+    _game_state: &mut GameState,
+    lore: Option<&mut MonsterLore>,
+    race: Option<&MonsterRace>,
+) {
+    let lore = lore.expect("a lore record");
+    let race = race.expect("a monster race");
+    lore.all_known = true;
+    lore_update(&game_data.constants, Some(lore), None, Some(race));
+}
+
+/// Append remembered fights and victories against this race.
+/// Port of `src/mon-lore.c:lore_append_kills:1230-1298`.
+pub fn lore_append_kills(
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
+) {
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+    let hooks = TextHooks::default();
+    let (subject, lower_subject) = lore_pronouns(race);
+    if flag_has(known_flags, RF_SIZE, RF_UNIQUE) {
+        let dead = race.max_num == 0;
+        if lore.deaths != 0 {
+            textblock_append(
+                tb,
+                &hooks,
+                c"%s has slain %d of your ancestors",
+                &[
+                    VariadicArg::Text(subject.into()),
+                    VariadicArg::Signed(i64::from(lore.deaths)),
+                ],
+            );
+            if dead {
+                textblock_append(tb, &hooks, c", but you have taken revenge!  ", &[]);
+            } else {
+                let agreement = if lore.deaths == 1 {
+                    c"remains"
+                } else {
+                    c"remain"
+                };
+                textblock_append(
+                    tb,
+                    &hooks,
+                    c", who %s unavenged.  ",
+                    &[VariadicArg::Text(agreement.into())],
+                );
+            }
+        } else if dead {
+            textblock_append(tb, &hooks, c"You have slain this foe.  ", &[]);
+        } else {
+            return;
+        }
+    } else if lore.deaths != 0 {
+        let agreement = if lore.deaths == 1 { c"has" } else { c"have" };
+        textblock_append(
+            tb,
+            &hooks,
+            c"%d of your ancestors %s been killed by this creature, ",
+            &[
+                VariadicArg::Signed(i64::from(lore.deaths)),
+                VariadicArg::Text(agreement.into()),
+            ],
+        );
+        if lore.pkills != 0 {
+            textblock_append(
+                tb,
+                &hooks,
+                c"and you have exterminated at least %d of the creatures.  ",
+                &[VariadicArg::Signed(i64::from(lore.pkills))],
+            );
+        } else if lore.tkills != 0 {
+            textblock_append(
+                tb,
+                &hooks,
+                c"and your ancestors have exterminated at least %d of the creatures.  ",
+                &[VariadicArg::Signed(i64::from(lore.tkills))],
+            );
+        } else {
+            textblock_append_c(
+                tb,
+                &hooks,
+                COLOUR_RED,
+                c"and %s is not ever known to have been defeated.  ",
+                &[VariadicArg::Text(lower_subject.into())],
+            );
+        }
+    } else if lore.pkills != 0 {
+        textblock_append(
+            tb,
+            &hooks,
+            c"You have killed at least %d of these creatures.  ",
+            &[VariadicArg::Signed(i64::from(lore.pkills))],
+        );
+    } else if lore.tkills != 0 {
+        textblock_append(
+            tb,
+            &hooks,
+            c"Your ancestors have killed at least %d of these creatures.  ",
+            &[VariadicArg::Signed(i64::from(lore.tkills))],
+        );
+    } else {
+        textblock_append(tb, &hooks, c"No battles to the death are recalled.  ", &[]);
+    }
+    textblock_append(tb, &hooks, c"\n", &[]);
+}
+
+/// Append the race's experience reward at the player's current level.
+/// Port of `src/mon-lore.c:lore_append_exp:1483-1541`.
+pub fn lore_append_exp(
+    player: &Player,
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &mut [Bitflag],
+) {
+    let (Some(tb), Some(race), Some(_)) = (tb, race, lore) else {
+        return;
+    };
+    if race.rarity == 0 {
+        return;
+    }
+    let hooks = TextHooks::default();
+    let intro = if flag_has(known_flags, RF_SIZE, RF_UNIQUE) {
+        c"Killing this creature is worth "
+    } else {
+        c"A kill of this creature is worth "
+    };
+    textblock_append(tb, &hooks, intro, &[]);
+
+    let level = i64::from(player.lev);
+    let raw = i64::from(race.mexp) * i64::from(race.level);
+    let integer = raw / level;
+    let fraction = (raw % level * 1000 / level + 5) / 10;
+    let display = if fraction == 0 {
+        format!("{integer}")
+    } else {
+        format!("{integer}.{fraction:02}")
+    };
+    let unit = if integer == 1 && fraction == 0 {
+        c""
+    } else {
+        c"s"
+    };
+    textblock_append_c(
+        tb,
+        &hooks,
+        COLOUR_BLUE,
+        c"%s point%s",
+        &[
+            VariadicArg::Text(std::ffi::CString::new(display).expect("ASCII experience")),
+            VariadicArg::Text(unit.into()),
+        ],
+    );
+
+    let ordinal = match (level / 10, level % 10) {
+        (1, _) => c"th",
+        (_, 1) => c"st",
+        (_, 2) => c"nd",
+        (_, 3) => c"rd",
+        _ => c"th",
+    };
+    let article = if matches!(level, 8 | 11 | 18) {
+        c"an"
+    } else {
+        c"a"
+    };
+    textblock_append(
+        tb,
+        &hooks,
+        c" for %s %u%s level character.  ",
+        &[
+            VariadicArg::Text(article.into()),
+            VariadicArg::Unsigned(level as u64),
+            VariadicArg::Text(ordinal.into()),
+        ],
+    );
+}
+
+#[test]
+fn lore_combat_clauses_match_pinned_c_text_and_colors() {
+    fn hex(bytes: impl Iterator<Item = u8>) -> String {
+        use std::fmt::Write as _;
+        let mut result = String::new();
+        for byte in bytes {
+            write!(result, "{byte:02x}").unwrap();
+        }
+        if result.is_empty() {
+            result.push('-');
+        }
+        result
+    }
+
+    let fixture = include_str!("../../../parity/tests/fixtures/monster-lore-combat.tsv");
+    for row in fixture.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let number = |column: usize| fields[column].parse::<i32>().unwrap();
+        let mut race = MonsterRace {
+            max_num: u8::from(number(3) == 0),
+            level: number(8),
+            mexp: number(9),
+            rarity: number(10),
+            ..MonsterRace::default()
+        };
+        let sex = number(1);
+        if sex & 1 != 0 {
+            flag_on(&mut race.flags, RF_SIZE, RF_MALE);
+        }
+        if sex & 2 != 0 {
+            flag_on(&mut race.flags, RF_SIZE, RF_FEMALE);
+        }
+        let mut known = [0; RF_SIZE];
+        if number(2) != 0 {
+            flag_on(&mut known, RF_SIZE, RF_UNIQUE);
+        }
+        let lore = MonsterLore {
+            deaths: number(4) as u16,
+            pkills: number(5) as u16,
+            tkills: number(6) as u16,
+            ..MonsterLore::default()
+        };
+        let mut tb = textblock_new();
+        if number(0) != 0 {
+            lore_append_kills(Some(&mut tb), Some(&race), Some(&lore), &known);
+        } else {
+            let player = Player {
+                lev: number(7) as i16,
+                ..Player::default()
+            };
+            lore_append_exp(&player, Some(&mut tb), Some(&race), Some(&lore), &mut known);
+        }
+        let text = textblock_text(&tb);
+        let text = &text[..text.iter().position(|&ch| ch == 0).unwrap()];
+        let attrs = &textblock_attrs(&tb)[..text.len()];
+        assert_eq!(hex(text.iter().map(|&ch| ch as u8)), fields[11], "{row}");
+        assert_eq!(hex(attrs.iter().copied()), fields[12], "{row}");
+    }
+}
+
+#[test]
+fn spoiler_disclosure_refreshes_a_copy_of_the_tracked_lore() {
+    let mut race = MonsterRace::default();
+    flag_on(&mut race.flags, RF_SIZE, RF_UNIQUE);
+    flag_on(&mut race.spell_flags, RSF_SIZE, RSF_BLINK);
+    let mut state = GameState::default();
+    state.lore.records.push(MonsterLore::default());
+    let mut spoiler = state.lore.records[0].clone();
+    cheat_monster_lore(
+        &GameData::default(),
+        &mut state,
+        Some(&mut spoiler),
+        Some(&race),
+    );
+    assert!(spoiler.all_known && spoiler.armour_known && spoiler.drop_known);
+    assert!(spoiler.sleep_known && spoiler.spell_freq_known && spoiler.innate_freq_known);
+    assert!(flag_has(&spoiler.flags, RF_SIZE, RF_UNIQUE));
+    assert_eq!(spoiler.spell_flags, race.spell_flags);
+    assert_eq!(state.lore.records[0], MonsterLore::default());
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -806,19 +1072,6 @@ pub fn lore_learn_flags_if_visible(
 ) {
     todo!()
 }
-/// Learn everything about a monster.
-///
-/// Sets the all_known variable, all flags and all relevant spell flags.  Does
-/// not mark what needs to be redrawn in the user interface.
-/// Port of `src/mon-lore.c:cheat_monster_lore:708-717`.
-pub fn cheat_monster_lore(
-    game_data: &crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    race: Option<&crate::mon::types::MonsterRace>,
-) {
-    todo!()
-}
 /// Forget everything about a monster.
 ///
 /// Does not mark what needs to be redrawn in the user interface.
@@ -867,24 +1120,6 @@ pub fn lore_treasure(
 ) {
     todo!()
 }
-/// Append the kill history to a texblock for a given monster race.
-///
-/// Known race flags are passed in for simplicity/efficiency.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Port of `src/mon-lore.c:lore_append_kills:1230-1298`.
-pub fn lore_append_kills(
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &[crate::types::misc::Bitflag],
-) {
-    todo!()
-}
 /// Append the monster type, location, and movement patterns to a textblock.
 ///
 /// Known race flags are passed in for simplicity/efficiency.
@@ -894,14 +1129,14 @@ pub fn lore_append_kills(
 /// \param lore is the known information about the monster race.
 /// \param known_flags is the preprocessed bitfield of race flags known to the
 /// player.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_append_movement:1324-1420`.
 pub fn lore_append_movement(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
+    player: &crate::player::types::Player,
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
+    known_flags: &[crate::types::misc::Bitflag],
 ) {
     todo!()
 }
@@ -925,25 +1160,6 @@ pub fn lore_append_toughness(
 ) {
     todo!()
 }
-/// Append the experience value description to a textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Port of `src/mon-lore.c:lore_append_exp:1483-1541`.
-pub fn lore_append_exp(
-    player: &crate::player::types::Player,
-    tb: Option<&mut crate::base::textblock::Textblock>,
-    race: Option<&crate::mon::types::MonsterRace>,
-    lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
-) {
-    todo!()
-}
 /// Append the monster drop description to a textblock.
 ///
 /// Known race flags are passed in for simplicity/efficiency.
@@ -953,13 +1169,15 @@ pub fn lore_append_exp(
 /// \param lore is the known information about the monster race.
 /// \param known_flags is the preprocessed bitfield of race flags known to the
 /// player.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_append_drop:1554-1638`.
 pub fn lore_append_drop(
+    drops: &[crate::mon::types::MonsterDrop],
     rng: &mut crate::types::state::Rng,
     tb: Option<&mut crate::base::textblock::Textblock>,
     race: Option<&crate::mon::types::MonsterRace>,
     lore: Option<&crate::mon::types::MonsterLore>,
-    known_flags: &mut [crate::types::misc::Bitflag],
+    known_flags: &[crate::types::misc::Bitflag],
 ) {
     todo!()
 }
