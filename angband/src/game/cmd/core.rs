@@ -21,6 +21,7 @@ pub enum CommandArgumentValue {
     Number(i32),
     Direction(i32),
     Point(Loc),
+    String(Option<CString>),
 }
 
 /// One named argument in the fixed-size command record.
@@ -127,6 +128,201 @@ pub fn cmdq_push_copy(command_queue: &mut CommandQueue, cmd: QueuedCommand) -> E
     0
 }
 
+// Keep the catalogue in `src/cmd-core.c:game_cmds` order.
+const COMMAND_VERBS: &[(CmdCode, &CStr)] = {
+    use CmdCode::*;
+
+    &[
+        (CMD_LOADFILE, c"load a savefile"),
+        (CMD_NEWGAME, c"start a new game"),
+        (CMD_BIRTH_INIT, c"start the character birth process"),
+        (CMD_BIRTH_RESET, c"go back to the beginning"),
+        (CMD_CHOOSE_RACE, c"select race"),
+        (CMD_CHOOSE_CLASS, c"select class"),
+        (CMD_BUY_STAT, c"buy points in a stat"),
+        (CMD_SELL_STAT, c"sell points in a stat"),
+        (CMD_RESET_STATS, c"reset stats"),
+        (CMD_REFRESH_STATS, c"refresh stats"),
+        (CMD_ROLL_STATS, c"roll new stats"),
+        (CMD_PREV_STATS, c"use previously rolled stats"),
+        (CMD_NAME_CHOICE, c"choose name"),
+        (CMD_HISTORY_CHOICE, c"write history"),
+        (CMD_ACCEPT_CHARACTER, c"accept character"),
+        (CMD_GO_UP, c"go up stairs"),
+        (CMD_GO_DOWN, c"go down stairs"),
+        (CMD_WALK, c"walk"),
+        (CMD_RUN, c"run"),
+        (CMD_EXPLORE, c"explore"),
+        (CMD_NAVIGATE_UP, c"navigate up"),
+        (CMD_NAVIGATE_DOWN, c"navigate down"),
+        (CMD_JUMP, c"jump"),
+        (CMD_OPEN, c"open"),
+        (CMD_CLOSE, c"close"),
+        (CMD_TUNNEL, c"tunnel"),
+        (CMD_HOLD, c"stay still"),
+        (CMD_DISARM, c"disarm"),
+        (CMD_ALTER, c"alter"),
+        (CMD_STEAL, c"steal"),
+        (CMD_REST, c"rest"),
+        (CMD_SLEEP, c"sleep"),
+        (CMD_PATHFIND, c"walk"),
+        (CMD_PICKUP, c"pickup"),
+        (CMD_AUTOPICKUP, c"autopickup"),
+        (CMD_WIELD, c"wear or wield"),
+        (CMD_TAKEOFF, c"take off"),
+        (CMD_DROP, c"drop"),
+        (CMD_UNINSCRIBE, c"un-inscribe"),
+        (CMD_AUTOINSCRIBE, c"autoinscribe"),
+        (CMD_EAT, c"eat"),
+        (CMD_QUAFF, c"quaff"),
+        (CMD_USE_ROD, c"zap"),
+        (CMD_USE_STAFF, c"use"),
+        (CMD_USE_WAND, c"aim"),
+        (CMD_READ_SCROLL, c"read"),
+        (CMD_ACTIVATE, c"activate"),
+        (CMD_REFILL, c"refuel with"),
+        (CMD_FIRE, c"fire"),
+        (CMD_THROW, c"throw"),
+        (CMD_INSCRIBE, c"inscribe"),
+        (CMD_STUDY, c"study"),
+        (CMD_CAST, c"cast"),
+        (CMD_SELL, c"sell"),
+        (CMD_STASH, c"stash"),
+        (CMD_BUY, c"buy"),
+        (CMD_RETRIEVE, c"retrieve"),
+        (CMD_USE, c"use"),
+        (CMD_RETIRE, c"retire character"),
+        (CMD_HELP, c"help"),
+        (CMD_REPEAT, c"repeat"),
+        (CMD_COMMAND_MONSTER, c"make a monster act"),
+        (CMD_SPOIL_ARTIFACT, c"generate spoiler file for artifacts"),
+        (CMD_SPOIL_MON, c"generate spoiler file for monsters"),
+        (
+            CMD_SPOIL_MON_BRIEF,
+            c"generate brief spoiler file for monsters",
+        ),
+        (CMD_SPOIL_OBJ, c"generate spoiler file for objects"),
+        (CMD_WIZ_ACQUIRE, c"acquire objects"),
+        (CMD_WIZ_ADVANCE, c"make character powerful"),
+        (CMD_WIZ_BANISH, c"banish nearby monsters"),
+        (CMD_WIZ_CHANGE_ITEM_QUANTITY, c"change number of an item"),
+        (
+            CMD_WIZ_COLLECT_DISCONNECT_STATS,
+            c"collect statistics about disconnected levels",
+        ),
+        (
+            CMD_WIZ_COLLECT_OBJ_MON_STATS,
+            c"collect object/monster statistics",
+        ),
+        (CMD_WIZ_COLLECT_PIT_STATS, c"collect pit statistics"),
+        (CMD_WIZ_CREATE_ALL_ARTIFACT, c"create all artifacts"),
+        (
+            CMD_WIZ_CREATE_ALL_ARTIFACT_FROM_TVAL,
+            c"create all artifacts of a tval",
+        ),
+        (CMD_WIZ_CREATE_ALL_OBJ, c"create all objects"),
+        (
+            CMD_WIZ_CREATE_ALL_OBJ_FROM_TVAL,
+            c"create all objects of a tval",
+        ),
+        (CMD_WIZ_CREATE_ARTIFACT, c"create artifact"),
+        (CMD_WIZ_CREATE_OBJ, c"create object"),
+        (CMD_WIZ_CREATE_TRAP, c"create trap"),
+        (CMD_WIZ_CURE_ALL, c"cure everything"),
+        (CMD_WIZ_CURSE_ITEM, c"change a curse on an item"),
+        (CMD_WIZ_DETECT_ALL_LOCAL, c"detect everything nearby"),
+        (CMD_WIZ_DETECT_ALL_MONSTERS, c"detect all monsters"),
+        (CMD_WIZ_DUMP_LEVEL_MAP, c"write map of level"),
+        (CMD_WIZ_EDIT_PLAYER_EXP, c"change the player's experience"),
+        (CMD_WIZ_EDIT_PLAYER_GOLD, c"change the player's gold"),
+        (CMD_WIZ_EDIT_PLAYER_START, c"start editing the player"),
+        (CMD_WIZ_EDIT_PLAYER_STAT, c"edit one of the player's stats"),
+        (CMD_WIZ_HIT_ALL_LOS, c"hit all monsters in LOS"),
+        (CMD_WIZ_INCREASE_EXP, c"increase experience"),
+        (CMD_WIZ_JUMP_LEVEL, c"jump to a level"),
+        (CMD_WIZ_LEARN_OBJECT_KINDS, c"learn about kinds of objects"),
+        (CMD_WIZ_MAGIC_MAP, c"map local area"),
+        (CMD_WIZ_PEEK_NOISE_SCENT, c"peek at noise and scent"),
+        (CMD_WIZ_PERFORM_EFFECT, c"perform an effect"),
+        (CMD_WIZ_PLAY_ITEM, c"play with item"),
+        (CMD_WIZ_PUSH_OBJECT, c"push objects from square"),
+        (CMD_WIZ_QUERY_FEATURE, c"highlight specific feature"),
+        (CMD_WIZ_QUERY_SQUARE_FLAG, c"query square flag"),
+        (CMD_WIZ_QUIT_NO_SAVE, c"quit without saving"),
+        (CMD_WIZ_RECALL_MONSTER, c"recall monster"),
+        (CMD_WIZ_RERATE, c"rerate hitpoints"),
+        (CMD_WIZ_REROLL_ITEM, c"reroll an item"),
+        (CMD_WIZ_STAT_ITEM, c"get statistics for an item"),
+        (CMD_WIZ_SUMMON_NAMED, c"summon specific monster"),
+        (CMD_WIZ_SUMMON_RANDOM, c"summon random monsters"),
+        (CMD_WIZ_TELEPORT_RANDOM, c"teleport"),
+        (CMD_WIZ_TELEPORT_TO, c"teleport to location"),
+        (CMD_WIZ_TWEAK_ITEM, c"modify item attributes"),
+        (CMD_WIZ_WIPE_RECALL, c"erase monster recall"),
+        (CMD_WIZ_WIZARD_LIGHT, c"wizard light the level"),
+    ]
+};
+
+/// Look up a command in the catalogue.
+/// Port of `src/cmd-core.c:cmd_idx:222-232`.
+fn cmd_idx(code: CmdCode) -> Option<usize> {
+    COMMAND_VERBS
+        .iter()
+        .position(|&(candidate, _)| candidate == code)
+}
+
+/// Make a deep copy of a command and its arguments.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmd_copy:179-191`.
+pub fn cmd_copy(dest: &mut QueuedCommand, src: &QueuedCommand) {
+    *dest = src.clone();
+}
+
+/// Release any resources for the command's arguments.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmd_release:196-207`.
+pub fn cmd_release(cmd: &mut QueuedCommand) {
+    for slot in &mut cmd.args {
+        if matches!(
+            slot.as_ref().map(|arg| &arg.value),
+            Some(CommandArgumentValue::String(_))
+        ) {
+            *slot = None;
+        }
+    }
+}
+
+/// Return the verb that goes alongside the given command.
+/// Port of `src/cmd-core.c:cmd_verb:209-217`.
+pub fn cmd_verb(cmd: CmdCode) -> Option<&'static CStr> {
+    cmd_idx(cmd).map(|index| COMMAND_VERBS[index].1)
+}
+
+/// Inserts a command in the queue to be carried out, with the given
+/// number of repeats.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmdq_push_repeat:428-445`.
+pub fn cmdq_push_repeat(command_queue: &mut CommandQueue, c: CmdCode, nrepeats: i32) -> Errr {
+    if cmd_idx(c).is_none() {
+        return 1;
+    }
+    cmdq_push_copy(
+        command_queue,
+        QueuedCommand {
+            code: c,
+            nrepeats,
+            ..QueuedCommand::default()
+        },
+    )
+}
+
+/// Inserts a command in the queue to be carried out.
+/// Rust ownership signature.
+/// Port of `src/cmd-core.c:cmdq_push:450-453`.
+pub fn cmdq_push(command_queue: &mut CommandQueue, c: CmdCode) -> Errr {
+    cmdq_push_repeat(command_queue, c, 0)
+}
+
 /// Set an existing argument or use the first available slot.
 /// Port of `src/cmd-core.c:cmd_set_arg:588-625`.
 pub(crate) fn cmd_set_arg(cmd: &mut QueuedCommand, name: &CStr, value: CommandArgumentValue) {
@@ -155,6 +351,116 @@ pub fn cmd_set_arg_item(cmd: &mut QueuedCommand, arg: &CStr, item: Option<Object
 /// Port of `src/cmd-core.c:cmd_set_arg_number:1084-1089`.
 pub fn cmd_set_arg_number(cmd: &mut QueuedCommand, arg: &CStr, amount: i32) {
     cmd_set_arg(cmd, arg, CommandArgumentValue::Number(amount));
+}
+
+#[test]
+fn command_insertion_and_record_lifecycle_match_the_pinned_c() {
+    use std::fmt::Write;
+
+    fn write_command(output: &mut String, command: &QueuedCommand) {
+        write!(
+            output,
+            "{},{},{},{}",
+            command.context as i32,
+            command.code as i32,
+            command.nrepeats,
+            command.background_command
+        )
+        .unwrap();
+        for arg in command.args.iter().flatten() {
+            let name = arg.name.to_str().unwrap();
+            match &arg.value {
+                CommandArgumentValue::String(Some(value)) => {
+                    write!(output, ",{name}:{}", value.to_str().unwrap()).unwrap();
+                }
+                CommandArgumentValue::Number(value) => {
+                    write!(output, ",{name}:{value}").unwrap();
+                }
+                other => panic!("unexpected fixture argument {other:?}"),
+            }
+        }
+    }
+
+    let mut codes: Vec<_> = COMMAND_VERBS.iter().map(|&(code, _)| code).collect();
+    codes.extend([
+        CmdCode::CMD_NULL,
+        CmdCode::CMD_BROWSE_SPELL,
+        CmdCode::CMD_IGNORE,
+    ]);
+    codes.sort_unstable_by_key(|&code| code as i32);
+    assert!(codes
+        .iter()
+        .enumerate()
+        .all(|(index, &code)| index as i32 == code as i32));
+    let mut output = String::from("query\tvalue\tresult\n");
+    let mut queue = CommandQueue::default();
+    for code in codes {
+        let value = code as i32;
+        cmdq_flush(&mut queue);
+        let result = cmdq_push_repeat(&mut queue, code, value % 9 - 4);
+        let verb = cmd_verb(code).map_or("-", |verb| verb.to_str().unwrap());
+        write!(output, "code\t{value}\t{result},{verb}").unwrap();
+        if result == 0 {
+            output.push(',');
+            write_command(&mut output, cmdq_peek(&mut queue));
+        }
+        output.push('\n');
+    }
+
+    cmdq_flush(&mut queue);
+    for index in 0..25 {
+        let result = cmdq_push(&mut queue, CmdCode::CMD_DROP);
+        write!(output, "full\t{index}\t{result},").unwrap();
+        write_command(&mut output, cmdq_peek(&mut queue));
+        output.push('\n');
+    }
+
+    for value in 0..3 {
+        let mut source = QueuedCommand {
+            context: CmdContext::CTX_STORE,
+            code: CmdCode::CMD_DROP,
+            nrepeats: -7,
+            background_command: 1,
+            ..QueuedCommand::default()
+        };
+        let label = if value == 0 { c"" } else { c"Lantern" };
+        cmd_set_arg(
+            &mut source,
+            c"label",
+            CommandArgumentValue::String(Some(label.to_owned())),
+        );
+        cmd_set_arg_number(&mut source, c"count", value);
+        let mut dest = QueuedCommand::default();
+        cmd_copy(&mut dest, &source);
+        cmd_set_arg(
+            &mut source,
+            c"label",
+            CommandArgumentValue::String(Some(c"changed".to_owned())),
+        );
+        write!(output, "copy\t{value}\t").unwrap();
+        write_command(&mut output, &dest);
+        output.push('\n');
+        cmd_release(&mut source);
+        cmd_release(&mut dest);
+        write!(output, "release\t{value}\t").unwrap();
+        write_command(&mut output, &dest);
+        assert_eq!(dest.args[0], None);
+        assert!(matches!(
+            dest.args[1].as_ref().unwrap().value,
+            CommandArgumentValue::Number(_)
+        ));
+        // `arg_NONE` and `arg_NUMBER` in the C fixture's final two fields.
+        output.push_str(",0,4\n");
+    }
+
+    let expected = include_str!("../../../../parity/tests/fixtures/command-insertion.tsv");
+    // The pinned C accepts arbitrary integers at its API boundary. Rust
+    // enum values cover the full named command range.
+    let expected: String = expected
+        .split_inclusive('\n')
+        .filter(|row| !row.starts_with("code\t-1\t") && !row.starts_with("code\t115\t"))
+        .collect();
+    assert_eq!(output, expected);
 }
 
 #[test]
@@ -607,24 +913,6 @@ fn command_repeat_counts_match_the_pinned_c_ring() {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Make a deep copy of a command and its arguments.
-/// Port of `src/cmd-core.c:cmd_copy:179-191`.
-pub fn cmd_copy(
-    dest: Option<&mut crate::types::state::OpaqueCommand>,
-    src: Option<&crate::types::state::OpaqueCommand>,
-) {
-    todo!()
-}
-/// Release any resources for the command's arguments.
-/// Port of `src/cmd-core.c:cmd_release:196-207`.
-pub fn cmd_release(cmd: Option<&mut crate::types::state::OpaqueCommand>) {
-    todo!()
-}
-/// Return the verb that goes alongside the given command.
-/// Port of `src/cmd-core.c:cmd_verb:209-217`.
-pub fn cmd_verb<'a>(cmd: crate::types::cmd::CmdCode) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
 /// Get the next game command from the queue and process it.
 /// Port of `src/cmd-core.c:cmdq_pop:399-422`.
 pub fn cmdq_pop(
@@ -645,26 +933,6 @@ pub fn cmdq_pop(
     log: &mut dyn crate::types::state::Log,
     c: crate::types::cmd::CmdContext,
 ) -> bool {
-    todo!()
-}
-/// Inserts a command in the queue to be carried out, with the given
-/// number of repeats.
-/// Port of `src/cmd-core.c:cmdq_push_repeat:428-445`.
-pub fn cmdq_push_repeat(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    c: crate::types::cmd::CmdCode,
-    nrepeats: i32,
-) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Inserts a command in the queue to be carried out.
-/// Port of `src/cmd-core.c:cmdq_push:450-453`.
-pub fn cmdq_push(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    c: crate::types::cmd::CmdCode,
-) -> crate::types::misc::Errr {
     todo!()
 }
 /// Shorthand to execute all commands in the queue right now, no waiting
@@ -691,11 +959,9 @@ pub fn cmdq_execute(
     todo!()
 }
 /// Remove all commands from the queue and release any allocated resources.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_release:476-487`.
-pub fn cmdq_release(
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &crate::types::state::GameState,
-) {
+pub fn cmdq_release(command_queue: &mut CommandQueue) {
     todo!()
 }
 /// Do not allow the current command to be repeated by the user using the
@@ -708,21 +974,15 @@ pub fn cmd_disable_repeat_floor_item(
     todo!()
 }
 /// Set arg 'n' to 'choice'
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_choice:674-679`.
-pub fn cmd_set_arg_choice(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    choice: i32,
-) {
+pub fn cmd_set_arg_choice(cmd: &mut QueuedCommand, arg: &CStr, choice: i32) {
     todo!()
 }
 /// Retrive an argument 'n' if it's a choice
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_choice:684-693`.
-pub fn cmd_get_arg_choice(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    choice: Option<&mut i32>,
-) -> i32 {
+pub fn cmd_get_arg_choice(cmd: &QueuedCommand, arg: &CStr, choice: &mut i32) -> i32 {
     todo!()
 }
 /// Get a spell from the user, trying the command first but then prompting
@@ -788,23 +1048,21 @@ pub fn cmd_get_effect_from_list(
     todo!()
 }
 /// Set arg 'n' to given string
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_string:810-815`.
-pub fn cmd_set_arg_string(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    str: Option<&std::ffi::CStr>,
-) {
+pub fn cmd_set_arg_string(cmd: &mut QueuedCommand, arg: &CStr, str: Option<&CStr>) {
     todo!()
 }
 /// Retrieve arg 'n' if a string
 ///
 /// Note that the command itself retains ownership of the pointer returned in
 /// *str:  the caller should not free that pointer.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_string:823-832`.
-pub fn cmd_get_arg_string(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    str: Option<&mut Option<&std::ffi::CStr>>,
+pub fn cmd_get_arg_string<'a>(
+    cmd: &'a QueuedCommand,
+    arg: &CStr,
+    str: &mut Option<&'a CStr>,
 ) -> i32 {
     todo!()
 }
@@ -826,21 +1084,15 @@ pub fn cmd_get_string(
     todo!()
 }
 /// Set arg 'n' to given direction
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_set_arg_direction:873-878`.
-pub fn cmd_set_arg_direction(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    dir: i32,
-) {
+pub fn cmd_set_arg_direction(cmd: &mut QueuedCommand, arg: &CStr, dir: i32) {
     todo!()
 }
 /// Retrieve arg 'n' if a direction
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_direction:883-892`.
-pub fn cmd_get_arg_direction(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    dir: Option<&mut i32>,
-) -> i32 {
+pub fn cmd_get_arg_direction(cmd: &QueuedCommand, arg: &CStr, dir: &mut i32) -> i32 {
     todo!()
 }
 /// Get a direction, first from command or prompt otherwise
@@ -947,12 +1199,9 @@ pub fn cmd_get_item(
     todo!()
 }
 /// Get argument 'n' as a number
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_arg_number:1094-1103`.
-pub fn cmd_get_arg_number(
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    amt: Option<&mut i32>,
-) -> i32 {
+pub fn cmd_get_arg_number(cmd: &QueuedCommand, arg: &CStr, amt: &mut i32) -> i32 {
     todo!()
 }
 /// Get argument 'n' as a number; failing that, prompt for input

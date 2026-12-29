@@ -2083,7 +2083,15 @@ pub fn lore_append_attack(
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+fn visible_monster_race<'a>(
+    game_data: &'a GameData,
+    mon: Option<&crate::mon::types::Monster>,
+) -> Option<&'a MonsterRace> {
+    let race = mon
+        .filter(|&mon| crate::mon::predicate::monster_is_visible(Some(mon)))?
+        .race?;
+    game_data.monsters.records.get(race.0 as usize)
+}
 
 /// Learn about a monster's spell flag.
 ///
@@ -2106,7 +2114,39 @@ pub fn lore_learn_spell(
     flag: i32,
     incr: bool,
 ) {
-    todo!()
+    use crate::mon::spell::mon_spell_is_innate;
+
+    let (Some(lore), Some(race)) = (lore, race) else {
+        return;
+    };
+    if !flag_on(&mut lore.spell_flags, RSF_SIZE, flag)
+        || !flag_has(&race.spell_flags, RSF_SIZE, flag)
+    {
+        return;
+    }
+
+    if incr {
+        let (count, known) = if mon_spell_is_innate(flag) {
+            (&mut lore.cast_innate, &mut lore.innate_freq_known)
+        } else {
+            (&mut lore.cast_spell, &mut lore.spell_freq_known)
+        };
+        if let Some(next) = count.checked_add(1) {
+            if u16::from(*count) == game_data.constants.lore_cast_threshold {
+                *known = true;
+            }
+            *count = next;
+        }
+    }
+
+    if flag_is_equal(&lore.spell_flags, &race.spell_flags, RSF_SIZE)
+        && lore_is_fully_known(&game_data.constants, Some(lore), Some(race))
+    {
+        lore.all_known = true;
+        lore_update(&game_data.constants, Some(lore), p, Some(race));
+    } else {
+        mark_lore_redraw(p, race);
+    }
 }
 /// Learn about a monster's spell flag if the monster is visible.
 ///
@@ -2128,7 +2168,9 @@ pub fn lore_learn_spell_if_visible(
     flag: i32,
     incr: bool,
 ) {
-    todo!()
+    if let Some(race) = visible_monster_race(game_data, mon) {
+        lore_learn_spell(game_data, game_state, lore, p, Some(race), flag, incr);
+    }
 }
 /// Learn about a monster's flag if the monster is visible.
 ///
@@ -2149,7 +2191,9 @@ pub fn lore_learn_flag_if_visible(
     mon: Option<&crate::mon::types::Monster>,
     flag: i32,
 ) {
-    todo!()
+    if let Some(race) = visible_monster_race(game_data, mon) {
+        lore_learn_flag(&game_data.constants, lore, p, Some(race), flag);
+    }
 }
 /// Learn about flags for a monster if the monster is visible.
 ///
@@ -2172,8 +2216,13 @@ pub fn lore_learn_flags_if_visible(
     mon: Option<&crate::mon::types::Monster>,
     args: &[crate::types::state::VariadicArg],
 ) {
-    todo!()
+    if let Some(race) = visible_monster_race(game_data, mon) {
+        lore_learn_flags(game_data, game_state, lore, p, Some(race), args);
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Forget everything about a monster.
 ///
 /// Does not mark what needs to be redrawn in the user interface.

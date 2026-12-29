@@ -2668,6 +2668,93 @@ pub fn player_learn_all_runes(
     }
 }
 
+/// Observe armor enchantment and curses which change it.
+/// Port of `src/obj-knowledge.c:object_curses_find_to_a:1561-1582`.
+fn object_curses_find_to_a(
+    data: &mut GameData,
+    state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    p: &mut Player,
+    id: ObjectId,
+) {
+    let item = p.gear_object(id).expect("equipped gear");
+    let curse_end = item.curses.len().min(data.curses.records.len());
+    let mut rune = rune_index(state, RuneVariety::Combat, COMBAT_RUNE_TO_A);
+    for index in 1..curse_end {
+        if !equipment_curse(data, p, id, index).is_some_and(|curse| curse.to_a != 0) {
+            continue;
+        }
+        if let Some(rune) = rune {
+            player_learn_rune(data, state, messages, events, p, rune, true);
+        }
+        // The C retains the curse rune index for the next observed curse.
+        rune = rune_index(state, RuneVariety::Curse, index as i32);
+        if let Some(rune) = rune {
+            player_learn_rune(data, state, messages, events, p, rune, true);
+        }
+    }
+}
+
+/// Learn things which happen on defending.
+///
+/// \param p is the player
+/// Port of `src/obj-knowledge.c:equip_learn_on_defend:1969-1994`.
+pub fn equip_learn_on_defend(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    let Some(p) = p else {
+        return;
+    };
+    let knows_armor = |p: &Player| p.obj_k.as_ref().is_some_and(|known| known.to_a != 0);
+    if p.obj_k.is_none() || knows_armor(p) {
+        return;
+    }
+
+    for slot in 0..i32::from(p.body.count) {
+        let Some(id) = slot_object(&game_data.bodies.slots, p, slot) else {
+            continue;
+        };
+        let armor_bonus = p.gear_object(id).expect("equipped gear").to_a;
+        if armor_bonus != 0 {
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Combat,
+                COMBAT_RUNE_TO_A,
+            );
+        }
+        object_curses_find_to_a(game_data, game_state, messages, event_bus, p, id);
+        if knows_armor(p) {
+            return;
+        }
+    }
+    if p.shape
+        .and_then(|shape| game_data.shapes.records.get(shape.0 as usize))
+        .is_some_and(|shape| shape.to_a != 0)
+    {
+        learn_observed_rune(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            RuneVariety::Combat,
+            COMBAT_RUNE_TO_A,
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// The description of a rune
@@ -2758,22 +2845,6 @@ pub fn missile_learn_on_ranged_attack(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
     obj: Option<&mut crate::obj::types::Object>,
-) {
-    todo!()
-}
-/// Learn things which happen on defending.
-///
-/// \param p is the player
-/// Port of `src/obj-knowledge.c:equip_learn_on_defend:1969-1994`.
-pub fn equip_learn_on_defend(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
 ) {
     todo!()
 }
