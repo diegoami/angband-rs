@@ -1876,6 +1876,38 @@ fn smart_learning_matches_pinned_resistances_and_draw_order() {
     }
 }
 
+/// Get a random object from a monster's inventory
+/// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
+pub fn get_random_monster_object(
+    game_data: &GameData,
+    rng: &mut Rng,
+    chunk: &Chunk<Object, Monster>,
+    monster: MonsterId,
+) -> Option<ObjectId> {
+    use crate::list::kind_flags::KF_QUEST_ART;
+    use crate::obj::types::KF_SIZE;
+
+    let mon = cave_monster(chunk, i32::from(monster.0))?;
+    let mut held = LinkCursor::new(mon.held_obj);
+    let mut picked = None;
+    let mut count = 0;
+    while let Some(Ok((id, object))) = held.advance(|id| chunk.object(id), |object| object.next) {
+        let quest_artifact = object.artifact.is_some()
+            && object
+                .kind
+                .and_then(|kind| game_data.object_kinds.records.get(kind.0 as usize))
+                .is_some_and(|kind| flag_has(&kind.kind_flags, KF_SIZE, KF_QUEST_ART));
+        if quest_artifact {
+            continue;
+        }
+        count += 1;
+        if rng.one_in_(count) {
+            picked = Some(id);
+        }
+    }
+    picked
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Swap the players/monsters (if any) at two locations.
@@ -2088,16 +2120,6 @@ pub fn monster_taking_terrain_damage(
     >,
     mon: Option<&mut crate::mon::types::Monster>,
 ) -> bool {
-    todo!()
-}
-/// Get a random object from a monster's inventory
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:get_random_monster_object:1399-1416`.
-pub fn get_random_monster_object(
-    rng: &mut Rng,
-    chunk: &Chunk<Object, Monster>,
-    monster: MonsterId,
-) -> Option<ObjectId> {
     todo!()
 }
 /// Player or monster midx steals an item from a monster
