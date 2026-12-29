@@ -26,35 +26,41 @@ pub fn look_mon_desc(
 /// Currently, a monster is "target_able" if it is visible, and if
 /// the player can hit it with a projection, and the player is not
 /// hallucinating.  This allows use of "use closest target" macros.
+/// Rust ownership signature.
 /// Port of `src/target.c:target_able:110-115`.
 pub fn target_able(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    m: Option<&mut crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
+    game_state: &crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
+    m: Option<&crate::mon::types::Monster>,
 ) -> bool {
     todo!()
 }
 /// Update (if necessary) and verify (if possible) the target.
 ///
 /// We return true if the target is "okay" and false otherwise.
+/// Rust ownership signature.
 /// Port of `src/target.c:target_okay:124-146`.
 pub fn target_okay(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
+    game_state: &crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
     target: &mut crate::types::target::Target,
 ) -> bool {
     todo!()
 }
 /// Set the target to a monster (or nobody); if target is fixed, don't unset
+/// Rust ownership signature.
 /// Port of `src/target.c:target_set_monster:152-174`.
 pub fn target_set_monster(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
+    game_state: &crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
     target: &mut crate::types::target::Target,
-    mon: Option<&mut crate::mon::types::Monster>,
+    mon: Option<&crate::mon::types::Monster>,
 ) -> bool {
     todo!()
 }
@@ -69,8 +75,9 @@ pub fn target_set_location(
     todo!()
 }
 /// Tell the UI the target is set
+/// Rust ownership signature.
 /// Port of `src/target.c:target_is_set:203-206`.
-pub fn target_is_set(target: &mut crate::types::target::Target) -> bool {
+pub fn target_is_set(target: &crate::types::target::Target) -> bool {
     todo!()
 }
 /// Fix the target
@@ -136,27 +143,31 @@ pub fn coords_desc(
     todo!()
 }
 /// Obtains the location the player currently targets.
+/// Rust ownership signature.
 /// Port of `src/target.c:target_get:395-399`.
 pub fn target_get(
-    target: &mut crate::types::target::Target,
+    target: &crate::types::target::Target,
     grid: Option<&mut crate::types::misc::Loc>,
 ) {
     todo!()
 }
 /// Returns the currently targeted monster index.
+/// Rust ownership signature.
 /// Port of `src/target.c:target_get_monster:405-408`.
 pub fn target_get_monster<'a>(
     chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    target: &'a mut crate::types::target::Target,
-) -> Option<&'a mut crate::mon::types::Monster> {
+    target: &crate::types::target::Target,
+) -> Option<&'a crate::mon::types::Monster> {
     todo!()
 }
 /// True if the player's current target is in LOS.
+/// Rust ownership signature.
 /// Port of `src/target.c:target_sighted:414-422`.
 pub fn target_sighted(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
+    game_state: &crate::types::state::GameState,
+    c: crate::player::types::ChunkId,
     target: &mut crate::types::target::Target,
     ui: &mut dyn crate::types::state::Ui,
 ) -> bool {
