@@ -1077,6 +1077,254 @@ pub fn lore_append_drop(
     textblock_append(tb, &hooks, c".  ", &[]);
 }
 
+/// `src/mon-lore.c:lore_pronoun_possessive:1104-1121`.
+fn lore_possessive_pronoun(race: &MonsterRace) -> &'static CStr {
+    if flag_has(&race.flags, RF_SIZE, RF_FEMALE) {
+        c"her"
+    } else if flag_has(&race.flags, RF_SIZE, RF_MALE) {
+        c"his"
+    } else {
+        c"its"
+    }
+}
+
+/// `src/mon-lore.c:lore_append_clause:1137-1165`.
+fn lore_append_flag_clause(
+    tb: &mut Textblock,
+    hooks: &TextHooks,
+    flags: &[Bitflag],
+    color: u8,
+    start: (&CStr, &CStr),
+    conjunction: &CStr,
+    end: &CStr,
+) -> bool {
+    use crate::base::bitflag::flag_count;
+    use crate::mon::util::describe_race_flag;
+
+    let mut names = (1..RF_MAX)
+        .filter(|&flag| flag_has(flags, RF_SIZE, flag))
+        .map(|flag| describe_race_flag(flag).expect("a race flag description"))
+        .peekable();
+    let Some(first) = names.next() else {
+        return false;
+    };
+    textblock_append(
+        tb,
+        hooks,
+        c"%s%s",
+        &[
+            VariadicArg::Text(start.0.into()),
+            VariadicArg::Text(start.1.into()),
+        ],
+    );
+    let append_name = |tb: &mut Textblock, name: &CStr| {
+        textblock_append_c(tb, hooks, color, c"%s", &[VariadicArg::Text(name.into())]);
+    };
+    append_name(tb, first);
+    let comma = flag_count(flags, RF_SIZE) > 2;
+    while let Some(name) = names.next() {
+        if comma {
+            textblock_append(tb, hooks, c",", &[]);
+        }
+        if names.peek().is_none() {
+            textblock_append(tb, hooks, c" %s", &[VariadicArg::Text(conjunction.into())]);
+        }
+        textblock_append(tb, hooks, c" ", &[]);
+        append_name(tb, name);
+    }
+    textblock_append(tb, hooks, c"%s", &[VariadicArg::Text(end.into())]);
+    true
+}
+
+/// Append the monster abilities (resists, weaknesses, other traits) to a
+/// textblock.
+///
+/// Known race flags are passed in for simplicity/efficiency. Note the macros
+/// that are used to simplify the code.
+///
+/// \param tb is the textblock we are adding to.
+/// \param race is the monster race we are describing.
+/// \param lore is the known information about the monster race.
+/// \param known_flags is the preprocessed bitfield of race flags known to the
+/// player.
+/// Rust ownership signature.
+/// Port of `src/mon-lore.c:lore_append_abilities:1653-1809`.
+pub fn lore_append_abilities(
+    tb: Option<&mut Textblock>,
+    race: Option<&MonsterRace>,
+    lore: Option<&MonsterLore>,
+    known_flags: &[Bitflag],
+) {
+    use crate::base::bitflag::{flag_diff, flag_off};
+    use crate::base::color::{COLOUR_L_UMBER, COLOUR_ORANGE, COLOUR_VIOLET, COLOUR_WHITE};
+    use crate::list::mon_race_flags::{
+        RF_IM_NETHER, RF_MULTIPLY, RF_REGENERATE, RF_UNAWARE, RF_UNDEAD,
+    };
+    use crate::mon::types::MonsterFlagType::{
+        RFT_ALTER, RFT_DET, RFT_MAX, RFT_PROT, RFT_RES, RFT_VULN, RFT_VULN_I,
+    };
+    use crate::mon::util::describe_race_flag;
+    use std::sync::OnceLock;
+
+    let (Some(tb), Some(race), Some(lore)) = (tb, race, lore) else {
+        return;
+    };
+
+    static MASKS: OnceLock<[[Bitflag; RF_SIZE]; 6]> = OnceLock::new();
+    let [alter, detect, vulnerable, vulnerable_to_resistible, resistance, protection] = MASKS
+        .get_or_init(|| {
+            [RFT_ALTER, RFT_DET, RFT_VULN, RFT_VULN_I, RFT_RES, RFT_PROT].map(|category| {
+                let mut mask = [0; RF_SIZE];
+                create_mon_flag_mask(
+                    &mut mask,
+                    &[
+                        VariadicArg::Signed(category as i64),
+                        VariadicArg::Signed(RFT_MAX as i64),
+                    ],
+                );
+                mask
+            })
+        });
+
+    let hooks = TextHooks::default();
+    let (subject, _) = lore_pronouns(race);
+    let mut flags = *alter;
+    flag_inter(&mut flags, known_flags, RF_SIZE);
+    lore_append_flag_clause(
+        tb,
+        &hooks,
+        &flags,
+        COLOUR_WHITE,
+        (subject, c" can "),
+        c"and",
+        c".  ",
+    );
+
+    flags = *detect;
+    flag_inter(&mut flags, known_flags, RF_SIZE);
+    lore_append_flag_clause(
+        tb,
+        &hooks,
+        &flags,
+        COLOUR_WHITE,
+        (subject, c" is "),
+        c"and",
+        c".  ",
+    );
+
+    let subject_arg = || [VariadicArg::Text(subject.into())];
+    if flag_has(known_flags, RF_SIZE, RF_UNAWARE) {
+        textblock_append(
+            tb,
+            &hooks,
+            c"%s disguises itself as something else.  ",
+            &subject_arg(),
+        );
+    }
+    if flag_has(known_flags, RF_SIZE, RF_MULTIPLY) {
+        textblock_append_c(
+            tb,
+            &hooks,
+            COLOUR_ORANGE,
+            c"%s breeds explosively.  ",
+            &subject_arg(),
+        );
+    }
+    if flag_has(known_flags, RF_SIZE, RF_REGENERATE) {
+        textblock_append(tb, &hooks, c"%s regenerates quickly.  ", &subject_arg());
+    }
+
+    let possession_args = || {
+        [
+            VariadicArg::Text(subject.into()),
+            VariadicArg::Text(lore_possessive_pronoun(race).into()),
+        ]
+    };
+    match race.light {
+        2.. => textblock_append(
+            tb,
+            &hooks,
+            c"%s illuminates %s surroundings.  ",
+            &possession_args(),
+        ),
+        1 => textblock_append(tb, &hooks, c"%s is illuminated.  ", &subject_arg()),
+        -1 => textblock_append(tb, &hooks, c"%s is darkened.  ", &subject_arg()),
+        ..=-2 => textblock_append(
+            tb,
+            &hooks,
+            c"%s shrouds %s surroundings in darkness.  ",
+            &possession_args(),
+        ),
+        _ => {}
+    }
+
+    flags = *vulnerable;
+    flag_union(&mut flags, vulnerable_to_resistible, RF_SIZE);
+    flag_inter(&mut flags, known_flags, RF_SIZE);
+    let mut previous = lore_append_flag_clause(
+        tb,
+        &hooks,
+        &flags,
+        COLOUR_VIOLET,
+        (subject, c" is hurt by "),
+        c"and",
+        c"",
+    );
+
+    let mut absent_vulnerabilities = *vulnerable;
+    flag_inter(&mut absent_vulnerabilities, &lore.flags, RF_SIZE);
+    flag_diff(&mut absent_vulnerabilities, known_flags, RF_SIZE);
+    flags = *resistance;
+    flag_inter(&mut flags, known_flags, RF_SIZE);
+    flag_union(&mut flags, &absent_vulnerabilities, RF_SIZE);
+    let start = if previous {
+        (c"", c", but resists ")
+    } else {
+        (subject, c" resists ")
+    };
+    previous =
+        lore_append_flag_clause(tb, &hooks, &flags, COLOUR_L_UMBER, start, c"and", c"") || previous;
+
+    flags = *resistance;
+    flag_inter(&mut flags, &lore.flags, RF_SIZE);
+    flag_diff(&mut flags, known_flags, RF_SIZE);
+    let mut known_vulnerabilities = *vulnerable_to_resistible;
+    flag_inter(&mut known_vulnerabilities, known_flags, RF_SIZE);
+    for flag in 1..RF_MAX {
+        if flag_has(&flags, RF_SIZE, flag)
+            && (1..RF_MAX).any(|vulnerability| {
+                flag_has(&known_vulnerabilities, RF_SIZE, vulnerability)
+                    && describe_race_flag(vulnerability) == describe_race_flag(flag)
+            })
+        {
+            flag_off(&mut flags, RF_SIZE, flag);
+        }
+    }
+    if flag_has(known_flags, RF_SIZE, RF_UNDEAD) {
+        flag_off(&mut flags, RF_SIZE, RF_IM_NETHER);
+    }
+    let start = if previous {
+        (c"", c", and does not resist ")
+    } else {
+        (subject, c" does not resist ")
+    };
+    previous =
+        lore_append_flag_clause(tb, &hooks, &flags, COLOUR_L_UMBER, start, c"or", c"") || previous;
+
+    flags = *protection;
+    flag_inter(&mut flags, known_flags, RF_SIZE);
+    let start = if previous {
+        (c"", c", and cannot be ")
+    } else {
+        (subject, c" cannot be ")
+    };
+    previous =
+        lore_append_flag_clause(tb, &hooks, &flags, COLOUR_L_UMBER, start, c"or", c"") || previous;
+    if previous {
+        textblock_append(tb, &hooks, c".  ", &[]);
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn about a monster's spell flag.
@@ -1250,27 +1498,6 @@ pub fn lore_append_movement(
 pub fn lore_append_toughness(
     game_data: &GameData,
     player: &Player,
-    tb: Option<&mut Textblock>,
-    race: Option<&MonsterRace>,
-    lore: Option<&MonsterLore>,
-    known_flags: &[Bitflag],
-) {
-    todo!()
-}
-/// Append the monster abilities (resists, weaknesses, other traits) to a
-/// textblock.
-///
-/// Known race flags are passed in for simplicity/efficiency. Note the macros
-/// that are used to simplify the code.
-///
-/// \param tb is the textblock we are adding to.
-/// \param race is the monster race we are describing.
-/// \param lore is the known information about the monster race.
-/// \param known_flags is the preprocessed bitfield of race flags known to the
-/// player.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_append_abilities:1653-1809`.
-pub fn lore_append_abilities(
     tb: Option<&mut Textblock>,
     race: Option<&MonsterRace>,
     lore: Option<&MonsterLore>,
