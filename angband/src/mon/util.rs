@@ -2330,6 +2330,316 @@ fn live_damage_fear_matches_pinned_c() {
     }
 }
 
+/// Apply damage from a monster or another nonplayer source.
+/// Port of `src/mon-util.c:mon_take_nonplayer_hit:1187-1240`.
+pub fn mon_take_nonplayer_hit(
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn Log,
+    dam: i32,
+    hurt_msg: i32,
+    die_msg: i32,
+) -> bool {
+    use crate::list::mon_message::MON_MSG_NONE;
+    use crate::list::mon_timed::MON_TMD_FEAR;
+    use crate::mon::make::delete_monster_idx;
+    use crate::mon::msg::{add_monster_message, message_pain};
+    use crate::mon::predicate::monster_is_unique;
+
+    let Some(monster) = transition.monster() else {
+        return false;
+    };
+    let damage = if monster_is_unique(&transition.data.monsters.records, Some(monster))
+        || transition.player.upkeep.arena_level
+    {
+        dam.min(i32::from(monster.hp))
+    } else {
+        dam
+    };
+    if transition.state.cave == Some(transition.chunk)
+        && transition.player.upkeep.health_who == Some(transition.monster)
+    {
+        transition.player.upkeep.redraw |= PR_HEALTH;
+    }
+    monster_wake(transition, log, false, 0);
+    let monster = transition.monster_mut().expect("live monster");
+    monster.hp = monster.hp.wrapping_sub(damage as i16);
+    let dead = monster.hp < 0;
+    if dead && monster.original_race.is_some() {
+        // Shape changes write through the game state. Keep those messages in
+        // the same queue as the damage and death consequences.
+        std::mem::swap(messages, &mut transition.state.messages);
+        monster_revert_shape(transition);
+        std::mem::swap(messages, &mut transition.state.messages);
+    }
+
+    let state = &mut *transition.state;
+    let monster = slots::get(&state.chunks, transition.chunk.0)
+        .and_then(|chunk| cave_monster(chunk, i32::from(transition.monster.0)))
+        .expect("live monster");
+    if dead {
+        add_monster_message(
+            &mut transition.player.upkeep,
+            &mut state.monster_messages,
+            transition.chunk,
+            monster,
+            (transition.panel_contains)(monster.grid),
+            die_msg,
+            false,
+        );
+        monster_death(
+            transition,
+            paths,
+            messages,
+            command_queue,
+            target,
+            ui,
+            log,
+            false,
+        );
+        delete_monster_idx(
+            paths,
+            transition.data,
+            transition.player,
+            transition.rng,
+            messages,
+            command_queue,
+            transition.events,
+            target,
+            transition.state,
+            ui,
+            log,
+            transition.chunk,
+            transition.monster,
+        );
+        return true;
+    }
+
+    if !monster_is_camouflaged(Some(monster)) {
+        if hurt_msg != MON_MSG_NONE {
+            add_monster_message(
+                &mut transition.player.upkeep,
+                &mut state.monster_messages,
+                transition.chunk,
+                monster,
+                (transition.panel_contains)(monster.grid),
+                hurt_msg,
+                false,
+            );
+        } else if damage > 0 {
+            message_pain(
+                &mut transition.player.upkeep,
+                &mut state.monster_messages,
+                transition.chunk,
+                monster,
+                (transition.panel_contains)(monster.grid),
+                damage,
+            );
+        }
+    }
+    if monster.m_timed[MON_TMD_FEAR as usize] == 0 && damage > 0 {
+        monster_scared_by_damage(transition, log, damage);
+    }
+    false
+}
+
+#[test]
+fn nonplayer_monster_damage_matches_pinned_c() {
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::mon_message::{MON_MSG_CATCH_FIRE, MON_MSG_DISINTEGRATES, MON_MSG_NONE};
+    use crate::list::mon_race_flags::RF_UNIQUE;
+    use crate::list::mon_temp_flags::{MFLAG_AWARE, MFLAG_CAMOUFLAGE};
+    use crate::list::mon_timed::{MON_TMD_FEAR, MON_TMD_SLEEP};
+    use crate::list::terrain::FEAT_FLOOR;
+    use crate::list::terrain_flags::TF_PASSABLE;
+    use crate::mon::group::monster_group_assign;
+    use crate::mon::msg::show_monster_messages;
+    use crate::mon::types::{MonsterGroupInfo, MonsterLore, MonsterPain, MonsterPainId, GROUP_MAX};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::misc::MonsterBaseId;
+    use crate::types::state::Ui;
+    use crate::types::target::Target;
+    use std::fmt::Write;
+
+    struct TestHost;
+    impl Log for TestHost {}
+    impl Ui for TestHost {}
+
+    const UNIQUE: u8 = 1;
+    const ARENA: u8 = 2;
+    const CAMOUFLAGED: u8 = 4;
+    const TRACKED: u8 = 8;
+    const SHAPED: u8 = 16;
+    const MONSTER: MonsterId = MonsterId(7);
+    const GRID: Loc = Loc { x: 4, y: 4 };
+    let mut trace = String::new();
+    for seed in [0, 17, 91, 1234, 100000, u32::MAX] {
+        for (scenario, hp, damage, fear, hurt_msg, flags) in [
+            ("lethal", 9, 10, 0, MON_MSG_NONE, TRACKED),
+            ("exact", 9, 9, 0, MON_MSG_CATCH_FIRE, TRACKED),
+            ("unique", 9, 15, 0, MON_MSG_CATCH_FIRE, UNIQUE),
+            ("arena", 9, 15, 0, MON_MSG_CATCH_FIRE, ARENA),
+            ("camouflaged", 15, 5, 10, MON_MSG_CATCH_FIRE, CAMOUFLAGED),
+            ("pain", 40, 8, 0, MON_MSG_NONE, 0),
+            ("zero", 40, 0, 0, MON_MSG_NONE, 0),
+            ("already-afraid", 15, 1, 5, MON_MSG_CATCH_FIRE, 0),
+            ("shape-death", 9, 10, 0, MON_MSG_NONE, SHAPED | TRACKED),
+        ] {
+            let mut data = GameData {
+                features: vec![Feature::default(); FEAT_FLOOR as usize + 1],
+                ..GameData::default()
+            };
+            data.constants.level_monster_max = 8;
+            flag_on(
+                &mut data.features[FEAT_FLOOR as usize].flags,
+                TF_SIZE,
+                TF_PASSABLE,
+            );
+            data.monster_pain.push(MonsterPain {
+                messages: [
+                    c"twitch[es|].",
+                    c"wince[s|].",
+                    c"flinch[es|].",
+                    c"stagger[s|].",
+                    c"shake[s|].",
+                    c"reel[s|].",
+                    c"tremble[s|].",
+                ]
+                .map(|message| Some(message.into())),
+                ..MonsterPain::default()
+            });
+            data.monster_bases.push(MonsterBase {
+                pain: Some(MonsterPainId(0)),
+                ..MonsterBase::default()
+            });
+            data.monsters.records = [(0, c"Original", 115), (1, c"Lumen", 110)]
+                .map(|(ridx, name, speed)| MonsterRace {
+                    ridx,
+                    name: Some(name.into()),
+                    base: Some(MonsterBaseId(0)),
+                    speed,
+                    cur_num: 1,
+                    ..MonsterRace::default()
+                })
+                .into();
+            if flags & UNIQUE != 0 {
+                flag_on(&mut data.monsters.records[1].flags, RF_SIZE, RF_UNIQUE);
+            }
+            let mut state = GameState::default();
+            state.lore.records = vec![MonsterLore::default(); 2];
+            let cave = cave_new(&data, &mut state, 9, 9).unwrap();
+            let memory = cave_new(&data, &mut state, 9, 9).unwrap();
+            state.cave = Some(cave);
+            let mut player = Player {
+                cave: Some(memory),
+                ..Player::default()
+            };
+            player.upkeep.arena_level = flags & ARENA != 0;
+            player.upkeep.health_who = (flags & TRACKED != 0).then_some(MONSTER);
+            let mut monster = Monster {
+                midx: i32::from(MONSTER.0),
+                race: Some(MonsterRaceId(1)),
+                original_race: (flags & SHAPED != 0).then_some(MonsterRaceId(0)),
+                grid: GRID,
+                hp,
+                maxhp: 50,
+                mspeed: 110,
+                ..Monster::default()
+            };
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+            if flags & CAMOUFLAGED != 0 {
+                flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+            }
+            monster.m_timed[MON_TMD_SLEEP as usize] = 4;
+            monster.m_timed[MON_TMD_FEAR as usize] = fear;
+            let chunk = state.chunk_mut(cave).unwrap();
+            let index = MONSTER.0 as usize;
+            chunk.monsters[index] = Some(monster);
+            chunk.mon_cnt = 1;
+            chunk.mon_max = 8;
+            let square = &mut chunk.squares[GRID.y as usize][GRID.x as usize];
+            square.mon = MONSTER.0;
+            square.feat = FEAT_FLOOR as u8;
+            monster_group_assign(
+                &data,
+                &mut TestHost,
+                chunk,
+                MONSTER,
+                &[MonsterGroupInfo::default(); GROUP_MAX],
+                false,
+            );
+            let group = chunk.monsters[index].as_ref().unwrap().group_info[0].index as usize;
+            let mut rng = Rng::default();
+            rng.rand_value = seed;
+            let mut events = EventBus::default();
+            let mut messages = Messages::default();
+            messages_init(&mut messages);
+            let died = mon_take_nonplayer_hit(
+                &mut MonsterTransition {
+                    data: &mut data,
+                    player: &mut player,
+                    rng: &mut rng,
+                    events: &mut events,
+                    state: &mut state,
+                    chunk: cave,
+                    monster: MONSTER,
+                    panel_contains: &|_| true,
+                    relocate: &mut |_, _, _, _, _, _, _, _| panic!("the floor supports both races"),
+                },
+                &Paths::default(),
+                &mut messages,
+                &mut CommandQueue::default(),
+                &mut Target::default(),
+                &mut TestHost,
+                &mut TestHost,
+                damage,
+                hurt_msg,
+                MON_MSG_DISINTEGRATES,
+            );
+            show_monster_messages(
+                &data,
+                &player,
+                &mut messages,
+                &mut events,
+                &mut state.monster_messages,
+            );
+            let chunk = state.chunk(cave).unwrap();
+            let monster = chunk.monsters[index].as_ref().unwrap();
+            let latest = message_str(&messages, 0).to_str().unwrap();
+            let prior = message_str(&messages, 1).to_str().unwrap();
+            writeln!(
+                trace,
+                "{scenario}\t{seed}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+                u8::from(died),
+                monster.hp,
+                monster.m_timed[MON_TMD_SLEEP as usize],
+                monster.m_timed[MON_TMD_FEAR as usize],
+                u8::from(flag_has(&monster.mflag, MFLAG_SIZE, MFLAG_AWARE)),
+                chunk.squares[GRID.y as usize][GRID.x as usize].mon,
+                chunk.mon_cnt,
+                u8::from(chunk.monster_groups[group].is_some()),
+                u8::from(player.upkeep.health_who == Some(MONSTER)),
+                rng.rand_value,
+                player.upkeep.redraw,
+                player.upkeep.notice,
+                messages_num(&messages),
+                if latest.is_empty() { "-" } else { latest },
+                if prior.is_empty() { "-" } else { prior },
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        trace,
+        include_str!("../../../parity/tests/fixtures/nonplayer-monster-damage.tsv")
+    );
+}
+
 /// Drop a defeated monster's property and record the lore and quest effects.
 /// Port of `src/mon-util.c:monster_death:951-1008`.
 pub fn monster_death(
@@ -2504,32 +2814,6 @@ pub fn become_aware(
     chunk: ChunkId,
     monster: MonsterId,
 ) {
-    todo!()
-}
-/// Deal damage to a monster from another monster (or at least not the player).
-///
-/// This is a helper for melee handlers. It is very similar to mon_take_hit(),
-/// but eliminates the player-oriented stuff of that function.
-///
-/// \param dam is the amount of damage to inflict
-/// \param t_mon is the monster to damage
-/// \param hurt_msg is the message, if any, to use when the monster is hurt
-/// \param die_msg is the message, if any to use when the monster dies
-/// \return true if the monster died, false if it is still alive
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:mon_take_nonplayer_hit:1187-1240`.
-pub fn mon_take_nonplayer_hit(
-    transition: &mut MonsterTransition<'_>,
-    paths: &Paths,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn Log,
-    dam: i32,
-    hurt_msg: i32,
-    die_msg: i32,
-) -> bool {
     todo!()
 }
 /// Decreases a monster's hit points by `dam` and handle monster death.
