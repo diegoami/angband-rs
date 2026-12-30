@@ -7,18 +7,24 @@
 
 use crate::base::rand::damroll;
 use crate::base::util::Log;
+use crate::cave::square::{
+    square_is_monster_walkable, square_isdamaging, square_isoccupied, square_ispassable,
+    square_isplayertrap, square_isshop, square_iswarded, square_iswebbed,
+};
 use crate::cave::view::distance;
 use crate::cave::{cave_monster, cave_monster_max};
 use crate::game::message::msg;
 use crate::list::mon_timed::MON_TMD_SLEEP;
 use crate::list::stats::STAT_COUNT;
+use crate::mon::types::Monster;
 use crate::mon::util::{monster_wake, MonsterTransition, ShapeRelocation};
 use crate::obj::properties::lookup_obj_property;
 use crate::obj::source::EffectSource;
-use crate::obj::types::OBJ_PROPERTY_STAT;
+use crate::obj::types::{Object, OBJ_PROPERTY_STAT};
 use crate::player::calcs::{update_stuff, PlayerDisplay};
 use crate::player::timed::PlayerTimedContext;
 use crate::rules::project::origin_get_loc;
+use crate::types::cave::Chunk;
 use crate::types::misc::{Loc, MonsterId, RandomValue};
 use crate::types::state::{GameData, GameState, Messages, Rng, VariadicArg};
 use std::ffi::CString;
@@ -32,6 +38,117 @@ fn desc_stat(data: &GameData, stat: i32, positive: bool) -> Option<&CString> {
         property.adjective.as_ref()
     } else {
         property.neg_adj.as_ref()
+    }
+}
+
+/// Check whether a square can receive the player or a monster during teleportation.
+/// Port of `src/effect-handler-general.c:has_teleport_destination_prereqs:132-157`.
+fn has_teleport_destination_prereqs(
+    data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    grid: Loc,
+    is_player_moving: bool,
+) -> bool {
+    let terrain_allows_mover = if is_player_moving {
+        square_ispassable(data, chunk, grid) && !square_isplayertrap(chunk, grid)
+    } else {
+        square_is_monster_walkable(data, chunk, grid) && !square_iswarded(data, chunk, grid)
+    };
+    terrain_allows_mover
+        && !square_isoccupied(chunk, grid)
+        && !square_isdamaging(data, chunk, grid)
+        && !square_iswebbed(data, chunk, grid)
+        && !square_isshop(data, chunk, grid)
+}
+
+#[test]
+fn teleport_destination_matches_pinned_c_for_both_movers() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::types::loc;
+    use crate::cave::{cave_new, trap::lookup_trap};
+    use crate::data::gamedata::GameSeeds;
+    use crate::list::{square_flags::SQUARE_TRAP, trap_flags::TRF_VISIBLE};
+    use crate::types::cave::SQUARE_SIZE;
+    use crate::types::misc::{ObjectId, TrapKindId, TRF_SIZE};
+    use crate::types::state::Paths;
+    use crate::types::trap::Trap;
+    use std::path::Path;
+
+    let gamedata = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/angband/lib/gamedata");
+    let user = std::env::temp_dir().join(format!(
+        "angband-teleport-destination-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&user).unwrap();
+    let paths = Paths {
+        gamedata: CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap(),
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    std::fs::remove_dir_all(user).unwrap();
+    let chunk_id = cave_new(&data, &mut state, 1, 1).unwrap();
+    let chunk = state.chunk_mut(chunk_id).unwrap();
+    let grid = loc(0, 0);
+    chunk.objects[1] = Some(Object {
+        oidx: 1,
+        grid,
+        ..Object::default()
+    });
+
+    let vectors = include_str!("../../../parity/tests/fixtures/teleport-destination.tsv");
+    assert_eq!(vectors.lines().count(), 26);
+    for row in vectors.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [name, feature, occupant, object, first_trap, second_trap, reveal, marker, player, monster] =
+            fields.as_slice()
+        else {
+            panic!("invalid teleport destination case {row}");
+        };
+        let square = &mut chunk.squares[0][0];
+        square.feat = feature.parse().unwrap();
+        square.mon = occupant.parse().unwrap();
+        square.obj = (*object == "1").then_some(ObjectId(1));
+        square.info = [0; SQUARE_SIZE];
+        square.trap = None;
+
+        let marker = marker.parse().unwrap();
+        if marker != 0 {
+            flag_on(&mut square.info, SQUARE_SIZE, marker);
+        }
+        for (description, reveal) in [(*second_trap, false), (*first_trap, *reveal == "1")] {
+            if description == "-" {
+                continue;
+            }
+            let description = CString::new(description).unwrap();
+            let kind = lookup_trap(&data, Some(&description)).unwrap();
+            let mut flags = kind.flags;
+            if reveal {
+                flag_on(&mut flags, TRF_SIZE, TRF_VISIBLE);
+            }
+            let trap_index = u8::try_from(kind.tidx).unwrap();
+            square.trap = Some(Box::new(Trap {
+                t_idx: trap_index,
+                kind: Some(TrapKindId(u16::from(trap_index))),
+                next: square.trap.take(),
+                grid,
+                power: 0,
+                timeout: 0,
+                flags,
+            }));
+            flag_on(&mut square.info, SQUARE_SIZE, SQUARE_TRAP);
+        }
+
+        assert_eq!(
+            has_teleport_destination_prereqs(&data, chunk, grid, true),
+            *player == "1",
+            "player: {name}"
+        );
+        assert_eq!(
+            has_teleport_destination_prereqs(&data, chunk, grid, false),
+            *monster == "1",
+            "monster: {name}"
+        );
     }
 }
 
