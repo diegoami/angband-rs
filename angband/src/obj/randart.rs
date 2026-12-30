@@ -3113,21 +3113,19 @@ mod calibration_tests {
 /// Initialize random artifacts
 /// This mostly uses the artifact functions
 /// ------------------------------------------------------------------------
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:run_parse_randart:3138-3140`.
 pub fn run_parse_randart(
-    paths: &crate::types::state::Paths,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+    p: &mut crate::data::parser::Parser<crate::data::artifact::ArtifactParse<'_>>,
+    context: &mut crate::data::datafile::FileParserContext<'_>,
+) -> Result<crate::data::parser::ParserError, crate::base::util::Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-init.c:finish_parse_randart:3142-3174`.
 pub fn finish_parse_randart(
-    game_data: &mut crate::types::state::GameData,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::types::misc::Errr {
+    p: crate::data::parser::Parser<crate::data::artifact::ArtifactParse<'_>>,
+) -> Result<crate::data::artifact::ArtifactTable, crate::types::misc::Errr> {
     todo!()
 }
 /// Randomize the artifacts
