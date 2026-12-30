@@ -37,6 +37,11 @@ fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32
     );
 }
 
+fn is_ability_diagnostic(line: &str) -> bool {
+    line.starts_with("Cumulative frequency of ability ")
+        || line.starts_with("Ability chosen was number: ")
+}
+
 #[test]
 fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     let user = TempDir::new("randart-baseline-log");
@@ -64,6 +69,8 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     );
     let mut design_rows = include_str!("fixtures/randart-design-boundaries.tsv").lines();
     assert_eq!(design_rows.next(), Some("seed\tlines\tbytes\tsha256"));
+    let mut ability_rows = include_str!("fixtures/randart-ability-log.tsv").lines();
+    assert_eq!(ability_rows.next(), Some("seed\tlines\tbytes\tsha256"));
 
     for seed in [1, FIXTURE_SEED] {
         let row: Vec<_> = rows
@@ -109,6 +116,28 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             .find(DESIGN_HEADER)
             .expect("design diagnostics before generated power")
             + *original_frequency;
+        let design_log = &contents[design_start..generated_power];
+        let (ability_lines, other_design_lines): (Vec<_>, Vec<_>) = design_log
+            .split_inclusive('\n')
+            .partition(|line| is_ability_diagnostic(line));
+        let ability_log = ability_lines.concat();
+        let design = other_design_lines.concat();
+        let ability_row = ability_rows
+            .next()
+            .expect("pinned ability diagnostics case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [ability_seed, ability_lines, ability_bytes, ability_digest] = ability_row.as_slice()
+        else {
+            panic!("invalid ability diagnostics row for seed {seed}");
+        };
+        assert_eq!(ability_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            &ability_log,
+            [ability_lines, ability_bytes, ability_digest],
+            "cumulative ability tables and selections",
+            seed,
+        );
         assert_log_section(
             &contents[..*original_frequency],
             [lines, bytes, digest],
@@ -141,7 +170,7 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         };
         assert_eq!(design_seed.parse::<u32>().unwrap(), seed);
         assert_log_section(
-            &contents[design_start..generated_power],
+            &design,
             [design_lines, design_bytes, design_digest],
             "design diagnostics",
             seed,
@@ -194,4 +223,5 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     assert_eq!(frequency_rows.next(), None);
     assert_eq!(generated_power_rows.next(), None);
     assert_eq!(design_rows.next(), None);
+    assert_eq!(ability_rows.next(), None);
 }
