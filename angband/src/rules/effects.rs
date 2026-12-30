@@ -419,11 +419,9 @@ fn live_effect_value_bases_match_the_pinned_c_callbacks() {
             midx: i32::from(*targeted == "1"),
             ..Target::default()
         };
-        let mut rng = Rng {
-            rand_quick: true,
-            rand_value: 386719,
-            ..Rng::default()
-        };
+        let mut rng = Rng::default();
+        rng.rand_quick = true;
+        rng.rand_value = 386719;
         let mut context = PlayerTimedContext {
             data: &mut data,
             player: &mut player,
