@@ -1185,25 +1185,20 @@ fn target_hit_scores_and_critical_rolls_match_the_pinned_c() {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Attack the monster at the given location with a single blow.
+/// Rust ownership signature.
 /// Port of `src/player-attack.c:py_attack_real:717-891`.
 pub fn py_attack_real(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    panel_contains: &dyn Fn(crate::types::misc::Loc) -> bool,
+    relocate: &mut crate::mon::util::ShapeRelocation<'_>,
     grid: crate::types::misc::Loc,
-    fear: Option<&mut bool>,
+    fear: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1213,23 +1208,18 @@ pub fn py_attack_real(
 /// until the target monster dies. Each blow is handled by py_attack_real().
 /// We don't allow @ to spend more than 1 turn's worth of energy,
 /// to avoid slower monsters getting double moves.
+/// Rust ownership signature.
 /// Port of `src/player-attack.c:py_attack:988-1026`.
 pub fn py_attack(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    panel_contains: &dyn Fn(crate::types::misc::Loc) -> bool,
+    relocate: &mut crate::mon::util::ShapeRelocation<'_>,
     grid: crate::types::misc::Loc,
 ) {
     todo!()
