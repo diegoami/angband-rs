@@ -2641,11 +2641,11 @@ fn lore_save_matches_c_file() {
 /// Forget everything about a monster.
 ///
 /// Does not mark what needs to be redrawn in the user interface.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:wipe_monster_lore:724-772`.
 pub fn wipe_monster_lore(
-    game_data: &mut crate::types::state::GameData,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    race: Option<&crate::mon::types::MonsterRace>,
+    lore: &mut crate::data::lore::LoreTable,
+    race: crate::types::misc::MonsterRaceId,
 ) {
     todo!()
 }
