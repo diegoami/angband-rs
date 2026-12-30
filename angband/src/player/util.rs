@@ -522,6 +522,185 @@ pub fn player_is_immune(p: Option<&Player>, element: i32) -> bool {
         .is_some_and(|info| info.res_level == 3)
 }
 
+/// See how much damage the player will take from terrain.
+///
+/// \param p is the player to check
+/// \param grid is the location of the terrain
+/// \param actual will, if true, cause the player to learn the appropriate
+/// runes if equipment or effects mitigate the damage.
+/// Port of `src/player-util.c:player_check_terrain_damage:913-935`.
+pub fn player_check_terrain_damage(
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    p: Option<&mut crate::player::types::Player>,
+    grid: crate::types::misc::Loc,
+    actual: bool,
+) -> i32 {
+    use crate::cave::square::square_isfiery;
+    use crate::list::elements::ELEM_FIRE;
+    use crate::list::object_flags::OF_FEATHER;
+    use crate::rules::project::player::adjust_dam;
+    use crate::types::misc::Aspect;
+
+    let Some(player) = p else {
+        return 0;
+    };
+    if !square_isfiery(game_data, chunk, grid) {
+        return 0;
+    }
+
+    let base_damage = 100 + rng.randint1(100);
+    let resistance = i32::from(player.state.el_info[ELEM_FIRE as usize].res_level);
+    let damage = adjust_dam(
+        game_data,
+        chunk,
+        stores,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        Some(player),
+        ELEM_FIRE,
+        base_damage,
+        Aspect::RANDOMISE,
+        resistance,
+        actual,
+    );
+    if player_of_has(Some(player), OF_FEATHER) {
+        if actual {
+            equip_learn_flag(
+                game_data, game_state, messages, event_bus, player, OF_FEATHER,
+            );
+        }
+        damage / 2
+    } else {
+        damage
+    }
+}
+
+#[test]
+fn player_terrain_damage_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::list::elements::ELEM_FIRE;
+    use crate::list::equip_slots::EQUIP_BOOTS;
+    use crate::list::object_flags::OF_FEATHER;
+    use crate::list::terrain_flags::TF_FIERY;
+    use crate::list::tvals::TV_BOOTS;
+    use crate::obj::types::ObjectKind;
+    use crate::player::types::{EquipSlot, EquipSlotId, PlayerBody, PlayerRaceId};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::misc::{ObjectKindId, RandomValue};
+    use crate::types::projection::Projection;
+    use crate::types::state::Stores;
+
+    let mut data = GameData {
+        features: vec![Feature::default(), Feature::default()],
+        ..GameData::default()
+    };
+    flag_on(&mut data.features[1].flags, TF_SIZE, TF_FIERY);
+    data.projections
+        .resize(ELEM_FIRE as usize + 1, Projection::default());
+    data.projections[ELEM_FIRE as usize] = Projection {
+        numerator: 2,
+        denominator: RandomValue {
+            base: 4,
+            dice: 1,
+            sides: 3,
+            m_bonus: 0,
+        },
+        ..Projection::default()
+    };
+    let boots = ObjectId(0);
+    data.bodies.slots.push(EquipSlot {
+        r#type: EQUIP_BOOTS as u16,
+        name: Some(c"feet".to_owned()),
+        obj: Some(boots),
+        ..EquipSlot::default()
+    });
+    data.object_kinds.records.push(ObjectKind {
+        name: Some(c"& Test boot~".to_owned()),
+        tval: TV_BOOTS,
+        sval: 1,
+        ..ObjectKind::default()
+    });
+    let make_boots = || Object {
+        kind: Some(ObjectKindId(0)),
+        number: 1,
+        tval: TV_BOOTS as u8,
+        sval: 1,
+        ..Object::default()
+    };
+    let mut world = GameState::default();
+    let chunk = crate::cave::cave_new(&data, &mut world, 1, 1).unwrap();
+    let cases = include_str!("../../../parity/tests/fixtures/player-terrain-damage.tsv");
+    assert_eq!(cases.lines().count(), 41);
+    for row in cases.lines().skip(1) {
+        let fields: Vec<i32> = row
+            .split('\t')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [fiery, resistance, feather, actual, expected @ ..] = fields.as_slice() else {
+            panic!("Invalid vector {row}")
+        };
+        let mut player = Player {
+            race: Some(PlayerRaceId(0)),
+            body: PlayerBody {
+                count: 1,
+                slots: Some(EquipSlotId(0)),
+                ..PlayerBody::default()
+            },
+            gear: Some(boots),
+            gear_k: Some(boots),
+            gear_slots: vec![Some(Object {
+                known: Some(boots),
+                to_h: 2,
+                ..make_boots()
+            })],
+            known_gear_slots: vec![Some(make_boots())],
+            obj_k: Some(Box::default()),
+            ..Player::default()
+        };
+        player.state.el_info[ELEM_FIRE as usize].res_level = *resistance as i16;
+        if *feather != 0 {
+            flag_on(&mut player.state.flags, OF_SIZE, OF_FEATHER);
+        }
+        world.chunk_mut(chunk).unwrap().squares[0][0].feat = *fiery as u8;
+        let mut rng = Rng::default();
+        rand_state_init(&mut rng, 117);
+        rng.rand_quick = false;
+
+        let damage = player_check_terrain_damage(
+            &mut data,
+            world.chunk(chunk).unwrap(),
+            &mut Stores,
+            &mut rng,
+            &mut Messages::default(),
+            &mut EventBus::default(),
+            &mut GameState::default(),
+            Some(&mut player),
+            Loc { x: 0, y: 0 },
+            *actual != 0,
+        );
+        let known = player.known_gear_slots[0].as_ref().unwrap();
+        assert_eq!(
+            [
+                damage,
+                rng.randint0(100000),
+                i32::from(known.el_info[ELEM_FIRE as usize].res_level),
+                i32::from(flag_has(&known.flags, OF_SIZE, OF_FEATHER))
+            ],
+            expected,
+            "{row}"
+        );
+    }
+}
+
 /// Check active trap protection and the player's trap immunity flag.
 /// Port of `src/player-util.c:player_is_trapsafe:1073-1078`.
 pub fn player_is_trapsafe(p: Option<&Player>) -> bool {
@@ -1221,27 +1400,6 @@ pub fn player_over_exert(
     chance: i32,
     amount: i32,
 ) {
-    todo!()
-}
-/// See how much damage the player will take from terrain.
-///
-/// \param p is the player to check
-/// \param grid is the location of the terrain
-/// \param actual will, if true, cause the player to learn the appropriate
-/// runes if equipment or effects mitigate the damage.
-/// Port of `src/player-util.c:player_check_terrain_damage:913-935`.
-pub fn player_check_terrain_damage(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    grid: crate::types::misc::Loc,
-    actual: bool,
-) -> i32 {
     todo!()
 }
 /// Terrain damages the player
