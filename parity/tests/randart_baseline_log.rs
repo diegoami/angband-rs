@@ -37,11 +37,6 @@ fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32
     );
 }
 
-fn is_ability_diagnostic(line: &str) -> bool {
-    line.starts_with("Cumulative frequency of ability ")
-        || line.starts_with("Ability chosen was number: ")
-}
-
 #[test]
 fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     let user = TempDir::new("randart-baseline-log");
@@ -57,6 +52,9 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         Some("seed\tlines\tbytes\tsha256\tquick_checkpoint")
     );
 
+    let mut ability_rows = include_str!("fixtures/randart-ability-log.tsv").lines();
+    assert_eq!(ability_rows.next(), Some("seed\tlines\tbytes\tsha256"));
+
     let mut frequency_rows = include_str!("fixtures/randart-frequency-log.tsv").lines();
     assert_eq!(
         frequency_rows.next(),
@@ -69,8 +67,6 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     );
     let mut design_rows = include_str!("fixtures/randart-design-boundaries.tsv").lines();
     assert_eq!(design_rows.next(), Some("seed\tlines\tbytes\tsha256"));
-    let mut ability_rows = include_str!("fixtures/randart-ability-log.tsv").lines();
-    assert_eq!(ability_rows.next(), Some("seed\tlines\tbytes\tsha256"));
 
     for seed in [1, FIXTURE_SEED] {
         let row: Vec<_> = rows
@@ -100,28 +96,14 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         )
         .expect("generate artifacts with a baseline log");
         assert!(file_close(file), "close baseline log for seed {seed}");
-        let contents = fs::read_to_string(path).expect("read randart log");
-        let starts = contents
-            .match_indices(FREQUENCY_HEADER)
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-        let [original_frequency, generated_frequency] = starts.as_slice() else {
-            panic!("expected two frequency analyses for seed {seed}");
-        };
-        let generated_power = contents[*original_frequency..*generated_frequency]
-            .find(POWER_HEADER)
-            .expect("generated power pass before its frequency analysis")
-            + *original_frequency;
-        let design_start = contents[*original_frequency..generated_power]
-            .find(DESIGN_HEADER)
-            .expect("design diagnostics before generated power")
-            + *original_frequency;
-        let design_log = &contents[design_start..generated_power];
-        let (ability_lines, other_design_lines): (Vec<_>, Vec<_>) = design_log
-            .split_inclusive('\n')
-            .partition(|line| is_ability_diagnostic(line));
+        let logged_text = fs::read_to_string(path).expect("read randart log");
+        let (ability_lines, other_lines): (Vec<_>, Vec<_>) =
+            logged_text.split_inclusive('\n').partition(|line| {
+                line.starts_with("Cumulative frequency of ability ")
+                    || line.starts_with("Ability chosen was number: ")
+            });
         let ability_log = ability_lines.concat();
-        let design = other_design_lines.concat();
+        let contents = other_lines.concat();
         let ability_row = ability_rows
             .next()
             .expect("pinned ability diagnostics case")
@@ -138,6 +120,21 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             "cumulative ability tables and selections",
             seed,
         );
+        let starts = contents
+            .match_indices(FREQUENCY_HEADER)
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        let [original_frequency, generated_frequency] = starts.as_slice() else {
+            panic!("expected two frequency analyses for seed {seed}");
+        };
+        let generated_power = contents[*original_frequency..*generated_frequency]
+            .find(POWER_HEADER)
+            .expect("generated power pass before its frequency analysis")
+            + *original_frequency;
+        let design_start = contents[*original_frequency..generated_power]
+            .find(DESIGN_HEADER)
+            .expect("design diagnostics before generated power")
+            + *original_frequency;
         assert_log_section(
             &contents[..*original_frequency],
             [lines, bytes, digest],
@@ -170,7 +167,7 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         };
         assert_eq!(design_seed.parse::<u32>().unwrap(), seed);
         assert_log_section(
-            &design,
+            &contents[design_start..generated_power],
             [design_lines, design_bytes, design_digest],
             "design diagnostics",
             seed,
@@ -219,9 +216,9 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         assert_eq!(data.artifacts.records, logged, "artifacts for seed {seed}");
         assert_eq!(rng, quiet_rng, "RNG state for seed {seed}");
     }
+    assert_eq!(ability_rows.next(), None);
     assert_eq!(rows.next(), None);
     assert_eq!(frequency_rows.next(), None);
     assert_eq!(generated_power_rows.next(), None);
     assert_eq!(design_rows.next(), None);
-    assert_eq!(ability_rows.next(), None);
 }
