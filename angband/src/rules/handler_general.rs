@@ -546,11 +546,12 @@ fn effect_values_match_pinned_c() {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Check for monster targeting another monster
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:monster_target_monster:96-108`.
-pub fn monster_target_monster<'a>(
-    chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    context: Option<&'a mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> Option<&'a mut crate::mon::types::Monster> {
+pub fn monster_target_monster(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    origin: &EffectSource<'_>,
+) -> Option<MonsterId> {
     todo!()
 }
 /// Selects items that have at least one removable curse.
