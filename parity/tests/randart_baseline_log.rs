@@ -1,4 +1,4 @@
-//! Compare complete original artifact power logs with pinned C.
+//! Compare artifact power, frequency, and design diagnostics with pinned C.
 
 mod common;
 #[allow(dead_code)] // The shared module also drives the made-object vectors.
@@ -14,8 +14,31 @@ use m5_object_vectors::{fixture_player, fixture_rng, load_fixture, FIXTURE_SEED}
 use std::ffi::CString;
 use std::fs;
 
+const FREQUENCY_HEADER: &str = "\n****** BEGINNING GENERATION OF FREQUENCIES\n\n";
+const POWER_HEADER: &str = "********** Evaluating for original power ********\n";
+const DESIGN_HEADER: &str = ">>>>>>>>>>>>>>>>>>>>>>>>>> CREATING NEW ARTIFACT\n";
+
+fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32) {
+    let [lines, bytes, digest] = expected;
+    assert_eq!(
+        section.lines().count(),
+        lines.parse::<usize>().unwrap(),
+        "{phase} line count for seed {seed}"
+    );
+    assert_eq!(
+        section.len(),
+        bytes.parse::<usize>().unwrap(),
+        "{phase} byte count for seed {seed}"
+    );
+    assert_eq!(
+        sha256_hex(section.as_bytes()),
+        digest,
+        "{phase} digest for seed {seed}"
+    );
+}
+
 #[test]
-fn original_power_logs_match_pinned_c_without_changing_generation() {
+fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     let user = TempDir::new("randart-baseline-log");
     let (mut data, state) = load_fixture(&user);
     let templates = data.artifacts.records.clone();
@@ -28,6 +51,19 @@ fn original_power_logs_match_pinned_c_without_changing_generation() {
         rows.next(),
         Some("seed\tlines\tbytes\tsha256\tquick_checkpoint")
     );
+
+    let mut frequency_rows = include_str!("fixtures/randart-frequency-log.tsv").lines();
+    assert_eq!(
+        frequency_rows.next(),
+        Some("seed\tphase\tlines\tbytes\tsha256")
+    );
+    let mut generated_power_rows = include_str!("fixtures/randart-generated-power-log.tsv").lines();
+    assert_eq!(
+        generated_power_rows.next(),
+        Some("seed\tlines\tbytes\tsha256")
+    );
+    let mut design_rows = include_str!("fixtures/randart-design-boundaries.tsv").lines();
+    assert_eq!(design_rows.next(), Some("seed\tlines\tbytes\tsha256"));
 
     for seed in [1, FIXTURE_SEED] {
         let row: Vec<_> = rows
@@ -57,18 +93,78 @@ fn original_power_logs_match_pinned_c_without_changing_generation() {
         )
         .expect("generate artifacts with a baseline log");
         assert!(file_close(file), "close baseline log for seed {seed}");
-        let contents = fs::read(path).expect("read baseline log");
-        assert_eq!(
-            contents.iter().filter(|&&byte| byte == b'\n').count(),
-            lines.parse::<usize>().unwrap(),
-            "lines for seed {seed}"
+        let contents = fs::read_to_string(path).expect("read randart log");
+        let starts = contents
+            .match_indices(FREQUENCY_HEADER)
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        let [original_frequency, generated_frequency] = starts.as_slice() else {
+            panic!("expected two frequency analyses for seed {seed}");
+        };
+        let generated_power = contents[*original_frequency..*generated_frequency]
+            .find(POWER_HEADER)
+            .expect("generated power pass before its frequency analysis")
+            + *original_frequency;
+        let design_start = contents[*original_frequency..generated_power]
+            .find(DESIGN_HEADER)
+            .expect("design diagnostics before generated power")
+            + *original_frequency;
+        assert_log_section(
+            &contents[..*original_frequency],
+            [lines, bytes, digest],
+            "baseline power",
+            seed,
         );
-        assert_eq!(
-            contents.len(),
-            bytes.parse::<usize>().unwrap(),
-            "size for seed {seed}"
+        let power_row = generated_power_rows
+            .next()
+            .expect("pinned generated power case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [power_seed, power_lines, power_bytes, power_digest] = power_row.as_slice() else {
+            panic!("invalid generated power row for seed {seed}");
+        };
+        assert_eq!(power_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            &contents[generated_power..*generated_frequency],
+            [power_lines, power_bytes, power_digest],
+            "generated power",
+            seed,
         );
-        assert_eq!(sha256_hex(&contents), *digest, "digest for seed {seed}");
+
+        let design_row = design_rows
+            .next()
+            .expect("pinned design diagnostics case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [design_seed, design_lines, design_bytes, design_digest] = design_row.as_slice() else {
+            panic!("invalid design diagnostics row for seed {seed}");
+        };
+        assert_eq!(design_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            &contents[design_start..generated_power],
+            [design_lines, design_bytes, design_digest],
+            "design diagnostics",
+            seed,
+        );
+
+        for (phase, section) in [
+            ("original", &contents[*original_frequency..design_start]),
+            ("generated", &contents[*generated_frequency..]),
+        ] {
+            let row = frequency_rows.next().expect("pinned frequency case");
+            let columns = row.split('\t').collect::<Vec<_>>();
+            let [row_seed, row_phase, lines, bytes, digest] = columns.as_slice() else {
+                panic!("invalid frequency row for seed {seed}, phase {phase}");
+            };
+            assert_eq!(row_seed.parse::<u32>().unwrap(), seed);
+            assert_eq!(*row_phase, phase);
+            assert_log_section(
+                section,
+                [lines, bytes, digest],
+                &format!("{phase} frequency"),
+                seed,
+            );
+        }
         assert!(!rng.rand_quick, "resume the complex RNG for seed {seed}");
         assert_eq!(
             rng.rand_value,
@@ -95,4 +191,7 @@ fn original_power_logs_match_pinned_c_without_changing_generation() {
         assert_eq!(rng, quiet_rng, "RNG state for seed {seed}");
     }
     assert_eq!(rows.next(), None);
+    assert_eq!(frequency_rows.next(), None);
+    assert_eq!(generated_power_rows.next(), None);
+    assert_eq!(design_rows.next(), None);
 }
