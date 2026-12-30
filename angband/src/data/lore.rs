@@ -8,8 +8,10 @@ use super::blow_effects::findeff;
 use super::blow_methods::findmeth;
 use super::brand::RACE_FLAGS;
 use super::datafile::{
-    grab_flag, parse_file, run_parser_with_contextual_finish, FileParseError, FileParserContext,
+    grab_flag, parse_file, run_parser_with_contextual_finish, write_flags, FileParseError,
+    FileParserContext,
 };
+use super::gamedata::GameData;
 use super::monster::{parse_group_role, MonsterLookups};
 use super::monster_spell::SPELL_FLAGS;
 use super::p_race::split_flag_values;
@@ -18,19 +20,23 @@ use super::parser::{
     parser_getuint, parser_hasval, parser_new, parser_priv, parser_reg, parser_setpriv, Parser,
     ParserError,
 };
-use crate::base::bitflag::{flag_setall, flag_union};
+use crate::base::bitflag::{flag_inter, flag_setall, flag_union};
+use crate::base::file::{file_put, file_putf, AngFile};
 use crate::base::util::{my_stricmp, Log, Quit};
 use crate::game::event::event_signal_message;
 use crate::mon::lore::lore_update;
 use crate::mon::types::{
     MonsterDrop, MonsterDropId, MonsterFriends, MonsterFriendsBase, MonsterFriendsBaseId,
-    MonsterFriendsId, MonsterLore, MonsterMimic, MonsterMimicId, MonsterRace,
+    MonsterFriendsId, MonsterGroupRole, MonsterLore, MonsterMimic, MonsterMimicId, MonsterRace,
 };
 use crate::mon::util::{lookup_monster, lookup_monster_base};
-use crate::obj::tval::tval_find_idx;
-use crate::obj::util::{lookup_kind, lookup_sval};
+use crate::obj::tval::{tval_find_idx, tval_find_name};
+use crate::obj::types::ObjectKind;
+use crate::obj::util::{lookup_kind, lookup_sval, object_short_name};
 use crate::types::event::GameEventType;
 use crate::types::misc::{AngbandConstants, Errr, MonsterRaceId, ObjectKindId, RF_SIZE, RSF_SIZE};
+use crate::types::state::VariadicArg;
+use std::ffi::CStr;
 
 /// Observed monster records and their owned auxiliary lists.
 #[derive(Default)]
@@ -40,6 +46,242 @@ pub struct LoreTable {
     pub friends: Vec<MonsterFriends>,
     pub friends_bases: Vec<MonsterFriendsBase>,
     pub mimics: Vec<MonsterMimic>,
+}
+
+fn lore_text(value: &CStr) -> VariadicArg {
+    VariadicArg::Text(value.to_owned())
+}
+
+fn lore_number(value: impl Into<i64>) -> VariadicArg {
+    VariadicArg::Signed(value.into())
+}
+
+fn lore_object_name(kind: &ObjectKind) -> [VariadicArg; 2] {
+    let mut buffer = [0; 120];
+    object_short_name(&mut buffer, 120, kind.name.as_deref());
+    [
+        lore_text(tval_find_name(kind.tval).unwrap_or(c"")),
+        lore_text(CStr::from_bytes_until_nul(&buffer).expect("a terminated name")),
+    ]
+}
+
+fn write_relationship(
+    file: &mut AngFile,
+    directive: &CStr,
+    name: &CStr,
+    role: MonsterGroupRole,
+    chance: u32,
+    dice: u32,
+    sides: u32,
+) {
+    let suffix = match role {
+        MonsterGroupRole::MON_GROUP_MEMBER => c"",
+        MonsterGroupRole::MON_GROUP_SERVANT => c":servant",
+        MonsterGroupRole::MON_GROUP_BODYGUARD => c":bodyguard",
+        _ => c":",
+    };
+    file_putf(
+        Some(file),
+        c"%s:%d:%dd%d:%s%s\n",
+        &[
+            lore_text(directive),
+            lore_number(chance),
+            lore_number(dice),
+            lore_number(sides),
+            lore_text(name),
+            lore_text(suffix),
+        ],
+    );
+}
+
+/// Write the persistent lore text from the current catalogue and observations.
+/// Port of `src/mon-lore.c:write_lore_entries:2147-2295`.
+pub(crate) fn write_lore_entries(file: &mut AngFile, data: &GameData, table: &mut LoreTable) {
+    let mut race_flags = RACE_FLAGS;
+    let mut spell_flags = SPELL_FLAGS;
+    let kind_for = |id: ObjectKindId| data.object_kinds.records.get(id.0 as usize);
+    let base_name = |id: crate::types::misc::MonsterBaseId| {
+        data.monster_bases.get(id.0 as usize)?.name.as_deref()
+    };
+    let LoreTable {
+        records,
+        drops,
+        friends,
+        friends_bases,
+        mimics,
+    } = table;
+    for (race, lore) in data
+        .monsters
+        .records
+        .iter()
+        .zip(records)
+        .take(usize::from(data.constants.r_max))
+    {
+        let Some(name) = race.name.as_deref() else {
+            continue;
+        };
+        if lore.sights == 0 && !lore.all_known {
+            continue;
+        }
+
+        file_putf(Some(file), c"name:%s\n", &[lore_text(name)]);
+        if let Some(base) = race.base.filter(|_| lore.all_known).and_then(base_name) {
+            file_putf(Some(file), c"base:%s\n", &[lore_text(base)]);
+        }
+        file_putf(
+            Some(file),
+            c"counts:%d:%d:%d:%d:%d:%d:%d\n",
+            &[
+                lore_number(lore.sights),
+                lore_number(lore.deaths),
+                lore_number(lore.tkills),
+                lore_number(lore.wake),
+                lore_number(lore.ignore),
+                lore_number(lore.cast_innate),
+                lore_number(lore.cast_spell),
+            ],
+        );
+
+        for (index, blow) in lore
+            .blows
+            .iter()
+            .take(usize::from(data.constants.mon_blows_max))
+            .enumerate()
+        {
+            if !lore.all_known && !lore.blow_known.get(index).copied().unwrap_or(false) {
+                continue;
+            }
+            let Some(method) = blow
+                .method
+                .and_then(|id| data.blow_methods.records.get(usize::from(id.0)))
+            else {
+                continue;
+            };
+            let effect = blow
+                .effect
+                .and_then(|id| data.blow_effects.get(usize::from(id.0)));
+            file_putf(
+                Some(file),
+                c"blow:%s",
+                &[lore_text(method.name.as_deref().unwrap_or(c""))],
+            );
+            file_putf(
+                Some(file),
+                c":%s",
+                &[lore_text(
+                    effect
+                        .and_then(|effect| effect.name.as_deref())
+                        .unwrap_or(c""),
+                )],
+            );
+            file_putf(
+                Some(file),
+                c":%d+%dd%dM%d:%d:%d\n",
+                &[
+                    lore_number(blow.dice.base),
+                    lore_number(blow.dice.dice),
+                    lore_number(blow.dice.sides),
+                    lore_number(blow.dice.m_bonus),
+                    lore_number(blow.times_seen),
+                    lore_number(index as i32),
+                ],
+            );
+        }
+
+        write_flags(
+            Some(file),
+            Some(c"flags:"),
+            &lore.flags,
+            RF_SIZE as i32,
+            &mut race_flags,
+        );
+        flag_inter(&mut lore.spell_flags, &race.spell_flags, RSF_SIZE);
+        write_flags(
+            Some(file),
+            Some(c"spells:"),
+            &lore.spell_flags,
+            RSF_SIZE as i32,
+            &mut spell_flags,
+        );
+
+        let drop = lore.drops.and_then(|id| drops.get(id.0));
+        for drop in std::iter::successors(drop, |drop| drop.next.and_then(|id| drops.get(id.0)))
+            .take(drops.len())
+        {
+            let chance = lore_number(drop.percent_chance);
+            let min = lore_number(drop.min);
+            let max = lore_number(drop.max);
+            if let Some(kind) = drop.kind.and_then(kind_for) {
+                let [tval, name] = lore_object_name(kind);
+                file_putf(
+                    Some(file),
+                    c"drop:%s:%s:%d:%d:%d\n",
+                    &[tval, name, chance, min, max],
+                );
+            } else {
+                let tval = lore_text(tval_find_name(drop.tval as i32).unwrap_or(c""));
+                file_putf(
+                    Some(file),
+                    c"drop-base:%s:%d:%d:%d\n",
+                    &[tval, chance, min, max],
+                );
+            }
+        }
+
+        let friend = lore.friends.and_then(|id| friends.get(id.0));
+        for friend in std::iter::successors(friend, |friend| {
+            friend.next.and_then(|id| friends.get(id.0))
+        })
+        .take(friends.len())
+        {
+            let name = friend
+                .race
+                .and_then(|id| data.monsters.records.get(id.0 as usize))
+                .and_then(|race| race.name.as_deref())
+                .unwrap_or(c"");
+            write_relationship(
+                file,
+                c"friends",
+                name,
+                friend.role,
+                friend.percent_chance,
+                friend.number_dice,
+                friend.number_side,
+            );
+        }
+
+        let friend_base = lore.friends_base.and_then(|id| friends_bases.get(id.0));
+        for friend in std::iter::successors(friend_base, |friend| {
+            friend.next.and_then(|id| friends_bases.get(id.0))
+        })
+        .take(friends_bases.len())
+        {
+            let name = friend.base.and_then(base_name).unwrap_or(c"");
+            write_relationship(
+                file,
+                c"friends-base",
+                name,
+                friend.role,
+                friend.percent_chance,
+                friend.number_dice,
+                friend.number_side,
+            );
+        }
+
+        let mimic = lore.mimic_kinds.and_then(|id| mimics.get(id.0));
+        if let Some(kind) = mimic.and_then(|mimic| mimic.kind).and_then(kind_for) {
+            // The persistent format repeats the head kind for every mimic node.
+            let name = lore_object_name(kind);
+            for _ in
+                std::iter::successors(mimic, |mimic| mimic.next.and_then(|id| mimics.get(id.0)))
+                    .take(mimics.len())
+            {
+                file_putf(Some(file), c"mimic:%s:%s\n", &name);
+            }
+        }
+
+        file_put(Some(file), c"\n");
+    }
 }
 
 /// Lore being loaded and the data it refers to.

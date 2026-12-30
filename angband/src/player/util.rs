@@ -1263,13 +1263,14 @@ pub fn player_take_terrain_damage(
     todo!()
 }
 /// Find a player shape from the index
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_shape_by_idx:1000-1011`.
 pub fn player_shape_by_idx<'a>(
-    game_data: &'a crate::types::state::GameData,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
+    shapes: &'a [crate::player::types::PlayerShape],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
     index: i32,
-) -> Option<&'a mut crate::player::types::PlayerShape> {
+) -> Option<&'a crate::player::types::PlayerShape> {
     todo!()
 }
 /// Give shapechanged players a choice of returning to normal shape and
@@ -1320,8 +1321,12 @@ pub fn player_resume_normal_shape(
     todo!()
 }
 /// Check if the player is shapechanged
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_is_shapechanged:1065-1068`.
-pub fn player_is_shapechanged(p: Option<&crate::player::types::Player>) -> bool {
+pub fn player_is_shapechanged(
+    shapes: &[crate::player::types::PlayerShape],
+    p: Option<&Player>,
+) -> bool {
     todo!()
 }
 /// Return true if the player can cast a spell.
