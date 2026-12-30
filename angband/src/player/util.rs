@@ -40,6 +40,8 @@ pub const REST_ALL_POINTS: i16 = -1;
 pub const REST_SOME_POINTS: i16 = -3;
 
 const PU_BONUS: u32 = 0x0000_0001;
+const PU_TORCH: u32 = 0x0000_0002;
+const PR_EQUIP: u32 = 0x0008_0000;
 const PR_HP: u32 = 0x0000_0040;
 const PR_MANA: u32 = 0x0000_0080;
 const PR_STATE: u32 = 0x0000_8000;
@@ -415,8 +417,6 @@ pub fn disturb(
     game_state: &mut GameState,
     p: Option<&mut Player>,
 ) {
-    const PU_TORCH: u32 = 0x0000_0002;
-
     let Some(player) = p else {
         return;
     };
@@ -437,6 +437,239 @@ pub fn disturb(
     }
 
     event_signal(event_bus, EVENT_INPUT_FLUSH);
+}
+
+/// Update the player's light fuel
+/// Port of `src/player-util.c:player_update_light:682-738`.
+pub fn player_update_light(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    use crate::game::world::is_daytime;
+    use crate::list::object_flags::{OF_BURNS_OUT, OF_NO_FUEL};
+    use crate::list::player_timed::TMD_BLIND;
+    use crate::obj::gear::gear_object_for_use;
+    use crate::obj::tval::tval_is_light;
+    use crate::types::slots;
+
+    let Some(player) = p else {
+        return;
+    };
+    let in_daylight = player.depth == 0 && is_daytime(game_data, game_state);
+    let blind = player.timed.get(TMD_BLIND as usize).copied().unwrap_or(0) != 0;
+    let equipped = equipped_item_by_slot_name(&game_data.bodies.slots, player, c"light");
+    let burning_light = equipped
+        .and_then(|id| {
+            slots::get_mut(&mut player.gear_slots, usize::from(id.0)).map(|light| (id, light))
+        })
+        .filter(|(_, light)| {
+            !in_daylight
+                && tval_is_light(Some(light))
+                && light.timeout > 0
+                && !flag_has(&light.flags, OF_SIZE, OF_NO_FUEL)
+        });
+    if let Some((id, light)) = burning_light {
+        light.timeout -= 1;
+        if light.timeout < 100 || light.timeout % 100 == 0 {
+            player.upkeep.redraw |= PR_EQUIP;
+        }
+        if blind {
+            light.timeout = light.timeout.max(1);
+        } else if light.timeout == 0 {
+            let burns_out = flag_has(&light.flags, OF_SIZE, OF_BURNS_OUT);
+            disturb(command_queue, event_bus, game_state, Some(player));
+            msg(messages, event_bus, Some(c"Your light has gone out!"), &[]);
+            if burns_out {
+                let mut none_left = false;
+                gear_object_for_use(
+                    game_data,
+                    game_state,
+                    command_queue,
+                    messages,
+                    event_bus,
+                    player,
+                    id,
+                    1,
+                    false,
+                    &mut none_left,
+                );
+            }
+        } else if light.timeout < 50 && light.timeout % 20 == 0 {
+            disturb(command_queue, event_bus, game_state, Some(player));
+            msg(
+                messages,
+                event_bus,
+                Some(c"Your light is growing faint."),
+                &[],
+            );
+        }
+    }
+    player.upkeep.update |= PU_TORCH;
+}
+
+#[test]
+fn equipped_light_fuel_matches_pinned_c() {
+    use std::cell::Cell;
+
+    use crate::base::bitflag::flag_on;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::equip_slots::EQUIP_LIGHT;
+    use crate::list::object_flags::{OF_BURNS_OUT, OF_NO_FUEL};
+    use crate::list::player_timed::{TMD_BLIND, TMD_MAX};
+    use crate::list::tvals::{TV_FOOD, TV_LIGHT};
+    use crate::obj::types::ObjectKind;
+    use crate::player::types::{EquipSlot, EquipSlotId, PlayerBody};
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::{HostDataId, ObjectKindId};
+    use crate::types::state::{Log, Paths};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    thread_local! {
+        static FLUSHES: Cell<i32> = const { Cell::new(0) };
+    }
+
+    fn record_flush(_: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        FLUSHES.set(FLUSHES.get() + 1);
+    }
+
+    let cases = include_str!("../../../parity/tests/fixtures/player-light-fuel.tsv");
+    for row in cases.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let name = fields[0];
+        let values: Vec<i32> = fields[1..19]
+            .iter()
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [depth, turn, equipped, is_light, fuel, blind, no_fuel, burns_out, expected @ ..] =
+            values.as_slice()
+        else {
+            panic!("Invalid case {name}")
+        };
+        let tval = if *is_light != 0 { TV_LIGHT } else { TV_FOOD };
+        let id = ObjectId(0);
+        let mut data = GameData::default();
+        data.constants.day_length = 20;
+        data.constants.pack_size = 2;
+        data.constants.quiver_size = 1;
+        data.constants.quiver_slot_size = 8;
+        data.constants.thrown_quiver_mult = 2;
+        data.bodies.slots.push(EquipSlot {
+            name: Some(c"light".to_owned()),
+            r#type: EQUIP_LIGHT as u16,
+            obj: (*equipped != 0).then_some(id),
+            ..EquipSlot::default()
+        });
+        data.object_kinds.records.push(ObjectKind {
+            name: Some(c"& Test light~".to_owned()),
+            tval,
+            sval: 1,
+            aware: true,
+            ..ObjectKind::default()
+        });
+        let new_light = || Object {
+            kind: Some(ObjectKindId(0)),
+            number: 1,
+            weight: 3,
+            tval: tval as u8,
+            sval: 1,
+            ..Object::default()
+        };
+        let mut real = Object {
+            known: Some(id),
+            timeout: *fuel as i16,
+            ..new_light()
+        };
+        if *no_fuel != 0 {
+            flag_on(&mut real.flags, OF_SIZE, OF_NO_FUEL);
+        }
+        if *burns_out != 0 {
+            flag_on(&mut real.flags, OF_SIZE, OF_BURNS_OUT);
+        }
+        let mut player = Player {
+            depth: *depth as i16,
+            body: PlayerBody {
+                count: 1,
+                slots: Some(EquipSlotId(0)),
+                ..PlayerBody::default()
+            },
+            gear: Some(id),
+            gear_k: Some(id),
+            gear_slots: vec![Some(real)],
+            known_gear_slots: vec![Some(new_light())],
+            timed: vec![0; TMD_MAX as usize],
+            unignoring: 1,
+            ..Player::default()
+        };
+        player.timed[TMD_BLIND as usize] = *blind as i16;
+        player.upkeep.equip_cnt = *equipped;
+        player.upkeep.total_weight = 3;
+        player.upkeep.notice = 0x80;
+        player.upkeep.update = 0x80;
+        player.upkeep.redraw = 0x80;
+        let mut state = GameState {
+            turn: *turn,
+            character_dungeon: true,
+            ..GameState::default()
+        };
+        let mut messages = Messages::default();
+        let mut events = EventBus::default();
+        messages_init(&mut messages);
+        FLUSHES.set(0);
+        event_add_handler(&mut events, EVENT_INPUT_FLUSH, record_flush, None);
+
+        let mut world = GameState::default();
+        let chunk = crate::cave::cave_new(&data, &mut world, 1, 1).unwrap();
+        player_update_light(
+            &Paths::default(),
+            &mut data,
+            world.chunk(chunk).unwrap(),
+            &mut Rng::default(),
+            &mut messages,
+            &mut CommandQueue::default(),
+            &mut events,
+            &mut state,
+            &mut TestLog,
+            Some(&mut player),
+        );
+
+        assert_eq!(player.gear, player.gear_object(id).map(|_| id), "{name}");
+        assert_eq!(
+            player.gear_k.is_some(),
+            player.known_gear_slots[0].is_some(),
+            "{name}"
+        );
+        let actual = [
+            player
+                .gear_object(id)
+                .map_or(-1, |obj| i32::from(obj.timeout)),
+            i32::from(data.bodies.slots[0].obj.is_some()),
+            i32::from(player.gear_k.is_some()),
+            player.upkeep.equip_cnt,
+            player.upkeep.total_weight,
+            player.upkeep.notice as i32,
+            player.upkeep.update as i32,
+            player.upkeep.redraw as i32,
+            FLUSHES.get(),
+            i32::from(messages_num(&messages)),
+        ];
+        assert_eq!(actual, expected, "{name}");
+        assert_eq!(
+            message_str(&messages, 0).to_bytes(),
+            fields[19].as_bytes(),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -1157,22 +1390,6 @@ pub fn death_knowledge(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Update the player's light fuel
-/// Port of `src/player-util.c:player_update_light:682-738`.
-pub fn player_update_light(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
