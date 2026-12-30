@@ -20,7 +20,9 @@ use crate::mon::summon::summon_desc;
 use crate::obj::properties::lookup_obj_property;
 use crate::obj::types::{Effect, OBJ_PROPERTY_STAT};
 use crate::player::types::{Player, TimedEffectData, TimedFailure, TimedFailureId};
-use crate::rules::effects::{effect_definition, effect_desc, EffectFormat, EffectStore};
+use crate::rules::effects::{
+    effect_definition, effect_desc, EffectChainSource, EffectFormat, EffectRuntime, EffectStore,
+};
 use crate::types::misc::{Aspect, EffectId, RandomValue};
 use crate::types::projection::Projection;
 use crate::types::state::{GameData, Rng, VariadicArg};
@@ -703,11 +705,13 @@ pub fn effect_get_menu_name(
 }
 /// Returns a pointer to the next effect in the effect stack, skipping over
 /// all the sub-effects from random or select effects
+/// Rust ownership signature.
 /// Port of `src/effects-info.c:effect_next:721-735`.
-pub fn effect_next<'a>(
-    rng: &'a mut crate::types::state::Rng,
-    effect: Option<&'a mut crate::obj::types::Effect>,
-) -> Option<&'a mut crate::obj::types::Effect> {
+pub fn effect_next(
+    runtime: &mut EffectRuntime<'_, '_>,
+    chain: &EffectChainSource<'_>,
+    current: Option<EffectId>,
+) -> Option<EffectId> {
     todo!()
 }
 /// Checks if the effect deals damage, by checking the effect's info string.
