@@ -891,11 +891,13 @@ impl PlayerBirth {
         announce_stats(ctx.events);
     }
 
+    /// Rust ownership signature.
     /// Port of `src/player-birth.c:do_cmd_choose_name:1210-1217`.
     pub fn choose_name(player: &mut Player, name: &CStr) {
         my_strcpy(&mut player.full_name.0, name, PLAYER_NAME_LEN);
     }
 
+    /// Rust ownership signature.
     /// Port of `src/player-birth.c:do_cmd_choose_history:1219-1230`.
     pub fn choose_history(player: &mut Player, history: &CStr) {
         player.history = Some(history.to_string_lossy().into_owned());
