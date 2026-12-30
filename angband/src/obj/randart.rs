@@ -174,9 +174,9 @@ fn artifact_power(
     object_power(game_data, player, &obj, false, None)
 }
 
-/// Log the original artifact evaluation and return the same rating used for generation.
+/// Log an artifact evaluation and return the same rating as the quiet power pass.
 /// Port of `src/obj-randart.c:artifact_power:186-213`.
-fn log_original_artifact_power(
+fn log_artifact_power(
     game_data: &mut GameData,
     game_state: &GameState,
     player: &Player,
@@ -279,7 +279,7 @@ fn store_base_power(
     let mut categories = ArtifactCategories::default();
     for index in 0..artifact_count {
         let power = if let Some((game_state, file)) = log.as_mut() {
-            log_original_artifact_power(
+            log_artifact_power(
                 game_data, game_state, player, rng, messages, event_bus, index, file,
             )
         } else {
@@ -2435,9 +2435,17 @@ pub fn generate_random_artifacts_with_log(
         for (index, artifact) in designer.create_set()? {
             game_data.artifacts.records[index] = artifact;
         }
-        // The post-generation power pass still materializes curse timeouts.
+        // The post-generation power pass evaluates the installed records and
+        // still materializes curse timeouts, in both logged and quiet modes.
         // Its frequency-only pass adds no draws and is only used for logging.
-        let generated = store_base_power(game_data, player, rng, messages, event_bus, None);
+        let generated = store_base_power(
+            game_data,
+            player,
+            rng,
+            messages,
+            event_bus,
+            state.zip(file.as_deref_mut()),
+        );
         // Frequency scaling needs each equipment category as a divisor.
         if file.is_some() && has_frequency_categories(&generated.categories) {
             parse_frequencies(game_data, &generated, messages, event_bus, file);
