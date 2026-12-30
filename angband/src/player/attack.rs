@@ -15,8 +15,19 @@ use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
 use crate::obj::util::{obj_is_throwing, object_to_dam, object_to_hit, object_weight_one};
 use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
-use crate::types::misc::{AngbandConstants, CriticalLevel, OCriticalLevel};
+use crate::types::misc::{AngbandConstants, CriticalLevel, OCriticalLevel, StrBuf};
 use crate::types::state::{GameData, Rng};
+
+/// Outcome of firing or throwing a missile at a monster.
+/// The hit verb owns the 20-byte buffer used by the C helpers.
+/// Port of `src/player-attack.h:attack_result:26-31`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RangedAttackResult {
+    pub success: bool,
+    pub damage: i32,
+    pub message_type: u32,
+    pub hit_verb: StrBuf<20>,
+}
 
 // Scale each point of hit bonus into the base score (`src/player.h:90`).
 const BTH_PLUS_ADJ: i32 = 3;
@@ -1577,37 +1588,25 @@ pub fn py_attack(
     todo!()
 }
 /// Helper function used with ranged_helper by do_cmd_fire.
+/// Rust ownership signature.
 /// Port of `src/player-attack.c:make_ranged_shot:1229-1262`.
 pub fn make_ranged_shot(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    ammo: Option<&mut crate::obj::types::Object>,
+    missile: crate::types::misc::ObjectRef,
     grid: crate::types::misc::Loc,
-) -> crate::types::state::OpaqueAttackResult {
+) -> RangedAttackResult {
     todo!()
 }
 /// Helper function used with ranged_helper by do_cmd_throw.
+/// Rust ownership signature.
 /// Port of `src/player-attack.c:make_ranged_throw:1268-1302`.
 pub fn make_ranged_throw(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    missile: crate::types::misc::ObjectRef,
     grid: crate::types::misc::Loc,
-) -> crate::types::state::OpaqueAttackResult {
+) -> RangedAttackResult {
     todo!()
 }
 /// Fire an object from the quiver, pack or floor at a target.
