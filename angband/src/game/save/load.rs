@@ -218,6 +218,36 @@ fn saved_rng_and_message_blocks_match_the_pinned_c_decoders() {
     }
 }
 
+/// Reset the loaded quest definitions and overlay the saved levels and progress.
+/// Port of `src/load.c:rd_quests:623-645`.
+pub fn rd_quests(
+    game_data: &crate::types::state::GameData,
+    player: &mut Player,
+    event_bus: &mut crate::types::state::EventBus,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    let count = usize::from(count);
+    // The parser records the number of loaded definitions in quest_max.
+    if count > game_data.quests.len() {
+        let message = std::ffi::CString::new(format!("Too many ({count}) quests!"))
+            .expect("a quest count contains no NUL");
+        super::savefile::note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    crate::player::quest::player_quests_reset(game_data, player);
+    for quest in &mut player.quests[..count] {
+        let mut progress = 0;
+        rd_byte(save_reader, log, Some(&mut quest.level))?;
+        rd_u16b(save_reader, log, Some(&mut progress))?;
+        quest.cur_num = i32::from(progress);
+    }
+    Ok(true)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Read an object.
@@ -254,17 +284,6 @@ pub fn rd_object_memory(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
 ) -> i32 {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_quests:623-645`.
-pub fn rd_quests(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    event_bus: &mut crate::types::state::EventBus,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player information
