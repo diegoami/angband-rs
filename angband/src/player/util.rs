@@ -1800,21 +1800,12 @@ pub fn player_attack_random_monster(
 /// Have random bad stuff happen to the player from over-exertion
 ///
 /// This function uses the PY_EXERT_* flags
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_over_exert:820-902`.
 pub fn player_over_exert(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
     flag: i32,
     chance: i32,
     amount: i32,
