@@ -57,7 +57,10 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         Some("seed\tphase\tlines\tbytes\tsha256")
     );
     let mut generated_power_rows = include_str!("fixtures/randart-generated-power-log.tsv").lines();
-    assert_eq!(generated_power_rows.next(), Some("seed\tlines\tbytes\tsha256"));
+    assert_eq!(
+        generated_power_rows.next(),
+        Some("seed\tlines\tbytes\tsha256")
+    );
 
     for seed in [1, FIXTURE_SEED] {
         let row: Vec<_> = rows
@@ -132,7 +135,12 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             };
             assert_eq!(row_seed.parse::<u32>().unwrap(), seed);
             assert_eq!(*row_phase, phase);
-            assert_log_section(section, [lines, bytes, digest], &format!("{phase} frequency"), seed);
+            assert_log_section(
+                section,
+                [lines, bytes, digest],
+                &format!("{phase} frequency"),
+                seed,
+            );
         }
         assert!(!rng.rand_quick, "resume the complex RNG for seed {seed}");
         assert_eq!(
