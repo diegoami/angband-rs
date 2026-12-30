@@ -20,6 +20,16 @@ pub trait Ui {
         false
     }
 
+    /// Edit a buffer containing the frontend prompt's default value.
+    fn get_string(
+        &mut self,
+        _prompt: Option<&std::ffi::CStr>,
+        _buf: &mut [u8],
+        _len: usize,
+    ) -> bool {
+        false
+    }
+
     /// Ask for a quantity in the frontend.
     fn get_quantity(&mut self, _prompt: Option<&std::ffi::CStr>, _max: i32) -> i32 {
         0
@@ -33,6 +43,18 @@ pub trait Ui {
     /// Ask for an aiming direction in the frontend.
     fn get_aim_dir(&mut self, _dir: Option<&mut i32>) -> bool {
         false
+    }
+
+    /// Choose an effect from the supplied list, or return `None` when no chooser is available.
+    fn get_effect_from_list(
+        &mut self,
+        _prompt: Option<&std::ffi::CStr>,
+        _effects: &crate::rules::effects::EffectStore,
+        _first: Option<crate::types::misc::EffectId>,
+        _count: i32,
+        _allow_random: bool,
+    ) -> Option<i32> {
+        None
     }
 
     /// Return a frontend-specific debug response, or let the engine ask.

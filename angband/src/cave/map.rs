@@ -689,44 +689,249 @@ pub fn cave_known(game_data: &GameData, game_state: &mut GameState, p: &Player) 
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Apply the map lighting mode, updating remembered terrain and floor items.
+fn wiz_map_light(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    chunk: ChunkId,
+    player: &mut Player,
+    full: bool,
+    glow: bool,
+) {
+    use crate::cave::square::{
+        square_ismark, square_isvisibletrap, square_mark, square_seemslikewall, square_sense_pile,
+        square_unmark,
+    };
 
-/// Light up the dungeon using "claravoyance"
-///
-/// This function "illuminates" every grid in the dungeon, memorizes all
-/// "objects" (or notes the existence of an object "if" full is true),
-/// and memorizes all grids as with magic mapping.
-/// Rust ownership signature.
+    let (height, width) = {
+        let level = level(game_state, chunk);
+        (level.height, level.width)
+    };
+    for y in 1..height - 1 {
+        for x in 1..width - 1 {
+            let grid = Loc { x, y };
+            if !square_seemslikewall(game_data, level(game_state, chunk), grid) {
+                for step in DDGRID_DDD.iter().take(9) {
+                    let neighbor = loc_sum(grid, *step);
+                    if glow {
+                        sqinfo_on(level_mut(game_state, chunk), neighbor, SQUARE_GLOW);
+                    } else {
+                        sqinfo_off(level_mut(game_state, chunk), neighbor, SQUARE_GLOW);
+                    }
+                    let current = level(game_state, chunk);
+                    if !square_isfloor(game_data, current, neighbor)
+                        || square_isvisibletrap(current, neighbor)
+                    {
+                        square_memorize(game_state, player, chunk, neighbor);
+                        square_mark(level_mut(game_state, chunk), neighbor);
+                    }
+                }
+            }
+            if full {
+                square_know_pile(
+                    game_data, game_state, player, rng, messages, event_bus, chunk, grid, None,
+                );
+            } else {
+                square_sense_pile(game_data, game_state, player, chunk, grid, None);
+            }
+            if !square_ismark(level(game_state, chunk), grid)
+                && square_ismemorybad(game_state, player, chunk, grid)
+            {
+                square_forget(game_state, player, chunk, grid);
+            }
+        }
+    }
+    for y in 1..height - 1 {
+        for x in 1..width - 1 {
+            square_unmark(level_mut(game_state, chunk), Loc { x, y });
+        }
+    }
+    player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+    player.upkeep.redraw |= PR_MAP | PR_MONLIST | PR_ITEMLIST;
+}
+
+/// Illuminate a level and update remembered terrain and floor items.
 /// Port of `src/cave-map.c:wiz_light:413-474`.
 pub fn wiz_light(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    c: crate::player::types::ChunkId,
-    p: &mut crate::player::types::Player,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    p: &mut Player,
     full: bool,
 ) {
-    todo!()
+    wiz_map_light(
+        game_data, game_state, rng, messages, event_bus, c, p, full, true,
+    );
 }
-/// Compeletly darken the level, and know all objects
-///
-/// This function darkens every grid in the dungeon, memorizes all
-/// "objects" (or notes the existence of an object "if" full is true),
-/// and memorizes all grids as with magic mapping.
-/// Rust ownership signature.
+
+/// Darken a level and update remembered terrain and floor items.
 /// Port of `src/cave-map.c:wiz_dark:484-545`.
 pub fn wiz_dark(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    c: crate::player::types::ChunkId,
-    p: &mut crate::player::types::Player,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    p: &mut Player,
     full: bool,
 ) {
-    todo!()
+    wiz_map_light(
+        game_data, game_state, rng, messages, event_bus, c, p, full, false,
+    );
 }
-// END GENERATED SIGNATURE STUBS
+#[test]
+fn map_light_modes_match_pinned_c() {
+    use std::fmt::Write as _;
+
+    use crate::cave::cave_new;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_GRANITE, FEAT_MORE};
+    use crate::list::terrain_flags::{TF_FLOOR, TF_ROCK};
+    use crate::list::trap_flags::TRF_VISIBLE;
+    use crate::list::tvals::TV_LIGHT;
+    use crate::obj::types::{ObjectBase, ObjectBaseId, ObjectKind};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::misc::{ObjectId, ObjectKindId};
+
+    let cases = include_str!("../../../parity/tests/fixtures/map-light-modes.tsv");
+    assert_eq!(cases.lines().count(), 5);
+    for row in cases.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let glow = fields[0] == "1";
+        let full = fields[1] == "1";
+        let mut data = GameData {
+            features: vec![Feature::default(); FEAT_MAX as usize],
+            ..GameData::default()
+        };
+        data.constants.level_monster_max = 1;
+        data.constants.k_max = 3;
+        data.constants.ordinary_kind_max = 3;
+        flag_on(
+            &mut data.features[FEAT_FLOOR as usize].flags,
+            TF_SIZE,
+            TF_FLOOR,
+        );
+        flag_on(
+            &mut data.features[FEAT_GRANITE as usize].flags,
+            TF_SIZE,
+            TF_ROCK,
+        );
+        data.object_bases.push(ObjectBase {
+            max_stack: 8,
+            ..ObjectBase::default()
+        });
+        data.object_kinds.records = vec![
+            ObjectKind::default(),
+            ObjectKind {
+                kidx: 1,
+                sval: 1,
+                name: Some(c"<unknown item>".to_owned()),
+                base: Some(ObjectBaseId(0)),
+                ..ObjectKind::default()
+            },
+            ObjectKind {
+                kidx: 2,
+                tval: TV_LIGHT,
+                sval: 1,
+                name: Some(c"& Test light~".to_owned()),
+                base: Some(ObjectBaseId(0)),
+                aware: true,
+                ..ObjectKind::default()
+            },
+        ];
+        data.artifacts.unknown_item_kind = Some(ObjectKindId(1));
+        let mut state = GameState::default();
+        let chunk = cave_new(&data, &mut state, 6, 6).unwrap();
+        let memory = cave_new(&data, &mut state, 6, 6).unwrap();
+        state.cave = Some(chunk);
+        let mut player = Player {
+            grid: Loc { x: 1, y: 1 },
+            cave: Some(memory),
+            obj_k: Some(Box::default()),
+            ..Player::default()
+        };
+        let arena = level_mut(&mut state, chunk);
+        for tile in arena.squares.iter_mut().flatten() {
+            tile.feat = FEAT_GRANITE as u8;
+            if !glow {
+                flag_on(&mut tile.info, SQUARE_SIZE, SQUARE_GLOW);
+            }
+        }
+        arena.squares[1][1].feat = FEAT_FLOOR as u8;
+        arena.squares[1][2].feat = FEAT_FLOOR as u8;
+        arena.squares[3][3].feat = FEAT_FLOOR as u8;
+        arena.squares[3][4].feat = FEAT_MORE as u8;
+        let mut trap = Trap {
+            t_idx: 0,
+            kind: None,
+            next: None,
+            grid: Loc { x: 2, y: 1 },
+            power: 0,
+            timeout: 0,
+            flags: [0; TRF_SIZE],
+        };
+        flag_on(&mut trap.flags, TRF_SIZE, TRF_VISIBLE);
+        arena.squares[1][2].trap = Some(Box::new(trap));
+        sqinfo_on(arena, Loc { x: 4, y: 1 }, SQUARE_MARK);
+        let object = ObjectId(1);
+        arena.objects[1] = Some(Object {
+            oidx: object.0,
+            kind: Some(ObjectKindId(2)),
+            number: 2,
+            grid: Loc { x: 3, y: 3 },
+            tval: TV_LIGHT as u8,
+            sval: 1,
+            ..Object::default()
+        });
+        arena.squares[3][3].obj = Some(object);
+        let remembered = level_mut(&mut state, memory);
+        remembered.squares[4][1].feat = FEAT_FLOOR as u8;
+        remembered.squares[1][4].feat = FEAT_FLOOR as u8;
+
+        let mode = if glow { wiz_light } else { wiz_dark };
+        mode(
+            &mut data,
+            &mut state,
+            &mut Rng::default(),
+            &mut Messages::default(),
+            &mut EventBus::default(),
+            chunk,
+            &mut player,
+            full,
+        );
+
+        let known = level(&state, memory);
+        let mut cells = String::new();
+        for (tile, known_tile) in level(&state, chunk)
+            .squares
+            .iter()
+            .flatten()
+            .zip(known.squares.iter().flatten())
+        {
+            let glows = i32::from(flag_has(&tile.info, SQUARE_SIZE, SQUARE_GLOW));
+            let marked = i32::from(flag_has(&tile.info, SQUARE_SIZE, SQUARE_MARK));
+            write!(cells, "{:02x}{glows}{marked}", known_tile.feat).unwrap();
+        }
+        assert_eq!(cells, fields[2], "{row}");
+        let known_obj = known.squares[3][3].obj.and_then(|id| known.object(id));
+        let observed = [
+            u32::from(known_obj.is_some()),
+            known_obj.and_then(|item| item.kind).map_or(0, |id| id.0),
+            known_obj.map_or(0, |item| u32::from(item.number)),
+            known_obj.map_or(0, |item| u32::from(item.sval)),
+            player.upkeep.update,
+            player.upkeep.redraw,
+        ];
+        let expected: Vec<u32> = fields[3..]
+            .iter()
+            .map(|value| value.parse().unwrap())
+            .collect();
+        assert_eq!(observed, expected.as_slice(), "{row}");
+    }
+}
