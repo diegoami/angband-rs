@@ -3179,24 +3179,16 @@ pub fn kill_arena_monster(
     todo!()
 }
 /// Terrain damages monster
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_take_terrain_damage:1321-1336`.
 pub fn monster_take_terrain_damage(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
+    log: &mut dyn Log,
 ) {
     todo!()
 }
