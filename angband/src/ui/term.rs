@@ -225,14 +225,14 @@ pub fn term_queue_chars(
     y: i32,
     n: i32,
     attr: i32,
-    text: &[Wchar],
+    s: &[Wchar],
 ) {
     let (Ok(start), Ok(row), Ok(count)) =
         (usize::try_from(x), usize::try_from(y), usize::try_from(n))
     else {
         return;
     };
-    let (Some(text), Some(right)) = (text.get(..count), x.checked_add(n)) else {
+    let (Some(text), Some(right)) = (s.get(..count), x.checked_add(n)) else {
         return;
     };
     let Some(terminal) = active_terminal_mut(terminals) else {
