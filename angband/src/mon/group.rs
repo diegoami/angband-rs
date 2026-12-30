@@ -14,10 +14,11 @@ use crate::mon::types::{
     MFLAG_SIZE,
 };
 use crate::obj::types::Object;
-use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{MonsterGroupId, MonsterId, MonsterRaceId};
-use crate::types::state::{EventBus, GameData, GameState, Log, Messages, Rng, Ui};
+use crate::types::state::{GameData, Log};
+#[cfg(test)]
+use crate::types::state::{GameState, Rng};
 
 use MonsterGroupRole::{MON_GROUP_LEADER, MON_GROUP_MEMBER, MON_GROUP_SUMMON};
 use MonsterGroupType::{PRIMARY_GROUP, SUMMON_GROUP};
@@ -674,16 +675,8 @@ fn group_fear_checks_consume_the_role_and_member_draws_in_order() {
 /// Rust ownership signature.
 /// Port of `src/mon-group.c:monster_group_rouse:407-429`.
 pub fn monster_group_rouse(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut crate::mon::util::MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
 ) {
     todo!()
 }

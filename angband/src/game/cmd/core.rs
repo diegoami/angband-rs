@@ -7,6 +7,9 @@
 
 use std::ffi::{CStr, CString};
 
+use crate::list::player_timed::{TMD_BLOODLUST, TMD_COMMAND};
+use crate::player::timed::PlayerTimedContext;
+use crate::player::util::player_attack_random_monster;
 use crate::types::cmd::{CmdCode, CmdContext};
 use crate::types::misc::{Errr, Loc, ObjectContainer, ObjectRef};
 
@@ -1219,6 +1222,279 @@ pub fn cmd_get_nrepeats(
     _game_state: &mut crate::types::state::GameState,
 ) -> i32 {
     command_queue.slots[previous_slot(command_queue.tail)].nrepeats
+}
+
+/// Process an original queue slot with the live command and melee handlers.
+/// The dispatcher receives the effective opcode and the unchanged original slot.
+/// Callers return an error if they cannot dispatch a requested handler.
+/// Port of `src/cmd-core.c:process_command:329-394`.
+pub fn process_command<E>(
+    context: &mut PlayerTimedContext<'_>,
+    command_context: CmdContext,
+    slot: CommandSlot,
+    dispatch: &mut dyn FnMut(&mut PlayerTimedContext<'_>, CmdCode, CommandSlot) -> Result<(), E>,
+    attack_grid: &mut dyn FnMut(&mut PlayerTimedContext<'_>, Loc) -> Result<(), E>,
+) -> Result<(), E> {
+    let command = context.commands.command_in_slot_mut(slot);
+    let old_repeats = command.nrepeats;
+    let code = if context.player.timed[TMD_COMMAND as usize] != 0 {
+        CmdCode::CMD_COMMAND_MONSTER
+    } else {
+        command.code
+    };
+    context.player.upkeep.command_wrk = 0;
+    let Some(index) = cmd_idx(code) else {
+        return Ok(());
+    };
+    let policy = &COMMANDS[index].policy;
+
+    if policy.repeat_allowed {
+        if policy.auto_repeat_n > 0 && old_repeats == 0 {
+            cmd_set_repeat(
+                context.player,
+                context.commands,
+                context.state,
+                policy.auto_repeat_n,
+            );
+        }
+    } else {
+        command.nrepeats = 0;
+        context.commands.repeating = false;
+    }
+
+    context.commands.repeat_prev_allowed = true;
+    let command = context.commands.command_in_slot_mut(slot);
+    command.context = command_context;
+
+    if policy.has_handler {
+        if command.background_command > 1 {
+            if context.player.skip_cmd_coercion != 0 && policy.can_use_energy {
+                context.player.skip_cmd_coercion = 2;
+            }
+        } else if policy.can_use_energy && context.player.skip_cmd_coercion == 0 {
+            let bloodlust = context.player.timed[TMD_BLOODLUST as usize];
+            if context.rng.randint0(200) < i32::from(bloodlust) {
+                let mut attack_result = Ok(());
+                if player_attack_random_monster(context, &mut |context, grid| {
+                    attack_result = attack_grid(context, grid);
+                }) {
+                    return attack_result;
+                }
+            } else if bloodlust != 0 {
+                context.player.skip_cmd_coercion = 1;
+            }
+        }
+        dispatch(context, code, slot)?;
+    }
+
+    // The handler may have moved the tail. Test the original slot, then
+    // use the current relative repeat slot, as cmd_get/set_repeat do in C.
+    if context.commands.command_in_slot_mut(slot).nrepeats > 0
+        && old_repeats == cmd_get_nrepeats(context.commands, context.state)
+    {
+        cmd_set_repeat(
+            context.player,
+            context.commands,
+            context.state,
+            old_repeats - 1,
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn live_command_processing_matches_the_pinned_c_trace() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::types::loc;
+    use crate::cave::cave_new;
+    use crate::cave::square::square_set_mon;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::mon_temp_flags::MFLAG_CAMOUFLAGE;
+    use crate::list::player_timed::{TMD_CONFUSED, TMD_MAX};
+    use crate::mon::types::{Monster, MFLAG_SIZE};
+    use crate::player::types::{Player, PlayerUpkeep};
+    use crate::types::misc::{AngbandConstants, MonsterRaceId};
+    use crate::types::state::{EventBus, GameData, GameState, Rng};
+
+    let trace = include_str!("../../../../parity/tests/fixtures/live-command-processing.tsv");
+    let mut data = GameData {
+        constants: AngbandConstants {
+            level_monster_max: 12,
+            move_energy: 83,
+            ..AngbandConstants::default()
+        },
+        ..GameData::default()
+    };
+    let mut rng = Rng::default();
+    for row in trace.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [code, repeats, background, skip, bloodlust, commanded, confused, target, seed, pending_repeat, was_repeating, action] =
+            std::array::from_fn(|index| fields[index + 1].parse::<i32>().unwrap());
+        let code = if code == CmdCode::CMD_NULL as i32 {
+            CmdCode::CMD_NULL
+        } else {
+            COMMANDS
+                .iter()
+                .find(|candidate| candidate.code as i32 == code)
+                .unwrap()
+                .code
+        };
+        let mut player = Player {
+            grid: loc(2, 2),
+            timed: vec![0; TMD_MAX as usize],
+            skip_cmd_coercion: skip as u8,
+            upkeep: Box::new(PlayerUpkeep {
+                command_wrk: 37,
+                energy_use: 23,
+                redraw: 1,
+                ..PlayerUpkeep::default()
+            }),
+            ..Player::default()
+        };
+        player.timed[TMD_BLOODLUST as usize] = bloodlust as i16;
+        player.timed[TMD_COMMAND as usize] = commanded as i16;
+        player.timed[TMD_CONFUSED as usize] = confused as i16;
+        let mut state = GameState::default();
+        messages_init(&mut state.messages);
+        let cave_id = cave_new(&data, &mut state, 5, 5).unwrap();
+        state.cave = Some(cave_id);
+        if target != 0 {
+            let cave = state.chunk_mut(cave_id).unwrap();
+            let grid = loc(2, 1);
+            let mut monster = Monster {
+                grid,
+                midx: 1,
+                race: Some(MonsterRaceId(0)),
+                ..Monster::default()
+            };
+            if target == 2 {
+                flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+            }
+            cave.monsters[1] = Some(monster);
+            square_set_mon(cave, grid, 1);
+        }
+
+        let mut command = QueuedCommand {
+            code,
+            nrepeats: repeats,
+            background_command: background,
+            ..QueuedCommand::default()
+        };
+        cmd_set_arg_number(&mut command, c"marker", 614);
+        let mut queue = CommandQueue::default();
+        assert_eq!(cmdq_push_copy(&mut queue, command), 0);
+        assert_eq!(
+            cmdq_push_copy(
+                &mut queue,
+                QueuedCommand {
+                    context: CmdContext::CTX_DEATH,
+                    code: CmdCode::CMD_HELP,
+                    nrepeats: pending_repeat,
+                    ..QueuedCommand::default()
+                }
+            ),
+            0
+        );
+        if was_repeating != 0 {
+            queue.repeating = true;
+            queue.tail = 1;
+        }
+
+        rng.rand_value = seed as u32;
+        let mut events = EventBus::default();
+        let mut calls = 0;
+        let mut attack_calls = 0;
+        let mut handler_observations = [-1; 8];
+        let mut attacked_grid = loc(-1, -1);
+        let popped = cmdq_pop(
+            &mut queue,
+            CmdContext::CTX_STORE,
+            &mut |queue, ctx, slot| {
+                let mut context = PlayerTimedContext {
+                    data: &mut data,
+                    state: &mut state,
+                    player: &mut player,
+                    rng: &mut rng,
+                    commands: queue,
+                    events: &mut events,
+                };
+                process_command(
+                    &mut context,
+                    ctx,
+                    slot,
+                    &mut |context, code, slot| {
+                        calls += 1;
+                        let command = context.commands.command_in_slot_mut(slot);
+                        let mut marker = 0;
+                        assert_eq!(cmd_get_arg_number(command, c"marker", &mut marker), 0);
+                        handler_observations = [
+                            slot.0 as i32,
+                            command.context as i32,
+                            code as i32,
+                            command.code as i32,
+                            marker,
+                            command.nrepeats,
+                            i32::from(context.player.skip_cmd_coercion),
+                            context.player.upkeep.command_wrk,
+                        ];
+                        match action {
+                            0 => {}
+                            1 => cmdq_flush(context.commands),
+                            2 => cmd_set_repeat(context.player, context.commands, context.state, 8),
+                            3 => cmd_disable_repeat(context.commands),
+                            _ => panic!("unrecognized fixture handler action {action}"),
+                        }
+                        Ok::<(), ()>(())
+                    },
+                    &mut |_, grid| {
+                        attack_calls += 1;
+                        attacked_grid = grid;
+                        Ok(())
+                    },
+                )
+                .unwrap();
+            },
+        );
+
+        let messages = messages_num(&state.messages);
+        let observed = [i32::from(popped), calls]
+            .into_iter()
+            .chain(handler_observations)
+            .chain([
+                queue.tail as i32,
+                queue.last_command_idx.map_or(-1, |index| index as i32),
+                queue.slots[0].context as i32,
+                queue.slots[0].nrepeats,
+                queue.slots[1].context as i32,
+                queue.slots[1].nrepeats,
+                cmd_get_nrepeats(&mut queue, &mut state),
+                i32::from(queue.repeating),
+                i32::from(queue.repeat_prev_allowed),
+                player.upkeep.command_wrk,
+                i32::from(player.skip_cmd_coercion),
+                player.upkeep.redraw as i32,
+                player.upkeep.energy_use,
+                attack_calls,
+                attacked_grid.x,
+                attacked_grid.y,
+                i32::from(messages),
+            ])
+            .map(|value| value.to_string())
+            .collect::<Vec<_>>()
+            .join("\t");
+        let message = if messages == 0 {
+            "-"
+        } else {
+            message_str(&state.messages, 0).to_str().unwrap()
+        };
+        let next = rng.randint0(100000);
+        assert_eq!(
+            format!("{observed}\t{message}\t{next}"),
+            fields[13..].join("\t"),
+            "{}",
+            fields[0]
+        );
+    }
 }
 
 #[test]
