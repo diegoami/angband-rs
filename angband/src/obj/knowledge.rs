@@ -2834,17 +2834,15 @@ pub fn object_learn_on_use(
 ///
 /// \param p is the player
 /// \param obj is the missile or launcher
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:missile_learn_on_ranged_attack:1940-1956`.
 pub fn missile_learn_on_ranged_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
@@ -2852,16 +2850,14 @@ pub fn missile_learn_on_ranged_attack(
 /// Does not apply to weapon or bow
 ///
 /// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:equip_learn_on_ranged_attack:2002-2029`.
 pub fn equip_learn_on_ranged_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
     todo!()
 }
@@ -2869,16 +2865,14 @@ pub fn equip_learn_on_ranged_attack(
 /// Does not apply to bow
 ///
 /// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:equip_learn_on_melee_attack:2038-2074`.
 pub fn equip_learn_on_melee_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
     todo!()
 }
