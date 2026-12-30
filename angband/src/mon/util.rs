@@ -2773,16 +2773,16 @@ pub fn mon_take_nonplayer_hit(
     false
 }
 
-#[test]
-fn nonplayer_monster_damage_matches_pinned_c() {
+#[cfg(test)]
+fn nonplayer_damage_trace(terrain_damage: bool) -> String {
     use crate::cave::cave_new;
     use crate::game::message::{message_str, messages_init, messages_num};
     use crate::list::mon_message::{MON_MSG_CATCH_FIRE, MON_MSG_DISINTEGRATES, MON_MSG_NONE};
-    use crate::list::mon_race_flags::RF_UNIQUE;
+    use crate::list::mon_race_flags::{RF_IM_COLD, RF_IM_FIRE, RF_UNIQUE};
     use crate::list::mon_temp_flags::{MFLAG_AWARE, MFLAG_CAMOUFLAGE};
     use crate::list::mon_timed::{MON_TMD_FEAR, MON_TMD_SLEEP};
-    use crate::list::terrain::FEAT_FLOOR;
-    use crate::list::terrain_flags::TF_PASSABLE;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_LAVA};
+    use crate::list::terrain_flags::{TF_FIERY, TF_PASSABLE};
     use crate::mon::group::monster_group_assign;
     use crate::mon::msg::show_monster_messages;
     use crate::mon::types::{MonsterGroupInfo, MonsterLore, MonsterPain, MonsterPainId, GROUP_MAX};
@@ -2801,11 +2801,31 @@ fn nonplayer_monster_damage_matches_pinned_c() {
     const CAMOUFLAGED: u8 = 4;
     const TRACKED: u8 = 8;
     const SHAPED: u8 = 16;
+    const FIERY: u8 = 32;
+    const FIRE_IMMUNE: u8 = 64;
+    const COLD_IMMUNE: u8 = 128;
     const MONSTER: MonsterId = MonsterId(7);
     const GRID: Loc = Loc { x: 4, y: 4 };
-    let mut trace = String::new();
-    for seed in [0, 17, 91, 1234, 100000, u32::MAX] {
-        for (scenario, hp, damage, fear, hurt_msg, flags) in [
+    let cases: &[(&str, i16, i32, i16, i32, u8)] = if terrain_damage {
+        &[
+            ("harmless", 40, 0, 0, MON_MSG_NONE, 0),
+            ("fire-immune", 40, 0, 0, MON_MSG_NONE, FIERY | FIRE_IMMUNE),
+            ("cold-immune", 250, 0, 0, MON_MSG_NONE, FIERY | COLD_IMMUNE),
+            ("survival", 220, 0, 10, MON_MSG_NONE, FIERY | TRACKED),
+            ("lethal", 40, 0, 0, MON_MSG_NONE, FIERY | TRACKED),
+            ("unique", 40, 0, 0, MON_MSG_NONE, FIERY | UNIQUE),
+            ("arena", 40, 0, 0, MON_MSG_NONE, FIERY | ARENA),
+            (
+                "shape-death",
+                40,
+                0,
+                0,
+                MON_MSG_NONE,
+                FIERY | SHAPED | TRACKED,
+            ),
+        ]
+    } else {
+        &[
             ("lethal", 9, 10, 0, MON_MSG_NONE, TRACKED),
             ("exact", 9, 9, 0, MON_MSG_CATCH_FIRE, TRACKED),
             ("unique", 9, 15, 0, MON_MSG_CATCH_FIRE, UNIQUE),
@@ -2815,9 +2835,21 @@ fn nonplayer_monster_damage_matches_pinned_c() {
             ("zero", 40, 0, 0, MON_MSG_NONE, 0),
             ("already-afraid", 15, 1, 5, MON_MSG_CATCH_FIRE, 0),
             ("shape-death", 9, 10, 0, MON_MSG_NONE, SHAPED | TRACKED),
-        ] {
+        ]
+    };
+    let mut trace = String::new();
+    for seed in [0, 17, 91, 1234, 100000, u32::MAX] {
+        for &(scenario, hp, damage, fear, hurt_msg, flags) in cases {
             let mut data = GameData {
-                features: vec![Feature::default(); FEAT_FLOOR as usize + 1],
+                features: vec![
+                    Feature::default();
+                    (if terrain_damage {
+                        FEAT_LAVA
+                    } else {
+                        FEAT_FLOOR
+                    }) as usize
+                        + 1
+                ],
                 ..GameData::default()
             };
             data.constants.level_monster_max = 8;
@@ -2826,6 +2858,12 @@ fn nonplayer_monster_damage_matches_pinned_c() {
                 TF_SIZE,
                 TF_PASSABLE,
             );
+            if terrain_damage {
+                let mut lava = data.features[FEAT_FLOOR as usize].clone();
+                flag_on(&mut lava.flags, TF_SIZE, TF_FIERY);
+                lava.resist_flag = RF_IM_COLD;
+                data.features[FEAT_LAVA as usize] = lava;
+            }
             data.monster_pain.push(MonsterPain {
                 messages: [
                     c"twitch[es|].",
@@ -2856,6 +2894,15 @@ fn nonplayer_monster_damage_matches_pinned_c() {
             if flags & UNIQUE != 0 {
                 flag_on(&mut data.monsters.records[1].flags, RF_SIZE, RF_UNIQUE);
             }
+            if flags & FIRE_IMMUNE != 0 {
+                flag_on(&mut data.monsters.records[1].flags, RF_SIZE, RF_IM_FIRE);
+            }
+            if flags & COLD_IMMUNE != 0 {
+                flag_on(&mut data.monsters.records[1].flags, RF_SIZE, RF_IM_COLD);
+            }
+            if terrain_damage && flags & SHAPED != 0 {
+                flag_on(&mut data.monsters.records[0].flags, RF_SIZE, RF_IM_FIRE);
+            }
             let mut state = GameState::default();
             state.lore.records = vec![MonsterLore::default(); 2];
             let cave = cave_new(&data, &mut state, 9, 9).unwrap();
@@ -2873,7 +2920,7 @@ fn nonplayer_monster_damage_matches_pinned_c() {
                 original_race: (flags & SHAPED != 0).then_some(MonsterRaceId(0)),
                 grid: GRID,
                 hp,
-                maxhp: 50,
+                maxhp: if terrain_damage { 250 } else { 50 },
                 mspeed: 110,
                 ..Monster::default()
             };
@@ -2890,7 +2937,11 @@ fn nonplayer_monster_damage_matches_pinned_c() {
             chunk.mon_max = 8;
             let square = &mut chunk.squares[GRID.y as usize][GRID.x as usize];
             square.mon = MONSTER.0;
-            square.feat = FEAT_FLOOR as u8;
+            square.feat = if flags & FIERY != 0 {
+                FEAT_LAVA
+            } else {
+                FEAT_FLOOR
+            } as u8;
             monster_group_assign(
                 &data,
                 &mut TestHost,
@@ -2905,28 +2956,42 @@ fn nonplayer_monster_damage_matches_pinned_c() {
             let mut events = EventBus::default();
             let mut messages = Messages::default();
             messages_init(&mut messages);
-            let died = mon_take_nonplayer_hit(
-                &mut MonsterTransition {
-                    data: &mut data,
-                    player: &mut player,
-                    rng: &mut rng,
-                    events: &mut events,
-                    state: &mut state,
-                    chunk: cave,
-                    monster: MONSTER,
-                    panel_contains: &|_| true,
-                    relocate: &mut |_, _, _, _, _, _, _, _| panic!("the floor supports both races"),
-                },
-                &Paths::default(),
-                &mut messages,
-                &mut CommandQueue::default(),
-                &mut Target::default(),
-                &mut TestHost,
-                &mut TestHost,
-                damage,
-                hurt_msg,
-                MON_MSG_DISINTEGRATES,
-            );
+            let mut transition = MonsterTransition {
+                data: &mut data,
+                player: &mut player,
+                rng: &mut rng,
+                events: &mut events,
+                state: &mut state,
+                chunk: cave,
+                monster: MONSTER,
+                panel_contains: &|_| true,
+                relocate: &mut |_, _, _, _, _, _, _, _| panic!("the floor supports both races"),
+            };
+            let died = if terrain_damage {
+                monster_take_terrain_damage(
+                    &mut transition,
+                    &Paths::default(),
+                    &mut messages,
+                    &mut CommandQueue::default(),
+                    &mut Target::default(),
+                    &mut TestHost,
+                    &mut TestHost,
+                );
+                transition.monster().is_none()
+            } else {
+                mon_take_nonplayer_hit(
+                    &mut transition,
+                    &Paths::default(),
+                    &mut messages,
+                    &mut CommandQueue::default(),
+                    &mut Target::default(),
+                    &mut TestHost,
+                    &mut TestHost,
+                    damage,
+                    hurt_msg,
+                    MON_MSG_DISINTEGRATES,
+                )
+            };
             show_monster_messages(
                 &data,
                 &player,
@@ -2960,10 +3025,25 @@ fn nonplayer_monster_damage_matches_pinned_c() {
             .unwrap();
         }
     }
+    trace
+}
+
+#[test]
+fn nonplayer_monster_damage_matches_pinned_c() {
     assert_eq!(
-        trace,
+        nonplayer_damage_trace(false),
         include_str!("../../../parity/tests/fixtures/nonplayer-monster-damage.tsv")
     );
+}
+
+#[test]
+fn monster_terrain_damage_matches_pinned_c() {
+    let actual = nonplayer_damage_trace(true);
+    let expected = include_str!("../../../parity/tests/fixtures/monster-terrain-damage.tsv");
+    for (index, (got, want)) in actual.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "trace line {}", index + 1);
+    }
+    assert_eq!(actual, expected);
 }
 
 /// Drop a defeated monster's property and record the lore and quest effects.
@@ -3099,6 +3179,53 @@ pub fn monster_death(
     );
 }
 
+/// Apply fiery terrain damage through the normal nonplayer damage path.
+/// Port of `src/mon-util.c:monster_take_terrain_damage:1321-1336`.
+pub fn monster_take_terrain_damage(
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn Log,
+) {
+    use crate::cave::square::square_isfiery;
+    use crate::list::mon_message::{MON_MSG_CATCH_FIRE, MON_MSG_DISINTEGRATES};
+    use crate::list::mon_race_flags::RF_IM_FIRE;
+
+    let Some(monster) = transition.monster() else {
+        return;
+    };
+    let Some(chunk) = transition.state.chunk(transition.chunk) else {
+        return;
+    };
+    if !square_isfiery(transition.data, chunk, monster.grid) {
+        return;
+    }
+    let Some(race) = monster
+        .race
+        .and_then(|id| transition.data.monsters.records.get(id.0 as usize))
+    else {
+        return;
+    };
+    if !flag_has(&race.flags, RF_SIZE, RF_IM_FIRE) {
+        let damage = 100 + transition.rng.randint1(100);
+        mon_take_nonplayer_hit(
+            transition,
+            paths,
+            messages,
+            command_queue,
+            target,
+            ui,
+            log,
+            damage,
+            MON_MSG_CATCH_FIRE,
+            MON_MSG_DISINTEGRATES,
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Swap the players/monsters (if any) at two locations.
@@ -3175,20 +3302,6 @@ pub fn kill_arena_monster(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     mon: Option<&mut crate::mon::types::Monster>,
-) {
-    todo!()
-}
-/// Terrain damages monster
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:monster_take_terrain_damage:1321-1336`.
-pub fn monster_take_terrain_damage(
-    transition: &mut MonsterTransition<'_>,
-    paths: &Paths,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn Log,
 ) {
     todo!()
 }
