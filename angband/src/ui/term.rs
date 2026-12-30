@@ -205,12 +205,316 @@ pub fn term_erase(terminals: &mut crate::types::state::Terminals, x: i32, y: i32
         dirty = Some((first, column));
     }
     if let Some((first, last)) = dirty {
-        terminal.x1[row] = terminal.x1[row].min(first);
-        terminal.x2[row] = terminal.x2[row].max(last);
-        terminal.y1 = terminal.y1.min(y);
-        terminal.y2 = terminal.y2.max(y);
+        mark_requested_range(terminal, row, first, last);
     }
     0
+}
+
+fn mark_requested_range(terminal: &mut Term, row: usize, first: i32, last: i32) {
+    terminal.x1[row] = terminal.x1[row].min(first);
+    terminal.x2[row] = terminal.x2[row].max(last);
+    terminal.y1 = terminal.y1.min(row as i32);
+    terminal.y2 = terminal.y2.max(row as i32);
+}
+
+/// Convert and queue a multibyte string at the requested screen's cursor.
+/// Port of `src/ui-term.c:Term_addstr:2185-2230`.
+pub fn term_addstr(
+    terminals: &mut crate::types::state::Terminals,
+    hooks: &crate::base::util::TextHooks,
+    n: i32,
+    a: i32,
+    buf: Option<&std::ffi::CStr>,
+) -> Errr {
+    use crate::base::util::text_mbstowcs;
+
+    let (Some(terminal), Some(buf)) = (active_terminal_mut(terminals), buf) else {
+        return -1;
+    };
+    let Some(screen) = terminal.scr.as_deref() else {
+        return -1;
+    };
+    let (x, y) = (screen.cx, screen.cy);
+    if screen.cu
+        || terminal.wid <= 0
+        || !(0..=terminal.wid).contains(&x)
+        || !(0..terminal.hgt).contains(&y)
+    {
+        return -1;
+    }
+    let remaining = terminal.wid - x;
+    let mut s = [0; 1024];
+    let converted = text_mbstowcs(hooks, Some(&mut s), buf, 1024);
+    if converted > s.len() {
+        return -1;
+    }
+    if converted == 0 {
+        return 0;
+    }
+
+    let requested = if n < 0 {
+        converted
+    } else {
+        converted.min(n as usize)
+    };
+    let written = requested.min(remaining as usize) as i32;
+    let result = if requested >= remaining as usize {
+        remaining
+    } else {
+        0
+    };
+    term_queue_chars(terminals, x, y, written, a, &s);
+    let screen = active_terminal_mut(terminals)
+        .and_then(|terminal| terminal.scr.as_deref_mut())
+        .expect("the requested screen remains active after queuing text");
+    screen.cx += written;
+    if result != 0 {
+        screen.cu = true;
+    }
+    result
+}
+
+#[test]
+fn terminal_multibyte_strings_match_pinned_c() {
+    use crate::base::util::TextHooks;
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use std::ffi::{CStr, CString};
+    use std::fmt::Write;
+
+    let mut actual = String::new();
+    let game = GameState::default();
+    let hooks = TextHooks::default();
+    let mut bound = vec![b'L'; 1024];
+    bound.push(0xff);
+    let bound = CString::new(bound).unwrap();
+    let cases: [(i32, i32, i32, bool, &CStr); 9] = [
+        (7, 2, -1, false, c""),
+        (7, 2, 0, false, c"ABC"),
+        (7, 1, 2, false, c"AΩé"),
+        (7, 4, -1, false, c"xyz"),
+        (7, 5, -1, false, c"ABCDE"),
+        (7, 1, -1, true, c"skip"),
+        (7, 2, 0, false, c"A\xff"),
+        (1026, 0, -1, false, &bound),
+        (7, 3, -1, false, c"🙂"),
+    ];
+    for (id, (width, cursor, limit, unusable, input)) in cases.into_iter().enumerate() {
+        let mut term = Box::new(Term::default());
+        assert_eq!(term_init(&game, Some(&mut term), width, 2, 3), 0);
+        let screen = term.scr.as_deref_mut().unwrap();
+        screen.cx = cursor;
+        screen.cy = 1;
+        screen.cu = unusable;
+        term.y1 = 2;
+        term.y2 = -1;
+        term.x1.fill(width);
+        term.x2.fill(-1);
+        for y in 0..2 {
+            for x in 0..width as usize {
+                screen.a[y][x] = 1;
+                screen.c[y][x] = i32::from(b'a') + (x % 26) as i32;
+                screen.ta[y][x] = 9;
+                screen.tc[y][x] = i32::from(b't');
+            }
+        }
+        let mut terminals = Terminals {
+            active: Some(TerminalId(3)),
+            ..Terminals::default()
+        };
+        terminals.windows[3] = Some(term);
+        let result = term_addstr(&mut terminals, &hooks, limit, 5, Some(input));
+        let repeat = if id == 3 {
+            term_addstr(&mut terminals, &hooks, -1, 3, Some(c"next"))
+        } else {
+            -9
+        };
+        let term = terminals.windows[3].as_deref().unwrap();
+        let screen = term.scr.as_deref().unwrap();
+        writeln!(
+            actual,
+            "C\t{id}\t{result}\t{repeat}\t{}\t{}\t{}\t{}\t{}",
+            screen.cx,
+            screen.cy,
+            u8::from(screen.cu),
+            term.y1,
+            term.y2
+        )
+        .unwrap();
+        for y in 0..2 {
+            writeln!(actual, "B\t{y}\t{}\t{}", term.x1[y], term.x2[y]).unwrap();
+            for x in 0..width as usize {
+                if width <= 7 || x < 3 || x >= width as usize - 4 {
+                    writeln!(
+                        actual,
+                        "S\t{y}\t{x}\t{}\t{}\t{}\t{}",
+                        screen.a[y][x], screen.c[y][x], screen.ta[y][x], screen.tc[y][x]
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-multibyte-strings.tsv");
+    assert_eq!(actual, expected);
+}
+
+/// Queue text and affected row bounds on the active requested screen.
+/// Port of `src/ui-term.c:Term_queue_chars:751-794`.
+pub fn term_queue_chars(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    n: i32,
+    attr: i32,
+    s: &[Wchar],
+) {
+    let (Ok(start), Ok(row), Ok(count)) =
+        (usize::try_from(x), usize::try_from(y), usize::try_from(n))
+    else {
+        return;
+    };
+    let (Some(text), Some(right)) = (s.get(..count), x.checked_add(n)) else {
+        return;
+    };
+    let Some(terminal) = active_terminal_mut(terminals) else {
+        return;
+    };
+    if y >= terminal.hgt
+        || right > terminal.wid
+        || row >= terminal.x1.len()
+        || row >= terminal.x2.len()
+    {
+        return;
+    }
+    let Some(screen) = terminal.scr.as_mut() else {
+        return;
+    };
+    let end = right as usize;
+    let layers = [&mut screen.a, &mut screen.c, &mut screen.ta, &mut screen.tc];
+    if layers
+        .iter()
+        .any(|rows| rows.get(row).is_none_or(|row| row.len() < end))
+    {
+        return;
+    }
+    let [attributes, characters, terrain_attributes, terrain_characters] =
+        layers.map(|rows| &mut rows[row][start..end]);
+
+    let mut dirty: Option<(i32, i32)> = None;
+    for (offset, &character) in text.iter().enumerate() {
+        if attributes[offset] == attr
+            && characters[offset] == character
+            && terrain_attributes[offset] == 0
+            && terrain_characters[offset] == 0
+        {
+            continue;
+        }
+        attributes[offset] = attr;
+        characters[offset] = character;
+        terrain_attributes[offset] = 0;
+        terrain_characters[offset] = 0;
+        let column = x + offset as i32;
+        let first = dirty.map_or(column, |(first, _)| first);
+        dirty = Some((first, column));
+    }
+    if let Some((first, last)) = dirty {
+        mark_requested_range(terminal, row, first, last);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn queued_terminal_text_matches_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use std::fmt::Write as _;
+
+    const WIDTH: usize = 5;
+    const HEIGHT: usize = 3;
+    let cases = [
+        (0, 0, 2, "ABCD"),
+        (0, 0, 2, "AZCD"),
+        (1, 1, 2, "BCD"),
+        (1, 1, 6, "BCDE"),
+        (4, 2, 2, "Ω"),
+        (0, 2, 3, ""),
+        (0, 0, 2, "AXCYE"),
+    ];
+    let mut actual = String::from("case\ty1\ty2\tcx\tcy\tcu\tcv\trow0\trow1\trow2\n");
+    let game = GameState::default();
+    for (scenario, (x, y, attr, text)) in cases.into_iter().enumerate() {
+        let mut term = Box::new(Term::default());
+        assert_eq!(
+            term_init(&game, Some(&mut term), WIDTH as i32, HEIGHT as i32, 3),
+            0
+        );
+        let screen = term.scr.as_mut().unwrap();
+        screen.cx = 1;
+        screen.cy = 2;
+        screen.cu = true;
+        screen.cv = false;
+        (term.y1, term.y2) = (HEIGHT as i32, -1);
+        term.x1.fill(WIDTH as i32);
+        term.x2.fill(-1);
+        for row in 0..HEIGHT {
+            for column in 0..WIDTH {
+                screen.a[row][column] = 2;
+                screen.c[row][column] = i32::from(b'A') + column as i32;
+                screen.ta[row][column] = 0;
+                screen.tc[row][column] = 0;
+            }
+        }
+        if scenario == 2 {
+            screen.ta[1][2] = 8;
+            screen.tc[1][2] = i32::from(b't');
+        }
+        if scenario == 3 {
+            (term.y1, term.y2) = (2, 2);
+            (term.x1[2], term.x2[2]) = (4, 4);
+        }
+        let mut terminals = Terminals {
+            active: Some(TerminalId(3)),
+            ..Terminals::default()
+        };
+        terminals.windows[3] = Some(term);
+        let text: Vec<Wchar> = text.chars().map(|glyph| glyph as Wchar).collect();
+
+        term_queue_chars(&mut terminals, x, y, text.len() as i32, attr, &text);
+
+        let term = terminals.windows[3].as_ref().unwrap();
+        let screen = term.scr.as_ref().unwrap();
+        write!(
+            actual,
+            "{scenario}\t{}\t{}\t{}\t{}\t{}\t{}",
+            term.y1,
+            term.y2,
+            screen.cx,
+            screen.cy,
+            u8::from(screen.cu),
+            u8::from(screen.cv),
+        )
+        .unwrap();
+        for row in 0..HEIGHT {
+            write!(actual, "\t{},{}", term.x1[row], term.x2[row]).unwrap();
+            for column in 0..WIDTH {
+                write!(
+                    actual,
+                    ";{},{},{},{}",
+                    screen.a[row][column],
+                    screen.c[row][column],
+                    screen.ta[row][column],
+                    screen.tc[row][column],
+                )
+                .unwrap();
+            }
+        }
+        actual.push('\n');
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/terminal-queue-text.tsv")
+    );
 }
 
 /// Set the cursor visibility
@@ -372,6 +676,245 @@ pub fn term_nuke(_game_state: &mut GameState, t: Option<&mut Term>) -> Errr {
     terminal.x2 = Vec::new();
     terminal.key_queue = Vec::new();
     0
+}
+
+const TERM_XTRA_EVENT: i32 = 1;
+const TERM_XTRA_BORED: i32 = 9;
+
+fn request_terminal_input(
+    terminals: &mut crate::types::state::Terminals,
+    op: i32,
+    value: i32,
+) -> bool {
+    if let Some(hook) = terminals.input_hook {
+        hook(terminals, op, value);
+        return true;
+    }
+    if active_terminal_mut(terminals).is_some_and(|term| term.xtra_hook.is_some()) {
+        term_xtra(terminals, op, value);
+        return true;
+    }
+    false
+}
+
+/// Record the most recent nonzero keyboard events received by the game.
+/// Port of `src/ui-term.c:log_keypress:2597-2605`.
+fn log_keypress(terminals: &mut crate::types::state::Terminals, event: UiEvent) {
+    let UiEvent::Key(key) = event else {
+        return;
+    };
+    if key.r#type != crate::ui::types::UiEventType::EVT_KBRD || key.code == 0 {
+        return;
+    }
+    const KEYLOG_SIZE: usize = 8;
+    while terminals.recent_keys.len() >= KEYLOG_SIZE {
+        terminals.recent_keys.pop_front();
+    }
+    terminals.recent_keys.push_back(key);
+}
+
+/// Check for and optionally take a queued or newly received input event.
+/// Port of `src/ui-term.c:Term_inkey:2740-2787`.
+pub fn term_inkey(
+    terminals: &mut crate::types::state::Terminals,
+    ch: &mut UiEvent,
+    wait: bool,
+    take: bool,
+) -> Errr {
+    *ch = UiEvent::default();
+    if !terminals.disconnecting && input_terminal(terminals).is_some_and(|term| !term.never_bored) {
+        request_terminal_input(terminals, TERM_XTRA_BORED, 0);
+    }
+    let mut polled = false;
+    loop {
+        if let Some(term) = input_terminal(terminals).filter(|term| term.key_head != term.key_tail)
+        {
+            *ch = term.key_queue[usize::from(term.key_tail)];
+            if take {
+                term.key_tail = (term.key_tail + 1) % term.key_size;
+            }
+            log_keypress(terminals, *ch);
+            return 0;
+        }
+        if polled && !wait {
+            return 1;
+        }
+        if terminals.disconnecting {
+            *ch = UiEvent::Other(crate::ui::types::UiEventType::EVT_DISCONNECT);
+            return 0;
+        }
+        if input_terminal(terminals).is_none()
+            || !request_terminal_input(terminals, TERM_XTRA_EVENT, i32::from(wait))
+        {
+            return 1;
+        }
+        polled = true;
+    }
+}
+
+#[test]
+fn terminal_event_polling_matches_pinned_c() {
+    use crate::ui::terminals::{TerminalId, Terminals};
+    use crate::ui::types::{Keypress, UiEventType};
+    use std::sync::Mutex;
+
+    struct Frontend {
+        scenario: i32,
+        event_requests: usize,
+        calls: Vec<(i32, i32)>,
+    }
+
+    static FRONTEND: Mutex<Frontend> = Mutex::new(Frontend {
+        scenario: 0,
+        event_requests: 0,
+        calls: Vec::new(),
+    });
+
+    fn input(terminals: &mut Terminals, operation: i32, value: i32) -> Errr {
+        let mut frontend = FRONTEND.lock().unwrap();
+        frontend.calls.push((operation, value));
+        if operation == TERM_XTRA_EVENT {
+            frontend.event_requests += 1;
+        }
+        let (scenario, requests) = (frontend.scenario, frontend.event_requests);
+        drop(frontend);
+        match (scenario, operation, requests) {
+            (2, TERM_XTRA_EVENT, _) => term_mousepress(terminals, 3, 1, 1),
+            (3, TERM_XTRA_EVENT, 2) => term_keypress(terminals, u32::from(b'w'), 0),
+            (5 | 6, TERM_XTRA_EVENT, _) => {
+                terminals.disconnecting = true;
+                0
+            }
+            (7, TERM_XTRA_BORED, _) => term_keypress(terminals, u32::from(b'B'), 0),
+            _ => 0,
+        }
+    }
+
+    fn row(terminals: &mut Terminals, scenario: i32, step: i32, wait: bool, take: bool) -> String {
+        let mut event = UiEvent::Other(UiEventType::EVT_ESCAPE);
+        let status = term_inkey(terminals, &mut event, wait, take);
+        let (kind, value) = match event {
+            UiEvent::Key(key) => (key.r#type, format!("{},{}", key.code, key.mods)),
+            UiEvent::Mouse(mouse) => (
+                mouse.r#type,
+                format!("{},{},{},{}", mouse.x, mouse.y, mouse.button, mouse.mods),
+            ),
+            UiEvent::Other(kind) => (kind, "-".to_owned()),
+        };
+        let terminal = terminals.windows[0].as_ref().unwrap();
+        let head = terminal.key_head;
+        let tail = terminal.key_tail;
+        let disconnect = u8::from(terminals.disconnecting);
+        let calls = std::mem::take(&mut FRONTEND.lock().unwrap().calls);
+        let hooks = if calls.is_empty() {
+            "-".to_owned()
+        } else {
+            calls
+                .iter()
+                .map(|(op, value)| format!("{op}:{value}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let recent = if terminals.recent_keys.is_empty() {
+            "-".to_owned()
+        } else {
+            terminals
+                .recent_keys
+                .iter()
+                .map(|key| format!("{}:{}", key.code, key.mods))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        format!("{scenario}\t{step}\t{status}\t{}\t{value}\t{head}\t{tail}\t{disconnect}\t{hooks}\t{recent}", kind as u32)
+    }
+
+    let pinned = include_str!("../../../parity/tests/fixtures/terminal-event-polling.tsv");
+    let mut rows = pinned.lines();
+    assert_eq!(
+        rows.next(),
+        Some("case\tstep\tstatus\ttype\tvalue\thead\ttail\tdisconnect\thooks\trecent")
+    );
+    for scenario in 0..10 {
+        *FRONTEND.lock().unwrap() = Frontend {
+            scenario,
+            event_requests: 0,
+            calls: Vec::new(),
+        };
+        let mut terminals = Terminals {
+            active: Some(TerminalId(0)),
+            input_hook: Some(input),
+            ..Terminals::default()
+        };
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(
+            term_init(&GameState::default(), Some(&mut terminal), 8, 2, 16),
+            0
+        );
+        terminal.never_bored = scenario == 8;
+        terminals.windows[0] = Some(terminal);
+        let mut compare = |step, wait, take, terminals: &mut Terminals| {
+            let observed = row(terminals, scenario, step, wait, take);
+            assert_eq!(Some(observed.as_str()), rows.next());
+        };
+        match scenario {
+            0 => {
+                term_keypress(&mut terminals, u32::from(b'a'), 0);
+                compare(0, false, false, &mut terminals);
+                compare(1, false, true, &mut terminals);
+                compare(2, false, true, &mut terminals);
+            }
+            1 | 2 | 7 => compare(0, false, true, &mut terminals),
+            3 | 5 => compare(0, true, true, &mut terminals),
+            4 => {
+                term_keypress(&mut terminals, u32::from(b'd'), 0);
+                terminals.disconnecting = true;
+                compare(0, true, true, &mut terminals);
+                compare(1, true, true, &mut terminals);
+            }
+            6 => {
+                compare(0, false, true, &mut terminals);
+                compare(1, false, true, &mut terminals);
+            }
+            8 => {
+                let zero = UiEvent::Key(Keypress {
+                    r#type: UiEventType::EVT_KBRD,
+                    code: 0,
+                    mods: 0,
+                });
+                term_event_push(&mut terminals, Some(&zero));
+                compare(0, false, true, &mut terminals);
+            }
+            9 => {
+                for step in 0..18 {
+                    term_keypress(&mut terminals, u32::from(b'a') + step as u32, 0);
+                    compare(step, false, true, &mut terminals);
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    assert_eq!(rows.next(), None);
+
+    fn xtra(operation: i32, value: i32) -> Errr {
+        FRONTEND.lock().unwrap().calls.push((operation, value));
+        0
+    }
+    let mut legacy = Terminals {
+        active: Some(TerminalId(0)),
+        ..Terminals::default()
+    };
+    let mut terminal = Box::<Term>::default();
+    assert_eq!(
+        term_init(&GameState::default(), Some(&mut terminal), 8, 2, 16),
+        0
+    );
+    terminal.xtra_hook = Some(xtra);
+    legacy.windows[0] = Some(terminal);
+    let fallback = row(&mut legacy, 1, 0, false, true);
+    assert_eq!(
+        Some(fallback.as_str()),
+        pinned.lines().find(|line| line.starts_with("1\t0\t"))
+    );
 }
 
 fn input_terminal(terminals: &mut crate::ui::terminals::Terminals) -> Option<&mut Term> {
@@ -671,6 +1214,101 @@ fn virtual_terminal_lifecycle_matches_pinned_c() {
     assert_eq!(cases, 5);
 }
 
+/// Flush pending input in the active frontend and forget queued events.
+/// Port of `src/ui-term.c:Term_flush:2578-2591`.
+pub fn term_flush(terminals: &mut crate::types::state::Terminals) -> Errr {
+    const TERM_XTRA_FLUSH: i32 = 2;
+
+    term_xtra(terminals, TERM_XTRA_FLUSH, 0);
+    if let Some(terminal) = active_terminal_mut(terminals) {
+        terminal.key_head = 0;
+        terminal.key_tail = 0;
+    }
+    0
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_flush_matches_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use crate::ui::types::{Keypress, UiEventType};
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    static CALLS: AtomicI32 = AtomicI32::new(0);
+    static OPERATION: AtomicI32 = AtomicI32::new(-1);
+    static VALUE: AtomicI32 = AtomicI32::new(-1);
+    static HOOK_STATUS: AtomicI32 = AtomicI32::new(0);
+
+    fn hook(operation: i32, value: i32) -> Errr {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        OPERATION.store(operation, Ordering::Relaxed);
+        VALUE.store(value, Ordering::Relaxed);
+        HOOK_STATUS.load(Ordering::Relaxed)
+    }
+
+    let mut actual =
+        String::from("case\tstatus\tcalls\toperation\tvalue\thead\ttail\textra\tslots\n");
+    for scenario in 0..4 {
+        CALLS.store(0, Ordering::Relaxed);
+        OPERATION.store(-1, Ordering::Relaxed);
+        VALUE.store(-1, Ordering::Relaxed);
+        HOOK_STATUS.store(if scenario == 2 { -7 } else { 0 }, Ordering::Relaxed);
+
+        let mut term = Box::new(Term::default());
+        assert_eq!(
+            term_init(&GameState::default(), Some(&mut term), 7, 4, 4),
+            0
+        );
+        term.key_head = 3;
+        term.key_tail = 1;
+        term.key_xtra = 2;
+        for (index, slot) in term.key_queue.iter_mut().enumerate() {
+            *slot = UiEvent::Key(Keypress {
+                r#type: UiEventType::EVT_KBRD,
+                code: u32::from(b'A') + index as u32,
+                mods: index as u8,
+            });
+        }
+        let expected_queue = term.key_queue.clone();
+        if scenario != 3 {
+            term.xtra_hook = Some(hook);
+        }
+        let mut terminals = Terminals {
+            active: (scenario != 0).then_some(TerminalId(3)),
+            ..Terminals::default()
+        };
+        terminals.windows[3] = Some(term);
+
+        let status = term_flush(&mut terminals);
+        let term = terminals.windows[3].as_ref().unwrap();
+        assert_eq!(term.key_queue, expected_queue);
+        write!(
+            actual,
+            "{scenario}\t{status}\t{}\t{}\t{}\t{}\t{}\t{}\t",
+            CALLS.load(Ordering::Relaxed),
+            OPERATION.load(Ordering::Relaxed),
+            VALUE.load(Ordering::Relaxed),
+            term.key_head,
+            term.key_tail,
+            term.key_xtra,
+        )
+        .unwrap();
+        for entry in &term.key_queue {
+            let UiEvent::Key(key) = entry else {
+                panic!("flushing changed a queue slot");
+            };
+            actual.push(char::from_u32(key.code).unwrap());
+        }
+        actual.push('\n');
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/terminal-flush.tsv")
+    );
+}
+
 #[test]
 fn terminal_cursor_and_screen_queries_match_pinned_c() {
     use std::fmt::Write as _;
@@ -752,6 +1390,125 @@ pub fn term_xtra(
         .and_then(Option::as_deref)
         .and_then(|terminal| terminal.xtra_hook);
     hook.map_or(-1, |handler| handler(operation, value))
+}
+
+/// Switch the active window and notify its frontend.
+/// Port of `src/ui-term.c:Term_activate:3126-3154`.
+pub fn term_activate(
+    terminals: &mut crate::types::state::Terminals,
+    selected: Option<crate::ui::terminals::TerminalId>,
+) -> Errr {
+    const TERM_XTRA_LEVEL: i32 = 12;
+
+    if terminals.active == selected {
+        return 1;
+    }
+    if selected.is_some_and(|id| terminals.windows.get(id.0).is_none_or(Option::is_none)) {
+        return -1;
+    }
+
+    term_xtra(terminals, TERM_XTRA_LEVEL, 0);
+    if let Some(window) = selected.and_then(|id| terminals.windows[id.0].as_deref_mut()) {
+        if !window.active_flag {
+            if let Some(hook) = window.init_hook {
+                hook(Some(window));
+            }
+            window.active_flag = true;
+            window.mapped_flag = true;
+        }
+    }
+
+    terminals.active = selected;
+    term_xtra(terminals, TERM_XTRA_LEVEL, 1);
+    0
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_activation_matches_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use std::fmt::Write as _;
+    use std::sync::Mutex;
+
+    static CALLS: Mutex<String> = Mutex::new(String::new());
+
+    fn record(window: char, operation: i32, value: i32) {
+        write!(CALLS.lock().unwrap(), "{window}{operation},{value};").unwrap();
+    }
+
+    fn init_a(window: Option<&mut Term>) {
+        let window = window.unwrap();
+        record('A', -1, i32::from(window.active_flag));
+        window.user_flag = true;
+    }
+
+    fn init_b(window: Option<&mut Term>) {
+        let window = window.unwrap();
+        record('B', -1, i32::from(window.active_flag));
+        window.user_flag = true;
+    }
+
+    fn hook_a(operation: i32, value: i32) -> Errr {
+        record('A', operation, value);
+        0
+    }
+
+    fn hook_b(operation: i32, value: i32) -> Errr {
+        record('B', operation, value);
+        -7
+    }
+
+    let game = GameState::default();
+    let mut a = Box::new(Term::default());
+    let mut b = Box::new(Term::default());
+    assert_eq!(term_init(&game, Some(&mut a), 8, 4, 3), 0);
+    assert_eq!(term_init(&game, Some(&mut b), 8, 4, 3), 0);
+    a.init_hook = Some(init_a);
+    a.xtra_hook = Some(hook_a);
+    b.init_hook = Some(init_b);
+    b.xtra_hook = Some(hook_b);
+    let mut terminals = Terminals::default();
+    terminals.windows[1] = Some(a);
+    terminals.windows[2] = Some(b);
+    let a_slot = Some(TerminalId(1));
+    let b_slot = Some(TerminalId(2));
+    let steps = [None, a_slot, a_slot, b_slot, a_slot, None, None, b_slot];
+
+    let mut actual = String::from("step\tstatus\tactive\ta_flags\tb_flags\tcalls\n");
+    for (step, selected) in steps.into_iter().enumerate() {
+        CALLS.lock().unwrap().clear();
+        let status = term_activate(&mut terminals, selected);
+        let selected = terminals.active.map_or(0, |id| id.0);
+        let a = terminals.windows[1].as_ref().unwrap();
+        let b = terminals.windows[2].as_ref().unwrap();
+        let calls = CALLS.lock().unwrap();
+        let calls = if calls.is_empty() {
+            "-"
+        } else {
+            calls.as_str()
+        };
+        writeln!(
+            actual,
+            "{step}\t{status}\t{selected}\t{}{}{}\t{}{}{}\t{calls}",
+            u8::from(a.active_flag),
+            u8::from(a.mapped_flag),
+            u8::from(a.user_flag),
+            u8::from(b.active_flag),
+            u8::from(b.mapped_flag),
+            u8::from(b.user_flag),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/terminal-activation.tsv")
+    );
+
+    CALLS.lock().unwrap().clear();
+    assert_eq!(term_activate(&mut terminals, Some(TerminalId(5))), -1);
+    assert_eq!(terminals.active, b_slot);
+    assert!(CALLS.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -864,23 +1621,6 @@ pub fn term_big_queue_char(
     c: crate::types::misc::Wchar,
     a1: i32,
     c1: crate::types::misc::Wchar,
-) {
-    todo!()
-}
-/// Mentally draw some attr/chars at a given location
-///
-/// Assumes that (x,y) is a valid location, that the first "n" characters
-/// of the string "s" are all valid (non-zero), and that (x+n-1,y) is also
-/// a valid location, so the first "n" characters of "s" can all be added
-/// starting at (x,y) without causing any illegal operations.
-/// Port of `src/ui-term.c:Term_queue_chars:751-794`.
-pub fn term_queue_chars(
-    terminals: &mut crate::types::state::Terminals,
-    x: i32,
-    y: i32,
-    n: i32,
-    a: i32,
-    s: &[crate::types::misc::Wchar],
 ) {
     todo!()
 }
@@ -1041,32 +1781,6 @@ pub fn term_addch(
 ) -> crate::types::misc::Errr {
     todo!()
 }
-/// At the current location, using an attr, add a string
-///
-/// We also take a length "n", using negative values to imply
-/// the largest possible value, and then we use the minimum of
-/// this length and the "actual" length of the string as the
-/// actual number of characters to attempt to display, never
-/// displaying more characters than will actually fit, since
-/// we do NOT attempt to "wrap" the cursor at the screen edge.
-///
-/// We return "-1" if the cursor is currently unusable.
-/// We return "N" if we were "only" able to write "N" chars,
-/// even if all of the given characters fit on the screen,
-/// and mark the cursor as unusable for future attempts.
-///
-/// So when this function, or the preceding one, return a
-/// positive value, future calls to either function will
-/// return negative ones.
-/// Port of `src/ui-term.c:Term_addstr:2185-2230`.
-pub fn term_addstr(
-    terminals: &mut crate::types::state::Terminals,
-    n: i32,
-    a: i32,
-    buf: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
-    todo!()
-}
 /// Move to a location and, using an attr, add a char
 /// Port of `src/ui-term.c:Term_putch:2236-2248`.
 pub fn term_putch(
@@ -1123,37 +1837,6 @@ pub fn term_redraw_section(
 ) -> crate::types::misc::Errr {
     todo!()
 }
-/// Flush and forget the input
-/// Port of `src/ui-term.c:Term_flush:2578-2591`.
-pub fn term_flush(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Check for a pending event on the active terminal's input queue.
-///
-/// Store the event, if any, in "ch", and return "0".
-/// Otherwise store "zero" in "ch", and return "1".
-///
-/// If terms_disconnecting is nonzero, the returned value is "0".  This
-/// function will never wait in that case or request more input events
-/// from the underlying terminal driver.  When disconnecting, ch->type will be
-/// set to EVT_DISCONNECT if there is no pending input in the terminal's queue.
-///
-/// If "wait" is true, terms_disconnecting is zero, and the terminal has no
-/// queued input events, more input events will be requested from the
-/// underlying terminal driver and this function will wait until there is
-/// something in the terminal's input queue.
-///
-/// Remove the input event if "take" is true.
-/// Port of `src/ui-term.c:Term_inkey:2740-2787`.
-pub fn term_inkey(
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-    ch: Option<&mut crate::ui::types::UiEvent>,
-    wait: bool,
-    take: bool,
-) -> crate::types::misc::Errr {
-    todo!()
-}
 /// Save the "requested" screen into the "memorized" screen
 ///
 /// Every "Term_save()" should match exactly one "Term_load()" or
@@ -1197,21 +1880,6 @@ pub fn term_resize(
     terminals: &mut crate::types::state::Terminals,
     w: i32,
     h: i32,
-) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Activate a new Term (and deactivate the current Term)
-///
-/// This function is extremely important, and also somewhat bizarre.
-/// It is the only function that should "modify" the value of "Term".
-///
-/// To "create" a valid "term", one should do "term_init(t)", then
-/// set the various flags and hooks, and then do "Term_activate(t)".
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_activate:3126-3154`.
-pub fn term_activate(
-    terminals: &mut crate::types::state::Terminals,
-    window: Option<crate::ui::terminals::TerminalId>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
