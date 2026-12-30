@@ -1,0 +1,147 @@
+C	zero	17	15	0	1	-	!
+E	31
+E	30
+R	0	1	15	0	0	0	1	1	0	0	8389120	1579902326
+N	75266
+P	30	40000	18	0	0	0	0	0	0	9
+G	0	0	1	1
+M	0	The Lumen can move again.	!
+C	exact	17	9	9	1	-	!
+E	31
+E	30
+R	0	1	0	0	0	62	1	1	0	0	8389120	2765327437
+N	70078
+P	30	40000	0	0	0	0	0	0	0	9
+G	0	0	1	1
+M	0	The Lumen can move again.	!
+C	fear	91	24	21	0	-	!
+E	31
+E	30
+R	0	1	3	0	0	30	1	1	0	0	8388608	1924417335
+N	81259
+P	30	40000	0	0	0	0	0	0	0	9
+G	0	0	1	0
+M	0	The Lumen can move again.	!
+C	camouflaged	17	15	5	8	-	!
+R	0	1	10	0	0	0	0	1	0	0	25165824	3232257911
+N	18504
+P	30	40000	0	0	0	0	0	0	0	9
+G	0	0	1	0
+C	ordinary	17	9	10	1	-	!
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25166344	17
+N	36789
+P	35	18154	0	0	0	0	0	1	1	9
+G	0	0	0	0
+M	6	You have slain the Lumen.	!
+C	invisible	17	9	10	2	-	!
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25165832	17
+N	36789
+P	35	18154	0	0	0	0	0	0	0	9
+G	0	0	0	0
+M	6	You have killed it.	!
+C	destroyed	17	9	10	128	-	!
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25165832	17
+N	36789
+P	35	18154	0	0	0	0	0	1	1	9
+G	0	0	0	0
+M	6	You have destroyed the Lumen.	!
+C	missile	17	9	10	0	 falls!	!
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25165832	17
+N	36789
+P	35	18154	0	0	0	0	0	1	1	9
+G	0	0	0	0
+M	6	The Lumen falls!	!
+C	spell	17	9	10	0	 	!
+R	1	0	0	0	0	0	0	0	0	0	25165832	17
+N	36789
+P	35	18154	0	0	0	0	0	1	1	9
+G	0	0	0	0
+C	unique	17	9	10	6	-	!
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25165832	17
+N	36789
+P	35	18154	0	0	0	0	0	1	1	0
+G	0	0	0	0
+H	Killed Lumen	!
+M	148	You have killed it.	!
+C	monarch	17	9	10	1028	-	!
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25165832	17
+N	36789
+P	35	18154	0	0	0	0	0	1	1	0
+G	0	0	0	0
+H	Killed Lumen	!
+M	149	You have slain Lumen.	!
+C	shape-death	17	9	10	256	-	!
+E	31
+E	30
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25165832	17
+N	36789
+P	35	18154	0	0	0	0	1	0	0	9
+G	0	0	0	0
+M	0	The Lumen shimmers and changes!	!
+M	6	You have slain the Original.	!
+C	arena	17	9	10	17	-	!
+R	1	1	-1	4	3	0	0	0	0	1	512	17
+N	36789
+P	30	40000	0	0	0	0	0	0	0	9
+G	0	0	1	1
+C	arena-finish	17	9	10	49	-	!
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	1	25166344	17
+N	36789
+P	35	18154	0	0	0	0	0	0	0	9
+G	0	0	0	0
+M	6	It is defeated!	!
+C	bloodlust	2	9	10	64	-	!
+E	31
+E	30
+E	31
+E	30
+R	1	0	0	0	0	0	0	0	0	0	25437208	1495354192
+N	65633
+P	35	18154	0	16	0	0	0	1	1	9
+G	0	0	0	0
+M	6	You have slain the Lumen.	!
+M	0	Your thirst for blood increases!	!
+C	bloodlust-timers	724	9	10	64	-	!
+E	31
+E	30
+E	31
+E	30
+E	31
+E	30
+E	35
+E	31
+E	30
+E	35
+R	1	0	0	0	0	0	0	0	0	0	25502744	12875840
+N	44456
+P	35	18154	0	16	1	1	0	1	1	9
+G	0	0	0	0
+M	6	You have slain the Lumen.	!
+M	0	Your thirst for blood increases!	!
+M	55	You are confused!	!
+M	59	You feel drugged!	!
+C	treasure	17	9	10	512	-	!
+E	31
+E	30
+E	31
+R	1	0	0	0	0	0	0	0	0	0	25165832	3232257911
+N	18504
+P	35	18154	0	0	0	0	0	1	1	9
+G	31	10	0	0
+M	6	You have slain the Lumen.	!

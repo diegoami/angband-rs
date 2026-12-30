@@ -811,30 +811,154 @@ fn data_archive_matches_c_files() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Build the archive path selected by the current user's prefix and seed.
+fn randart_archive_path(
+    paths: &crate::types::state::Paths,
+    game_state: &crate::types::state::GameState,
+) -> CString {
+    let mut buffer = FormatBuffer::default();
+    let prefix = game_state.archive_user_prefix.as_deref().unwrap_or(c"");
+    let basename = format(
+        &mut buffer,
+        Some(c"%srandart_%08lx.txt"),
+        &[
+            VariadicArg::Text(prefix.to_owned()),
+            VariadicArg::Unsigned(u64::from(game_state.seed_randart)),
+        ],
+    );
+    let mut path = [0; 1024];
+    path_build(
+        &crate::base::file::StdHost,
+        &mut path,
+        1024,
+        Some(&paths.archive),
+        Some(basename),
+    );
+    CStr::from_bytes_until_nul(&path)
+        .expect("a terminated path")
+        .to_owned()
+}
 
-/// Check if an archived randart file for the current seed exists
+/// Check if an archived randart file for the current seed exists.
 /// Port of `src/datafile.c:randart_file_exists:720-730`.
 pub fn randart_file_exists(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
 ) -> bool {
-    todo!()
+    crate::base::file::file_exists(&randart_archive_path(paths, game_state))
 }
-/// Prepare the randart file for the current seed to be loaded
+
+/// Move the archived file for the current seed into the user directory.
 /// Port of `src/datafile.c:activate_randart_file:735-749`.
 pub fn activate_randart_file(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
 ) {
-    todo!()
+    let source = randart_archive_path(paths, game_state);
+    let mut active = [0; 1024];
+    path_build(
+        &crate::base::file::StdHost,
+        &mut active,
+        1024,
+        Some(&paths.user),
+        Some(c"randart.txt"),
+    );
+    crate::base::file::file_move(
+        &source,
+        CStr::from_bytes_until_nul(&active).expect("a terminated path"),
+    );
 }
-/// Move the randart file to the archive directory
+
+/// Move the active randart file back to the seed-specific archive path.
 /// Port of `src/datafile.c:deactivate_randart_file:754-759`.
 pub fn deactivate_randart_file(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
 ) {
-    todo!()
+    let seed = CString::new(format!("{:08x}", game_state.seed_randart)).expect("hexadecimal seed");
+    file_archive(paths, game_state, Some(c"randart"), Some(&seed));
 }
-// END GENERATED SIGNATURE STUBS
+
+#[test]
+fn randart_file_lifecycle_matches_pinned_c() {
+    use crate::types::state::{GameState, Paths};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let user = std::env::temp_dir().join(format!(
+        "angband-randart-files-{}-{nonce}",
+        std::process::id()
+    ));
+    let archive_root = user.join("archive");
+    fs::create_dir_all(&archive_root).unwrap();
+    let paths = Paths {
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        archive: CString::new(archive_root.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let active = user.join("randart.txt");
+    let mut state = GameState::default();
+    let cases = include_str!("../../../parity/tests/fixtures/randart-file-lifecycle.tsv");
+    for row in cases.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [name, seed, prefix, operation, archive_name, input_archive, input_active, before, after, final_archive, final_active] =
+            fields.as_slice()
+        else {
+            panic!("Invalid case {row}");
+        };
+        let archive = archive_root.join(archive_name);
+        for (file, contents) in [(&archive, *input_archive), (&active, *input_active)] {
+            match fs::remove_file(file) {
+                Ok(()) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => panic!("{name}: {error}"),
+            }
+            if contents != "-" {
+                fs::write(file, contents).unwrap();
+            }
+        }
+        state.seed_randart = seed.parse().unwrap();
+        set_archive_user_prefix(
+            &mut state,
+            (*prefix != "-")
+                .then(|| CString::new(*prefix).unwrap())
+                .as_deref(),
+        );
+
+        assert_eq!(
+            randart_file_exists(&paths, &mut state),
+            *before == "1",
+            "{name}"
+        );
+        match *operation {
+            "activate" => activate_randart_file(&paths, &mut state),
+            "deactivate" => deactivate_randart_file(&paths, &mut state),
+            "round-trip" => {
+                activate_randart_file(&paths, &mut state);
+                assert!(!randart_file_exists(&paths, &mut state));
+                assert_eq!(fs::read(&active).unwrap(), input_archive.as_bytes());
+                deactivate_randart_file(&paths, &mut state);
+            }
+            _ => panic!("Invalid operation {operation}"),
+        }
+        assert_eq!(
+            randart_file_exists(&paths, &mut state),
+            *after == "1",
+            "{name}"
+        );
+        for (file, contents) in [(&archive, *final_archive), (&active, *final_active)] {
+            match fs::read(file) {
+                Ok(bytes) => assert_eq!(bytes, contents.as_bytes(), "{name}"),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    assert_eq!(contents, "-", "{name}")
+                }
+                Err(error) => panic!("{name}: {error}"),
+            }
+        }
+    }
+    fs::remove_dir_all(user).unwrap();
+}
