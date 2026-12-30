@@ -30,4 +30,3 @@ src/obj-util.h:item_test                     P10.5
 src/ui-prefs.c:dump_features                 T5.20         M5
 src/ui-prefs.c:dump_flavors                  T5.20         M5
 src/wiz-spoil.c:spoil_artifact               T5.20         M5
-src/wiz-spoil.c:spoil_obj_desc               T5.20         M5
