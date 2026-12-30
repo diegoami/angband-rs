@@ -2351,35 +2351,25 @@ pub fn player_attack_random_monster(
 /// \param grid is the location of the terrain
 /// \param actual will, if true, cause the player to learn the appropriate
 /// runes if equipment or effects mitigate the damage.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_check_terrain_damage:913-935`.
 pub fn player_check_terrain_damage(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
     grid: crate::types::misc::Loc,
     actual: bool,
 ) -> i32 {
     todo!()
 }
 /// Terrain damages the player
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_take_terrain_damage:940-966`.
 pub fn player_take_terrain_damage(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
     grid: crate::types::misc::Loc,
 ) {
     todo!()
