@@ -2144,6 +2144,192 @@ pub fn get_random_monster_object(
     picked
 }
 
+/// Apply the fear reaction after damage has already been deducted.
+/// Port of `src/mon-util.c:monster_scared_by_damage:1131-1173`.
+fn monster_scared_by_damage(
+    transition: &mut MonsterTransition<'_>,
+    log: &mut dyn Log,
+    damage: i32,
+) -> bool {
+    use crate::list::mon_timed::MON_TMD_FEAR;
+    use crate::mon::predicate::monster_can_be_scared;
+    use crate::mon::timed::{
+        mon_clear_timed, mon_dec_timed, mon_inc_timed, MON_TMD_FLG_NOFAIL, MON_TMD_FLG_NOMESSAGE,
+    };
+
+    let Some(chunk) = transition.state.chunk(transition.chunk) else {
+        return false;
+    };
+    let Some(monster) = cave_monster(chunk, i32::from(transition.monster.0))
+        .filter(|monster| monster.race.is_some())
+    else {
+        return false;
+    };
+    let current_fear = i32::from(monster.m_timed[MON_TMD_FEAR as usize]);
+    if current_fear != 0 {
+        let relief = transition.rng.randint1(damage);
+        if relief < current_fear {
+            mon_dec_timed(transition, log, MON_TMD_FEAR, relief, MON_TMD_FLG_NOMESSAGE);
+        } else {
+            mon_clear_timed(transition, log, MON_TMD_FEAR, MON_TMD_FLG_NOMESSAGE);
+        }
+        return false;
+    }
+
+    let hp = i32::from(monster.hp);
+    let max_hp = i32::from(monster.maxhp);
+    if !monster_can_be_scared(
+        &transition.data.monsters.records,
+        chunk,
+        transition.rng,
+        Some(monster),
+    ) {
+        return false;
+    }
+
+    let percentage = 100 * hp / max_hp;
+    let low_hp = transition.rng.randint1(10) >= percentage;
+    let big_hit = damage >= hp && transition.rng.randint0(100) < 80;
+    if !low_hp && !big_hit {
+        return false;
+    }
+
+    let mut time = transition.rng.randint1(10);
+    if damage >= hp && percentage > 7 {
+        time += 20;
+    } else {
+        time += (11 - percentage) * 5;
+    }
+    mon_inc_timed(
+        transition,
+        log,
+        MON_TMD_FEAR,
+        time,
+        MON_TMD_FLG_NOMESSAGE | MON_TMD_FLG_NOFAIL,
+        false,
+    );
+    true
+}
+
+#[test]
+fn live_damage_fear_matches_pinned_c() {
+    use crate::cave::cave_new;
+    use crate::game::message::{messages_init, messages_num};
+    use crate::list::mon_race_flags::RF_NO_FEAR;
+    use crate::list::mon_timed::MON_TMD_FEAR;
+    use crate::mon::msg::show_monster_messages;
+    use crate::mon::types::{MonsterGroup, MonsterGroupInfo, MonsterGroupRole};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let cases = include_str!("../../../parity/tests/fixtures/monster-damage-fear.tsv");
+    let mut cases = cases.lines();
+    assert_eq!(
+        cases.next(),
+        Some("seed\tdamage\thp\tmaxhp\tfear\trole\tgroup_size\timmune\ttracked\tacquired\ttimer\trng\tredraw\tmessages")
+    );
+    let id = MonsterId(1);
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 5;
+    data.monsters.records.push(MonsterRace {
+        name: Some(c"Lumen".to_owned()),
+        ..MonsterRace::default()
+    });
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [seed, damage, hp, maxhp, fear, role, group_size, immune, tracked, acquired, timer, random, redraw, messages] =
+            fields.as_slice()
+        else {
+            panic!("invalid monster damage fear row {row}");
+        };
+        let role = match *role {
+            "0" => MonsterGroupRole::MON_GROUP_LEADER,
+            "1" => MonsterGroupRole::MON_GROUP_SERVANT,
+            "2" => MonsterGroupRole::MON_GROUP_BODYGUARD,
+            "3" => MonsterGroupRole::MON_GROUP_MEMBER,
+            other => panic!("unexpected group role {other}"),
+        };
+        let flags = &mut data.monsters.records[0].flags;
+        flag_off(flags, RF_SIZE, RF_NO_FEAR);
+        if *immune == "1" {
+            flag_on(flags, RF_SIZE, RF_NO_FEAR);
+        }
+        let mut state = GameState::default();
+        messages_init(&mut state.messages);
+        let chunk = cave_new(&data, &mut state, 1, 1).unwrap();
+        state.cave = Some(chunk);
+        let mut monster = Monster {
+            race: Some(MonsterRaceId(0)),
+            midx: 1,
+            hp: hp.parse().unwrap(),
+            maxhp: maxhp.parse().unwrap(),
+            ..Monster::default()
+        };
+        monster.group_info[0] = MonsterGroupInfo { index: 1, role };
+        monster.m_timed[MON_TMD_FEAR as usize] = fear.parse().unwrap();
+        flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        let arena = state.chunk_mut(chunk).unwrap();
+        arena.mon_max = 2;
+        arena.monsters[1] = Some(monster);
+        arena.squares[0][0].mon = id.0;
+        arena.monster_groups[1] = Some(MonsterGroup {
+            index: 1,
+            leader: 1,
+            member_list: (1..=group_size.parse().unwrap()).map(MonsterId).collect(),
+        });
+
+        let mut player = Player::default();
+        player.upkeep.health_who = (*tracked == "1").then_some(id);
+        let mut rng = Rng::default();
+        rng.rand_quick = true;
+        rng.rand_value = seed.parse().unwrap();
+        let mut events = EventBus::default();
+        let became_afraid = monster_scared_by_damage(
+            &mut MonsterTransition {
+                data: &mut data,
+                player: &mut player,
+                rng: &mut rng,
+                events: &mut events,
+                state: &mut state,
+                chunk,
+                monster: id,
+                panel_contains: &|_| true,
+                relocate: &mut |_, _, _, _, _, _, _, _| panic!("fear relocated the monster"),
+            },
+            &mut TestLog,
+            damage.parse().unwrap(),
+        );
+        show_monster_messages(
+            &data,
+            &player,
+            &mut state.messages,
+            &mut events,
+            &mut state.monster_messages,
+        );
+        let actual_timer = cave_monster(state.chunk(chunk).unwrap(), i32::from(id.0))
+            .unwrap()
+            .m_timed[MON_TMD_FEAR as usize];
+        assert_eq!(
+            (
+                became_afraid,
+                actual_timer,
+                rng.rand_value,
+                player.upkeep.redraw,
+                messages_num(&state.messages)
+            ),
+            (
+                *acquired == "1",
+                timer.parse().unwrap(),
+                random.parse().unwrap(),
+                redraw.parse().unwrap(),
+                messages.parse().unwrap()
+            ),
+            "{row}",
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Swap the players/monsters (if any) at two locations.
