@@ -467,11 +467,7 @@ pub fn term_flush(terminals: &mut crate::types::state::Terminals) -> Errr {
     const TERM_XTRA_FLUSH: i32 = 2;
 
     term_xtra(terminals, TERM_XTRA_FLUSH, 0);
-    if let Some(terminal) = terminals
-        .active
-        .and_then(|id| terminals.windows.get_mut(id.0))
-        .and_then(Option::as_deref_mut)
-    {
+    if let Some(terminal) = active_terminal_mut(terminals) {
         terminal.key_head = 0;
         terminal.key_tail = 0;
     }
