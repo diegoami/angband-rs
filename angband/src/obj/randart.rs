@@ -9,7 +9,7 @@
 
 use crate::base::bitflag::{flag_has, flag_off, flag_on};
 use crate::base::color::{attr_to_text, Colors};
-use crate::base::file::{file_put, file_putf, AngFile};
+use crate::base::file::{file_put, file_putf, file_write, AngFile};
 use crate::base::rand::{m_bonus, rand_sample, randcalc_min};
 use crate::base::util::{mean, my_strcap, text_wcsz, text_wctomb, variance, Quit, TextHooks};
 use crate::data::artifact::{
@@ -46,7 +46,9 @@ use crate::list::tvals::{
     TV_SOFT_ARMOR, TV_SWORD,
 };
 use crate::obj::curse::{append_artifact_curse, artifact_curse_conflicts, check_artifact_curses};
+use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX, ODESC_SPOIL};
 use crate::obj::make::make_fake_artifact;
+use crate::obj::pile::object_copy;
 use crate::obj::power::object_power;
 use crate::obj::slays::{
     append_brand, append_slay, brand_count, copy_brands, copy_slays, same_monsters_slain,
@@ -62,7 +64,7 @@ use crate::player::types::Player;
 use crate::rules::info::{effect_summarize_properties, EffectObjectPropertyKind};
 use crate::types::misc::{Errr, MyRational, RandomValue};
 use crate::types::state::VariadicArg::{Pointer, Signed, Text, Unsigned};
-use crate::types::state::{EventBus, GameData, Messages, Rng};
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use std::ffi::{CStr, CString};
 
 // Word length bounds from `src/obj-randart.h:31-32`.
@@ -169,27 +171,128 @@ fn artifact_power(
     if !make_fake_artifact(game_data, rng, messages, event_bus, &mut obj, artifact) {
         return 0;
     }
-    // The pinned known copy and description serve the optional diagnostics.
     object_power(game_data, player, &obj, false, None)
 }
 
-// src/obj-randart.c:store_base_power:219-337 (static).
-fn store_base_power(
-    game_data: &GameData,
+/// Log the original artifact evaluation and return the same rating used for generation.
+/// Port of `src/obj-randart.c:artifact_power:186-213`.
+fn log_original_artifact_power(
+    game_data: &mut GameData,
+    game_state: &GameState,
     player: &Player,
     rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
+    index: usize,
+    file: &mut AngFile,
+) -> i32 {
+    file_put(
+        Some(file),
+        c"********** Evaluating for original power ********\n",
+    );
+    file_putf(
+        Some(file),
+        c"Artifact index is %d\n",
+        &[Signed(index as i64)],
+    );
+    let mut obj = Object::default();
+    if !make_fake_artifact(
+        game_data,
+        rng,
+        messages,
+        event_bus,
+        &mut obj,
+        &game_data.artifacts.records[index],
+    ) {
+        return 0;
+    }
+    let mut known = Object::default();
+    object_copy(&mut known, &obj);
+    let mut description = [0; 256];
+    let capacity = description.len();
+    let length = object_desc(
+        game_data,
+        game_state,
+        &mut description,
+        capacity,
+        Some(&obj),
+        Some(&known),
+        ODESC_PREFIX | ODESC_FULL | ODESC_SPOIL,
+        None,
+    );
+    file_write(Some(file), &description[..length], length);
+    file_put(Some(file), c"\n");
+    object_power(game_data, player, &obj, true, Some(file))
+}
+
+/// Port of the summaries in `src/obj-randart.c:store_base_power:286-296`.
+fn log_power_summaries(file: &mut AngFile, baseline: &ArtifactPowerBaseline) {
+    let overall = &baseline.overall;
+    file_putf(
+        Some(file),
+        c"Max power is %d, min is %d\n",
+        &[
+            Signed(i64::from(overall.max)),
+            Signed(i64::from(overall.min)),
+        ],
+    );
+    file_putf(
+        Some(file),
+        c"Mean is %d, variance is %d\n",
+        &[
+            Signed(i64::from(overall.mean)),
+            Signed(i64::from(baseline.variance)),
+        ],
+    );
+    for (tval, summary) in baseline.by_type.iter().enumerate() {
+        if summary.mean != 0 {
+            let name = tval_find_name(tval as i32).expect("rated artifact type name");
+            file_putf(
+                Some(file),
+                c"Power for tval %s: min %d, max %d, avg %d\n",
+                &[
+                    Text(name.to_owned()),
+                    Signed(i64::from(summary.min)),
+                    Signed(i64::from(summary.max)),
+                    Signed(i64::from(summary.mean)),
+                ],
+            );
+        }
+    }
+}
+
+// src/obj-randart.c:store_base_power:219-337 (static).
+fn store_base_power(
+    game_data: &mut GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    mut log: Option<(&GameState, &mut AngFile)>,
 ) -> ArtifactPowerBaseline {
-    let artifacts = &game_data.artifacts.records;
-    let mut entries = Vec::with_capacity(artifacts.len());
+    let artifact_count = game_data.artifacts.records.len();
+    let mut entries = Vec::with_capacity(artifact_count);
     let mut samples = Vec::new();
     let mut by_type: [Vec<i32>; TV_MAX] = std::array::from_fn(|_| Vec::new());
     let mut min = INHIBIT_POWER + 1;
     let mut negative = 0;
     let mut categories = ArtifactCategories::default();
-    for artifact in artifacts {
-        let power = artifact_power(game_data, player, rng, messages, event_bus, artifact);
+    for index in 0..artifact_count {
+        let power = if let Some((game_state, file)) = log.as_mut() {
+            log_original_artifact_power(
+                game_data, game_state, player, rng, messages, event_bus, index, file,
+            )
+        } else {
+            artifact_power(
+                game_data,
+                player,
+                rng,
+                messages,
+                event_bus,
+                &game_data.artifacts.records[index],
+            )
+        };
+        let artifact = &game_data.artifacts.records[index];
         if power > 0 {
             min = min.min(power);
             if power < INHIBIT_POWER {
@@ -241,15 +344,19 @@ fn store_base_power(
         false,
         Some(&mut MyRational::default()),
     );
-    ArtifactPowerBaseline {
+    let baseline = ArtifactPowerBaseline {
         entries,
         overall,
         by_type: by_type.map(|samples| PowerSummary::from_samples(&samples)),
         variance,
-        total: artifacts.len() as i32,
+        total: artifact_count as i32,
         negative,
         categories,
+    };
+    if let Some((_, file)) = log {
+        log_power_summaries(file, &baseline);
     }
+    baseline
 }
 
 const ARTIFACT_ABILITY_COUNT: usize = ART_IDX_TOTAL as usize;
@@ -1815,13 +1922,27 @@ pub fn generate_random_artifacts(
     event_bus: &mut EventBus,
     seed: u32,
 ) -> Option<()> {
+    generate_random_artifacts_with_log(game_data, player, rng, messages, event_bus, seed, None)
+}
+
+/// Generate artifacts and optionally write the original power baseline to an open log.
+/// Port of the first power pass in `src/obj-randart.c:do_randart:3173-3174`.
+pub fn generate_random_artifacts_with_log(
+    game_data: &mut GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    seed: u32,
+    log: Option<(&GameState, &mut AngFile)>,
+) -> Option<()> {
     if game_data.names[RandnameType::Tolkien as usize].is_empty() {
         return None;
     }
     rng.rand_value = seed;
     rng.rand_quick = true;
     let result = (|| {
-        let baseline = store_base_power(game_data, player, rng, messages, event_bus);
+        let baseline = store_base_power(game_data, player, rng, messages, event_bus, log);
         let counts = &baseline.categories;
         if baseline.overall.max <= 0
             || [
@@ -1854,7 +1975,7 @@ pub fn generate_random_artifacts(
         }
         // The post-generation power pass still materializes curse timeouts.
         // Its frequency-only pass adds no draws and is only used for logging.
-        store_base_power(game_data, player, rng, messages, event_bus);
+        store_base_power(game_data, player, rng, messages, event_bus, None);
         Some(())
     })();
     rng.rand_quick = false;
@@ -2172,7 +2293,7 @@ mod baseline_tests {
         }
         let state_after_materialization = rng.rand_value;
         rng.rand_value = SEED;
-        let baseline = store_base_power(data, &player, &mut rng, &mut messages, &mut bus);
+        let baseline = store_base_power(data, &player, &mut rng, &mut messages, &mut bus, None);
         assert_eq!(rng.rand_value, state_after_materialization);
         assert!(baseline.entries.iter().map(|entry| entry.power).eq(powers));
         let overall = &baseline.overall;
@@ -3210,7 +3331,7 @@ mod calibration_tests {
 
     #[test]
     fn loaded_calibration_population_and_weights_match_the_pinned_fixture() {
-        let data = fixture();
+        let mut data = fixture();
         let player = Player {
             body: PlayerBody {
                 count: 1,
@@ -3222,7 +3343,8 @@ mod calibration_tests {
         let mut rng = Rng::default();
         let mut messages = Messages::default();
         let mut bus = EventBus::default();
-        let baseline = store_base_power(&data, &player, &mut rng, &mut messages, &mut bus);
+        let baseline =
+            store_base_power(&mut data, &player, &mut rng, &mut messages, &mut bus, None);
         for (index, entry) in baseline.entries.iter().enumerate() {
             println!("artifact-calibration baseline {index} {}", entry.power);
         }
