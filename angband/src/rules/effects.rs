@@ -6,21 +6,21 @@
 )]
 
 use super::project::proj_name_to_idx;
-use crate::base::dice::Dice;
+use crate::base::dice::{dice_roll, Dice};
 use crate::base::util::my_stricmp;
 use crate::data::init::EFFECT_NAMES;
-use crate::list::effects::{EF_MAX, EF_NONE};
+use crate::list::effects::{EF_MAX, EF_NONE, EF_RANDOM, EF_SELECT};
 use crate::mon::summon::summon_name_to_idx;
 use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
 use crate::obj::source::EffectSource;
-use crate::obj::types::{DiceId, Effect};
+use crate::obj::types::{DiceId, Effect, ObjectLocation};
 use crate::player::stat_name_to_idx;
 use crate::player::timed::{timed_name_to_idx, PlayerTimedContext};
 use crate::player::types::PlayerShape;
 use crate::player::util::shape_name_to_idx;
-use crate::types::misc::EffectId;
-use crate::types::state::{EventBus, Messages, Ui};
+use crate::types::misc::{EffectId, RandomValue};
+use crate::types::state::{EventBus, GameData, Messages, Ui};
 use std::ffi::CStr;
 
 /// The effects and dice that belong to one table of loaded records.
@@ -28,6 +28,35 @@ use std::ffi::CStr;
 pub struct EffectStore {
     effects: Vec<Option<Effect>>,
     dice: Vec<Option<Dice>>,
+}
+
+/// Live game and frontend services available when an effect runs.
+pub struct EffectRuntime<'a, 'game> {
+    pub paths: &'a crate::types::state::Paths,
+    pub context: &'a mut PlayerTimedContext<'game>,
+    pub messages: &'a mut Messages,
+    pub target: &'a mut crate::types::target::Target,
+    pub ui: &'a mut dyn Ui,
+    pub log: &'a mut dyn crate::types::state::Log,
+    pub timed_hooks: &'a mut dyn crate::player::timed::PlayerTimedHooks,
+}
+
+/// The table to consult for each effect and its dice.
+pub enum EffectChainSource<'a> {
+    /// A table owned by game data, borrowed briefly between handler calls.
+    Loaded(fn(&GameData) -> &EffectStore),
+    /// A temporary chain constructed outside the loaded game data.
+    Standalone(&'a EffectStore),
+}
+
+/// Inputs shared by the effects in one invocation of a chain.
+pub struct EffectInvocation<'a> {
+    pub origin: EffectSource<'a>,
+    pub object: Option<ObjectLocation<'a>>,
+    pub aware: bool,
+    pub direction: i32,
+    pub beam: i32,
+    pub boost: i32,
 }
 
 /// The data used to resolve effect subtype names while reading a file.
@@ -66,6 +95,77 @@ impl EffectStore {
     pub fn dice_mut(&mut self, id: DiceId) -> Option<&mut Dice> {
         self.dice.get_mut(id.0)?.as_mut()
     }
+}
+
+fn skip_effects(store: &EffectStore, mut next: Option<EffectId>, count: i32) -> Option<EffectId> {
+    for _ in 0..count {
+        next = store.effect(next?)?.next;
+    }
+    next
+}
+
+/// Sequence an effect chain, retaining the previous dice value at nodes with no dice.
+/// A malformed chain returns `None`. A cancelled selection returns `Some(false)`.
+/// The order of rolls and alternative selection follows `src/effects.c:effect_do:381-515`.
+pub(crate) fn execute_effect_sequence(
+    context: &mut PlayerTimedContext<'_>,
+    chain: EffectChainSource<'_>,
+    first: Option<EffectId>,
+    player_source: bool,
+    identified: &mut bool,
+    mut select: impl FnMut(&EffectStore, Option<EffectId>, i32) -> i32,
+    mut apply: impl FnMut(&mut PlayerTimedContext<'_>, &Effect, RandomValue, &mut bool) -> bool,
+) -> Option<bool> {
+    let mut next = Some(first?);
+    let mut value = RandomValue::default();
+    let mut completed = false;
+    while let Some(id) = next {
+        let store = match &chain {
+            EffectChainSource::Loaded(table) => table(context.data),
+            EffectChainSource::Standalone(store) => store,
+        };
+        let mut effect = store
+            .effect(id)
+            .filter(|effect| effect_valid(Some(effect)))?;
+        let mut choice_count = 0;
+        if let Some(dice) = effect.dice {
+            choice_count = dice_roll(context.rng, store.dice(dice)?, Some(&mut value));
+        }
+        let mut remaining = 1;
+        let index = i32::from(effect.index);
+        if matches!(index, EF_RANDOM | EF_SELECT) {
+            if choice_count <= 0 {
+                completed = true;
+                next = effect.next;
+                continue;
+            }
+            let choice = if index == EF_RANDOM || !player_source || choice_count < 2 {
+                context.rng.randint0(choice_count)
+            } else {
+                *identified = true;
+                match select(store, effect.next, choice_count) {
+                    -1 => return Some(false),
+                    -2 => context.rng.randint0(choice_count),
+                    selected if (0..choice_count).contains(&selected) => selected,
+                    _ => return None,
+                }
+            };
+            remaining = choice_count - choice;
+            let Some(chosen) = skip_effects(store, effect.next, choice) else {
+                return Some(true);
+            };
+            effect = store
+                .effect(chosen)
+                .filter(|effect| effect_valid(Some(effect)))?;
+            if let Some(dice) = effect.dice {
+                dice_roll(context.rng, store.dice(dice)?, Some(&mut value));
+            }
+        }
+        next = skip_effects(store, effect.next, remaining - 1);
+        let effect = effect.clone();
+        completed |= apply(context, &effect, value, identified);
+    }
+    Some(completed)
 }
 
 /// Port of `src/effects.c:free_effect:68-80`.
@@ -414,20 +514,15 @@ pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::f
 /// command can use the same information without prompting the
 /// player again.  Use NULL for this if not invoked as part of
 /// a command.
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_do:381-515`.
 pub fn effect_do(
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    effect: Option<&mut crate::obj::types::Effect>,
-    origin: crate::types::state::OpaqueSource,
-    obj: Option<&mut crate::obj::types::Object>,
-    ident: Option<&mut bool>,
-    aware: bool,
-    dir: i32,
-    beam: i32,
-    boost: i32,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    runtime: &mut EffectRuntime<'_, '_>,
+    chain: EffectChainSource<'_>,
+    first: Option<EffectId>,
+    invocation: &mut EffectInvocation<'_>,
+    ident: &mut bool,
+    command: Option<&mut crate::game::cmd::core::QueuedCommand>,
 ) -> bool {
     todo!()
 }
@@ -437,9 +532,7 @@ pub fn effect_do(
 /// Rust ownership signature.
 /// Port of `src/effects.c:effect_simple:522-558`.
 pub fn effect_simple(
-    context: &mut PlayerTimedContext<'_>,
-    messages: &mut Messages,
-    ui: &mut dyn Ui,
+    runtime: &mut EffectRuntime<'_, '_>,
     index: i32,
     origin: EffectSource<'_>,
     dice_string: Option<&CStr>,

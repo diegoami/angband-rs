@@ -6,8 +6,17 @@
 )]
 
 use crate::base::rand::damroll;
-use crate::types::misc::RandomValue;
-use crate::types::state::{GameState, Rng};
+use crate::base::util::Log;
+use crate::cave::view::distance;
+use crate::cave::{cave_monster, cave_monster_max};
+use crate::game::message::msg;
+use crate::list::mon_timed::MON_TMD_SLEEP;
+use crate::mon::util::{monster_wake, MonsterTransition, ShapeRelocation};
+use crate::obj::source::EffectSource;
+use crate::player::timed::PlayerTimedContext;
+use crate::rules::project::origin_get_loc;
+use crate::types::misc::{Loc, MonsterId, RandomValue};
+use crate::types::state::{GameState, Messages, Rng};
 
 /// Calculate an effect's rolled value or use the current fixed value.
 /// Port of `src/effect-handler-general.c:effect_calculate_value:58-79`.
@@ -49,6 +58,301 @@ pub fn effect_handler_set_value(
 pub fn effect_handler_clear_value(game_state: &mut GameState) -> bool {
     game_state.effect_value_override = 0;
     true
+}
+
+/// Wake sleeping monsters within twice the sight radius of the source.
+/// Port of `src/effect-handler-general.c:effect_handler_WAKE:2218-2249`.
+pub fn effect_handler_wake(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    log: &mut dyn Log,
+    origin: &EffectSource<'_>,
+    panel_contains: &dyn Fn(Loc) -> bool,
+    relocate: &mut ShapeRelocation<'_>,
+    ident: &mut bool,
+) -> bool {
+    let Some((chunk, arena)) = context
+        .state
+        .cave
+        .and_then(|id| context.state.chunk(id).map(|arena| (id, arena)))
+    else {
+        *ident = true;
+        return true;
+    };
+    let center = origin_get_loc(context.player, arena, origin);
+    let radius = i32::from(context.data.constants.max_sight) * 2;
+    let end = cave_monster_max(arena).min(i32::from(i16::MAX) + 1);
+    let mut woken = false;
+    for index in 1..end {
+        let Some(monster) = context
+            .state
+            .chunk(chunk)
+            .and_then(|arena| cave_monster(arena, index))
+        else {
+            continue;
+        };
+        let dist = distance(center, monster.grid);
+        if monster.race.is_none() || dist >= radius || monster.m_timed[MON_TMD_SLEEP as usize] == 0
+        {
+            continue;
+        }
+
+        monster_wake(
+            &mut MonsterTransition {
+                data: context.data,
+                player: context.player,
+                rng: context.rng,
+                events: context.events,
+                state: context.state,
+                chunk,
+                monster: MonsterId(index as i16),
+                panel_contains,
+                relocate,
+            },
+            log,
+            false,
+            100 - 2 * dist,
+        );
+        woken = true;
+    }
+    if woken {
+        msg(
+            messages,
+            context.events,
+            Some(c"You hear a sudden stirring in the distance!"),
+            &[],
+        );
+    }
+    *ident = true;
+    true
+}
+
+#[cfg(test)]
+mod wake_tests {
+    use std::cell::Cell;
+
+    use super::*;
+    use crate::base::bitflag::{flag_has, flag_on};
+    use crate::base::rand::rand_state_init;
+    use crate::cave::cave_new;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::mon_temp_flags::{MFLAG_AWARE, MFLAG_VISIBLE};
+    use crate::mon::msg::show_monster_messages;
+    use crate::mon::types::{Monster, MonsterLore, MonsterRace, MFLAG_SIZE};
+    use crate::obj::source::{
+        source_chest_trap, source_monster, source_none, source_object, source_player, source_trap,
+    };
+    use crate::obj::types::{ChestTrap, ChestTrapId, Object};
+    use crate::player::types::Player;
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::{
+        HostDataId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef, TRF_SIZE,
+    };
+    use crate::types::state::{CommandQueue, EventBus, GameData};
+    use crate::types::trap::Trap;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    thread_local! {
+        static MESSAGE_EVENTS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    fn observe_message(_: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        MESSAGE_EVENTS.set(MESSAGE_EVENTS.get() + 1);
+    }
+
+    fn choose_origin<'a>(kind: &str, trap: &'a Trap) -> EffectSource<'a> {
+        match kind {
+            "none" => source_none(),
+            "trap" => source_trap(Some(trap)),
+            "player" => source_player(),
+            "monster" => source_monster(MonsterId(7)),
+            "object" => source_object(Some(ObjectRef {
+                container: ObjectContainer::Chunk,
+                id: ObjectId(1),
+            })),
+            "chest" => source_chest_trap(Some(ChestTrapId(1))),
+            "empty" => source_monster(MonsterId(3)),
+            "zero" => source_monster(MonsterId(0)),
+            "negative" => source_monster(MonsterId(-3)),
+            _ => panic!("unknown origin: {kind}"),
+        }
+    }
+
+    fn prepare_cave(sight: u16, awake: bool) -> (GameData, GameState, Player) {
+        let mut data = GameData::default();
+        data.constants.level_monster_max = 9;
+        data.constants.max_sight = sight;
+        data.chest_traps.records.resize(2, ChestTrap::default());
+        data.monsters.records.push(MonsterRace {
+            name: Some(c"Lumen".to_owned()),
+            ..MonsterRace::default()
+        });
+        let mut state = GameState::default();
+        state.lore.records.push(MonsterLore::default());
+        let chunk = cave_new(&data, &mut state, 55, 55).unwrap();
+        state.cave = Some(chunk);
+        let arena = state.chunk_mut(chunk).unwrap();
+        arena.mon_max = 9;
+        arena.objects[1] = Some(Object {
+            grid: Loc { x: 50, y: 50 },
+            oidx: 1,
+            ..Object::default()
+        });
+        arena.squares[50][50].obj = Some(ObjectId(1));
+        for (slot, x, y, sleep, aware) in [
+            (1, 39, 20, 5, false),
+            (2, 28, 20, 9, false),
+            (4, 34, 32, 7, false),
+            (5, 20, 21, 0, false),
+            (6, 10, 10, 12, true),
+            (7, 38, 20, 0, false),
+            (8, 40, 20, 8, false),
+        ] {
+            let mut monster = Monster {
+                midx: slot,
+                race: Some(MonsterRaceId(0)),
+                grid: Loc { x, y },
+                ..Monster::default()
+            };
+            monster.m_timed[MON_TMD_SLEEP as usize] = if awake { 0 } else { sleep };
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+            if aware {
+                flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_AWARE);
+            }
+            arena.monsters[slot as usize] = Some(monster);
+            arena.squares[y as usize][x as usize].mon = slot as i16;
+        }
+        let mut player = Player {
+            grid: Loc { x: 20, y: 20 },
+            ..Player::default()
+        };
+        player.upkeep.health_who = Some(MonsterId(2));
+        player.upkeep.redraw = 8;
+        (data, state, player)
+    }
+
+    #[test]
+    fn effect_origins_and_monster_wake_match_pinned_c() {
+        let trap = Trap {
+            t_idx: 0,
+            kind: None,
+            next: None,
+            grid: Loc { x: 10, y: 10 },
+            power: 0,
+            timeout: 0,
+            flags: [0; TRF_SIZE],
+        };
+        for row in include_str!("../../../parity/tests/fixtures/wake-effect.tsv").lines() {
+            let (operation, rest) = row.split_once('\t').unwrap();
+            let fields: Vec<&str> = rest.split('\t').collect();
+            if operation == "origin" {
+                let [kind, x, y] = fields.as_slice() else {
+                    panic!("invalid origin row {row}")
+                };
+                let (_, state, player) = prepare_cave(10, false);
+                let arena = state.chunk(state.cave.unwrap()).unwrap();
+                let expected = Loc {
+                    x: x.parse().unwrap(),
+                    y: y.parse().unwrap(),
+                };
+                assert_eq!(
+                    origin_get_loc(&player, arena, &choose_origin(kind, &trap)),
+                    expected,
+                    "{row}"
+                );
+                continue;
+            }
+
+            assert_eq!(operation, "wake", "{row}");
+            let [kind, seed, quick, sight, awake, returned, identified, redraw, checkpoint, index, next, count, event_count, message, slots] =
+                fields.as_slice()
+            else {
+                panic!("invalid wake row {row}")
+            };
+            let (mut data, mut state, mut player) =
+                prepare_cave(sight.parse().unwrap(), *awake == "1");
+            let mut rng = Rng::default();
+            let seed = seed.parse().unwrap();
+            rand_state_init(&mut rng, seed);
+            rng.rand_value = seed;
+            rng.rand_quick = *quick == "1";
+            let mut messages = Messages::default();
+            messages_init(&mut messages);
+            let mut events = EventBus::default();
+            MESSAGE_EVENTS.set(0);
+            event_add_handler(
+                &mut events,
+                GameEventType::EVENT_MESSAGE,
+                observe_message,
+                None,
+            );
+
+            let mut ident = false;
+            let result = effect_handler_wake(
+                &mut PlayerTimedContext {
+                    data: &mut data,
+                    state: &mut state,
+                    player: &mut player,
+                    rng: &mut rng,
+                    commands: &mut CommandQueue::default(),
+                    events: &mut events,
+                },
+                &mut messages,
+                &mut TestLog,
+                &choose_origin(kind, &trap),
+                &|_| false,
+                &mut |_, _, _, _, _, _, _, _| panic!("wake relocated a monster"),
+                &mut ident,
+            );
+            show_monster_messages(
+                &data,
+                &player,
+                &mut messages,
+                &mut events,
+                &mut state.monster_messages,
+            );
+
+            let arena = state.chunk(state.cave.unwrap()).unwrap();
+            let actual_slots = (1..cave_monster_max(arena))
+                .map(|slot| {
+                    let monster = cave_monster(arena, slot).unwrap();
+                    let sleep = monster.m_timed[MON_TMD_SLEEP as usize];
+                    let aware = i32::from(flag_has(&monster.mflag, MFLAG_SIZE, MFLAG_AWARE));
+                    format!("{sleep}:{aware}")
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            assert_eq!(actual_slots, *slots, "{row}");
+            assert_eq!(result, *returned == "1", "{row}");
+            assert_eq!(ident, *identified == "1", "{row}");
+            assert_eq!(
+                player.upkeep.redraw,
+                redraw.parse::<u32>().unwrap(),
+                "{row}"
+            );
+            assert_eq!(rng.rand_value, checkpoint.parse::<u32>().unwrap(), "{row}");
+            assert_eq!(rng.state_i, index.parse::<u32>().unwrap(), "{row}");
+            assert_eq!(rng.randint0(100_000), next.parse::<i32>().unwrap(), "{row}");
+            assert_eq!(
+                messages_num(&messages),
+                count.parse::<u16>().unwrap(),
+                "{row}"
+            );
+            assert_eq!(
+                MESSAGE_EVENTS.get(),
+                event_count.parse::<u32>().unwrap(),
+                "{row}"
+            );
+            assert_eq!(
+                message_str(&messages, 0).to_str().unwrap(),
+                if *message == "-" { "" } else { message },
+                "{row}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -917,23 +1221,6 @@ pub fn effect_handler_acquire(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Wake up all monsters in line of sight
-/// Port of `src/effect-handler-general.c:effect_handler_WAKE:2218-2249`.
-pub fn effect_handler_wake(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
 ) -> bool {
