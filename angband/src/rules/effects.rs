@@ -30,6 +30,17 @@ pub struct EffectStore {
     dice: Vec<Option<Dice>>,
 }
 
+/// Live game and frontend services available when an effect runs.
+pub struct EffectRuntime<'a, 'game> {
+    pub paths: &'a crate::types::state::Paths,
+    pub context: &'a mut PlayerTimedContext<'game>,
+    pub messages: &'a mut Messages,
+    pub target: &'a mut crate::types::target::Target,
+    pub ui: &'a mut dyn Ui,
+    pub log: &'a mut dyn crate::types::state::Log,
+    pub timed_hooks: &'a mut dyn crate::player::timed::PlayerTimedHooks,
+}
+
 /// The table to consult for each effect and its dice.
 pub enum EffectChainSource<'a> {
     /// A table owned by game data, borrowed briefly between handler calls.
@@ -435,13 +446,7 @@ pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::f
 /// Rust ownership signature.
 /// Port of `src/effects.c:effect_do:381-515`.
 pub fn effect_do(
-    paths: &crate::types::state::Paths,
-    context: &mut PlayerTimedContext<'_>,
-    messages: &mut Messages,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn Ui,
-    log: &mut dyn crate::types::state::Log,
-    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    runtime: &mut EffectRuntime<'_, '_>,
     chain: EffectChainSource<'_>,
     first: Option<EffectId>,
     invocation: &mut EffectInvocation<'_>,
@@ -456,9 +461,7 @@ pub fn effect_do(
 /// Rust ownership signature.
 /// Port of `src/effects.c:effect_simple:522-558`.
 pub fn effect_simple(
-    context: &mut PlayerTimedContext<'_>,
-    messages: &mut Messages,
-    ui: &mut dyn Ui,
+    runtime: &mut EffectRuntime<'_, '_>,
     index: i32,
     origin: EffectSource<'_>,
     dice_string: Option<&CStr>,
