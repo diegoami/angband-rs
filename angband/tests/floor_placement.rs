@@ -478,6 +478,219 @@ fn listed_drops_match_pinned_slot_and_memory() {
 }
 
 #[test]
+fn monster_death_drops_match_pinned_c() {
+    use angband::list::mon_race_flags::RF_UNIQUE;
+    use angband::list::mon_temp_flags::MFLAG_VISIBLE;
+    use angband::list::origins::{ORIGIN_DROP, ORIGIN_DROP_SPECIAL, ORIGIN_STOLEN};
+    use angband::list::tvals::TV_GOLD;
+    use angband::mon::types::{Monster, MonsterLore, MonsterRace, MFLAG_SIZE, RF_SIZE};
+    use angband::mon::util::{monster_death, MonsterTransition};
+    use angband::obj::pile::pile_insert_end;
+    use angband::player::types::Quest;
+    use angband::types::misc::{MonsterId, MonsterRaceId};
+    use angband::types::state::{CommandQueue, Log, Paths, Ui};
+    use angband::types::target::Target;
+
+    struct TestHost;
+    impl Log for TestHost {}
+    impl Ui for TestHost {}
+
+    const VISIBLE: u8 = 1;
+    const UNIQUE: u8 = 2;
+    const STATS: u8 = 4;
+    const MIMIC: u8 = 8;
+    const EMPTY: u8 = 16;
+    const BLOCKED: u8 = 32;
+    const GOLD: u32 = 3;
+    const STOLEN_GOLD: u32 = 4;
+    const MONSTER: MonsterId = MonsterId(7);
+    const RACE: MonsterRaceId = MonsterRaceId(1);
+
+    let mut trace = String::new();
+    for (scenario, flags) in [
+        ("visible", VISIBLE | MIMIC),
+        ("unseen", 0),
+        ("stats", STATS),
+        ("unique", UNIQUE),
+        ("mimic-only", MIMIC | EMPTY),
+        ("blocked", VISIBLE | BLOCKED),
+    ] {
+        let mut f = Floor::new();
+        f.data.constants.ordinary_kind_max = 5;
+        for (kidx, sval, name) in [
+            (GOLD, 0, c"Test Gold"),
+            (STOLEN_GOLD, 1, c"Other Test Gold"),
+        ] {
+            f.data.object_kinds.records.push(ObjectKind {
+                kidx,
+                tval: TV_GOLD,
+                sval,
+                name: Some(name.into()),
+                base: Some(ObjectBaseId(0)),
+                aware: true,
+                ..ObjectKind::default()
+            });
+        }
+        f.data.monsters.records = vec![
+            MonsterRace::default(),
+            MonsterRace {
+                ridx: 1,
+                ..MonsterRace::default()
+            },
+        ];
+        f.state.lore.records = vec![MonsterLore::default(); 2];
+        f.actor.upkeep.monster_race = Some(RACE);
+        f.actor.quests.push(Quest {
+            level: 7,
+            race: Some(RACE),
+            max_num: 2,
+            ..Quest::default()
+        });
+        if flags & BLOCKED == 0 {
+            for grid in [START, LEFT, RIGHT, Loc { x: 4, y: 3 }, Loc { x: 4, y: 5 }] {
+                f.open(grid);
+            }
+        }
+        let mut monster = Monster {
+            midx: i32::from(MONSTER.0),
+            race: Some(RACE),
+            grid: START,
+            ..Monster::default()
+        };
+        if flags & VISIBLE != 0 {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        }
+        if flags & UNIQUE != 0 {
+            monster.original_race = Some(MonsterRaceId(0));
+            flag_on(&mut f.data.monsters.records[0].flags, RF_SIZE, RF_UNIQUE);
+        }
+        let track = |id| {
+            Some(ObjectRef {
+                container: ObjectContainer::Chunk,
+                id,
+            })
+        };
+        f.state.chunk_mut(f.live).unwrap().objects[1] = Some(Object {
+            oidx: 1,
+            ..Object::default()
+        });
+        let mut next_slot = 2;
+        if flags & MIMIC != 0 {
+            let mut mimic = item(CHEST, 1, false);
+            mimic.as_mut().unwrap().real.mimicking_m_idx = MONSTER.0;
+            assert_eq!(f.carry(START, &mut mimic), (true, true));
+            let id = f.head(START).unwrap();
+            assert_eq!(id, ObjectId(next_slot));
+            monster.mimicked_obj = Some(id);
+            f.actor.upkeep.object = track(id);
+            next_slot += 1;
+        }
+        if flags & EMPTY == 0 {
+            f.actor.upkeep.object = track(ObjectId(next_slot));
+            for (kind, origin) in [
+                (WAND, ORIGIN_DROP_SPECIAL),
+                (CHEST, ORIGIN_STOLEN),
+                (GOLD, ORIGIN_DROP),
+                (STOLEN_GOLD, ORIGIN_STOLEN),
+            ] {
+                let gold = kind == GOLD || kind == STOLEN_GOLD;
+                let id = ObjectId(next_slot);
+                next_slot += 1;
+                let mut pair = item(kind, 1, false).unwrap();
+                let mut known = pair.known.take().unwrap();
+                for object in [&mut pair.real, &mut known] {
+                    object.oidx = id.0;
+                    if gold {
+                        object.tval = TV_GOLD as u8;
+                        object.sval = u8::from(kind == STOLEN_GOLD);
+                    }
+                }
+                pair.real.origin = origin as u8;
+                pair.real.known = Some(id);
+                let cave = f.state.chunk_mut(f.live).unwrap();
+                cave.objects[usize::from(id.0)] = Some(pair.real);
+                pile_insert_end(&mut cave.objects, &mut monster.held_obj, id);
+                f.state.chunk_mut(f.known).unwrap().objects[usize::from(id.0)] = Some(known);
+            }
+        }
+        let live = f.state.chunk_mut(f.live).unwrap();
+        live.depth = 7;
+        live.objects[1] = None;
+        let index = MONSTER.0 as usize;
+        live.monsters.resize(index + 1, None);
+        live.monsters[index] = Some(monster);
+        live.squares[START.y as usize][START.x as usize].mon = MONSTER.0;
+
+        monster_death(
+            &mut MonsterTransition {
+                data: &mut f.data,
+                player: &mut f.actor,
+                rng: &mut f.rng,
+                events: &mut f.events,
+                state: &mut f.state,
+                chunk: f.live,
+                monster: MONSTER,
+                panel_contains: &|_| true,
+                relocate: &mut |_, _, _, _, _, _, _, _| {
+                    panic!("death does not relocate the monster")
+                },
+            },
+            &Paths::default(),
+            &mut f.messages,
+            &mut CommandQueue::default(),
+            &mut Target::default(),
+            &mut TestHost,
+            &mut TestHost,
+            flags & STATS != 0,
+        );
+        f.check();
+        let live = f.state.chunk(f.live).unwrap();
+        let monster = live.monsters[index].as_ref().unwrap();
+        let memory = f.state.chunk(f.known).unwrap();
+        let lore = &f.state.lore.records[1];
+        writeln!(
+            trace,
+            "monster-death {scenario} summary {} {} {} {} {} {} {} {} {}",
+            u8::from(monster.held_obj.is_none()),
+            u8::from(monster.mimicked_obj.is_none()),
+            lore.drop_item,
+            lore.drop_gold,
+            f.actor.upkeep.redraw,
+            f.rng.rand_value,
+            f.actor.quests[0].cur_num,
+            f.actor.upkeep.object.map_or(0, |item| item.id.0),
+            messages_num(&f.messages),
+        )
+        .unwrap();
+        for slot in 1..=6 {
+            let id = ObjectId(slot);
+            let real = live.object(id);
+            let known = memory.object(id);
+            writeln!(
+                trace,
+                "monster-death {scenario} slot {slot} {} {} {} {} {} {} {} {} {} {} {}",
+                u8::from(real.is_some()),
+                real.map_or(0, |object| object.origin),
+                real.map_or(0, |object| object.held_m_idx),
+                real.map_or(0, |object| object.grid.x),
+                real.map_or(0, |object| object.grid.y),
+                real.and_then(|object| object.prev).map_or(0, |id| id.0),
+                real.and_then(|object| object.next).map_or(0, |id| id.0),
+                u8::from(known.is_some()),
+                known.map_or(0, |object| object.held_m_idx),
+                known.map_or(0, |object| object.grid.x),
+                known.map_or(0, |object| object.grid.y),
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        trace,
+        include_str!("../../parity/tests/fixtures/monster-death-drops.txt")
+    );
+}
+
+#[test]
 fn wiping_releases_owned_properties_and_resets_the_record() {
     let mut obj = item(WAND, 2, false).unwrap().real;
     obj.brands = vec![false, true];
