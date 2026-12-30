@@ -130,13 +130,15 @@ pub fn effect_handler_alter(
 ///
 /// context->value.base, context->value.dice, and context->value.sides set
 /// the minimum.  context->value.m_bonus sets the percentage.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-attack.c:effect_handler_HEAL_HP:201-249`.
 pub fn effect_handler_heal_hp(
     player: &mut crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    value: crate::types::misc::RandomValue,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
