@@ -3233,14 +3233,12 @@ pub fn monster_take_terrain_damage(
 /// Port of `src/mon-util.c:monster_swap:570-681`.
 pub fn monster_swap(
     paths: &Paths,
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn Log,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
     grid1: Loc,
     grid2: Loc,
 ) {
