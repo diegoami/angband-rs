@@ -9,7 +9,6 @@ use std::ffi::CStr;
 
 use crate::base::bitflag::{flag_has, flag_union};
 use crate::base::dice::dice_roll;
-use crate::base::rand::damroll;
 use crate::base::util::my_strcpy;
 use crate::cave::cave_monster;
 use crate::data::player_timed::{
@@ -17,7 +16,9 @@ use crate::data::player_timed::{
     TMD_FAIL_FLAG_TIMED_EFFECT, TMD_FAIL_FLAG_VULN, TMD_FLAG_COMPLETE_REST, TMD_FLAG_NONSTACKING,
 };
 use crate::game::message::{msg, msgt};
-use crate::list::effects::{EF_SCRAMBLE_STATS, EF_TIMED_INC_NO_RES, EF_UNSCRAMBLE_STATS};
+use crate::list::effects::{
+    EF_CLEAR_VALUE, EF_SCRAMBLE_STATS, EF_SET_VALUE, EF_TIMED_INC_NO_RES, EF_UNSCRAMBLE_STATS,
+};
 use crate::list::message::MSG_RECOVER;
 use crate::list::object_flags::OF_NONE;
 use crate::list::player_timed::TMD_MAX;
@@ -33,6 +34,9 @@ use crate::player::types::{ChunkId, Player, PlayerState};
 use crate::player::types::{TimedGrade, TimedGradeId};
 use crate::player::util::{
     disturb, player_fix_scramble, player_is_immune, player_of_has, player_scramble_stats,
+};
+use crate::rules::handler_general::{
+    effect_calculate_value, effect_handler_clear_value, effect_handler_set_value,
 };
 use crate::types::misc::{EffectId, MonsterId, RandomValue};
 use crate::types::misc::{OF_SIZE, PF_SIZE};
@@ -112,7 +116,7 @@ impl<'a> LivePlayerTimedHooks<'a, TimedEffectDispatch> {
 
 // Lend the timed transition's log to routines that take an explicit log
 // argument. They must use that argument while the log is out of the state.
-fn with_game_messages(
+pub(super) fn with_game_messages(
     context: &mut PlayerTimedContext<'_>,
     operation: impl FnOnce(&mut PlayerTimedContext<'_>, &mut Messages),
 ) {
@@ -230,13 +234,15 @@ fn run_timed_table_effects(
             );
         }
         match i32::from(effect.index) {
+            EF_SET_VALUE => {
+                effect_handler_set_value(context.rng, context.state, value);
+            }
+            EF_CLEAR_VALUE => {
+                effect_handler_clear_value(context.state);
+            }
             EF_TIMED_INC_NO_RES => {
                 // effect_calculate_value rolls again using the value from effect_do.
-                let amount = if value.base > 0 || (value.dice > 0 && value.sides > 0) {
-                    value.base + damroll(context.rng, value.dice, value.sides)
-                } else {
-                    0
-                };
+                let amount = effect_calculate_value(context.rng, context.state, value, 0, false);
                 let index = effect.subtype;
                 let increase = if context.player.timed[timed_index(index)] == 0 || effect.other == 0
                 {
@@ -794,6 +800,47 @@ mod tests {
                 events: &mut self.events,
             }
         }
+    }
+
+    #[test]
+    fn timed_effect_chain_holds_and_clears_the_shared_value() {
+        use crate::base::dice::{dice_new, dice_parse_string};
+        use crate::obj::types::Effect;
+
+        let mut fixture = Fixture::new();
+        fixture.data.timed_effects.records[TMD_STUN as usize].on_begin_effect = None;
+        let store = &mut fixture.data.timed_effects.effects;
+        let mut next = None;
+        for (index, expression) in [
+            (EF_SET_VALUE, Some(c"5")),
+            (EF_TIMED_INC_NO_RES, Some(c"2")),
+            (EF_CLEAR_VALUE, None),
+            (EF_TIMED_INC_NO_RES, Some(c"3")),
+        ]
+        .into_iter()
+        .rev()
+        {
+            let dice = expression.map(|expression| {
+                let mut dice = dice_new();
+                assert!(dice_parse_string(Some(&mut dice), Some(expression)));
+                store.insert_dice(dice)
+            });
+            next = store.insert_effect(Effect {
+                index: index as u16,
+                subtype: TMD_STUN,
+                next,
+                dice,
+                ..Effect::default()
+            });
+        }
+        run_timed_table_effects(
+            &mut fixture.context(),
+            &mut RecordingHooks::default(),
+            next.unwrap(),
+            EffectSource::None,
+        );
+        assert_eq!(fixture.player.timed[TMD_STUN as usize], 8);
+        assert_eq!(fixture.state.effect_value_override, 0);
     }
 
     #[test]

@@ -1346,6 +1346,44 @@ fn floor_pile(
     })
 }
 
+enum FloorDrop<'a> {
+    Detached(&'a mut Option<DetachedObject>),
+    Listed(ObjectId),
+}
+
+impl FloorDrop<'_> {
+    fn objects<'a>(
+        &'a self,
+        live: &'a Chunk<Object, Monster>,
+        memory: Option<&'a Chunk<Object, Monster>>,
+    ) -> Option<(&'a Object, Option<&'a Object>)> {
+        match self {
+            Self::Detached(drop) => {
+                let drop = drop.as_ref()?;
+                Some((&drop.real, drop.known.as_ref()))
+            }
+            Self::Listed(id) => {
+                let real = live.object(*id)?;
+                let known = match real.known {
+                    Some(id) => Some(memory?.object(id)?),
+                    None => None,
+                };
+                Some((real, known))
+            }
+        }
+    }
+
+    fn location(&mut self) -> ObjectLocation<'_> {
+        match self {
+            Self::Detached(drop) => ObjectLocation::Detached(drop),
+            Self::Listed(id) => ObjectLocation::Listed(ObjectRef {
+                container: ObjectContainer::Chunk,
+                id: *id,
+            }),
+        }
+    }
+}
+
 /// Combine a dropped item with a floor stack or insert it at the head.
 /// On failure the caller retains the detached item.
 /// Rust ownership signature.
@@ -1362,7 +1400,33 @@ pub fn floor_carry(
     drop: &mut Option<DetachedObject>,
     note: Option<&mut bool>,
 ) -> bool {
-    let (Some(chunk), Some(detached)) = (game_state.chunk(c), drop.as_ref()) else {
+    floor_carry_from(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        grid,
+        &mut FloorDrop::Detached(drop),
+        note,
+    )
+}
+
+fn floor_carry_from(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    source: &mut FloorDrop<'_>,
+    note: Option<&mut bool>,
+) -> bool {
+    let Some(chunk) = game_state.chunk(c) else {
         return false;
     };
     if square(chunk, grid).is_none() || !square_isobjectholding(game_data, chunk, grid) {
@@ -1371,6 +1435,9 @@ pub fn floor_carry(
 
     let remembered = player.cave.filter(|_| game_state.cave == Some(c));
     let memory = remembered.and_then(|id| game_state.chunk(id));
+    let Some((incoming, known_incoming)) = source.objects(chunk, memory) else {
+        return false;
+    };
     let can_observe = memory.is_some();
     let in_view = square_isview(chunk, grid);
     let mut merge = None;
@@ -1383,8 +1450,8 @@ pub fn floor_carry(
             player,
             obj,
             known,
-            &detached.real,
-            detached.known.as_ref(),
+            incoming,
+            known_incoming,
             OSTACK_FLOOR,
         ) {
             merge = Some(id);
@@ -1409,7 +1476,7 @@ pub fn floor_carry(
                 container: ObjectContainer::Chunk,
                 id,
             }),
-            ObjectLocation::Detached(drop),
+            source.location(),
         );
         id
     } else {
@@ -1423,15 +1490,21 @@ pub fn floor_carry(
         } else {
             None
         };
-        if detached.known.is_some()
+        if known_incoming.is_some()
             && memory.is_none_or(|memory| memory.objects.len() < usize::from(chunk.obj_max))
         {
             return false;
         }
         // Make space or fail before modifying the pile or taking the item.
         // An ignored item without a remembered counterpart can free its slot.
-        let Some(id) = reserve_object_slot(game_state, player, c, replacing) else {
-            return false;
+        let id = match source {
+            FloorDrop::Listed(id) => *id,
+            FloorDrop::Detached(_) => {
+                let Some(id) = reserve_object_slot(game_state, player, c, replacing) else {
+                    return false;
+                };
+                id
+            }
         };
         if let Some(replacing) = replacing {
             square_delete_object(
@@ -1440,24 +1513,38 @@ pub fn floor_carry(
             );
         }
 
-        let DetachedObject { mut real, known } = drop.take().expect("a detached floor item");
+        let index = usize::from(id.0);
+        if let FloorDrop::Detached(drop) = source {
+            let DetachedObject { mut real, known } = drop.take().expect("a detached floor item");
+            real.oidx = id.0;
+            real.known = known.as_ref().map(|_| id);
+            if let Some(mut known) = known {
+                known.oidx = id.0;
+                let memory = game_state
+                    .chunk_mut(remembered.expect("the remembered chunk"))
+                    .unwrap();
+                memory.objects[index] = Some(known);
+            }
+            game_state.chunk_mut(c).expect("the floor chunk").objects[index] = Some(real);
+        }
+
+        let real = game_state
+            .chunk_mut(c)
+            .and_then(|chunk| slots::get_mut(&mut chunk.objects, index))
+            .expect("listed floor item");
         real.grid = grid;
         real.held_m_idx = 0;
-        real.oidx = id.0;
-        real.known = known.as_ref().map(|_| id);
-        let index = usize::from(id.0);
-        if let Some(mut known) = known {
+        if let Some(known_id) = real.known {
+            let memory = game_state
+                .chunk_mut(remembered.expect("remembered chunk"))
+                .expect("live remembered chunk");
+            let known = slots::get_mut(&mut memory.objects, usize::from(known_id.0))
+                .expect("listed remembered item");
             known.grid = Loc::default();
             known.held_m_idx = 0;
-            known.oidx = id.0;
-            let memory = game_state
-                .chunk_mut(remembered.expect("the remembered chunk"))
-                .unwrap();
-            memory.objects[index] = Some(known);
         }
         let chunk = game_state.chunk_mut(c).expect("the floor chunk");
         let (head, arena) = square_pile_mut(chunk, grid).expect("an in-bounds floor pile");
-        arena[index] = Some(real);
         pile_insert(arena, head, id);
         id
     };
@@ -1490,7 +1577,8 @@ fn drop_find_grid(
     player: &Player,
     rng: &mut Rng,
     live: &Chunk<Object, Monster>,
-    drop: &DetachedObject,
+    drop: &Object,
+    known_drop: Option<&Object>,
     start: Loc,
     prefer_pile: bool,
 ) -> Loc {
@@ -1520,8 +1608,8 @@ fn drop_find_grid(
                     player,
                     obj,
                     known,
-                    &drop.real,
-                    drop.known.as_ref(),
+                    drop,
+                    known_drop,
                     OSTACK_FLOOR,
                 );
                 if ignore_item_ok(game_data, game_state, Some(player), Some(obj), known) {
@@ -1548,7 +1636,7 @@ fn drop_find_grid(
     if best_score >= 0 {
         return best;
     }
-    if drop.real.artifact.is_none() {
+    if drop.artifact.is_none() {
         return start;
     }
     for attempt in 0..2000 {
@@ -1589,20 +1677,92 @@ pub fn drop_near(
     verbose: bool,
     prefer_pile: bool,
 ) {
-    let (Some(live), Some(detached)) = (game_state.chunk(c), dropped.as_ref()) else {
+    drop_near_from(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        &mut FloorDrop::Detached(dropped),
+        chance,
+        grid,
+        verbose,
+        prefer_pile,
+    );
+}
+
+/// Drop a listed object that has been unlinked from its monster's pile.
+/// The previous slot remains the object's identity if it reaches the floor.
+pub fn drop_listed_near(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    item: ObjectId,
+    chance: i32,
+    grid: Loc,
+    verbose: bool,
+    prefer_pile: bool,
+) {
+    let Some(object) = game_state.chunk(c).and_then(|chunk| chunk.object(item)) else {
+        return;
+    };
+    assert!(
+        object.held_m_idx == 0
+            && object.grid == Loc::default()
+            && object.prev.is_none()
+            && object.next.is_none(),
+        "a listed drop must be unlinked from its prior pile"
+    );
+    drop_near_from(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        &mut FloorDrop::Listed(item),
+        chance,
+        grid,
+        verbose,
+        prefer_pile,
+    );
+}
+
+fn drop_near_from(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    source: &mut FloorDrop<'_>,
+    chance: i32,
+    grid: Loc,
+    verbose: bool,
+    prefer_pile: bool,
+) {
+    let Some(live) = game_state.chunk(c) else {
         return;
     };
     if game_state.cave != Some(c) || !square_in_bounds_fully(live, grid) {
         return;
     }
-    let mut note = verbose
-        && !ignore_item_ok(
-            game_data,
-            game_state,
-            Some(player),
-            Some(&detached.real),
-            detached.known.as_ref(),
-        );
+    let memory = player.cave.and_then(|id| game_state.chunk(id));
+    let Some((drop, known)) = source.objects(live, memory) else {
+        return;
+    };
+    let number = drop.number;
+    let known_at_loss = known.is_some();
+    let mut note =
+        verbose && !ignore_item_ok(game_data, game_state, Some(player), Some(drop), known);
     let mut name = [0; 80];
     let size = name.len();
     object_desc(
@@ -1610,13 +1770,13 @@ pub fn drop_near(
         game_state,
         &mut name,
         size,
-        Some(&detached.real),
-        detached.known.as_ref(),
+        Some(drop),
+        known,
         ODESC_BASE,
         Some(player),
     );
 
-    let broke = detached.real.artifact.is_none() && rng.randint0(100) < chance;
+    let broke = drop.artifact.is_none() && rng.randint0(100) < chance;
     if !broke {
         let best = drop_find_grid(
             game_data,
@@ -1624,11 +1784,12 @@ pub fn drop_near(
             player,
             rng,
             live,
-            detached,
+            drop,
+            known,
             grid,
             prefer_pile,
         );
-        if floor_carry(
+        if floor_carry_from(
             game_data,
             game_state,
             player,
@@ -1637,7 +1798,7 @@ pub fn drop_near(
             event_bus,
             c,
             best,
-            dropped,
+            source,
             Some(&mut note),
         ) {
             sound(player, event_bus, MSG_DROP);
@@ -1658,12 +1819,11 @@ pub fn drop_near(
         }
     }
 
-    // Both records are detached, so destroying the pair has no arena links
-    // to clear. The C only describes the loss when a known record exists.
+    // The C describes the loss only when a known record exists.
     // `src/obj-pile.c:floor_carry_fail:992-1011` (static).
-    let detached = dropped.take().expect("a failed drop remains detached");
-    if detached.known.is_some() {
-        let verb = match (broke, detached.real.number == 1) {
+    retire_stack_source(game_state, player, Some(c), source.location());
+    if known_at_loss {
+        let verb = match (broke, number == 1) {
             (true, true) => c"breaks",
             (true, false) => c"break",
             (false, true) => c"disappears",
