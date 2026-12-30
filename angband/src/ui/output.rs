@@ -115,9 +115,11 @@ pub fn put_str(
 }
 /// Display a string on the screen using an attribute, and clear to the
 /// end of the line.
+/// Rust ownership signature.
 /// Port of `src/ui-output.c:c_prt:409-415`.
 pub fn c_prt(
     terminals: &mut crate::types::state::Terminals,
+    hooks: &crate::base::util::TextHooks,
     attr: u8,
     str: Option<&std::ffi::CStr>,
     row: i32,
@@ -126,9 +128,11 @@ pub fn c_prt(
     todo!()
 }
 /// As above, but in white
+/// Rust ownership signature.
 /// Port of `src/ui-output.c:prt:420-422`.
 pub fn prt(
     terminals: &mut crate::types::state::Terminals,
+    hooks: &crate::base::util::TextHooks,
     str: Option<&std::ffi::CStr>,
     row: i32,
     col: i32,
