@@ -6,21 +6,26 @@
 )]
 
 use super::project::proj_name_to_idx;
+use super::target::target_get_monster;
 use crate::base::dice::{dice_roll, Dice};
+use crate::base::rand::damroll;
 use crate::base::util::my_stricmp;
+use crate::cave::cave_monster;
 use crate::data::init::EFFECT_NAMES;
 use crate::list::effects::{EF_MAX, EF_NONE, EF_RANDOM, EF_SELECT};
 use crate::mon::summon::summon_name_to_idx;
 use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
+use crate::obj::gear::equipped_item_by_slot_name;
 use crate::obj::source::EffectSource;
 use crate::obj::types::{DiceId, Effect, ObjectLocation};
 use crate::player::stat_name_to_idx;
 use crate::player::timed::{timed_name_to_idx, PlayerTimedContext};
 use crate::player::types::PlayerShape;
 use crate::player::util::shape_name_to_idx;
-use crate::types::misc::{EffectId, RandomValue};
+use crate::types::misc::{EffectId, MonsterRaceId, RandomValue};
 use crate::types::state::{EventBus, GameData, Messages, Ui};
+use crate::types::target::Target;
 use std::ffi::CStr;
 
 /// The effects and dice that belong to one table of loaded records.
@@ -284,6 +289,174 @@ pub fn effect_value_base_by_name(name: Option<&CStr>) -> Option<&'static CStr> {
     NAMES
         .into_iter()
         .find(|candidate| my_stricmp(name, candidate) == 0)
+}
+
+/// Evaluate a named dice base against the current game and optional reference race.
+/// Port of the seven base callbacks in `src/effects.c:279-328`.
+pub(crate) fn live_effect_value_base(
+    context: &mut PlayerTimedContext<'_>,
+    target: &Target,
+    reference_race: Option<MonsterRaceId>,
+    name: &CStr,
+) -> Option<i32> {
+    let cave = context.state.cave.and_then(|id| context.state.chunk(id));
+    let value = match effect_value_base_by_name(Some(name))?.to_bytes() {
+        // src/effects.c:effect_value_base_spell_power:279-291.
+        b"SPELL_POWER" => {
+            let race = reference_race.or_else(|| {
+                let chunk = cave?;
+                cave_monster(chunk, chunk.mon_current)?.race
+            });
+            race.and_then(|id| context.data.monsters.records.get(id.0 as usize))
+                .map_or(0, |race| race.spell_power)
+        }
+        // src/effects.c:effect_value_base_player_level:293-296.
+        b"PLAYER_LEVEL" => i32::from(context.player.lev),
+        // src/effects.c:effect_value_base_dungeon_level:298-301.
+        b"DUNGEON_LEVEL" => cave?.depth,
+        // src/effects.c:effect_value_base_max_sight:303-306.
+        b"MAX_SIGHT" => i32::from(context.data.constants.max_sight),
+        // src/effects.c:effect_value_base_weapon_damage:308-315.
+        b"WEAPON_DAMAGE" => {
+            let weapon =
+                equipped_item_by_slot_name(&context.data.bodies.slots, context.player, c"weapon")
+                    .and_then(|id| context.player.gear_object(id));
+            weapon.map_or(0, |object| {
+                damroll(context.rng, i32::from(object.dd), i32::from(object.ds))
+                    + i32::from(object.to_d)
+            })
+        }
+        // src/effects.c:effect_value_base_player_hp:317-320.
+        b"PLAYER_HP" => i32::from(context.player.chp),
+        // src/effects.c:effect_value_base_monster_percent_hp_gone:322-328.
+        b"MONSTER_PERCENT_HP_GONE" => cave
+            .and_then(|chunk| target_get_monster(chunk, target))
+            .map_or(0, |monster| {
+                let maximum = i32::from(monster.maxhp);
+                (maximum - i32::from(monster.hp)) * 100 / maximum
+            }),
+        _ => return None,
+    };
+    Some(value)
+}
+
+#[test]
+fn live_effect_value_bases_match_the_pinned_c_callbacks() {
+    use crate::cave::cave_new;
+    use crate::mon::types::{Monster, MonsterRace};
+    use crate::obj::types::Object;
+    use crate::player::types::{EquipSlot, EquipSlotId, Player, PlayerBody};
+    use crate::types::misc::ObjectId;
+    use crate::types::state::{CommandQueue, GameState, Rng};
+    use std::ffi::CString;
+
+    let mut cases = include_str!("../../../parity/tests/fixtures/live-effect-bases.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("case\tname\tweapon\tcurrent\treference\ttargeted\tfound\tvalue\trng\tnext")
+    );
+    let mut case_count = 0;
+    for row in cases {
+        let fields = row.split('\t').collect::<Vec<_>>();
+        let [scenario, name, weapon, current, reference, targeted, found, value, rng_state, next] =
+            fields.as_slice()
+        else {
+            panic!("invalid live dice-base row {row}");
+        };
+
+        let mut data = GameData::default();
+        data.constants.max_sight = 19;
+        data.constants.level_monster_max = 3;
+        data.monsters.records.extend([
+            MonsterRace::default(),
+            MonsterRace {
+                ridx: 1,
+                spell_power: 37,
+                ..MonsterRace::default()
+            },
+            MonsterRace {
+                ridx: 2,
+                spell_power: 89,
+                ..MonsterRace::default()
+            },
+        ]);
+        data.bodies.slots.push(EquipSlot {
+            name: Some(c"weapon".to_owned()),
+            obj: (*weapon == "1").then_some(ObjectId(0)),
+            ..EquipSlot::default()
+        });
+        let mut player = Player {
+            lev: 27,
+            depth: 6,
+            chp: 31,
+            body: PlayerBody {
+                count: 1,
+                slots: Some(EquipSlotId(0)),
+                ..PlayerBody::default()
+            },
+            gear_slots: vec![Some(Object {
+                dd: 2,
+                ds: 5,
+                to_d: 3,
+                ..Object::default()
+            })],
+            ..Player::default()
+        };
+        let mut state = GameState::default();
+        let id = cave_new(&data, &mut state, 5, 5).expect("live test cave");
+        state.cave = Some(id);
+        let cave = state.chunk_mut(id).expect("owned test cave");
+        cave.depth = 18;
+        cave.mon_current = i32::from(*current == "1");
+        cave.monsters[1] = Some(Monster {
+            midx: 1,
+            race: Some(MonsterRaceId(1)),
+            hp: 13,
+            maxhp: 31,
+            ..Monster::default()
+        });
+        let target = Target {
+            midx: i32::from(*targeted == "1"),
+            ..Target::default()
+        };
+        let mut rng = Rng {
+            rand_quick: true,
+            rand_value: 386719,
+            ..Rng::default()
+        };
+        let mut context = PlayerTimedContext {
+            data: &mut data,
+            player: &mut player,
+            state: &mut state,
+            rng: &mut rng,
+            commands: &mut CommandQueue::default(),
+            events: &mut EventBus::default(),
+        };
+        let name = CString::new(*name).expect("a fixture base name");
+        let expected = (*found == "1").then(|| value.parse::<i32>().unwrap());
+        assert_eq!(
+            live_effect_value_base(
+                &mut context,
+                &target,
+                (*reference == "1").then_some(MonsterRaceId(2)),
+                &name,
+            ),
+            expected,
+            "{scenario}"
+        );
+        assert_eq!(
+            context.rng.rand_value,
+            rng_state.parse::<u32>().unwrap(),
+            "{scenario}"
+        );
+        assert_eq!(
+            context.rng.randint0(100_000),
+            next.parse::<i32>().unwrap(),
+            "{scenario}"
+        );
+        case_count += 1;
+    }
+    assert_eq!(case_count, 13);
 }
 
 #[test]
