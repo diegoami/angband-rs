@@ -1775,22 +1775,26 @@ pub fn minus_ac(
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a string mentioning how a given item is carried
+/// Rust ownership signature.
 /// Port of `src/obj-gear.c:equip_mention:301-313`.
 pub fn equip_mention<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    p: Option<&'a mut crate::player::types::Player>,
+    format_buffer: &'a mut crate::base::form::FormatBuffer,
+    slots: &[EquipSlot],
+    p: &Player,
     slot: i32,
-) -> Option<&'a std::ffi::CStr> {
+) -> Option<&'a CStr> {
     todo!()
 }
 /// Return a string describing how a given item is being worn.
 /// Currently, only used for items in the equipment, not inventory.
+/// Rust ownership signature.
 /// Port of `src/obj-gear.c:equip_describe:320-332`.
 pub fn equip_describe<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    p: Option<&'a mut crate::player::types::Player>,
+    format_buffer: &'a mut crate::base::form::FormatBuffer,
+    slots: &[EquipSlot],
+    p: &Player,
     slot: i32,
-) -> Option<&'a std::ffi::CStr> {
+) -> Option<&'a CStr> {
     todo!()
 }
 /// Describe the charges on an item in the inventory.
