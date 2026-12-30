@@ -104,10 +104,7 @@ fn apply_setup(
         item.to_h = hit.parse().unwrap();
         item.to_d = damage.parse().unwrap();
         for curse in curses.bytes().filter(|&curse| curse != b'-') {
-            let index = [b'e', b'i', b'a']
-                .iter()
-                .position(|&name| name == curse)
-                .unwrap();
+            let index = b"eia".iter().position(|&name| name == curse).unwrap();
             assert!(append_object_curse(
                 &character.data,
                 &mut character.rng,
