@@ -5,11 +5,20 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::types::state::Terminals;
-use crate::ui::term::{term_inkey, term_xtra};
-use crate::ui::types::UiEvent;
+use crate::base::util::TextHooks;
+use crate::list::options::OPT_SHOW_TARGET;
+use crate::player::types::Player;
+use crate::rules::target::target_sighted;
+use crate::types::state::{GameData, GameState, Terminals, Ui};
+use crate::types::target::Target;
+use crate::ui::term::{
+    term_activate, term_flush, term_fresh, term_get_cursor, term_inkey, term_set_cursor, term_xtra,
+};
+use crate::ui::terminals::TerminalId;
+use crate::ui::types::{Keypress, UiEvent, UiEventType};
 
 const SCAN_OFF: i32 = 0;
+const ESCAPE: u32 = 0xe000;
 const TERM_XTRA_DELAY: i32 = 13;
 
 /// Wait for terminal input or stop after the requested number of polls.
@@ -237,50 +246,445 @@ fn terminal_flush_request_matches_pinned_c() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Get a keypress from the user.
-///
-/// This function recognizes a few "global parameters".  These are variables
-/// which, if set to true before calling this function, will have an effect
-/// on this function, and which are always reset to false by this function
-/// before this function returns.  Thus they function just like normal
-/// parameters, except that most calls to this function can ignore them.
-///
-/// If "inkey_xtra" is true, then all pending keypresses will be flushed.
-/// This is set by flush(), which doesn't actually flush anything itself
-/// but uses that flag to trigger delayed flushing.
-///
-/// If "inkey_scan" is true, then we will immediately return "zero" if no
-/// keypress is available, instead of waiting for a keypress.
-///
-/// If "inkey_flag" is true, then we are waiting for a command in the main
-/// map interface, and we shouldn't show a cursor.
-///
-/// If we are waiting for a keypress, and no keypress is ready, then we will
-/// refresh (once) the window which was active when this function was called.
-///
-/// Note that "back-quote" is automatically converted into "escape" for
-/// convenience on machines with no "escape" key.
-///
-/// If "angband_term[0]" is not active, we will make it active during this
-/// function, so that the various "main-xxx.c" files can assume that input
-/// is only requested (via "Term_inkey()") when "angband_term[0]" is active.
-///
-/// Mega-Hack -- Note the use of "inkey_hack" to allow the "Borg" to steal
-/// control of the keyboard from the user.
-/// Rust ownership signature.
+/// Read an event from the game's terminal, preserving the previous window and cursor.
 /// Port of `src/ui-input.c:inkey_ex:166-305`.
 pub fn inkey_ex(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-    ui: &mut dyn crate::types::state::Ui,
-) -> crate::ui::types::UiEvent {
-    todo!()
+    game_data: &GameData,
+    player: &Player,
+    target: &mut Target,
+    game_state: &mut GameState,
+    terminals: &mut Terminals,
+    ui: &mut dyn Ui,
+) -> UiEvent {
+    let former_terminal = terminals.active;
+    if terminals.input.flush_pending {
+        term_flush(terminals);
+        terminals.input.pending_keys.clear();
+        terminals.input.flush_pending = false;
+    }
+
+    while let Some(key) = terminals
+        .input
+        .pending_keys
+        .pop_front()
+        .filter(|key| key.code != 0)
+    {
+        terminals.input.waiting_for_command = false;
+        terminals.input.scan_cutoff = 0;
+        match key.code {
+            code if code == u32::from(b'(') => terminals.input.keymap_auto_more = true,
+            code if code == u32::from(b')') => terminals.input.keymap_auto_more = false,
+            _ => return UiEvent::Key(key),
+        }
+    }
+    terminals.input.keymap_auto_more = false;
+    terminals.input.pending_keys.clear();
+
+    const MAIN_SCREEN: TerminalId = TerminalId(0);
+    let cutoff = terminals.input.scan_cutoff;
+    let mut cursor_visible = false;
+    if terminals.windows[MAIN_SCREEN.0].is_none() {
+        terminals.input.waiting_for_command = false;
+        terminals.input.scan_cutoff = 0;
+        return UiEvent::Other(UiEventType::EVT_DISCONNECT);
+    }
+    if let Some(window) = former_terminal
+        .and_then(|id| terminals.windows.get_mut(id.0))
+        .and_then(Option::as_deref_mut)
+    {
+        term_get_cursor(window, &mut cursor_visible);
+        if cutoff == 0
+            && (!terminals.input.waiting_for_command
+                || terminals.input.screen_save_depth != 0
+                || (player.opts.opt[OPT_SHOW_TARGET as usize]
+                    && game_state.cave.is_some_and(|chunk| {
+                        target_sighted(game_data, player, game_state, chunk, target, ui)
+                    })))
+        {
+            term_set_cursor(window, true);
+        }
+    }
+    term_activate(terminals, Some(MAIN_SCREEN));
+
+    let mut event = UiEvent::default();
+    let mut refreshed = false;
+    while input_event_type(event) == UiEventType::EVT_NONE {
+        let mut peek = UiEvent::default();
+        if cutoff == u32::MAX && term_inkey(terminals, &mut peek, false, false) != 0 {
+            break;
+        }
+        if !refreshed && term_inkey(terminals, &mut peek, false, false) != 0 {
+            term_activate(terminals, former_terminal);
+            term_fresh(terminals);
+            term_activate(terminals, Some(MAIN_SCREEN));
+            game_state.character_saved = false;
+            refreshed = true;
+        }
+        event = inkey_aux(terminals, cutoff as i32);
+        if input_event_type(event) == UiEventType::EVT_NONE {
+            if cutoff != 0 {
+                break;
+            }
+            let can_poll = terminals
+                .active
+                .and_then(|id| terminals.windows.get(id.0))
+                .and_then(Option::as_deref)
+                .is_some_and(|window| {
+                    terminals.input_hook.is_some()
+                        || window.xtra_hook.is_some()
+                        || window.key_head != window.key_tail
+                });
+            if !can_poll {
+                event = UiEvent::Other(UiEventType::EVT_DISCONNECT);
+                break;
+            }
+        }
+        if let UiEvent::Key(key) = &mut event {
+            if key.code == u32::from(b'`') {
+                key.code = ESCAPE;
+            }
+        }
+    }
+
+    term_activate(terminals, former_terminal);
+    if let Some(window) = former_terminal
+        .and_then(|id| terminals.windows.get_mut(id.0))
+        .and_then(Option::as_deref_mut)
+    {
+        term_set_cursor(window, cursor_visible);
+    }
+    terminals.input.waiting_for_command = false;
+    terminals.input.scan_cutoff = 0;
+    event
 }
+
+/// Read a keypress, translating the accepted mouse and frontend events.
+/// Port of `src/ui-input.c:inkey:325-351`.
+pub fn inkey(
+    game_data: &GameData,
+    player: &Player,
+    target: &mut Target,
+    game_state: &mut GameState,
+    terminals: &mut Terminals,
+    ui: &mut dyn Ui,
+) -> Keypress {
+    let keyboard = |code| Keypress {
+        r#type: UiEventType::EVT_KBRD,
+        code,
+        mods: 0,
+    };
+    loop {
+        let event = inkey_ex(game_data, player, target, game_state, terminals, ui);
+        match input_event_type(event) {
+            UiEventType::EVT_ESCAPE | UiEventType::EVT_DISCONNECT => return keyboard(ESCAPE),
+            UiEventType::EVT_MOUSE => {
+                let left = matches!(event, UiEvent::Mouse(mouse) if mouse.button == 1);
+                return keyboard(if left { u32::from(b'\n') } else { ESCAPE });
+            }
+            UiEventType::EVT_KBRD | UiEventType::EVT_BUTTON => {
+                return match event {
+                    UiEvent::Key(key) => Keypress {
+                        r#type: UiEventType::EVT_KBRD,
+                        ..key
+                    },
+                    _ => keyboard(0),
+                };
+            }
+            _ => {}
+        }
+    }
+}
+
+fn input_event_type(event: UiEvent) -> UiEventType {
+    match event {
+        UiEvent::Key(key) => key.r#type,
+        UiEvent::Mouse(mouse) => mouse.r#type,
+        UiEvent::Other(kind) => kind,
+    }
+}
+
+#[test]
+fn terminal_command_input_matches_pinned_c() {
+    use crate::types::event::GameEventType::EVENT_INPUT_FLUSH;
+    use crate::types::misc::Errr;
+    use crate::ui::term::{term_event_push, term_init, term_keypress};
+    use crate::ui::types::{Mouseclick, Term};
+    use std::cell::RefCell;
+    use std::fmt::Write as _;
+
+    #[derive(Default)]
+    struct Frontend {
+        hooks: String,
+        polls: u32,
+        arrival: u32,
+    }
+
+    thread_local! {
+        static FRONTEND: RefCell<Frontend> = RefCell::new(Frontend::default());
+    }
+
+    fn record(window: usize, operation: i32, value: i32) {
+        FRONTEND.with_borrow_mut(|frontend| {
+            writeln!(frontend.hooks, "X\t{window}\t{operation}\t{value}").unwrap();
+        });
+    }
+
+    fn main_hook(operation: i32, value: i32) -> Errr {
+        record(0, operation, value);
+        0
+    }
+
+    fn other_hook(operation: i32, value: i32) -> Errr {
+        record(1, operation, value);
+        0
+    }
+
+    fn poll(terminals: &mut Terminals, operation: i32, value: i32) -> Errr {
+        record(terminals.active.unwrap().0, operation, value);
+        let arrived = FRONTEND.with_borrow_mut(|frontend| {
+            frontend.polls += 1;
+            frontend.polls == frontend.arrival
+        });
+        if arrived {
+            term_keypress(terminals, u32::from(b'e'), 0);
+        }
+        0
+    }
+
+    fn append_result(
+        actual: &mut String,
+        former: TerminalId,
+        terminals: &Terminals,
+        state: &GameState,
+        event: UiEvent,
+    ) {
+        actual.push_str(&FRONTEND.with_borrow_mut(|frontend| std::mem::take(&mut frontend.hooks)));
+        let (code, mods, x, y, button) = match event {
+            UiEvent::Key(key) => (key.code, key.mods, 0, 0, 0),
+            UiEvent::Mouse(mouse) => (0, mouse.mods, mouse.x, mouse.y, mouse.button),
+            UiEvent::Other(_) => (0, 0, 0, 0, 0),
+        };
+        let window = terminals.windows[former.0].as_ref().unwrap();
+        let main = terminals.windows[0].as_ref().unwrap();
+        writeln!(actual, "R\t{}\t{code}\t{mods}\t{x}\t{y}\t{button}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            input_event_type(event) as i32, terminals.active.unwrap().0,
+            u8::from(window.scr.as_ref().unwrap().cv), u8::from(window.old.as_ref().unwrap().cv),
+            u8::from(main.scr.as_ref().unwrap().cv), u8::from(main.old.as_ref().unwrap().cv),
+            u8::from(state.character_saved), terminals.input.scan_cutoff,
+            u8::from(terminals.input.waiting_for_command),
+            u8::from(terminals.input.pending_keys.front().is_some_and(|key| key.code != 0)),
+            window.key_head, window.key_tail, main.key_head, main.key_tail,
+        ).unwrap();
+    }
+
+    let data = GameData::default();
+    let mut ui = InputTestUi;
+    let mut actual = String::new();
+    let key = |code: u8, mods| Keypress {
+        r#type: UiEventType::EVT_KBRD,
+        code: u32::from(code),
+        mods,
+    };
+    let macro_keys = [key(b'(', 0), key(b'A', 1), key(b')', 0), key(b'B', 2)];
+    for scenario in 0..20 {
+        FRONTEND.with_borrow_mut(|frontend| *frontend = Frontend::default());
+        let mut state = GameState {
+            character_saved: true,
+            ..GameState::default()
+        };
+        let mut target = Target::default();
+        let mut player = Player::default();
+        let mut terminals = Terminals {
+            active: Some(TerminalId(0)),
+            input_hook: Some(poll),
+            ..Terminals::default()
+        };
+        for (index, handler) in [main_hook as fn(i32, i32) -> Errr, other_hook]
+            .into_iter()
+            .enumerate()
+        {
+            let mut window = Box::<Term>::default();
+            assert_eq!(term_init(&state, Some(&mut window), 8, 2, 8), 0);
+            window.mapped_flag = true;
+            window.active_flag = true;
+            window.total_erase = false;
+            window.xtra_clear = false;
+            window.never_bored = true;
+            (window.y1, window.y2) = (2, 0);
+            window.xtra_hook = Some(handler);
+            terminals.windows[index] = Some(window);
+        }
+        match scenario {
+            0 => {
+                terminals.input.pending_keys.extend(macro_keys);
+                terminals.input.scan_cutoff = 3;
+                terminals.input.waiting_for_command = true;
+            }
+            1 => terminals.input.pending_keys.push_back(key(b'`', 0)),
+            2 => {
+                term_keypress(&mut terminals, u32::from(b'`'), 4);
+            }
+            3 => terminals.input.scan_cutoff = u32::MAX,
+            4 => {
+                terminals.input.scan_cutoff = 3;
+                let other = terminals.windows[1].as_mut().unwrap();
+                (other.total_erase, other.xtra_clear) = (true, true);
+            }
+            5..=8 => {
+                FRONTEND.with_borrow_mut(|frontend| frontend.arrival = 2);
+                terminals.input.waiting_for_command = scenario >= 7;
+                terminals.input.screen_save_depth = i16::from(scenario == 8);
+                if scenario == 6 {
+                    terminals.input.pending_keys.extend(macro_keys);
+                    flush(&mut terminals, EVENT_INPUT_FLUSH, None, None);
+                    terminals.active = Some(TerminalId(1));
+                    term_keypress(&mut terminals, u32::from(b's'), 0);
+                }
+            }
+            9..=10 => {
+                let mouse = UiEvent::Mouse(Mouseclick {
+                    r#type: UiEventType::EVT_MOUSE,
+                    x: 4,
+                    y: 1,
+                    button: if scenario == 9 { 1 } else { 2 },
+                    mods: 0,
+                });
+                term_event_push(&mut terminals, Some(&mouse));
+            }
+            11 => {
+                let button = UiEvent::Key(Keypress {
+                    r#type: UiEventType::EVT_BUTTON,
+                    ..key(b'W', 2)
+                });
+                term_event_push(&mut terminals, Some(&button));
+            }
+            12..=13 => {
+                let other = UiEvent::Other(if scenario == 12 {
+                    UiEventType::EVT_DISCONNECT
+                } else {
+                    UiEventType::EVT_ESCAPE
+                });
+                term_event_push(&mut terminals, Some(&other));
+            }
+            14 => {
+                term_keypress(&mut terminals, u32::from(b'k'), 0);
+                term_event_push(
+                    &mut terminals,
+                    Some(&UiEvent::Other(UiEventType::EVT_RESIZE)),
+                );
+            }
+            15 => {
+                term_keypress(&mut terminals, u32::from(b'i'), 0);
+                terminals.input.scan_cutoff = u32::MAX;
+                terminals.windows[1]
+                    .as_mut()
+                    .unwrap()
+                    .scr
+                    .as_mut()
+                    .unwrap()
+                    .cv = true;
+            }
+            16 => {
+                terminals.input.pending_keys.push_back(key(b'(', 0));
+                term_keypress(&mut terminals, u32::from(b'm'), 0);
+            }
+            17 => {
+                terminals.input.scan_cutoff = 5;
+                FRONTEND.with_borrow_mut(|frontend| frontend.arrival = 4);
+            }
+            18 => {
+                term_keypress(&mut terminals, u32::from(b'a'), 0);
+            }
+            19 => {
+                term_keypress(&mut terminals, u32::from(b'v'), 0);
+                player.opts.opt[OPT_SHOW_TARGET as usize] = true;
+                terminals.input.waiting_for_command = true;
+            }
+            _ => unreachable!(),
+        }
+        let former = TerminalId(usize::from(scenario != 18));
+        terminals.active = Some(former);
+        writeln!(actual, "C\t{scenario}").unwrap();
+        let event = if (9..=14).contains(&scenario) {
+            UiEvent::Key(inkey(
+                &data,
+                &player,
+                &mut target,
+                &mut state,
+                &mut terminals,
+                &mut ui,
+            ))
+        } else {
+            inkey_ex(
+                &data,
+                &player,
+                &mut target,
+                &mut state,
+                &mut terminals,
+                &mut ui,
+            )
+        };
+        append_result(&mut actual, former, &terminals, &state, event);
+        if scenario == 0 {
+            assert!(terminals.input.keymap_auto_more);
+            let event = inkey_ex(
+                &data,
+                &player,
+                &mut target,
+                &mut state,
+                &mut terminals,
+                &mut ui,
+            );
+            append_result(&mut actual, former, &terminals, &state, event);
+            assert!(!terminals.input.keymap_auto_more);
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-command-input.tsv");
+    for (index, (got, want)) in actual.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "trace line {}", index + 1);
+    }
+    assert_eq!(actual, expected);
+
+    let mut state = GameState::default();
+    let mut target = Target::default();
+    let player = Player::default();
+    let mut terminals = Terminals::default();
+    assert_eq!(
+        inkey_ex(
+            &data,
+            &player,
+            &mut target,
+            &mut state,
+            &mut terminals,
+            &mut ui
+        ),
+        UiEvent::Other(UiEventType::EVT_DISCONNECT)
+    );
+    let mut window = Box::<Term>::default();
+    assert_eq!(term_init(&state, Some(&mut window), 8, 2, 8), 0);
+    terminals.windows[0] = Some(window);
+    terminals.active = Some(TerminalId(0));
+    assert_eq!(
+        inkey_ex(
+            &data,
+            &player,
+            &mut target,
+            &mut state,
+            &mut terminals,
+            &mut ui
+        ),
+        UiEvent::Other(UiEventType::EVT_DISCONNECT)
+    );
+}
+
+#[cfg(test)]
+struct InputTestUi;
+
+#[cfg(test)]
+impl Ui for InputTestUi {}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Get a keypress or mouse click from the user and ignore it.
 /// Port of `src/ui-input.c:anykey:311-320`.
 pub fn anykey(
@@ -292,19 +696,6 @@ pub fn anykey(
     terminals: &mut crate::types::state::Terminals,
     ui: &mut dyn crate::types::state::Ui,
 ) {
-    todo!()
-}
-/// Get a "keypress" from the user.
-/// Rust ownership signature.
-/// Port of `src/ui-input.c:inkey:325-351`.
-pub fn inkey(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-    ui: &mut dyn crate::types::state::Ui,
-) -> crate::ui::types::Keypress {
     todo!()
 }
 /// Get a "keypress" or a "mousepress" from the user.
@@ -578,18 +969,19 @@ pub fn get_character_name(
 ///
 /// Example: get_char("Study? ", "yns", 3, 'n')
 /// This prompts "Study? [yns]" and defaults to 'n'.
+/// Rust ownership signature.
 /// Port of `src/ui-input.c:get_char:1300-1329`.
 pub fn get_char(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
     target: &mut crate::types::target::Target,
     game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
+    terminals: &mut Terminals,
     ui: &mut dyn crate::types::state::Ui,
-    prompt: Option<&std::ffi::CStr>,
-    options: Option<&std::ffi::CStr>,
+    text_hooks: &TextHooks,
+    prompt: &std::ffi::CStr,
+    options: &std::ffi::CStr,
     len: usize,
     fallback: i8,
 ) -> i8 {
