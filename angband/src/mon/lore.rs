@@ -2350,6 +2350,292 @@ pub fn lore_learn_flags_if_visible(
     }
 }
 
+/// Write observed lore to a file in the user directory.
+/// Port of `src/mon-lore.c:lore_save:2306-2319`.
+pub fn lore_save(
+    paths: &crate::types::state::Paths,
+    game_data: &GameData,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut GameState,
+    name: Option<&CStr>,
+) -> bool {
+    use crate::base::file::{path_build, StdHost};
+    use crate::base::textblock::{text_lines_to_file, TextOut};
+    use crate::data::lore::write_lore_entries;
+    use crate::game::message::msg;
+
+    let Some(name) = name else {
+        return false;
+    };
+    let mut buffer = [0; 1024];
+    path_build(&StdHost, &mut buffer, 1024, Some(&paths.user), Some(name));
+    let path = CStr::from_bytes_until_nul(&buffer).expect("a terminated path");
+    let status = text_lines_to_file(&mut StdHost, &mut TextOut::default(), path, &mut |output| {
+        let file = output.file.as_mut().expect("the text writer opened a file");
+        write_lore_entries(file, game_data, &mut game_state.lore);
+    });
+    if status != 0 {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Failed to create file %s.new"),
+            &[VariadicArg::Text(path.to_owned())],
+        );
+    }
+    status == 0
+}
+
+#[cfg(test)]
+#[test]
+fn lore_save_matches_c_file() {
+    use crate::game::message::{message_str, messages_init};
+    use crate::list::mon_race_flags::RF_OPEN_DOOR;
+    use crate::list::mon_spells::{RSF_BLINK, RSF_HEAL};
+    use crate::list::tvals::{TV_POTION, TV_RING};
+    use crate::mon::types::{
+        BlowEffect, BlowEffectId, BlowMethod, BlowMethodId, MonsterBase, MonsterBlow,
+        MonsterDropId, MonsterFriends, MonsterFriendsBase, MonsterFriendsBaseId, MonsterFriendsId,
+        MonsterGroupRole, MonsterMimic, MonsterMimicId,
+    };
+    use crate::obj::types::ObjectKind;
+    use crate::types::misc::{MonsterBaseId, ObjectKindId, RandomValue};
+    use crate::types::state::{EventBus, Messages, Paths};
+    use std::ffi::CString;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let mut data = GameData::default();
+    data.constants.r_max = 4;
+    data.constants.mon_blows_max = 2;
+    data.monster_bases.push(MonsterBase {
+        name: Some(c"Field".to_owned()),
+        ..MonsterBase::default()
+    });
+    data.monsters.records = vec![
+        MonsterRace::default(),
+        MonsterRace {
+            name: Some(c"Lumen".to_owned()),
+            base: Some(MonsterBaseId(0)),
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            name: Some(c"Unseen".to_owned()),
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            name: Some(c"Quartz".to_owned()),
+            base: Some(MonsterBaseId(0)),
+            ..MonsterRace::default()
+        },
+    ];
+    data.blow_methods.records.push(BlowMethod {
+        name: Some(c"Tap".to_owned()),
+        ..BlowMethod::default()
+    });
+    data.blow_effects.push(BlowEffect {
+        name: Some(c"Ripple".to_owned()),
+        ..BlowEffect::default()
+    });
+    data.object_kinds.records = vec![
+        ObjectKind {
+            name: Some(c"& Dummy~".to_owned()),
+            tval: TV_POTION,
+            ..ObjectKind::default()
+        },
+        ObjectKind {
+            name: Some(c"& Token~".to_owned()),
+            tval: TV_RING,
+            ..ObjectKind::default()
+        },
+    ];
+    flag_on(
+        &mut data.monsters.records[1].spell_flags,
+        RSF_SIZE,
+        RSF_HEAL,
+    );
+
+    let blows = vec![
+        MonsterBlow {
+            method: Some(BlowMethodId(0)),
+            effect: Some(BlowEffectId(0)),
+            dice: RandomValue {
+                base: 2,
+                dice: 1,
+                sides: 3,
+                m_bonus: 5,
+            },
+            times_seen: 9,
+            ..MonsterBlow::default()
+        },
+        MonsterBlow {
+            method: Some(BlowMethodId(0)),
+            effect: Some(BlowEffectId(0)),
+            dice: RandomValue {
+                base: 4,
+                dice: 2,
+                sides: 6,
+                m_bonus: 0,
+            },
+            times_seen: 1,
+            ..MonsterBlow::default()
+        },
+    ];
+    let mut lore = LoreTable {
+        records: vec![
+            MonsterLore {
+                sights: 1,
+                ..MonsterLore::default()
+            },
+            MonsterLore {
+                sights: 3,
+                deaths: 4,
+                tkills: 5,
+                wake: 6,
+                ignore: 7,
+                cast_innate: 8,
+                cast_spell: 9,
+                blows: blows.clone(),
+                blow_known: vec![true, false],
+                drops: Some(MonsterDropId(0)),
+                friends: Some(MonsterFriendsId(0)),
+                friends_base: Some(MonsterFriendsBaseId(0)),
+                mimic_kinds: Some(MonsterMimicId(0)),
+                ..MonsterLore::default()
+            },
+            MonsterLore::default(),
+            MonsterLore {
+                all_known: true,
+                blows,
+                blow_known: vec![true, false],
+                ..MonsterLore::default()
+            },
+        ],
+        drops: vec![
+            MonsterDrop {
+                next: Some(MonsterDropId(1)),
+                kind: Some(ObjectKindId(0)),
+                percent_chance: 100,
+                min: 2,
+                max: 5,
+                ..MonsterDrop::default()
+            },
+            MonsterDrop {
+                tval: TV_RING as u32,
+                percent_chance: 20,
+                min: 1,
+                max: 2,
+                ..MonsterDrop::default()
+            },
+        ],
+        friends: vec![
+            MonsterFriends {
+                next: Some(MonsterFriendsId(1)),
+                race: Some(MonsterRaceId(3)),
+                role: MonsterGroupRole::MON_GROUP_MEMBER,
+                percent_chance: 70,
+                number_dice: 1,
+                number_side: 5,
+                ..MonsterFriends::default()
+            },
+            MonsterFriends {
+                race: Some(MonsterRaceId(2)),
+                role: MonsterGroupRole::MON_GROUP_SERVANT,
+                percent_chance: 30,
+                number_dice: 2,
+                number_side: 3,
+                ..MonsterFriends::default()
+            },
+        ],
+        friends_bases: vec![MonsterFriendsBase {
+            base: Some(MonsterBaseId(0)),
+            role: MonsterGroupRole::MON_GROUP_BODYGUARD,
+            percent_chance: 85,
+            number_dice: 1,
+            number_side: 2,
+            ..MonsterFriendsBase::default()
+        }],
+        mimics: vec![
+            MonsterMimic {
+                next: Some(MonsterMimicId(1)),
+                kind: Some(ObjectKindId(0)),
+            },
+            MonsterMimic {
+                next: None,
+                kind: Some(ObjectKindId(1)),
+            },
+        ],
+    };
+    flag_on(&mut lore.records[1].flags, RF_SIZE, RF_OPEN_DOOR);
+    flag_on(&mut lore.records[1].spell_flags, RSF_SIZE, RSF_HEAL);
+    flag_on(&mut lore.records[1].spell_flags, RSF_SIZE, RSF_BLINK);
+    let mut state = GameState {
+        lore,
+        ..GameState::default()
+    };
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut events = EventBus::default();
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir =
+        std::env::temp_dir().join(format!("angband-lore-save-{}-{nonce}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("lore-synthetic.txt");
+    fs::write(&path, b"stale").unwrap();
+    let paths = Paths {
+        user: CString::new(dir.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let saved = lore_save(
+        &paths,
+        &data,
+        &mut messages,
+        &mut events,
+        &mut state,
+        Some(c"lore-synthetic.txt"),
+    );
+    let bytes = fs::read(&path).unwrap();
+    let files = fs::read_dir(&dir).unwrap().count();
+    let failed = !lore_save(
+        &paths,
+        &data,
+        &mut messages,
+        &mut events,
+        &mut state,
+        Some(c"missing/lore.txt"),
+    );
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(saved);
+    assert_eq!(files, 1);
+    assert_eq!(
+        bytes,
+        include_bytes!("../../../parity/tests/fixtures/lore-save.txt")
+    );
+    assert!(flag_has(
+        &state.lore.records[1].spell_flags,
+        RSF_SIZE,
+        RSF_HEAL
+    ));
+    assert!(!flag_has(
+        &state.lore.records[1].spell_flags,
+        RSF_SIZE,
+        RSF_BLINK
+    ));
+    assert!(failed);
+    assert_eq!(
+        message_str(&messages, 0).to_str().unwrap(),
+        format!(
+            "Failed to create file {}.new",
+            dir.join("missing/lore.txt").display()
+        )
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Forget everything about a monster.
@@ -2384,23 +2670,6 @@ pub fn lore_treasure(
     num_item: i32,
     num_gold: i32,
 ) {
-    todo!()
-}
-/// Save the lore to a file in the user directory.
-///
-/// \param name is the filename
-///
-/// \returns true on success, false otherwise.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_save:2306-2319`.
-pub fn lore_save(
-    paths: &crate::types::state::Paths,
-    game_data: &GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut GameState,
-    name: Option<&std::ffi::CStr>,
-) -> bool {
     todo!()
 }
 /// Port of `src/mon-lore.h:get_attack_colors:77-77`.
