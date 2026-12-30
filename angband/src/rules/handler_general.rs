@@ -18,6 +18,7 @@ use crate::obj::source::EffectSource;
 use crate::obj::types::OBJ_PROPERTY_STAT;
 use crate::player::calcs::{update_stuff, PlayerDisplay};
 use crate::player::timed::PlayerTimedContext;
+use crate::rules::effects::EffectRuntime;
 use crate::rules::project::origin_get_loc;
 use crate::types::misc::{Loc, MonsterId, RandomValue};
 use crate::types::state::{GameData, GameState, Messages, Rng, VariadicArg};
@@ -1357,24 +1358,15 @@ pub fn effect_handler_probe(
 /// Setting context->subtype allows monsters to teleport the player away.
 /// Setting context->y and context->x treats them as y and x coordinates
 /// and teleports the monster from that grid.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_TELEPORT:2520-2706`.
 pub fn effect_handler_teleport(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    start: Loc,
+    subtype: i32,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
