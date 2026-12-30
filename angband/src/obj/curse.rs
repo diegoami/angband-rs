@@ -427,7 +427,10 @@ fn attribute_merge_combines_active_templates_in_order() {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Execute the curse attached to a live object.
+/// Do a curse effect.
+///
+/// \param i the index into the curses array
+/// \param obj the object with the curse
 /// Rust ownership signature.
 /// Port of `src/obj-curse.c:do_curse_effect:353-371`.
 pub fn do_curse_effect(
