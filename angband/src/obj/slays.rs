@@ -12,9 +12,10 @@ use crate::base::bitflag::flag_has;
 use crate::base::util::{my_strcat, my_strcpy};
 use crate::list::options::OPT_BIRTH_PERCENT_DAMAGE;
 use crate::mon::types::{Monster, MonsterRace, RF_SIZE};
-use crate::obj::types::{Brand, Object, Slay};
-use crate::player::types::Player;
-use crate::types::state::GameData;
+use crate::obj::types::{Brand, Object, ObjectLocation, Slay};
+use crate::player::types::{ChunkId, Player};
+use crate::types::misc::MonsterId;
+use crate::types::state::{EventBus, GameData, GameState, Messages};
 
 fn slay_target_matches(left: &Slay, right: &Slay) -> bool {
     left.race_flag == right.race_flag && left.base == right.base
@@ -334,19 +335,17 @@ pub fn react_to_slay(game_data: &GameData, obj: Option<&Object>, mon: Option<&Mo
 /// to allow for the possibility of dual-wielding or body types with multiple
 /// equipped weapons.  May be NULL for an unarmed attack.
 /// \param mon is the monster being attacked.
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:learn_brand_slay_from_melee:597-601`.
 pub fn learn_brand_slay_from_melee(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    weapon: Option<&mut crate::obj::types::Object>,
-    mon: Option<&crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: &mut Player,
+    weapon: Option<ObjectLocation<'_>>,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
     todo!()
 }
@@ -358,20 +357,18 @@ pub fn learn_brand_slay_from_melee(
 /// \param launcher is the launcher used in the attack; this is a parameter
 /// to allow for body types with multiple equipped launchers.  Must not be NULL.
 /// \param mon is the monster being attacked.
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:learn_brand_slay_from_launch:614-619`.
 pub fn learn_brand_slay_from_launch(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    missile: Option<&mut crate::obj::types::Object>,
-    launcher: Option<&mut crate::obj::types::Object>,
-    mon: Option<&crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: &mut Player,
+    missile: ObjectLocation<'_>,
+    launcher: ObjectLocation<'_>,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
     todo!()
 }
@@ -381,19 +378,17 @@ pub fn learn_brand_slay_from_launch(
 /// \param p is the player learning from the experience.
 /// \param missile is the thrown object used in the attack.  Must not be NULL.
 /// \param mon is the monster being attacked.
+/// Rust ownership signature.
 /// Port of `src/obj-slays.c:learn_brand_slay_from_throw:630-635`.
 pub fn learn_brand_slay_from_throw(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    missile: Option<&mut crate::obj::types::Object>,
-    mon: Option<&crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: &mut Player,
+    missile: ObjectLocation<'_>,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
     todo!()
 }

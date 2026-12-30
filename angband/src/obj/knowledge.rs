@@ -186,6 +186,40 @@ pub fn rune_name(game_state: &GameState, i: usize) -> Option<CString> {
     Some(format(&mut FormatBuffer::default(), Some(template), &args).to_owned())
 }
 
+/// The description of a rune.
+/// Port of `src/obj-knowledge.c:rune_desc:346-401`.
+pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
+    let rune = game_state.runes.get(i)?;
+    let template = match rune.variety {
+        RuneVariety::Combat => {
+            let description = match rune.index {
+                COMBAT_RUNE_TO_A => c"Object magically increases the player's armor class",
+                COMBAT_RUNE_TO_H => c"Object magically increases the player's chance to hit",
+                COMBAT_RUNE_TO_D => c"Object magically increases the player's damage",
+                _ => return None,
+            };
+            return Some(description.to_owned());
+        }
+        RuneVariety::Modifier => c"Object gives the player a magical bonus to %s.",
+        RuneVariety::Resistance => c"Object affects the player's resistance to %s.",
+        RuneVariety::Brand => c"Object brands the player's attacks with %s.",
+        RuneVariety::Slay => c"Object makes the player's attacks against %s more powerful.",
+        RuneVariety::Curse => c"Object %s.",
+        RuneVariety::Flag => c"Object gives the player the property of %s.",
+    };
+    let name = match rune.variety {
+        RuneVariety::Curse => game_data
+            .curses
+            .records
+            .get(rune.index as usize)?
+            .desc
+            .as_ref(),
+        _ => rune.name.as_ref(),
+    };
+    let args = [VariadicArg::Text(name.cloned().unwrap_or_default())];
+    Some(format(&mut FormatBuffer::default(), Some(template), &args).to_owned())
+}
+
 /// The autoinscription index for a rune, or zero when absent.
 /// Port of `src/obj-knowledge.c:rune_note:406-409`.
 pub fn rune_note(game_state: &GameState, i: usize) -> Quark {
@@ -2757,12 +2791,6 @@ pub fn equip_learn_on_defend(
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// The description of a rune
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:rune_desc:346-401`.
-pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
-    todo!()
-}
 /// Learn a flag
 /// Port of `src/obj-knowledge.c:player_learn_flag:1379-1383`.
 pub fn player_learn_flag(
@@ -2834,17 +2862,15 @@ pub fn object_learn_on_use(
 ///
 /// \param p is the player
 /// \param obj is the missile or launcher
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:missile_learn_on_ranged_attack:1940-1956`.
 pub fn missile_learn_on_ranged_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
 ) {
     todo!()
 }
@@ -2852,16 +2878,14 @@ pub fn missile_learn_on_ranged_attack(
 /// Does not apply to weapon or bow
 ///
 /// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:equip_learn_on_ranged_attack:2002-2029`.
 pub fn equip_learn_on_ranged_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
     todo!()
 }
@@ -2869,16 +2893,14 @@ pub fn equip_learn_on_ranged_attack(
 /// Does not apply to bow
 ///
 /// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:equip_learn_on_melee_attack:2038-2074`.
 pub fn equip_learn_on_melee_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
     todo!()
 }
