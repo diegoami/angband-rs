@@ -444,16 +444,19 @@ fn brief_monster_spoiler_matches_c() {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Create a spoiler file for items
+/// Rust ownership signature.
 /// Port of `src/wiz-spoil.c:spoil_obj_desc:205-336`.
 pub fn spoil_obj_desc(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
+    player: &crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    fname: Option<&std::ffi::CStr>,
+    game_state: &crate::types::state::GameState,
+    host: &mut dyn crate::base::file::Host,
+    build_id: &CStr,
+    fname: Option<&CStr>,
 ) {
     todo!()
 }
