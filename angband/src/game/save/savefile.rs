@@ -87,6 +87,78 @@ fn load_block(file: &mut AngFile, block: &BlockHeader, reader: &mut SaveReader) 
     true
 }
 
+type DecodeSaveBlock<C> = fn(&mut SaveReader, &mut C, &mut dyn Log) -> Result<bool, Quit>;
+
+struct SaveBlockLoader<'a, C> {
+    name: &'a CStr,
+    version: u32,
+    decode: DecodeSaveBlock<C>,
+}
+
+/// Pick the first registered decoder with the block's name and version.
+/// Port of `src/savefile.c:find_loader:507-521`.
+fn find_loader<C>(
+    block: &BlockHeader,
+    loaders: &[SaveBlockLoader<'_, C>],
+) -> Option<DecodeSaveBlock<C>> {
+    loaders
+        .iter()
+        .find(|loader| loader.name == block.name.as_c_str() && loader.version == block.version)
+        .map(|loader| loader.decode)
+}
+
+/// Read the save and dispatch every complete block to its registered decoder.
+/// Port of `src/savefile.c:try_load:555-586`.
+fn try_load<C>(
+    file: &mut AngFile,
+    loaders: &[SaveBlockLoader<'_, C>],
+    context: &mut C,
+    events: &mut EventBus,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    if !check_header(file) {
+        note(
+            events,
+            Some(c"Savefile is corrupted -- incorrect file header."),
+        );
+        return Ok(false);
+    }
+
+    let mut reader = SaveReader::default();
+    loop {
+        let block = match next_blockheader(file) {
+            Ok(Some(block)) => block,
+            Ok(None) => return Ok(true),
+            Err(()) => {
+                note(
+                    events,
+                    Some(c"Savefile is corrupted -- block header mangled."),
+                );
+                return Ok(false);
+            }
+        };
+        let Some(decode) = find_loader(&block, loaders) else {
+            note(events, Some(c"Savefile block can't be read."));
+            note(
+                events,
+                Some(c"Maybe try and load the savefile in an earlier version of Angband."),
+            );
+            return Ok(false);
+        };
+        if load_block(file, &block, &mut reader) && decode(&mut reader, context, log)? {
+            continue;
+        }
+        let mut buffer = crate::base::form::FormatBuffer::default();
+        let message = crate::base::form::format(
+            &mut buffer,
+            Some(c"Savefile corrupted - Couldn't load block %s"),
+            &[crate::types::state::VariadicArg::Text(block.name)],
+        );
+        note(events, Some(message));
+        return Ok(false);
+    }
+}
+
 /// Skip an uninterpreted padded payload.
 /// Port of `src/savefile.c:skip_block:547-550`.
 fn skip_block(file: &mut AngFile, block: &BlockHeader) -> bool {
@@ -191,6 +263,123 @@ pub fn savefile_get_description<'a>(
         }
     }
     Some(c"")
+}
+
+#[test]
+fn save_block_dispatch_matches_pinned_c() {
+    use crate::game::event::event_add_handler;
+    use crate::types::event::GameEventData;
+    use crate::types::misc::HostDataId;
+    use std::fmt::Write;
+    use std::sync::Mutex;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TRACE: Mutex<String> = Mutex::new(String::new());
+
+    struct TestLog;
+    impl Log for TestLog {
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    fn observe_note(event: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        assert_eq!(event, GameEventType::EVENT_INITSTATUS);
+        let Some(GameEventData::Message(message)) = data else {
+            panic!("expected a loading message");
+        };
+        let message = message.msg.as_deref().expect("a loading message has text");
+        write!(TRACE.lock().unwrap(), "N{message}|").unwrap();
+    }
+
+    fn decode<const ID: u8>(
+        reader: &mut SaveReader,
+        calls: &mut Vec<u8>,
+        log: &mut dyn Log,
+    ) -> Result<bool, Quit> {
+        calls.push(ID);
+        let len = reader.codec.buffer.len();
+        let last = reader
+            .codec
+            .buffer
+            .last()
+            .map_or(-1, |byte| i32::from(*byte));
+        let first = if len == 0 {
+            -1
+        } else {
+            let mut first = 0;
+            rd_byte(reader, log, Some(&mut first))?;
+            i32::from(first)
+        };
+        write!(TRACE.lock().unwrap(), "D{ID}:{len}:{first}:{last}|").unwrap();
+        Ok(ID != 3)
+    }
+
+    let loaders = [
+        SaveBlockLoader {
+            name: c"data",
+            version: 1,
+            decode: decode::<1>,
+        },
+        SaveBlockLoader {
+            name: c"data",
+            version: 2,
+            decode: decode::<2>,
+        },
+        SaveBlockLoader {
+            name: c"data",
+            version: 1,
+            decode: decode::<3>,
+        },
+        SaveBlockLoader {
+            name: c"reject",
+            version: 1,
+            decode: decode::<3>,
+        },
+    ];
+    let mut events = EventBus::default();
+    event_add_handler(
+        &mut events,
+        GameEventType::EVENT_INITSTATUS,
+        observe_note,
+        None,
+    );
+    let fixture = include_str!("../../../../parity/tests/fixtures/save-block-dispatch.tsv");
+    let mut rows = fixture.lines();
+    assert_eq!(rows.next(), Some("case\tinput\ttrace"));
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [case, input, expected] = fields.as_slice() else {
+            panic!("invalid save block fixture row {row}");
+        };
+        let data: Vec<_> = (0..input.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+            .collect();
+        let path = std::env::temp_dir().join(format!("angband-save-dispatch-{nonce}-{case}"));
+        std::fs::write(&path, data).unwrap();
+        let path_c = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+        let mut file = file_open(&mut StdHost, &path_c, FileMode::Read, FileType::Raw)
+            .expect("the synthetic savefile exists");
+        let mut calls = Vec::new();
+        let result = try_load(&mut file, &loaders, &mut calls, &mut events, &mut TestLog);
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+        let mut trace = std::mem::take(&mut *TRACE.lock().unwrap());
+        write!(trace, "R{}", u8::from(result.unwrap())).unwrap();
+        assert_eq!(trace, *expected, "{case}");
+        assert_eq!(
+            calls.len(),
+            trace
+                .split('|')
+                .filter(|item| item.starts_with('D'))
+                .count()
+        );
+    }
 }
 
 #[test]
