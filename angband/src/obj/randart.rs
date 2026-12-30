@@ -1758,7 +1758,7 @@ impl<'a> ArtifactDesigner<'a> {
         if artifact.activation.is_none() && kind.activation.is_none() && kind.effect.is_none() {
             artifact.level = artifact.alloc_min;
         }
-        // src/obj-randart.c:describe_artifact:2731-2738.
+        // src/obj-randart.c:describe_artifact:2731-2739.
         let category = tval_find_name(artifact.tval)
             .unwrap_or(c"unknown")
             .to_string_lossy();
