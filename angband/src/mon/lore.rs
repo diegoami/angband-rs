@@ -2260,12 +2260,14 @@ pub fn lore_do_probe(
 /// gold and items are dropped, and remembers that information to be
 /// described later by the monster recall code.  It gives the player a chance
 /// to learn if a monster drops only objects or only gold.
+/// Rust ownership signature.
 /// Port of `src/mon-lore.c:lore_treasure:853-894`.
 pub fn lore_treasure(
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-    mon: Option<&crate::mon::types::Monster>,
+    data: &GameData,
+    table: &mut LoreTable,
+    rng: &mut Rng,
+    player: Option<&mut Player>,
+    monster: Option<&crate::mon::types::Monster>,
     num_item: i32,
     num_gold: i32,
 ) {
