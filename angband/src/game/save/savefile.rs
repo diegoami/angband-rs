@@ -675,36 +675,40 @@ pub fn wr_string(
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/savefile.c:rd_u16b:269-273`.
 pub fn rd_u16b(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
     ip: Option<&mut u16>,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/savefile.c:rd_s16b:275-278`.
 pub fn rd_s16b(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
     ip: Option<&mut i16>,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/savefile.c:rd_u32b:280-286`.
 pub fn rd_u32b(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
     ip: Option<&mut u32>,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/savefile.c:rd_s32b:288-291`.
 pub fn rd_s32b(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
     ip: Option<&mut i32>,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Port of `src/savefile.c:strip_bytes:308-312`.
