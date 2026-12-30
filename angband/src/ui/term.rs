@@ -678,6 +678,245 @@ pub fn term_nuke(_game_state: &mut GameState, t: Option<&mut Term>) -> Errr {
     0
 }
 
+const TERM_XTRA_EVENT: i32 = 1;
+const TERM_XTRA_BORED: i32 = 9;
+
+fn request_terminal_input(
+    terminals: &mut crate::types::state::Terminals,
+    op: i32,
+    value: i32,
+) -> bool {
+    if let Some(hook) = terminals.input_hook {
+        hook(terminals, op, value);
+        return true;
+    }
+    if active_terminal_mut(terminals).is_some_and(|term| term.xtra_hook.is_some()) {
+        term_xtra(terminals, op, value);
+        return true;
+    }
+    false
+}
+
+/// Record the most recent nonzero keyboard events received by the game.
+/// Port of `src/ui-term.c:log_keypress:2597-2605`.
+fn log_keypress(terminals: &mut crate::types::state::Terminals, event: UiEvent) {
+    let UiEvent::Key(key) = event else {
+        return;
+    };
+    if key.r#type != crate::ui::types::UiEventType::EVT_KBRD || key.code == 0 {
+        return;
+    }
+    const KEYLOG_SIZE: usize = 8;
+    while terminals.recent_keys.len() >= KEYLOG_SIZE {
+        terminals.recent_keys.pop_front();
+    }
+    terminals.recent_keys.push_back(key);
+}
+
+/// Check for and optionally take a queued or newly received input event.
+/// Port of `src/ui-term.c:Term_inkey:2740-2787`.
+pub fn term_inkey(
+    terminals: &mut crate::types::state::Terminals,
+    ch: &mut UiEvent,
+    wait: bool,
+    take: bool,
+) -> Errr {
+    *ch = UiEvent::default();
+    if !terminals.disconnecting && input_terminal(terminals).is_some_and(|term| !term.never_bored) {
+        request_terminal_input(terminals, TERM_XTRA_BORED, 0);
+    }
+    let mut polled = false;
+    loop {
+        if let Some(term) = input_terminal(terminals).filter(|term| term.key_head != term.key_tail)
+        {
+            *ch = term.key_queue[usize::from(term.key_tail)];
+            if take {
+                term.key_tail = (term.key_tail + 1) % term.key_size;
+            }
+            log_keypress(terminals, *ch);
+            return 0;
+        }
+        if polled && !wait {
+            return 1;
+        }
+        if terminals.disconnecting {
+            *ch = UiEvent::Other(crate::ui::types::UiEventType::EVT_DISCONNECT);
+            return 0;
+        }
+        if input_terminal(terminals).is_none()
+            || !request_terminal_input(terminals, TERM_XTRA_EVENT, i32::from(wait))
+        {
+            return 1;
+        }
+        polled = true;
+    }
+}
+
+#[test]
+fn terminal_event_polling_matches_pinned_c() {
+    use crate::ui::terminals::{TerminalId, Terminals};
+    use crate::ui::types::{Keypress, UiEventType};
+    use std::sync::Mutex;
+
+    struct Frontend {
+        scenario: i32,
+        event_requests: usize,
+        calls: Vec<(i32, i32)>,
+    }
+
+    static FRONTEND: Mutex<Frontend> = Mutex::new(Frontend {
+        scenario: 0,
+        event_requests: 0,
+        calls: Vec::new(),
+    });
+
+    fn input(terminals: &mut Terminals, operation: i32, value: i32) -> Errr {
+        let mut frontend = FRONTEND.lock().unwrap();
+        frontend.calls.push((operation, value));
+        if operation == TERM_XTRA_EVENT {
+            frontend.event_requests += 1;
+        }
+        let (scenario, requests) = (frontend.scenario, frontend.event_requests);
+        drop(frontend);
+        match (scenario, operation, requests) {
+            (2, TERM_XTRA_EVENT, _) => term_mousepress(terminals, 3, 1, 1),
+            (3, TERM_XTRA_EVENT, 2) => term_keypress(terminals, u32::from(b'w'), 0),
+            (5 | 6, TERM_XTRA_EVENT, _) => {
+                terminals.disconnecting = true;
+                0
+            }
+            (7, TERM_XTRA_BORED, _) => term_keypress(terminals, u32::from(b'B'), 0),
+            _ => 0,
+        }
+    }
+
+    fn row(terminals: &mut Terminals, scenario: i32, step: i32, wait: bool, take: bool) -> String {
+        let mut event = UiEvent::Other(UiEventType::EVT_ESCAPE);
+        let status = term_inkey(terminals, &mut event, wait, take);
+        let (kind, value) = match event {
+            UiEvent::Key(key) => (key.r#type, format!("{},{}", key.code, key.mods)),
+            UiEvent::Mouse(mouse) => (
+                mouse.r#type,
+                format!("{},{},{},{}", mouse.x, mouse.y, mouse.button, mouse.mods),
+            ),
+            UiEvent::Other(kind) => (kind, "-".to_owned()),
+        };
+        let terminal = terminals.windows[0].as_ref().unwrap();
+        let head = terminal.key_head;
+        let tail = terminal.key_tail;
+        let disconnect = u8::from(terminals.disconnecting);
+        let calls = std::mem::take(&mut FRONTEND.lock().unwrap().calls);
+        let hooks = if calls.is_empty() {
+            "-".to_owned()
+        } else {
+            calls
+                .iter()
+                .map(|(op, value)| format!("{op}:{value}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let recent = if terminals.recent_keys.is_empty() {
+            "-".to_owned()
+        } else {
+            terminals
+                .recent_keys
+                .iter()
+                .map(|key| format!("{}:{}", key.code, key.mods))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        format!("{scenario}\t{step}\t{status}\t{}\t{value}\t{head}\t{tail}\t{disconnect}\t{hooks}\t{recent}", kind as u32)
+    }
+
+    let pinned = include_str!("../../../parity/tests/fixtures/terminal-event-polling.tsv");
+    let mut rows = pinned.lines();
+    assert_eq!(
+        rows.next(),
+        Some("case\tstep\tstatus\ttype\tvalue\thead\ttail\tdisconnect\thooks\trecent")
+    );
+    for scenario in 0..10 {
+        *FRONTEND.lock().unwrap() = Frontend {
+            scenario,
+            event_requests: 0,
+            calls: Vec::new(),
+        };
+        let mut terminals = Terminals {
+            active: Some(TerminalId(0)),
+            input_hook: Some(input),
+            ..Terminals::default()
+        };
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(
+            term_init(&GameState::default(), Some(&mut terminal), 8, 2, 16),
+            0
+        );
+        terminal.never_bored = scenario == 8;
+        terminals.windows[0] = Some(terminal);
+        let mut compare = |step, wait, take, terminals: &mut Terminals| {
+            let observed = row(terminals, scenario, step, wait, take);
+            assert_eq!(Some(observed.as_str()), rows.next());
+        };
+        match scenario {
+            0 => {
+                term_keypress(&mut terminals, u32::from(b'a'), 0);
+                compare(0, false, false, &mut terminals);
+                compare(1, false, true, &mut terminals);
+                compare(2, false, true, &mut terminals);
+            }
+            1 | 2 | 7 => compare(0, false, true, &mut terminals),
+            3 | 5 => compare(0, true, true, &mut terminals),
+            4 => {
+                term_keypress(&mut terminals, u32::from(b'd'), 0);
+                terminals.disconnecting = true;
+                compare(0, true, true, &mut terminals);
+                compare(1, true, true, &mut terminals);
+            }
+            6 => {
+                compare(0, false, true, &mut terminals);
+                compare(1, false, true, &mut terminals);
+            }
+            8 => {
+                let zero = UiEvent::Key(Keypress {
+                    r#type: UiEventType::EVT_KBRD,
+                    code: 0,
+                    mods: 0,
+                });
+                term_event_push(&mut terminals, Some(&zero));
+                compare(0, false, true, &mut terminals);
+            }
+            9 => {
+                for step in 0..18 {
+                    term_keypress(&mut terminals, u32::from(b'a') + step as u32, 0);
+                    compare(step, false, true, &mut terminals);
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+    assert_eq!(rows.next(), None);
+
+    fn xtra(operation: i32, value: i32) -> Errr {
+        FRONTEND.lock().unwrap().calls.push((operation, value));
+        0
+    }
+    let mut legacy = Terminals {
+        active: Some(TerminalId(0)),
+        ..Terminals::default()
+    };
+    let mut terminal = Box::<Term>::default();
+    assert_eq!(
+        term_init(&GameState::default(), Some(&mut terminal), 8, 2, 16),
+        0
+    );
+    terminal.xtra_hook = Some(xtra);
+    legacy.windows[0] = Some(terminal);
+    let fallback = row(&mut legacy, 1, 0, false, true);
+    assert_eq!(
+        Some(fallback.as_str()),
+        pinned.lines().find(|line| line.starts_with("1\t0\t"))
+    );
+}
+
 fn input_terminal(terminals: &mut crate::ui::terminals::Terminals) -> Option<&mut Term> {
     let terminal = terminals
         .windows
@@ -1595,32 +1834,6 @@ pub fn term_redraw_section(
     y1: i32,
     x2: i32,
     y2: i32,
-) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Check for a pending event on the active terminal's input queue.
-///
-/// Store the event, if any, in "ch", and return "0".
-/// Otherwise store "zero" in "ch", and return "1".
-///
-/// If terms_disconnecting is nonzero, the returned value is "0".  This
-/// function will never wait in that case or request more input events
-/// from the underlying terminal driver.  When disconnecting, ch->type will be
-/// set to EVT_DISCONNECT if there is no pending input in the terminal's queue.
-///
-/// If "wait" is true, terms_disconnecting is zero, and the terminal has no
-/// queued input events, more input events will be requested from the
-/// underlying terminal driver and this function will wait until there is
-/// something in the terminal's input queue.
-///
-/// Remove the input event if "take" is true.
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_inkey:2740-2787`.
-pub fn term_inkey(
-    terminals: &mut crate::types::state::Terminals,
-    ch: &mut crate::ui::types::UiEvent,
-    wait: bool,
-    take: bool,
 ) -> crate::types::misc::Errr {
     todo!()
 }
