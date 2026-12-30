@@ -1417,9 +1417,11 @@ pub fn term_addch(
 /// So when this function, or the preceding one, return a
 /// positive value, future calls to either function will
 /// return negative ones.
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_addstr:2185-2230`.
 pub fn term_addstr(
     terminals: &mut crate::types::state::Terminals,
+    hooks: &crate::base::util::TextHooks,
     n: i32,
     a: i32,
     buf: Option<&std::ffi::CStr>,
