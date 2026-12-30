@@ -318,25 +318,26 @@ pub fn rd_artifacts(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_player_hp:1082-1099`.
 pub fn rd_player_hp(
     player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player spells
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_player_spells:1105-1132`.
 pub fn rd_player_spells(
+    game_data: &crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player gear - wrapper functions
