@@ -5,6 +5,125 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
+use crate::base::color::COLOUR_WHITE;
+use crate::base::util::TextHooks;
+use crate::types::state::Terminals;
+use crate::ui::term::{term_addstr, term_erase};
+
+/// Print colored text after erasing to the end of the requested row.
+/// Port of `src/ui-output.c:c_prt:409-415`.
+pub fn c_prt(
+    terminals: &mut Terminals,
+    hooks: &TextHooks,
+    attr: u8,
+    str: Option<&CStr>,
+    row: i32,
+    col: i32,
+) {
+    let Some(terminal) = terminals
+        .active
+        .and_then(|id| terminals.windows.get(id.0))
+        .and_then(Option::as_deref)
+    else {
+        return;
+    };
+    term_erase(terminals, col, row, terminal.wid.saturating_sub(col));
+    term_addstr(terminals, hooks, -1, i32::from(attr), str);
+}
+
+/// Print white text after erasing to the end of the requested row.
+/// Port of `src/ui-output.c:prt:420-422`.
+pub fn prt(terminals: &mut Terminals, hooks: &TextHooks, str: Option<&CStr>, row: i32, col: i32) {
+    c_prt(terminals, hooks, COLOUR_WHITE, str, row, col);
+}
+
+#[test]
+fn terminal_line_printing_matches_pinned_c() {
+    use crate::types::state::GameState;
+    use crate::ui::term::term_init;
+    use crate::ui::terminals::TerminalId;
+    use crate::ui::types::Term;
+    use std::fmt::Write as _;
+
+    const WIDTH: usize = 7;
+    const HEIGHT: usize = 2;
+    let state = GameState::default();
+    let hooks = TextHooks::default();
+    let cases = [
+        (1, 2, Some(5), c"AΩé"),
+        (0, 0, None, c"abc"),
+        (1, 5, Some(6), c"ABCD"),
+        (0, 1, Some(2), c""),
+        (1, 1, None, c"A\xff"),
+        (0, -1, Some(8), c"Z"),
+        (HEIGHT as i32, 3, None, c"Y"),
+        (0, WIDTH as i32, Some(3), c"skip"),
+        (1, 0, Some(0), c" "),
+    ];
+    let mut actual = String::new();
+    for (scenario, (row, column, attr, input)) in cases.into_iter().enumerate() {
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(
+            term_init(&state, Some(&mut terminal), WIDTH as i32, HEIGHT as i32, 3),
+            0
+        );
+        (terminal.y1, terminal.y2) = (HEIGHT as i32, -1);
+        terminal.x1.fill(WIDTH as i32);
+        terminal.x2.fill(-1);
+        let screen = terminal.scr.as_deref_mut().unwrap();
+        (screen.cx, screen.cy, screen.cu) = (2, 1, scenario == 7);
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                screen.a[y][x] = if x % 2 == 0 { 1 } else { 7 };
+                screen.c[y][x] = i32::from(b'a') + x as i32;
+                screen.ta[y][x] = 9;
+                screen.tc[y][x] = i32::from(b't');
+            }
+            (screen.a[y][3], screen.c[y][3]) = (1, i32::from(b' '));
+        }
+        let mut terminals = Terminals {
+            active: Some(TerminalId(3)),
+            ..Terminals::default()
+        };
+        terminals.windows[3] = Some(terminal);
+        if let Some(attr) = attr {
+            c_prt(&mut terminals, &hooks, attr, Some(input), row, column);
+        } else {
+            prt(&mut terminals, &hooks, Some(input), row, column);
+        }
+        let terminal = terminals.windows[3].as_ref().unwrap();
+        let screen = terminal.scr.as_deref().unwrap();
+        writeln!(
+            actual,
+            "C\t{scenario}\t{}\t{}\t{}\t{}\t{}",
+            screen.cx,
+            screen.cy,
+            u8::from(screen.cu),
+            terminal.y1,
+            terminal.y2
+        )
+        .unwrap();
+        for y in 0..HEIGHT {
+            write!(actual, "B\t{y}\t{}\t{}", terminal.x1[y], terminal.x2[y]).unwrap();
+            for x in 0..WIDTH {
+                write!(
+                    actual,
+                    "\t{},{},{},{}",
+                    screen.a[y][x], screen.c[y][x], screen.ta[y][x], screen.tc[y][x]
+                )
+                .unwrap();
+            }
+            actual.push('\n');
+        }
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/terminal-line-printing.tsv")
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// These functions are used for manipulating regions on the screen, used
@@ -107,32 +226,6 @@ pub fn c_put_str(
 /// Port of `src/ui-output.c:put_str:401-403`.
 pub fn put_str(
     terminals: &mut crate::types::state::Terminals,
-    str: Option<&std::ffi::CStr>,
-    row: i32,
-    col: i32,
-) {
-    todo!()
-}
-/// Display a string on the screen using an attribute, and clear to the
-/// end of the line.
-/// Rust ownership signature.
-/// Port of `src/ui-output.c:c_prt:409-415`.
-pub fn c_prt(
-    terminals: &mut crate::types::state::Terminals,
-    hooks: &crate::base::util::TextHooks,
-    attr: u8,
-    str: Option<&std::ffi::CStr>,
-    row: i32,
-    col: i32,
-) {
-    todo!()
-}
-/// As above, but in white
-/// Rust ownership signature.
-/// Port of `src/ui-output.c:prt:420-422`.
-pub fn prt(
-    terminals: &mut crate::types::state::Terminals,
-    hooks: &crate::base::util::TextHooks,
     str: Option<&std::ffi::CStr>,
     row: i32,
     col: i32,
