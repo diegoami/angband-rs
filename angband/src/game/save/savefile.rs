@@ -127,11 +127,11 @@ pub fn rd_byte(
 pub fn rd_string(
     reader: &mut SaveReader,
     log: &mut dyn Log,
-    output: &mut [u8],
+    str: &mut [u8],
     max: i32,
 ) -> Result<(), Quit> {
-    let capacity = usize::try_from(max).unwrap_or_default().min(output.len());
-    let output = &mut output[..capacity];
+    let capacity = usize::try_from(max).unwrap_or_default().min(str.len());
+    let output = &mut str[..capacity];
     let mut slots = output.iter_mut();
     loop {
         let mut byte = 0;
