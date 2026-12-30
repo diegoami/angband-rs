@@ -155,23 +155,90 @@ fn terminal_scan_cutoff_matches_pinned_c() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Flush all pending input.
-///
-/// Actually, remember the flush, using the "inkey_xtra" flag, and in the
-/// next call to "inkey()", perform the actual flushing, for efficiency,
-/// and correctness of the "inkey()" function.
-/// Rust ownership signature.
+/// Request a flush at the next command input read.
 /// Port of `src/ui-input.c:flush:65-69`.
 pub fn flush(
-    terminals: &mut crate::types::state::Terminals,
-    unused: crate::types::event::GameEventType,
-    data: Option<&mut crate::types::event::GameEventData>,
-    user: Option<&mut dyn std::any::Any>,
+    terminals: &mut Terminals,
+    _event: crate::types::event::GameEventType,
+    _data: Option<&mut crate::types::event::GameEventData>,
+    _user: Option<&mut dyn std::any::Any>,
 ) {
-    todo!()
+    terminals.input.flush_pending = true;
 }
+
+#[test]
+fn terminal_flush_request_matches_pinned_c() {
+    use crate::types::event::GameEventType::EVENT_INPUT_FLUSH;
+    use crate::types::state::GameState;
+    use crate::ui::term::{term_init, term_keypress};
+    use crate::ui::terminals::TerminalId;
+    use crate::ui::types::{Keypress, Term, UiEventType};
+    use std::fmt::Write;
+
+    fn record(trace: &mut String, scenario: &str, terminals: &Terminals) {
+        let terminal = terminals.windows[0].as_ref().unwrap();
+        let key = if terminal.key_head != terminal.key_tail {
+            match terminal.key_queue[usize::from(terminal.key_tail)] {
+                UiEvent::Key(key) => key.code,
+                _ => panic!("the queued event is a keypress"),
+            }
+        } else {
+            0
+        };
+        let input = &terminals.input;
+        writeln!(
+            trace,
+            "{scenario} {} {} {} {} {} {} {}",
+            u8::from(input.flush_pending),
+            input.scan_cutoff,
+            u8::from(input.waiting_for_command),
+            input.pending_keys.front().map_or(0, |key| key.code),
+            terminal.key_head,
+            terminal.key_tail,
+            key,
+        )
+        .unwrap();
+    }
+
+    let mut terminal = Term::default();
+    term_init(&GameState::default(), Some(&mut terminal), 8, 2, 16);
+    let mut terminals = Terminals {
+        active: Some(TerminalId(0)),
+        ..Terminals::default()
+    };
+    terminals.windows[0] = Some(Box::new(terminal));
+    terminals.input.scan_cutoff = 19;
+    terminals.input.waiting_for_command = true;
+    terminals.input.pending_keys.push_back(Keypress {
+        r#type: UiEventType::EVT_KBRD,
+        code: u32::from(b'm'),
+        mods: 0,
+    });
+    assert_eq!(term_keypress(&mut terminals, u32::from(b'q'), 0), 0);
+
+    let mut trace = String::new();
+    record(&mut trace, "before", &terminals);
+    flush(&mut terminals, EVENT_INPUT_FLUSH, None, None);
+    record(&mut trace, "requested", &terminals);
+    flush(&mut terminals, EVENT_INPUT_FLUSH, None, None);
+    record(&mut trace, "repeated", &terminals);
+
+    terminals.input.pending_keys.clear();
+    terminals.input.flush_pending = false;
+    terminals.input.scan_cutoff = 0;
+    terminals.input.waiting_for_command = false;
+    let terminal = terminals.windows[0].as_mut().unwrap();
+    terminal.key_tail = terminal.key_head;
+    flush(&mut terminals, EVENT_INPUT_FLUSH, None, None);
+    record(&mut trace, "empty", &terminals);
+    assert_eq!(
+        trace,
+        include_str!("../../../parity/tests/fixtures/terminal-delayed-flush.txt")
+    );
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Get a keypress from the user.
 ///
 /// This function recognizes a few "global parameters".  These are variables
