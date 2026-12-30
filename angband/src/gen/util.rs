@@ -10,10 +10,10 @@ use crate::cave::square::{
     square_canputitem, square_in_bounds, square_in_bounds_fully, square_isempty,
 };
 use crate::mon::types::Monster;
-use crate::obj::make::make_gold;
+use crate::obj::make::{make_gold, make_object};
 use crate::obj::pile::floor_carry;
 use crate::obj::types::{DetachedObject, Object};
-use crate::obj::util::convert_depth_to_origin;
+use crate::obj::util::{convert_depth_to_origin, mark_artifact_created};
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
@@ -353,6 +353,86 @@ pub fn uncreate_artifacts(
     }
 }
 
+/// Place a random object at a given location.
+/// Rust ownership signature.
+/// Port of `src/gen-util.c:place_object:488-531`.
+pub fn place_object(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    level: i32,
+    good: bool,
+    great: bool,
+    origin: u8,
+    tval: i32,
+) {
+    let Some(chunk) = game_state.chunk(c) else {
+        return;
+    };
+    if !square_in_bounds(chunk, grid) || !square_canputitem(game_data, chunk, grid) {
+        return;
+    }
+    let origin_depth = convert_depth_to_origin(chunk.depth);
+
+    let mut rating = 0;
+    let Some(mut object) = make_object(
+        game_data,
+        player,
+        rng,
+        messages,
+        event_bus,
+        game_state,
+        Some(c),
+        level,
+        good,
+        great,
+        false,
+        Some(&mut rating),
+        tval,
+    ) else {
+        return;
+    };
+    object.origin = origin;
+    object.origin_depth = origin_depth;
+    let artifact = object.artifact;
+    let mut drop = Some(DetachedObject {
+        real: object,
+        known: None,
+    });
+    let mut note = true;
+    if !floor_carry(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        grid,
+        &mut drop,
+        Some(&mut note),
+    ) {
+        if let Some(artifact) = artifact {
+            mark_artifact_created(
+                &mut game_state.artifact_upkeep,
+                game_data.artifacts.records.get(artifact.0 as usize),
+                false,
+            );
+        }
+        return;
+    }
+
+    let chunk = game_state.chunk_mut(c).expect("the floor chunk");
+    chunk.good_item |= artifact.is_some();
+    let rating = rating.clamp(-2_500_000, 2_500_000) / 100;
+    chunk.obj_rating = chunk.obj_rating.saturating_add((rating * rating) as u32);
+}
+
 /// Place a random amount of gold at a given location.
 /// Rust ownership signature.
 /// Port of `src/gen-util.c:place_gold:541-558`.
@@ -480,33 +560,6 @@ pub fn place_random_stairs(
     grid: crate::types::misc::Loc,
     quest: bool,
     forced_descent: bool,
-) {
-    todo!()
-}
-/// Place a random object at a given location.
-/// \param c current chunk
-/// \param grid location
-/// \param level generation depth
-/// \param good is it a good object?
-/// \param great is it a great object?
-/// \param origin item origin
-/// \param tval specified tval, if any
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:place_object:488-531`.
-pub fn place_object(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    c: crate::player::types::ChunkId,
-    grid: crate::types::misc::Loc,
-    level: i32,
-    good: bool,
-    great: bool,
-    origin: u8,
-    tval: i32,
 ) {
     todo!()
 }
