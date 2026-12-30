@@ -2385,24 +2385,16 @@ pub fn become_aware(
 ///
 /// If `stats` is true, then we skip updating the monster memory. This is
 /// used by stats-generation code, for efficiency.
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:monster_death:951-1008`.
 pub fn monster_death(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
-    p: Option<&mut crate::player::types::Player>,
+    log: &mut dyn Log,
     stats: bool,
 ) {
     todo!()
@@ -2417,27 +2409,19 @@ pub fn monster_death(
 /// \param hurt_msg is the message, if any, to use when the monster is hurt
 /// \param die_msg is the message, if any to use when the monster dies
 /// \return true if the monster died, false if it is still alive
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:mon_take_nonplayer_hit:1187-1240`.
 pub fn mon_take_nonplayer_hit(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
+    log: &mut dyn Log,
     dam: i32,
-    t_mon: Option<&mut crate::mon::types::Monster>,
-    hurt_msg: crate::types::state::OpaqueMonMessages,
-    die_msg: crate::types::state::OpaqueMonMessages,
+    hurt_msg: i32,
+    die_msg: i32,
 ) -> bool {
     todo!()
 }
