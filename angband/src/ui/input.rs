@@ -5,12 +5,18 @@
     clippy::doc_lazy_continuation
 )]
 
+use std::ffi::CStr;
+
+use crate::base::form::strnfmt;
 use crate::base::util::TextHooks;
+use crate::game::event::event_signal;
 use crate::list::options::OPT_SHOW_TARGET;
 use crate::player::types::Player;
 use crate::rules::target::target_sighted;
-use crate::types::state::{GameData, GameState, Terminals, Ui};
+use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
+use crate::types::state::{EventBus, GameData, GameState, Terminals, Ui, VariadicArg};
 use crate::types::target::Target;
+use crate::ui::output::prt;
 use crate::ui::term::{
     term_activate, term_flush, term_fresh, term_get_cursor, term_inkey, term_set_cursor, term_xtra,
 };
@@ -683,6 +689,199 @@ struct InputTestUi;
 #[cfg(test)]
 impl Ui for InputTestUi {}
 
+/// Prompt for a character, apply the option list, and erase the prompt.
+/// Port of `src/ui-input.c:get_char:1300-1329`.
+pub fn get_char(
+    game_data: &GameData,
+    player: &Player,
+    event_bus: &mut EventBus,
+    target: &mut Target,
+    game_state: &mut GameState,
+    terminals: &mut Terminals,
+    ui: &mut dyn Ui,
+    text_hooks: &TextHooks,
+    prompt: &CStr,
+    options: &CStr,
+    _len: usize,
+    fallback: i8,
+) -> i8 {
+    event_signal(event_bus, EVENT_MESSAGE_FLUSH);
+
+    let mut buffer = [0; 80];
+    let length = strnfmt(
+        &mut buffer,
+        78,
+        Some(c"%.70s[%s] "),
+        &[
+            VariadicArg::Text(prompt.to_owned()),
+            VariadicArg::Text(options.to_owned()),
+        ],
+    );
+    let message = CStr::from_bytes_with_nul(&buffer[..=length]).expect("formatted prompt string");
+    prt(terminals, text_hooks, Some(message), 0, 0);
+
+    let key = inkey(game_data, player, target, game_state, terminals, ui);
+    let code = u8::try_from(key.code).map_or(key.code as u8, |byte| byte.to_ascii_lowercase());
+    let answer = if options.to_bytes_with_nul().contains(&code) {
+        code as i8
+    } else {
+        fallback
+    };
+    prt(terminals, text_hooks, Some(c""), 0, 0);
+    answer
+}
+
+#[test]
+fn terminal_character_prompt_matches_pinned_c() {
+    use crate::game::event::event_add_handler;
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::{Errr, HostDataId};
+    use crate::ui::term::{term_event_push, term_init};
+    use crate::ui::types::Term;
+    use std::cell::RefCell;
+    use std::ffi::CString;
+    use std::fmt::Write as _;
+
+    #[derive(Default)]
+    struct Frontend {
+        trace: String,
+        reply: u32,
+        sent: bool,
+    }
+
+    thread_local! {
+        static FRONTEND: RefCell<Frontend> = RefCell::new(Frontend::default());
+    }
+
+    fn show_row(trace: &mut String, label: &str, terminal: &Term) {
+        let screen = terminal.scr.as_deref().unwrap();
+        write!(
+            trace,
+            "{label}\t{}\t{}\t{}",
+            screen.cx,
+            screen.cy,
+            u8::from(screen.cu)
+        )
+        .unwrap();
+        for (attr, character) in screen.a[0].iter().zip(&screen.c[0]) {
+            write!(trace, "\t{attr},{character}").unwrap();
+        }
+        trace.push('\n');
+    }
+
+    fn poll(terminals: &mut Terminals, operation: i32, _value: i32) -> Errr {
+        const TERM_XTRA_EVENT: i32 = 1;
+        let key = FRONTEND.with_borrow_mut(|frontend| {
+            if operation != TERM_XTRA_EVENT || frontend.sent {
+                return None;
+            }
+            let terminal = terminals.windows[0].as_deref().unwrap();
+            show_row(&mut frontend.trace, "P", terminal);
+            frontend.sent = true;
+            Some(UiEvent::Key(Keypress {
+                r#type: UiEventType::EVT_KBRD,
+                code: frontend.reply,
+                mods: 0,
+            }))
+        });
+        if let Some(key) = key {
+            term_event_push(terminals, Some(&key));
+        }
+        0
+    }
+
+    fn record_message_flush(
+        _event: GameEventType,
+        _data: Option<&mut GameEventData>,
+        _user: Option<HostDataId>,
+    ) {
+        FRONTEND.with_borrow_mut(|frontend| frontend.trace.push_str("M\n"));
+    }
+
+    let ascii = CString::new("x".repeat(89)).unwrap();
+    let utf8 = CString::new(format!("x{}", "é".repeat(40))).unwrap();
+    let cases: [(i32, &CStr, &CStr, usize, i8, u32); 11] = [
+        (22, c"Study? ", c"yns", 3, b'n' as i8, u32::from(b'Y')),
+        (22, c"Study? ", c"yns", 3, b'n' as i8, u32::from(b'q')),
+        (22, c"Study? ", c"yns", 3, b'n' as i8, ESCAPE),
+        (18, c"Choose ", c"A", 1, b'?' as i8, u32::from(b'A')),
+        (18, c"Empty ", c"", 0, 0xe9u8 as i8, u32::from(b'x')),
+        (17, c"Pick ", c"ab", 0, b'a' as i8, u32::from(b'b')),
+        (
+            82,
+            &ascii,
+            c"abcdefghijklmnop",
+            16,
+            b'a' as i8,
+            u32::from(b'p'),
+        ),
+        (18, c"Réessayer? ", c"ab", 2, b'b' as i8, 0x161),
+        (82, &utf8, c"ab", 2, b'b' as i8, u32::from(b'a')),
+        (17, c"Unicode ", c"B", 1, b'a' as i8, 0x142),
+        (11, c"Full sentence ", c" ", 1, b'?' as i8, u32::from(b' ')),
+    ];
+    let data = GameData::default();
+    let player = Player::default();
+    let mut ui = InputTestUi;
+    let text_hooks = TextHooks::default();
+    let mut actual = String::new();
+    for (scenario, (width, prompt, options, length, fallback, reply)) in
+        cases.into_iter().enumerate()
+    {
+        FRONTEND.with_borrow_mut(|frontend| {
+            *frontend = Frontend {
+                reply,
+                ..Frontend::default()
+            }
+        });
+        let mut state = GameState::default();
+        let mut events = EventBus::default();
+        event_add_handler(&mut events, EVENT_MESSAGE_FLUSH, record_message_flush, None);
+        let mut target = Target::default();
+        let mut terminals = Terminals {
+            active: Some(TerminalId(0)),
+            input_hook: Some(poll),
+            ..Terminals::default()
+        };
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(term_init(&state, Some(&mut terminal), width, 2, 8), 0);
+        terminal.active_flag = true;
+        terminal.mapped_flag = true;
+        terminal.never_bored = true;
+        terminal.total_erase = false;
+        terminal.xtra_clear = false;
+        (terminal.y1, terminal.y2) = (2, 0);
+        let screen = terminal.scr.as_deref_mut().unwrap();
+        screen.a[0].fill(3);
+        screen.c[0].fill(i32::from(b'*'));
+        terminals.windows[0] = Some(terminal);
+
+        writeln!(actual, "C\t{scenario}").unwrap();
+        let reply = get_char(
+            &data,
+            &player,
+            &mut events,
+            &mut target,
+            &mut state,
+            &mut terminals,
+            &mut ui,
+            &text_hooks,
+            prompt,
+            options,
+            length,
+            fallback,
+        );
+        actual.push_str(&FRONTEND.with_borrow_mut(|frontend| std::mem::take(&mut frontend.trace)));
+        writeln!(actual, "R\t{reply}").unwrap();
+        show_row(&mut actual, "E", terminals.windows[0].as_deref().unwrap());
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-character-prompt.tsv");
+    for (index, (got, want)) in actual.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "trace line {}", index + 1);
+    }
+    assert_eq!(actual, expected);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Get a keypress or mouse click from the user and ignore it.
@@ -961,30 +1160,6 @@ pub fn get_character_name(
     buf: &mut [u8],
     buflen: usize,
 ) -> bool {
-    todo!()
-}
-/// Ask the user to respond with a character. Options is a constant string,
-/// e.g. "yns"; len is the length of the constant string, and fallback should
-/// be the default answer if the user hits escape or an invalid key.
-///
-/// Example: get_char("Study? ", "yns", 3, 'n')
-/// This prompts "Study? [yns]" and defaults to 'n'.
-/// Rust ownership signature.
-/// Port of `src/ui-input.c:get_char:1300-1329`.
-pub fn get_char(
-    game_data: &crate::types::state::GameData,
-    player: &crate::player::types::Player,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    terminals: &mut Terminals,
-    ui: &mut dyn crate::types::state::Ui,
-    text_hooks: &TextHooks,
-    prompt: &std::ffi::CStr,
-    options: &std::ffi::CStr,
-    len: usize,
-    fallback: i8,
-) -> i8 {
     todo!()
 }
 /// Port of `src/ui-input.c:get_com_ex:1419-1444`.
