@@ -5,11 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::flag_off;
+use crate::base::bitflag::{flag_off, flag_on};
 use crate::base::types::loc;
 use crate::base::util::{quit, Log, Quit};
 use crate::cave::map::{cave_illuminate, cave_known};
-use crate::cave::square::square_isstairs;
+use crate::cave::square::{square_allowsfeel, square_isfeel, square_isstairs};
 use crate::cave::{cave_free, cave_monster_max, cave_new};
 use crate::data::datafile::{
     run_parser, run_parser_with_contextual_finish, FileParseError, FileParser, FileParserContext,
@@ -22,18 +22,20 @@ use crate::data::room_template::{
 };
 use crate::data::vault::{cleanup_vault, finish_parse_vault, init_parse_vault, run_parse_vault};
 use crate::game::event::{event_signal_flag, event_signal_message, event_signal_string};
-use crate::game::input::check_break;
+use crate::game::input::{check_break, get_string};
 use crate::game::message::msg;
+use crate::game::score::NOSCORE_JUMPING;
 use crate::game::world::is_daytime;
 use crate::gen::cave::town_gen;
 use crate::gen::chunk::chunk_validate_objects;
 use crate::list::options::{OPT_BIRTH_LEVELS_PERSIST, OPT_BIRTH_LOSE_ARTS, OPT_CHEAT_ROOM};
 use crate::list::square_flags::{
-    SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
+    SQUARE_FEEL, SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
 };
 use crate::mon::make::wipe_mon_list;
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
+use crate::player::quest::is_quest;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, Connector, SQUARE_SIZE};
 use crate::types::event::GameEventType;
@@ -162,6 +164,64 @@ pub fn get_level_profile_name_from_index(
     game_data.cave_profiles.get(index)?.name.as_deref()
 }
 
+/// Release the owned scratch data for a level generation attempt.
+/// Port of `src/generate.c:cleanup_dun_data:1054-1076`.
+fn cleanup_dun_data(workspace: crate::types::misc::DunData, connectors: &mut [Option<Connector>]) {
+    for head in [
+        workspace.join,
+        workspace.one_off_above,
+        workspace.one_off_below,
+    ] {
+        crate::cave::cave_connectors_free(connectors, head);
+    }
+}
+
+#[test]
+fn dungeon_generation_cleanup_matches_pinned_c() {
+    use crate::types::misc::DunData;
+    use std::fmt::Write;
+
+    let mut output = String::new();
+    for scenario in 0..3 {
+        let mut connectors: Vec<_> = (0..8)
+            .map(|index| {
+                Some(Connector {
+                    grid: loc(index, index + 1),
+                    feat: 0,
+                    info: [0; SQUARE_SIZE],
+                    next: None,
+                })
+            })
+            .collect();
+        let mut workspace = DunData::default();
+        if scenario >= 1 {
+            workspace.join = Some(ConnectorId(0));
+            connectors[0].as_mut().unwrap().next = Some(ConnectorId(3));
+            workspace.cent = vec![loc(1, 2)];
+            workspace.ent_n = vec![1, 0, 0];
+            workspace.ent = vec![vec![loc(2, 1)], Vec::new(), Vec::new()];
+        }
+        if scenario == 2 {
+            workspace.one_off_above = Some(ConnectorId(2));
+            workspace.one_off_below = Some(ConnectorId(5));
+            connectors[5].as_mut().unwrap().next = Some(ConnectorId(6));
+            workspace.ent2room = vec![vec![0, 1], vec![1, 0]];
+            workspace.door = vec![loc(2, 2)];
+            workspace.wall = vec![loc(3, 3)];
+            workspace.tunn = vec![loc(4, 4)];
+        }
+        cleanup_dun_data(workspace, &mut connectors);
+        write!(output, "{scenario}").unwrap();
+        for entry in connectors {
+            let grid = entry.map_or(-1, |connector| connector.grid.y);
+            write!(output, "\t{grid}").unwrap();
+        }
+        writeln!(output).unwrap();
+    }
+    let pinned = include_str!("../../../parity/tests/fixtures/generation-workspace-cleanup.tsv");
+    assert_eq!(output, pinned);
+}
+
 /// Prepare the first town on the ordinary level-entry route.
 /// Port of the initial town path in `src/generate.c:prepare_next_level:1390-1639`.
 pub fn prepare_next_level(
@@ -185,24 +245,29 @@ pub fn prepare_next_level(
             Some(c"Only initial town preparation is available."),
         ));
     }
-    let profile = find_cave_profile(game_data, c"town")
-        .map(|index| game_data.cave_profiles[index].str.clone())
-        .ok_or_else(|| quit(log, Some(c"Cannot find the town generation profile.")))?;
-
     for _ in 0..100 {
         check_break(ui, false, 0);
+        let index = choose_profile(game_data, player, rng, ui, log)?;
+        let profile = &game_data.cave_profiles[index];
         event_signal_string(
             event_bus,
             GameEventType::EVENT_GEN_LEVEL_START,
-            Some("town"),
+            profile.name.as_deref().and_then(|name| name.to_str().ok()),
         );
+        if profile.builder != Some(crate::types::misc::CaveBuilder::Town) {
+            return Err(quit(
+                log,
+                Some(c"Only the town generation builder is available."),
+            ));
+        }
+        let streamers = profile.str.clone();
         let mut reason = None;
         let Some(town) = town_gen(
             paths,
             game_data,
             game_state,
             player,
-            &profile,
+            &streamers,
             chunk_list,
             rng,
             messages,
@@ -276,6 +341,362 @@ pub fn prepare_next_level(
         return Ok(());
     }
     Err(quit(log, Some(c"cave_generate() failed 100 times!")))
+}
+
+/// Mark the hidden squares that reveal the feeling of a new level.
+/// Port of `src/generate.c:place_feeling:677-704`.
+fn place_feeling(game_data: &GameData, rng: &mut Rng, chunk: &mut Chunk<Object, Monster>) {
+    for _ in 0..game_data.constants.feeling_total {
+        for _ in 0..500 {
+            // Evaluate loc's arguments in the pinned C compiler's order.
+            let y = rng.randint0(chunk.height);
+            let x = rng.randint0(chunk.width);
+            let grid = loc(x, y);
+            if square_allowsfeel(game_data, chunk, grid) && !square_isfeel(chunk, grid) {
+                flag_on(
+                    &mut chunk.squares[y as usize][x as usize].info,
+                    SQUARE_SIZE,
+                    SQUARE_FEEL,
+                );
+                break;
+            }
+        }
+    }
+    chunk.feeling_squares = 0;
+}
+
+/// Test whether the depth and the next random draw allow a labyrinth.
+/// Port of `src/generate.c:labyrinth_check:788-808`.
+fn labyrinth_check(rng: &mut Rng, depth: i32) -> bool {
+    if depth < 13 {
+        return false;
+    }
+    let bonuses = [3, 5, 7, 11, 13]
+        .iter()
+        .filter(|&&divisor| depth % divisor == 0)
+        .count();
+    rng.randint0(100) < 2 + bonuses as i32
+}
+
+/// Choose the catalogue profile and leave the generator at its next C draw.
+/// Port of `src/generate.c:choose_profile:814-889`.
+fn choose_profile(
+    game_data: &GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+) -> Result<usize, Quit> {
+    let moria = find_cave_profile(game_data, c"moria");
+    let labyrinth = find_cave_profile(game_data, c"labyrinth");
+    let special_allowed = |index: Option<usize>| {
+        index.is_some_and(|index| {
+            let allocation = game_data.cave_profiles[index].alloc;
+            allocation > 0 || allocation == -1
+        })
+    };
+
+    if player.noscore & NOSCORE_JUMPING != 0 {
+        player.noscore &= !NOSCORE_JUMPING;
+        let mut name = [0; 30];
+        let length = name.len();
+        if get_string(ui, Some(c"Profile name (eg classic): "), &mut name, length) {
+            if let Some(index) = CStr::from_bytes_until_nul(&name)
+                .ok()
+                .and_then(|name| find_cave_profile(game_data, name))
+            {
+                return Ok(index);
+            }
+        }
+    }
+
+    let depth = i32::from(player.depth);
+    let profile = if depth == 0 {
+        find_cave_profile(game_data, c"town")
+    } else if is_quest(game_data, Some(player), depth) {
+        find_cave_profile(game_data, c"classic")
+    } else if labyrinth_check(rng, depth) && special_allowed(labyrinth) {
+        labyrinth
+    } else if (10..40).contains(&depth) && rng.one_in_(40) && special_allowed(moria) {
+        moria
+    } else {
+        let mut selected = None;
+        let mut total = 0;
+        for (index, candidate) in game_data
+            .cave_profiles
+            .iter()
+            .take(usize::from(game_data.constants.profile_max))
+            .enumerate()
+        {
+            if candidate.alloc <= 0 || depth < candidate.min_level {
+                continue;
+            }
+            total += candidate.alloc;
+            if rng.randint0(total) < candidate.alloc {
+                selected = Some(index);
+            }
+        }
+        selected.or_else(|| find_cave_profile(game_data, c"classic"))
+    };
+    profile.ok_or_else(|| quit(log, Some(c"Failed to find cave profile!")))
+}
+
+#[test]
+fn generation_profile_choice_matches_pinned_c() {
+    use crate::game::score::NOSCORE_DEBUG;
+    use crate::player::types::Quest;
+    use crate::types::misc::CaveProfile;
+
+    struct ProfilePrompt {
+        mode: i32,
+        calls: usize,
+    }
+
+    impl Ui for ProfilePrompt {
+        fn get_string(&mut self, prompt: Option<&CStr>, buf: &mut [u8], len: usize) -> bool {
+            assert_eq!(prompt, Some(c"Profile name (eg classic): "));
+            assert_eq!(len, 30);
+            assert_eq!(buf, &[0; 30]);
+            self.calls += 1;
+            match self.mode {
+                1 | 3 => buf[..5].copy_from_slice(b"deep\0"),
+                2 => buf[..5].copy_from_slice(b"Deep\0"),
+                _ => {}
+            }
+            self.mode != 3
+        }
+    }
+
+    struct DefaultUi;
+    impl Ui for DefaultUi {}
+
+    #[derive(Default)]
+    struct QuitLog(Option<std::ffi::CString>);
+    impl Log for QuitLog {
+        fn quit_aux(&mut self, text: Option<&CStr>) {
+            self.0 = text.map(CStr::to_owned);
+        }
+
+        fn plog_aux(&mut self, _text: &CStr) -> bool {
+            true
+        }
+    }
+
+    let catalogue = [
+        (c"town", 0, 0),
+        (c"classic", 2, 1),
+        (c"moria", -1, 10),
+        (c"labyrinth", -1, 13),
+        (c"alternate", 5, 8),
+        (c"deep", 11, 22),
+        (c"deep", 6, 15_000),
+    ];
+    let mut rng = Rng::default();
+    let mut log = QuitLog::default();
+    for row in include_str!("../../../parity/tests/fixtures/generation-profiles.tsv").lines() {
+        let fields: Vec<_> = row.split('\t').collect();
+        match fields.as_slice() {
+            [scenario @ ("missing-town" | "missing-classic"), expected] => {
+                let depth = if *scenario == "missing-town" { 0 } else { 13 };
+                let mut player = Player {
+                    depth,
+                    quests: vec![Quest {
+                        level: depth as u8,
+                        ..Quest::default()
+                    }],
+                    ..Player::default()
+                };
+                let result = choose_profile(
+                    &GameData::default(),
+                    &mut player,
+                    &mut rng,
+                    &mut DefaultUi,
+                    &mut log,
+                );
+                let expected = std::ffi::CString::new(*expected).unwrap();
+                assert_eq!(result, Err(Quit::Fatal(expected.clone())), "{row}");
+                assert_eq!(log.0.take(), Some(expected), "{row}");
+            }
+            [method @ ("hook" | "no-hook"), accepted, expected] => {
+                struct DirectInput;
+                impl Ui for DirectInput {
+                    fn get_string(
+                        &mut self,
+                        prompt: Option<&CStr>,
+                        buf: &mut [u8],
+                        len: usize,
+                    ) -> bool {
+                        assert!(prompt.is_none());
+                        assert_eq!(len, 9);
+                        assert_eq!(CStr::from_bytes_until_nul(buf).unwrap(), c"default");
+                        buf[..8].copy_from_slice(b"entered\0");
+                        true
+                    }
+                }
+                let mut buf = *b"default\0\0";
+                let result = if *method == "hook" {
+                    get_string(&mut DirectInput, None, &mut buf, 9)
+                } else {
+                    get_string(&mut DefaultUi, Some(c"Ignored"), &mut buf, 9)
+                };
+                assert_eq!(u8::from(result).to_string(), *accepted, "{row}");
+                assert_eq!(
+                    CStr::from_bytes_until_nul(&buf).unwrap().to_bytes(),
+                    expected.as_bytes(),
+                    "{row}"
+                );
+            }
+            [seed, depth, catalog, quest, prompt, index, flags, calls, next] => {
+                let mut data = GameData {
+                    cave_profiles: catalogue
+                        .iter()
+                        .map(|(name, alloc, min_level)| CaveProfile {
+                            name: Some((*name).to_owned()),
+                            alloc: *alloc,
+                            min_level: *min_level,
+                            ..CaveProfile::default()
+                        })
+                        .collect(),
+                    ..GameData::default()
+                };
+                data.constants.profile_max = catalogue.len() as u16;
+                match *catalog {
+                    "0" => {}
+                    "1" => {
+                        data.cave_profiles[2].alloc = 0;
+                        data.cave_profiles[3].alloc = 0;
+                    }
+                    "2" => {
+                        data.cave_profiles[2].alloc = 7;
+                        data.cave_profiles[3].alloc = 3;
+                    }
+                    "3" => data
+                        .cave_profiles
+                        .iter_mut()
+                        .for_each(|profile| profile.alloc = 0),
+                    "4" => data.constants.profile_max = 2,
+                    _ => panic!("Invalid catalogue in {row}"),
+                }
+                let depth: i16 = depth.parse().unwrap();
+                let mode: i32 = prompt.parse().unwrap();
+                let mut player = Player {
+                    depth,
+                    quests: vec![Quest {
+                        level: if *quest == "1" { depth as u8 } else { 0 },
+                        ..Quest::default()
+                    }],
+                    noscore: NOSCORE_DEBUG | if mode > 0 { NOSCORE_JUMPING } else { 0 },
+                    ..Player::default()
+                };
+                rng.rand_value = seed.parse().unwrap();
+                let mut default_ui = DefaultUi;
+                let mut frontend = ProfilePrompt { mode, calls: 0 };
+                let ui: &mut dyn Ui = if mode == 5 {
+                    &mut default_ui
+                } else {
+                    &mut frontend
+                };
+                let actual = choose_profile(&data, &mut player, &mut rng, ui, &mut log).unwrap();
+                assert_eq!(actual, index.parse::<usize>().unwrap(), "{row}");
+                assert_eq!(player.noscore, flags.parse::<u16>().unwrap(), "{row}");
+                assert_eq!(frontend.calls, calls.parse::<usize>().unwrap(), "{row}");
+                assert_eq!(rng.randint0(100_000), next.parse::<i32>().unwrap(), "{row}");
+            }
+            _ => panic!("Invalid fixture row {row}"),
+        }
+    }
+}
+
+#[test]
+fn generation_random_decisions_match_pinned_c() {
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_LAVA, FEAT_MAX, FEAT_PERM};
+    use crate::list::terrain_flags::{TF_FIERY, TF_PASSABLE};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use std::fmt::Write;
+
+    let mut actual = String::new();
+    let mut rng = Rng::default();
+    for seed in [0, 1, 2, 3, 4, 17, 47, 12345] {
+        for depth in [0, 12, 13, 14, 15, 20, 22, 101, 105, 15015] {
+            rng.rand_value = seed;
+            let allowed = labyrinth_check(&mut rng, depth);
+            let next = rng.randint0(100_000);
+            writeln!(actual, "L\t{seed}\t{depth}\t{}\t{next}", u8::from(allowed)).unwrap();
+        }
+    }
+
+    let mut data = GameData {
+        features: vec![Feature::default(); FEAT_MAX as usize],
+        ..GameData::default()
+    };
+    data.constants.level_monster_max = 4;
+    flag_on(
+        &mut data.features[FEAT_FLOOR as usize].flags,
+        TF_SIZE,
+        TF_PASSABLE,
+    );
+    flag_on(
+        &mut data.features[FEAT_LAVA as usize].flags,
+        TF_SIZE,
+        TF_PASSABLE,
+    );
+    flag_on(
+        &mut data.features[FEAT_LAVA as usize].flags,
+        TF_SIZE,
+        TF_FIERY,
+    );
+    let mut game = GameState::default();
+    let cases = [
+        (3, 3, 0),
+        (7, 1, 5),
+        (17, 1, 12),
+        (23, 0, 2),
+        (37, 2, 4),
+        (139, 3, 18),
+    ];
+    for (seed, mode, count) in cases {
+        let chunk = cave_new(&data, &mut game, 5, 7).unwrap();
+        let chunk = game.chunk_mut(chunk).unwrap();
+        data.constants.feeling_total = count;
+        chunk.feeling_squares = 4;
+        rng.rand_value = seed;
+        for (y, row) in chunk.squares.iter_mut().enumerate() {
+            for (x, sq) in row.iter_mut().enumerate() {
+                sq.feat = match mode {
+                    3 => FEAT_FLOOR,
+                    2 if (x, y) == (2, 3) => FEAT_FLOOR,
+                    1 if (x + y) % 4 == 0 => FEAT_LAVA,
+                    1 if (x + y) % 3 == 0 => FEAT_FLOOR,
+                    _ => FEAT_PERM,
+                } as u8;
+            }
+        }
+        if mode == 1 {
+            flag_on(&mut chunk.squares[3][3].info, SQUARE_SIZE, SQUARE_FEEL);
+        }
+        place_feeling(&data, &mut rng, chunk);
+        let next = rng.randint0(100_000);
+        write!(
+            actual,
+            "F\t{seed}\t{mode}\t{count}\t{}\t{next}\t",
+            chunk.feeling_squares
+        )
+        .unwrap();
+        for row in &chunk.squares {
+            for square in row {
+                actual.push(
+                    if crate::base::bitflag::flag_has(&square.info, SQUARE_SIZE, SQUARE_FEEL) {
+                        '1'
+                    } else {
+                        '0'
+                    },
+                );
+            }
+        }
+        actual.push('\n');
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/generation-random-decisions.tsv");
+    assert_eq!(actual, expected);
 }
 
 /// Calculate the rating for objects on a newly generated level.
