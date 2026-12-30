@@ -11,12 +11,71 @@ use crate::cave::view::distance;
 use crate::cave::{cave_monster, cave_monster_max};
 use crate::game::message::msg;
 use crate::list::mon_timed::MON_TMD_SLEEP;
+use crate::list::stats::STAT_COUNT;
 use crate::mon::util::{monster_wake, MonsterTransition, ShapeRelocation};
+use crate::obj::properties::lookup_obj_property;
 use crate::obj::source::EffectSource;
+use crate::obj::types::OBJ_PROPERTY_STAT;
+use crate::player::calcs::{update_stuff, PlayerDisplay};
 use crate::player::timed::PlayerTimedContext;
 use crate::rules::project::origin_get_loc;
 use crate::types::misc::{Loc, MonsterId, RandomValue};
-use crate::types::state::{GameState, Messages, Rng};
+use crate::types::state::{GameData, GameState, Messages, Rng, VariadicArg};
+use std::ffi::CString;
+
+const PU_BONUS: u32 = 0x0000_0001; // src/player-calcs.h
+
+/// Port of `src/effect-handler-general.c:desc_stat:84-91`.
+fn desc_stat(data: &GameData, stat: i32, positive: bool) -> Option<&CString> {
+    let property = lookup_obj_property(data, OBJ_PROPERTY_STAT as i32, stat)?;
+    if positive {
+        property.adjective.as_ref()
+    } else {
+        property.neg_adj.as_ref()
+    }
+}
+
+/// Restore the current stat to its maximum and update the player's bonuses.
+/// Port of `src/effect-handler-general.c:effect_handler_RESTORE_STAT:773-798`.
+pub fn effect_handler_restore_stat(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    display: &PlayerDisplay<'_>,
+    subtype: i32,
+    ident: &mut bool,
+) -> bool {
+    *ident = true;
+    if !(0..STAT_COUNT as i32).contains(&subtype) {
+        return false;
+    }
+    let stat = subtype as usize;
+    if context.player.stat_cur[stat] == context.player.stat_max[stat] {
+        return true;
+    }
+
+    context.player.stat_cur[stat] = context.player.stat_max[stat];
+    context.player.upkeep.update |= PU_BONUS;
+    update_stuff(
+        context.data,
+        context.state,
+        context.rng,
+        messages,
+        context.commands,
+        context.events,
+        display,
+        context.player,
+    );
+    let description = desc_stat(context.data, subtype, false)
+        .expect("a stat property with a negative adjective")
+        .clone();
+    msg(
+        messages,
+        context.events,
+        Some(c"You feel less %s."),
+        &[VariadicArg::Text(description)],
+    );
+    true
+}
 
 /// Calculate an effect's rolled value or use the current fixed value.
 /// Port of `src/effect-handler-general.c:effect_calculate_value:58-79`.
@@ -623,26 +682,6 @@ pub fn effect_handler_web(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Restore a stat; the stat index is context->subtype
-/// Port of `src/effect-handler-general.c:effect_handler_RESTORE_STAT:773-798`.
-pub fn effect_handler_restore_stat(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
 ) -> bool {

@@ -19,7 +19,7 @@ use crate::data::option::options_init_cheat;
 use crate::data::parser::get_parser_error_limit;
 use crate::game::cmd::core::{
     cmd_disable_repeat, cmd_get_arg_choice, cmd_get_arg_string, cmd_set_arg_choice,
-    cmd_set_arg_string, QueuedCommand,
+    cmd_set_arg_string, cmdq_peek, cmdq_pop, cmdq_push, process_command, QueuedCommand,
 };
 use crate::game::event::{event_signal, event_signal_birthpoints, event_signal_flag};
 use crate::game::message::{message_add, msg};
@@ -58,6 +58,7 @@ use crate::player::calcs::{update_stuff, PlayerDisplay};
 use crate::player::history::history_add;
 use crate::player::player_cleanup_members;
 use crate::player::quest::player_quests_reset;
+use crate::player::timed::PlayerTimedContext;
 use crate::player::types::{
     HistoryChartId, Player, PlayerClassId, PlayerRace, PlayerRaceId, PlayerShapeId, PY_MAX_LEVEL,
     STAT_MAX,
@@ -529,6 +530,8 @@ pub struct BirthContext<'a> {
 pub enum BirthError {
     UnknownRace,
     UnknownClass,
+    UnsupportedCommand(CmdCode),
+    UnexpectedMelee,
     StoreReset(Quit),
     ArtifactTable(FileParseError),
     Randarts,
@@ -1275,28 +1278,94 @@ pub fn player_make_simple(
 
     let race = i32::try_from(race).map_err(|_| BirthError::UnknownRace)?;
     let class = i32::try_from(class).map_err(|_| BirthError::UnknownClass)?;
-    let command = |code| QueuedCommand {
-        code,
-        context: CmdContext::CTX_BIRTH,
-        ..Default::default()
-    };
+    cmdq_push(ctx.commands, CmdCode::CMD_BIRTH_INIT);
+    cmdq_push(ctx.commands, CmdCode::CMD_BIRTH_RESET);
+    cmdq_push(ctx.commands, CmdCode::CMD_CHOOSE_RACE);
+    cmd_set_arg_choice(cmdq_peek(ctx.commands), c"choice", race);
+    cmdq_push(ctx.commands, CmdCode::CMD_CHOOSE_CLASS);
+    cmd_set_arg_choice(cmdq_peek(ctx.commands), c"choice", class);
+    cmdq_push(ctx.commands, CmdCode::CMD_NAME_CHOICE);
+    cmd_set_arg_string(
+        cmdq_peek(ctx.commands),
+        c"name",
+        Some(name.unwrap_or(c"Simple")),
+    );
+    cmdq_push(ctx.commands, CmdCode::CMD_ACCEPT_CHARACTER);
 
     let mut birth = PlayerBirth::default();
-    do_cmd_birth_init(&mut birth, ctx)?;
-    do_cmd_birth_reset(&mut birth, ctx);
-
-    let mut race_command = command(CmdCode::CMD_CHOOSE_RACE);
-    cmd_set_arg_choice(&mut race_command, c"choice", race);
-    do_cmd_choose_race(&mut birth, ctx, &race_command);
-    let mut class_command = command(CmdCode::CMD_CHOOSE_CLASS);
-    cmd_set_arg_choice(&mut class_command, c"choice", class);
-    do_cmd_choose_class(&mut birth, ctx, &class_command);
-    let mut name_command = command(CmdCode::CMD_NAME_CHOICE);
-    cmd_set_arg_string(&mut name_command, c"name", Some(name.unwrap_or(c"Simple")));
-    do_cmd_choose_name(ctx.player, &name_command);
-
-    let accept = command(CmdCode::CMD_ACCEPT_CHARACTER);
-    do_cmd_accept_character(&mut birth, ctx, paths, log, &accept, reset_stores)
+    let mut reset_stores = Some(reset_stores);
+    loop {
+        let mut result = Ok(());
+        let popped = cmdq_pop(
+            ctx.commands,
+            CmdContext::CTX_BIRTH,
+            &mut |queue, ctx_kind, slot| {
+                let mut context = PlayerTimedContext {
+                    data: ctx.data,
+                    state: ctx.state,
+                    player: ctx.player,
+                    rng: ctx.rng,
+                    commands: queue,
+                    events: ctx.events,
+                };
+                result = process_command(
+                    &mut context,
+                    ctx_kind,
+                    slot,
+                    &mut |context, code, slot| {
+                        // Copy the read-only birth arguments so the handler can use the live queue.
+                        let command = context.commands.command_in_slot_mut(slot).clone();
+                        let mut birth_context = BirthContext {
+                            data: context.data,
+                            state: context.state,
+                            player: context.player,
+                            rng: context.rng,
+                            messages: ctx.messages,
+                            commands: context.commands,
+                            events: context.events,
+                        };
+                        match code {
+                            CmdCode::CMD_BIRTH_INIT => {
+                                return do_cmd_birth_init(&mut birth, &mut birth_context);
+                            }
+                            CmdCode::CMD_BIRTH_RESET => {
+                                do_cmd_birth_reset(&mut birth, &mut birth_context);
+                            }
+                            CmdCode::CMD_CHOOSE_RACE => {
+                                do_cmd_choose_race(&mut birth, &mut birth_context, &command);
+                            }
+                            CmdCode::CMD_CHOOSE_CLASS => {
+                                do_cmd_choose_class(&mut birth, &mut birth_context, &command);
+                            }
+                            CmdCode::CMD_NAME_CHOICE => {
+                                do_cmd_choose_name(birth_context.player, &command);
+                            }
+                            CmdCode::CMD_ACCEPT_CHARACTER => {
+                                let reset_stores = reset_stores
+                                    .take()
+                                    .ok_or(BirthError::UnsupportedCommand(code))?;
+                                return do_cmd_accept_character(
+                                    &mut birth,
+                                    &mut birth_context,
+                                    paths,
+                                    log,
+                                    &command,
+                                    reset_stores,
+                                );
+                            }
+                            _ => return Err(BirthError::UnsupportedCommand(code)),
+                        }
+                        Ok(())
+                    },
+                    &mut |_, _| Err(BirthError::UnexpectedMelee),
+                );
+            },
+        );
+        result?;
+        if !popped {
+            return Ok(());
+        }
+    }
 }
 
 /// Complete birth from the queued acceptance command.

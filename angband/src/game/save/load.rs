@@ -5,11 +5,14 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::savefile::{rd_s16b, rd_string, rd_u16b, rd_u32b};
+use super::savefile::{rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b};
 use crate::base::rand::{Rng, RAND_DEG};
 use crate::base::util::{Log, Quit};
+use crate::data::option::option_set;
 use crate::game::message::{message_add, Messages};
+use crate::player::types::Player;
 use crate::types::savefile::SaveReader;
+use crate::types::state::Terminals;
 use std::ffi::CStr;
 
 /// Restore the saved RNG state and consume its compatibility words.
@@ -35,6 +38,48 @@ pub fn rd_randomizer(
 
     rng.rand_quick = false;
     Ok(())
+}
+
+/// Restore the numeric settings, primary terminal sidebar, and named options.
+/// Port of `src/load.c:rd_options:424-466`.
+pub fn rd_options(
+    player: &mut Player,
+    save_reader: &mut SaveReader,
+    terminals: &mut Terminals,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    // Sidebar mode constants from src/ui-term.h:251-254.
+    const SIDEBAR_LEFT: u8 = 0;
+    const SIDEBAR_MAX: u8 = 3;
+
+    rd_byte(save_reader, log, Some(&mut player.opts.delay_factor))?;
+    rd_byte(save_reader, log, Some(&mut player.opts.hitpoint_warn))?;
+    rd_byte(save_reader, log, Some(&mut player.opts.lazymove_delay))?;
+
+    // The pinned strip_bytes(1) branch consumes the same byte.
+    let mut value = 0;
+    rd_byte(save_reader, log, Some(&mut value))?;
+    if let Some(primary) = terminals.windows[0].as_deref_mut() {
+        let mode = if value < SIDEBAR_MAX {
+            value
+        } else {
+            SIDEBAR_LEFT
+        };
+        primary.sidebar_mode = i32::from(mode);
+    }
+
+    let mut name = [0; 40];
+    let name_capacity = name.len() as i32;
+    loop {
+        rd_string(save_reader, log, &mut name, name_capacity)?;
+        let name =
+            CStr::from_bytes_until_nul(&name).expect("the reader terminates the option name");
+        if name.is_empty() {
+            return Ok(());
+        }
+        rd_byte(save_reader, log, Some(&mut value))?;
+        option_set(player, Some(name), i32::from(value != 0));
+    }
 }
 
 /// Append the saved messages in their encoded order through the live buffer.
@@ -186,16 +231,6 @@ pub fn rd_item<'a>(
     save_reader: &'a mut crate::types::savefile::SaveReader,
     log: &'a mut dyn crate::types::state::Log,
 ) -> Option<&'a mut crate::obj::types::Object> {
-    todo!()
-}
-/// Read options.
-/// Port of `src/load.c:rd_options:424-466`.
-pub fn rd_options(
-    player: &mut crate::player::types::Player,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    terminals: &mut crate::types::state::Terminals,
-    log: &mut dyn crate::types::state::Log,
-) -> i32 {
     todo!()
 }
 /// Read monster memory.
