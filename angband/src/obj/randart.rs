@@ -8,14 +8,18 @@
 #![cfg_attr(test, allow(clippy::items_after_test_module))]
 
 use crate::base::bitflag::{flag_has, flag_off, flag_on};
+use crate::base::color::{attr_to_text, Colors};
+use crate::base::file::{file_put, file_putf, AngFile};
 use crate::base::rand::{m_bonus, rand_sample, randcalc_min};
-use crate::base::util::{mean, my_strcap, variance, Quit};
+use crate::base::util::{mean, my_strcap, text_wcsz, text_wctomb, variance, Quit, TextHooks};
 use crate::data::artifact::{
     finish_artifact_records, init_parse_artifact, ArtifactLookups, ArtifactParse, ArtifactTable,
 };
 use crate::data::datafile::{
-    parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError, FileParserContext,
+    parse_file_quit_not_found, run_parser_with_contextual_finish, write_elements, write_flags,
+    write_mods, FileParseError, FileParserContext,
 };
+use crate::data::p_race::OBJECT_FLAG_NAMES;
 use crate::data::parser::{parser_destroy, parser_priv, Parser, ParserError};
 use crate::data::randname::{randname_make, NameSections, RandnameGenerator, RandnameType};
 use crate::list::elements::{
@@ -53,12 +57,13 @@ use crate::obj::types::{
     ActivationId, Artifact, ArtifactUpkeep, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MIN,
     EL_INFO_IGNORE, KF_SIZE, OBJ_MOD_MIN_STAT, OF_SIZE, TV_MAX,
 };
-use crate::obj::util::lookup_kind;
+use crate::obj::util::{lookup_kind, object_short_name};
 use crate::player::types::Player;
 use crate::rules::info::{effect_summarize_properties, EffectObjectPropertyKind};
 use crate::types::misc::{Errr, MyRational, RandomValue};
+use crate::types::state::VariadicArg::{Pointer, Signed, Text, Unsigned};
 use crate::types::state::{EventBus, GameData, Messages, Rng};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 // Word length bounds from `src/obj-randart.h:31-32`.
 const MIN_NAME_LEN: usize = 5;
@@ -1758,11 +1763,12 @@ impl<'a> ArtifactDesigner<'a> {
         if artifact.activation.is_none() && kind.activation.is_none() && kind.effect.is_none() {
             artifact.level = artifact.alloc_min;
         }
+        // src/obj-randart.c:describe_artifact:2731-2739.
         let category = tval_find_name(artifact.tval)
-            .unwrap_or(c"item")
+            .unwrap_or(c"unknown")
             .to_string_lossy();
         artifact.text = Some(
-            CString::new(format!("Generated {category}, power {power}."))
+            CString::new(format!("Random {category} of power {power}"))
                 .expect("generated description contains no NUL"),
         );
         replacements.push((*index, artifact));
@@ -1853,6 +1859,163 @@ pub fn generate_random_artifacts(
     })();
     rng.rand_quick = false;
     result
+}
+
+/// Write the seed header and generated artifact records to an open file.
+/// Port of the data file output in `src/obj-randart.c:do_randart:3196-3215`.
+/// The caller opens and closes the file. Returns `None` for a missing lookup.
+pub fn write_randart_file(
+    file: &mut AngFile,
+    data: &GameData,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    colors: &Colors,
+    hooks: &TextHooks,
+    seed: u32,
+) -> Option<()> {
+    file_putf(
+        Some(file),
+        c"# Artifact file for random artifacts with seed %08lx\n\n\n",
+        &[Unsigned(u64::from(seed))],
+    );
+    for artifact in data.artifacts.records.iter().skip(1) {
+        write_randart_entry(file, data, messages, events, colors, hooks, artifact)?;
+    }
+    Some(())
+}
+
+/// Port of `src/obj-randart.c:write_randart_entry:3043-3149`.
+fn write_randart_entry(
+    file: &mut AngFile,
+    data: &GameData,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    colors: &Colors,
+    hooks: &TextHooks,
+    artifact: &Artifact,
+) -> Option<()> {
+    let kind = lookup_kind(
+        &data.object_kinds.records,
+        messages,
+        events,
+        artifact.tval,
+        artifact.sval,
+    );
+    let Some(name) = artifact.name.as_deref() else {
+        return Some(());
+    };
+    let kind = kind?;
+    let text_arg = |text: Option<&CStr>| text.map_or(Pointer(0), |text| Text(text.to_owned()));
+    let description = text_arg(artifact.text.as_deref());
+    file_putf(Some(file), c"# %s\n", std::slice::from_ref(&description));
+    file_putf(Some(file), c"name:%s\n", &[Text(name.to_owned())]);
+
+    let mut short_name = [0; 120];
+    object_short_name(&mut short_name, 120, kind.name.as_deref());
+    let short_name =
+        CStr::from_bytes_until_nul(&short_name).expect("object short name is terminated");
+    file_putf(
+        Some(file),
+        c"base-object:%s:%s\n",
+        &[
+            text_arg(tval_find_name(artifact.tval)),
+            Text(short_name.to_owned()),
+        ],
+    );
+
+    if kind.kidx >= u32::from(data.constants.ordinary_kind_max) {
+        let mut glyph = vec![0; text_wcsz(hooks) as usize + 1];
+        let len = text_wctomb(hooks, &mut glyph, kind.d_char);
+        if len > 0 {
+            glyph[len as usize] = 0;
+            let glyph = CStr::from_bytes_until_nul(&glyph).expect("object glyph is terminated");
+            let color = CString::new(attr_to_text(colors, kind.d_attr)).expect("valid color name");
+            file_putf(
+                Some(file),
+                c"graphics:%s:%s\n",
+                &[Text(glyph.to_owned()), Text(color)],
+            );
+        }
+    }
+
+    file_putf(
+        Some(file),
+        c"level:%d\nweight:%d\ncost:%d\n",
+        &[artifact.level, artifact.weight, artifact.cost].map(|value| Signed(i64::from(value))),
+    );
+    file_putf(
+        Some(file),
+        c"alloc:%d:%d to %d\n",
+        &[artifact.alloc_prob, artifact.alloc_min, artifact.alloc_max]
+            .map(|value| Signed(i64::from(value))),
+    );
+    file_putf(
+        Some(file),
+        c"attack:%dd%d:%d:%d\n",
+        &[artifact.dd, artifact.ds, artifact.to_h, artifact.to_d]
+            .map(|value| Signed(i64::from(value))),
+    );
+    file_putf(
+        Some(file),
+        c"armor:%d:%d\n",
+        &[artifact.ac, artifact.to_a].map(|value| Signed(i64::from(value))),
+    );
+
+    let mut object_flag_names = OBJECT_FLAG_NAMES;
+    write_flags(
+        Some(file),
+        Some(c"flags:"),
+        &artifact.flags,
+        OF_SIZE as i32,
+        &mut object_flag_names,
+    );
+    write_mods(Some(file), &artifact.modifiers);
+    write_elements(Some(file), &artifact.el_info);
+
+    for (&present, slay) in artifact.slays.iter().zip(&data.slays).skip(1) {
+        if present {
+            file_putf(Some(file), c"slay:%s\n", &[text_arg(slay.code.as_deref())]);
+        }
+    }
+    for (&present, brand) in artifact.brands.iter().zip(&data.brands).skip(1) {
+        if present {
+            file_putf(
+                Some(file),
+                c"brand:%s\n",
+                &[text_arg(brand.code.as_deref())],
+            );
+        }
+    }
+    for (&power, curse) in artifact.curses.iter().zip(&data.curses.records).skip(1) {
+        if power != 0 {
+            file_putf(
+                Some(file),
+                c"curse:%s:%d\n",
+                &[text_arg(curse.name.as_deref()), Signed(i64::from(power))],
+            );
+        }
+    }
+
+    let activation = artifact
+        .activation
+        .map(|id| (id, artifact.time))
+        .or_else(|| kind.activation.map(|id| (id, kind.time)));
+    if let Some((id, time)) = activation {
+        let activation = data.activations.records.get(id.0 as usize)?;
+        file_putf(
+            Some(file),
+            c"act:%s\n",
+            &[text_arg(activation.name.as_deref())],
+        );
+        file_putf(
+            Some(file),
+            c"time:%d+%dd%d\n",
+            &[time.base, time.dice, time.sides].map(|value| Signed(i64::from(value))),
+        );
+    }
+    file_putf(Some(file), c"desc:%s\n", std::slice::from_ref(&description));
+    file_put(Some(file), c"\n");
+    Some(())
 }
 
 #[cfg(test)]

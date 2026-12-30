@@ -47,6 +47,10 @@ pub struct QueuedCommand {
     pub args: [Option<CommandArgument>; 4],
 }
 
+/// A ring slot selected for execution by the command queue.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommandSlot(usize);
+
 /// Owned state for the command queue.
 #[derive(Default)]
 pub struct CommandQueue {
@@ -60,6 +64,13 @@ pub struct CommandQueue {
     repeating: bool,
     /// Permission to repeat the previous command (`src/cmd-core.c:260`).
     repeat_prev_allowed: bool,
+}
+
+impl CommandQueue {
+    /// Borrow the original ring entry selected for dispatch.
+    pub fn command_in_slot_mut(&mut self, slot: CommandSlot) -> &mut QueuedCommand {
+        &mut self.slots[slot.0]
+    }
 }
 
 /// Do not allow the current command to be repeated by the user using the
@@ -164,147 +175,285 @@ pub fn cmdq_push_copy(command_queue: &mut CommandQueue, cmd: QueuedCommand) -> E
     0
 }
 
+struct CommandPolicy {
+    has_handler: bool,
+    repeat_allowed: bool,
+    can_use_energy: bool,
+    auto_repeat_n: i32,
+}
+
+const NO_ENERGY: CommandPolicy = CommandPolicy {
+    has_handler: true,
+    repeat_allowed: false,
+    can_use_energy: false,
+    auto_repeat_n: 0,
+};
+
+const NO_HANDLER: CommandPolicy = CommandPolicy {
+    has_handler: false,
+    ..NO_ENERGY
+};
+
+const USES_ENERGY: CommandPolicy = CommandPolicy {
+    can_use_energy: true,
+    ..NO_ENERGY
+};
+
+const MAY_REPEAT: CommandPolicy = CommandPolicy {
+    repeat_allowed: true,
+    ..USES_ENERGY
+};
+
+const AUTO_REPEAT: CommandPolicy = CommandPolicy {
+    auto_repeat_n: 99,
+    ..MAY_REPEAT
+};
+
+struct CommandInfo {
+    code: CmdCode,
+    verb: &'static CStr,
+    policy: CommandPolicy,
+}
+
+impl CommandInfo {
+    const fn new(code: CmdCode, verb: &'static CStr, policy: CommandPolicy) -> Self {
+        Self { code, verb, policy }
+    }
+}
+
 // Keep the catalogue in `src/cmd-core.c:game_cmds` order.
-const COMMAND_VERBS: &[(CmdCode, &CStr)] = {
+const COMMANDS: &[CommandInfo] = {
     use CmdCode::*;
 
     &[
-        (CMD_LOADFILE, c"load a savefile"),
-        (CMD_NEWGAME, c"start a new game"),
-        (CMD_BIRTH_INIT, c"start the character birth process"),
-        (CMD_BIRTH_RESET, c"go back to the beginning"),
-        (CMD_CHOOSE_RACE, c"select race"),
-        (CMD_CHOOSE_CLASS, c"select class"),
-        (CMD_BUY_STAT, c"buy points in a stat"),
-        (CMD_SELL_STAT, c"sell points in a stat"),
-        (CMD_RESET_STATS, c"reset stats"),
-        (CMD_REFRESH_STATS, c"refresh stats"),
-        (CMD_ROLL_STATS, c"roll new stats"),
-        (CMD_PREV_STATS, c"use previously rolled stats"),
-        (CMD_NAME_CHOICE, c"choose name"),
-        (CMD_HISTORY_CHOICE, c"write history"),
-        (CMD_ACCEPT_CHARACTER, c"accept character"),
-        (CMD_GO_UP, c"go up stairs"),
-        (CMD_GO_DOWN, c"go down stairs"),
-        (CMD_WALK, c"walk"),
-        (CMD_RUN, c"run"),
-        (CMD_EXPLORE, c"explore"),
-        (CMD_NAVIGATE_UP, c"navigate up"),
-        (CMD_NAVIGATE_DOWN, c"navigate down"),
-        (CMD_JUMP, c"jump"),
-        (CMD_OPEN, c"open"),
-        (CMD_CLOSE, c"close"),
-        (CMD_TUNNEL, c"tunnel"),
-        (CMD_HOLD, c"stay still"),
-        (CMD_DISARM, c"disarm"),
-        (CMD_ALTER, c"alter"),
-        (CMD_STEAL, c"steal"),
-        (CMD_REST, c"rest"),
-        (CMD_SLEEP, c"sleep"),
-        (CMD_PATHFIND, c"walk"),
-        (CMD_PICKUP, c"pickup"),
-        (CMD_AUTOPICKUP, c"autopickup"),
-        (CMD_WIELD, c"wear or wield"),
-        (CMD_TAKEOFF, c"take off"),
-        (CMD_DROP, c"drop"),
-        (CMD_UNINSCRIBE, c"un-inscribe"),
-        (CMD_AUTOINSCRIBE, c"autoinscribe"),
-        (CMD_EAT, c"eat"),
-        (CMD_QUAFF, c"quaff"),
-        (CMD_USE_ROD, c"zap"),
-        (CMD_USE_STAFF, c"use"),
-        (CMD_USE_WAND, c"aim"),
-        (CMD_READ_SCROLL, c"read"),
-        (CMD_ACTIVATE, c"activate"),
-        (CMD_REFILL, c"refuel with"),
-        (CMD_FIRE, c"fire"),
-        (CMD_THROW, c"throw"),
-        (CMD_INSCRIBE, c"inscribe"),
-        (CMD_STUDY, c"study"),
-        (CMD_CAST, c"cast"),
-        (CMD_SELL, c"sell"),
-        (CMD_STASH, c"stash"),
-        (CMD_BUY, c"buy"),
-        (CMD_RETRIEVE, c"retrieve"),
-        (CMD_USE, c"use"),
-        (CMD_RETIRE, c"retire character"),
-        (CMD_HELP, c"help"),
-        (CMD_REPEAT, c"repeat"),
-        (CMD_COMMAND_MONSTER, c"make a monster act"),
-        (CMD_SPOIL_ARTIFACT, c"generate spoiler file for artifacts"),
-        (CMD_SPOIL_MON, c"generate spoiler file for monsters"),
-        (
+        CommandInfo::new(CMD_LOADFILE, c"load a savefile", NO_HANDLER),
+        CommandInfo::new(CMD_NEWGAME, c"start a new game", NO_HANDLER),
+        CommandInfo::new(
+            CMD_BIRTH_INIT,
+            c"start the character birth process",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(CMD_BIRTH_RESET, c"go back to the beginning", NO_ENERGY),
+        CommandInfo::new(CMD_CHOOSE_RACE, c"select race", NO_ENERGY),
+        CommandInfo::new(CMD_CHOOSE_CLASS, c"select class", NO_ENERGY),
+        CommandInfo::new(CMD_BUY_STAT, c"buy points in a stat", NO_ENERGY),
+        CommandInfo::new(CMD_SELL_STAT, c"sell points in a stat", NO_ENERGY),
+        CommandInfo::new(CMD_RESET_STATS, c"reset stats", NO_ENERGY),
+        CommandInfo::new(CMD_REFRESH_STATS, c"refresh stats", NO_ENERGY),
+        CommandInfo::new(CMD_ROLL_STATS, c"roll new stats", NO_ENERGY),
+        CommandInfo::new(CMD_PREV_STATS, c"use previously rolled stats", NO_ENERGY),
+        CommandInfo::new(CMD_NAME_CHOICE, c"choose name", NO_ENERGY),
+        CommandInfo::new(CMD_HISTORY_CHOICE, c"write history", NO_ENERGY),
+        CommandInfo::new(CMD_ACCEPT_CHARACTER, c"accept character", NO_ENERGY),
+        CommandInfo::new(CMD_GO_UP, c"go up stairs", USES_ENERGY),
+        CommandInfo::new(CMD_GO_DOWN, c"go down stairs", USES_ENERGY),
+        CommandInfo::new(CMD_WALK, c"walk", MAY_REPEAT),
+        CommandInfo::new(CMD_RUN, c"run", MAY_REPEAT),
+        CommandInfo::new(CMD_EXPLORE, c"explore", USES_ENERGY),
+        CommandInfo::new(CMD_NAVIGATE_UP, c"navigate up", USES_ENERGY),
+        CommandInfo::new(CMD_NAVIGATE_DOWN, c"navigate down", USES_ENERGY),
+        CommandInfo::new(CMD_JUMP, c"jump", USES_ENERGY),
+        CommandInfo::new(CMD_OPEN, c"open", AUTO_REPEAT),
+        CommandInfo::new(CMD_CLOSE, c"close", AUTO_REPEAT),
+        CommandInfo::new(CMD_TUNNEL, c"tunnel", AUTO_REPEAT),
+        CommandInfo::new(CMD_HOLD, c"stay still", MAY_REPEAT),
+        CommandInfo::new(CMD_DISARM, c"disarm", AUTO_REPEAT),
+        CommandInfo::new(CMD_ALTER, c"alter", AUTO_REPEAT),
+        CommandInfo::new(CMD_STEAL, c"steal", USES_ENERGY),
+        CommandInfo::new(CMD_REST, c"rest", USES_ENERGY),
+        CommandInfo::new(CMD_SLEEP, c"sleep", USES_ENERGY),
+        CommandInfo::new(CMD_PATHFIND, c"walk", USES_ENERGY),
+        CommandInfo::new(CMD_PICKUP, c"pickup", USES_ENERGY),
+        CommandInfo::new(CMD_AUTOPICKUP, c"autopickup", USES_ENERGY),
+        CommandInfo::new(CMD_WIELD, c"wear or wield", USES_ENERGY),
+        CommandInfo::new(CMD_TAKEOFF, c"take off", USES_ENERGY),
+        CommandInfo::new(CMD_DROP, c"drop", USES_ENERGY),
+        CommandInfo::new(CMD_UNINSCRIBE, c"un-inscribe", NO_ENERGY),
+        CommandInfo::new(CMD_AUTOINSCRIBE, c"autoinscribe", NO_ENERGY),
+        CommandInfo::new(CMD_EAT, c"eat", USES_ENERGY),
+        CommandInfo::new(CMD_QUAFF, c"quaff", USES_ENERGY),
+        CommandInfo::new(CMD_USE_ROD, c"zap", AUTO_REPEAT),
+        CommandInfo::new(CMD_USE_STAFF, c"use", AUTO_REPEAT),
+        CommandInfo::new(CMD_USE_WAND, c"aim", AUTO_REPEAT),
+        CommandInfo::new(CMD_READ_SCROLL, c"read", USES_ENERGY),
+        CommandInfo::new(CMD_ACTIVATE, c"activate", AUTO_REPEAT),
+        CommandInfo::new(CMD_REFILL, c"refuel with", USES_ENERGY),
+        CommandInfo::new(CMD_FIRE, c"fire", USES_ENERGY),
+        CommandInfo::new(CMD_THROW, c"throw", USES_ENERGY),
+        CommandInfo::new(CMD_INSCRIBE, c"inscribe", NO_ENERGY),
+        CommandInfo::new(CMD_STUDY, c"study", USES_ENERGY),
+        CommandInfo::new(CMD_CAST, c"cast", USES_ENERGY),
+        CommandInfo::new(CMD_SELL, c"sell", NO_ENERGY),
+        CommandInfo::new(CMD_STASH, c"stash", NO_ENERGY),
+        CommandInfo::new(CMD_BUY, c"buy", NO_ENERGY),
+        CommandInfo::new(CMD_RETRIEVE, c"retrieve", NO_ENERGY),
+        CommandInfo::new(CMD_USE, c"use", MAY_REPEAT),
+        CommandInfo::new(CMD_RETIRE, c"retire character", NO_ENERGY),
+        CommandInfo::new(CMD_HELP, c"help", NO_HANDLER),
+        CommandInfo::new(CMD_REPEAT, c"repeat", NO_HANDLER),
+        CommandInfo::new(CMD_COMMAND_MONSTER, c"make a monster act", USES_ENERGY),
+        CommandInfo::new(
+            CMD_SPOIL_ARTIFACT,
+            c"generate spoiler file for artifacts",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
+            CMD_SPOIL_MON,
+            c"generate spoiler file for monsters",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
             CMD_SPOIL_MON_BRIEF,
             c"generate brief spoiler file for monsters",
+            NO_ENERGY,
         ),
-        (CMD_SPOIL_OBJ, c"generate spoiler file for objects"),
-        (CMD_WIZ_ACQUIRE, c"acquire objects"),
-        (CMD_WIZ_ADVANCE, c"make character powerful"),
-        (CMD_WIZ_BANISH, c"banish nearby monsters"),
-        (CMD_WIZ_CHANGE_ITEM_QUANTITY, c"change number of an item"),
-        (
+        CommandInfo::new(
+            CMD_SPOIL_OBJ,
+            c"generate spoiler file for objects",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(CMD_WIZ_ACQUIRE, c"acquire objects", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_ADVANCE, c"make character powerful", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_BANISH, c"banish nearby monsters", NO_ENERGY),
+        CommandInfo::new(
+            CMD_WIZ_CHANGE_ITEM_QUANTITY,
+            c"change number of an item",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
             CMD_WIZ_COLLECT_DISCONNECT_STATS,
             c"collect statistics about disconnected levels",
+            NO_ENERGY,
         ),
-        (
+        CommandInfo::new(
             CMD_WIZ_COLLECT_OBJ_MON_STATS,
             c"collect object/monster statistics",
+            NO_ENERGY,
         ),
-        (CMD_WIZ_COLLECT_PIT_STATS, c"collect pit statistics"),
-        (CMD_WIZ_CREATE_ALL_ARTIFACT, c"create all artifacts"),
-        (
+        CommandInfo::new(
+            CMD_WIZ_COLLECT_PIT_STATS,
+            c"collect pit statistics",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
+            CMD_WIZ_CREATE_ALL_ARTIFACT,
+            c"create all artifacts",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
             CMD_WIZ_CREATE_ALL_ARTIFACT_FROM_TVAL,
             c"create all artifacts of a tval",
+            NO_ENERGY,
         ),
-        (CMD_WIZ_CREATE_ALL_OBJ, c"create all objects"),
-        (
+        CommandInfo::new(CMD_WIZ_CREATE_ALL_OBJ, c"create all objects", NO_ENERGY),
+        CommandInfo::new(
             CMD_WIZ_CREATE_ALL_OBJ_FROM_TVAL,
             c"create all objects of a tval",
+            NO_ENERGY,
         ),
-        (CMD_WIZ_CREATE_ARTIFACT, c"create artifact"),
-        (CMD_WIZ_CREATE_OBJ, c"create object"),
-        (CMD_WIZ_CREATE_TRAP, c"create trap"),
-        (CMD_WIZ_CURE_ALL, c"cure everything"),
-        (CMD_WIZ_CURSE_ITEM, c"change a curse on an item"),
-        (CMD_WIZ_DETECT_ALL_LOCAL, c"detect everything nearby"),
-        (CMD_WIZ_DETECT_ALL_MONSTERS, c"detect all monsters"),
-        (CMD_WIZ_DUMP_LEVEL_MAP, c"write map of level"),
-        (CMD_WIZ_EDIT_PLAYER_EXP, c"change the player's experience"),
-        (CMD_WIZ_EDIT_PLAYER_GOLD, c"change the player's gold"),
-        (CMD_WIZ_EDIT_PLAYER_START, c"start editing the player"),
-        (CMD_WIZ_EDIT_PLAYER_STAT, c"edit one of the player's stats"),
-        (CMD_WIZ_HIT_ALL_LOS, c"hit all monsters in LOS"),
-        (CMD_WIZ_INCREASE_EXP, c"increase experience"),
-        (CMD_WIZ_JUMP_LEVEL, c"jump to a level"),
-        (CMD_WIZ_LEARN_OBJECT_KINDS, c"learn about kinds of objects"),
-        (CMD_WIZ_MAGIC_MAP, c"map local area"),
-        (CMD_WIZ_PEEK_NOISE_SCENT, c"peek at noise and scent"),
-        (CMD_WIZ_PERFORM_EFFECT, c"perform an effect"),
-        (CMD_WIZ_PLAY_ITEM, c"play with item"),
-        (CMD_WIZ_PUSH_OBJECT, c"push objects from square"),
-        (CMD_WIZ_QUERY_FEATURE, c"highlight specific feature"),
-        (CMD_WIZ_QUERY_SQUARE_FLAG, c"query square flag"),
-        (CMD_WIZ_QUIT_NO_SAVE, c"quit without saving"),
-        (CMD_WIZ_RECALL_MONSTER, c"recall monster"),
-        (CMD_WIZ_RERATE, c"rerate hitpoints"),
-        (CMD_WIZ_REROLL_ITEM, c"reroll an item"),
-        (CMD_WIZ_STAT_ITEM, c"get statistics for an item"),
-        (CMD_WIZ_SUMMON_NAMED, c"summon specific monster"),
-        (CMD_WIZ_SUMMON_RANDOM, c"summon random monsters"),
-        (CMD_WIZ_TELEPORT_RANDOM, c"teleport"),
-        (CMD_WIZ_TELEPORT_TO, c"teleport to location"),
-        (CMD_WIZ_TWEAK_ITEM, c"modify item attributes"),
-        (CMD_WIZ_WIPE_RECALL, c"erase monster recall"),
-        (CMD_WIZ_WIZARD_LIGHT, c"wizard light the level"),
+        CommandInfo::new(CMD_WIZ_CREATE_ARTIFACT, c"create artifact", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_CREATE_OBJ, c"create object", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_CREATE_TRAP, c"create trap", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_CURE_ALL, c"cure everything", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_CURSE_ITEM, c"change a curse on an item", NO_ENERGY),
+        CommandInfo::new(
+            CMD_WIZ_DETECT_ALL_LOCAL,
+            c"detect everything nearby",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
+            CMD_WIZ_DETECT_ALL_MONSTERS,
+            c"detect all monsters",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(CMD_WIZ_DUMP_LEVEL_MAP, c"write map of level", NO_ENERGY),
+        CommandInfo::new(
+            CMD_WIZ_EDIT_PLAYER_EXP,
+            c"change the player's experience",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
+            CMD_WIZ_EDIT_PLAYER_GOLD,
+            c"change the player's gold",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
+            CMD_WIZ_EDIT_PLAYER_START,
+            c"start editing the player",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(
+            CMD_WIZ_EDIT_PLAYER_STAT,
+            c"edit one of the player's stats",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(CMD_WIZ_HIT_ALL_LOS, c"hit all monsters in LOS", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_INCREASE_EXP, c"increase experience", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_JUMP_LEVEL, c"jump to a level", USES_ENERGY),
+        CommandInfo::new(
+            CMD_WIZ_LEARN_OBJECT_KINDS,
+            c"learn about kinds of objects",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(CMD_WIZ_MAGIC_MAP, c"map local area", NO_ENERGY),
+        CommandInfo::new(
+            CMD_WIZ_PEEK_NOISE_SCENT,
+            c"peek at noise and scent",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(CMD_WIZ_PERFORM_EFFECT, c"perform an effect", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_PLAY_ITEM, c"play with item", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_PUSH_OBJECT, c"push objects from square", NO_ENERGY),
+        CommandInfo::new(
+            CMD_WIZ_QUERY_FEATURE,
+            c"highlight specific feature",
+            NO_ENERGY,
+        ),
+        CommandInfo::new(CMD_WIZ_QUERY_SQUARE_FLAG, c"query square flag", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_QUIT_NO_SAVE, c"quit without saving", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_RECALL_MONSTER, c"recall monster", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_RERATE, c"rerate hitpoints", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_REROLL_ITEM, c"reroll an item", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_STAT_ITEM, c"get statistics for an item", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_SUMMON_NAMED, c"summon specific monster", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_SUMMON_RANDOM, c"summon random monsters", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_TELEPORT_RANDOM, c"teleport", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_TELEPORT_TO, c"teleport to location", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_TWEAK_ITEM, c"modify item attributes", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_WIPE_RECALL, c"erase monster recall", NO_ENERGY),
+        CommandInfo::new(CMD_WIZ_WIZARD_LIGHT, c"wizard light the level", NO_ENERGY),
     ]
 };
 
 /// Look up a command in the catalogue.
 /// Port of `src/cmd-core.c:cmd_idx:222-232`.
 fn cmd_idx(code: CmdCode) -> Option<usize> {
-    COMMAND_VERBS
-        .iter()
-        .position(|&(candidate, _)| candidate == code)
+    COMMANDS.iter().position(|candidate| candidate.code == code)
+}
+
+#[test]
+fn command_dispatch_policy_matches_pinned_c_catalogue() {
+    use std::fmt::Write;
+
+    let mut actual = String::from("code\thandler\trepeat\tenergy\tauto_repeat\n");
+    for command in COMMANDS {
+        let index = cmd_idx(command.code).expect("registered command");
+        let policy = &COMMANDS[index].policy;
+        writeln!(
+            &mut actual,
+            "{}\t{}\t{}\t{}\t{}",
+            command.code as i32,
+            u8::from(policy.has_handler),
+            u8::from(policy.repeat_allowed),
+            u8::from(policy.can_use_energy),
+            policy.auto_repeat_n,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../../parity/tests/fixtures/command-dispatch-policy.tsv")
+    );
 }
 
 /// Make a deep copy of a command and its arguments.
@@ -331,7 +480,7 @@ pub fn cmd_release(cmd: &mut QueuedCommand) {
 /// Return the verb that goes alongside the given command.
 /// Port of `src/cmd-core.c:cmd_verb:209-217`.
 pub fn cmd_verb(cmd: CmdCode) -> Option<&'static CStr> {
-    cmd_idx(cmd).map(|index| COMMAND_VERBS[index].1)
+    cmd_idx(cmd).map(|index| COMMANDS[index].verb)
 }
 
 /// Inserts a command in the queue to be carried out, with the given
@@ -507,7 +656,7 @@ fn command_insertion_and_record_lifecycle_match_the_pinned_c() {
         }
     }
 
-    let mut codes: Vec<_> = COMMAND_VERBS.iter().map(|&(code, _)| code).collect();
+    let mut codes: Vec<_> = COMMANDS.iter().map(|command| command.code).collect();
     codes.extend([
         CmdCode::CMD_NULL,
         CmdCode::CMD_BROWSE_SPELL,
@@ -1111,53 +1260,180 @@ fn command_repeat_counts_match_the_pinned_c_ring() {
     assert_eq!(output, expected);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Get the next game command from the queue and process it.
 /// Port of `src/cmd-core.c:cmdq_pop:399-422`.
 pub fn cmdq_pop(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    c: crate::types::cmd::CmdContext,
+    queue: &mut CommandQueue,
+    context: CmdContext,
+    process: &mut dyn FnMut(&mut CommandQueue, CmdContext, CommandSlot),
 ) -> bool {
-    todo!()
+    let index = if queue.repeating {
+        previous_slot(queue.tail)
+    } else if queue.head != queue.tail {
+        let index = queue.tail;
+        queue.tail = (queue.tail + 1) % CMD_QUEUE_SIZE;
+        index
+    } else {
+        return false;
+    };
+
+    if queue.slots[index].background_command == 0 {
+        queue.last_command_idx = Some(index);
+    }
+    process(queue, context, CommandSlot(index));
+    true
 }
 /// Shorthand to execute all commands in the queue right now, no waiting
 /// for input.
 /// Port of `src/cmd-core.c:cmdq_execute:460-463`.
 pub fn cmdq_execute(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    ctx: crate::types::cmd::CmdContext,
+    queue: &mut CommandQueue,
+    context: CmdContext,
+    process: &mut dyn FnMut(&mut CommandQueue, CmdContext, CommandSlot),
 ) {
-    todo!()
+    while cmdq_pop(queue, context, process) {}
 }
+
+#[test]
+fn command_queue_consumption_matches_the_pinned_c_ring() {
+    use crate::player::types::Player;
+    use crate::types::state::GameState;
+    use std::fmt::Write;
+
+    fn insert(queue: &mut CommandQueue, code: CmdCode, background: i32, marker: i32) {
+        let mut command = QueuedCommand {
+            code,
+            background_command: background,
+            ..QueuedCommand::default()
+        };
+        cmd_set_arg_number(&mut command, c"marker", marker);
+        assert_eq!(cmdq_push_copy(queue, command), 0);
+    }
+
+    fn record(
+        output: &mut String,
+        step: &str,
+        queue: &CommandQueue,
+        selected: Option<CommandSlot>,
+    ) {
+        let previous = queue.last_command_idx.map_or(-1, |index| index as i32);
+        write!(
+            output,
+            "{step}\t{}\t{previous}",
+            u8::from(selected.is_some())
+        )
+        .unwrap();
+        if let Some(CommandSlot(index)) = selected {
+            let command = &queue.slots[index];
+            let CommandArgumentValue::Number(marker) = command.args[0].as_ref().unwrap().value
+            else {
+                panic!("expected the original numeric marker");
+            };
+            write!(
+                output,
+                "\t{index}\t{}\t{}\t{marker}",
+                command.context as i32, command.code as i32,
+            )
+            .unwrap();
+        }
+        output.push('\n');
+    }
+
+    fn dispatch(queue: &mut CommandQueue, context: CmdContext, slot: CommandSlot) {
+        // The probe uses C commands with null handlers and no automatic repeat.
+        let command = queue.command_in_slot_mut(slot);
+        command.context = context;
+        command.nrepeats = 0;
+        queue.repeating = false;
+    }
+
+    fn pop(output: &mut String, step: &str, queue: &mut CommandQueue, context: CmdContext) {
+        let mut selected = None;
+        let popped = cmdq_pop(queue, context, &mut |queue, context, slot| {
+            assert!(selected.replace(slot).is_none());
+            dispatch(queue, context, slot);
+        });
+        assert_eq!(popped, selected.is_some());
+        record(output, step, queue, selected);
+    }
+
+    let mut queue = CommandQueue::default();
+    let mut output = String::from("step\tpopped\tprevious\tslot\tcontext\tcode\tmarker\n");
+    pop(&mut output, "empty", &mut queue, CmdContext::CTX_GAME);
+
+    insert(&mut queue, CmdCode::CMD_LOADFILE, 0, 10);
+    insert(&mut queue, CmdCode::CMD_HELP, 1, 20);
+    insert(&mut queue, CmdCode::CMD_NEWGAME, 2, 30);
+
+    pop(&mut output, "foreground", &mut queue, CmdContext::CTX_BIRTH);
+    pop(&mut output, "background", &mut queue, CmdContext::CTX_STORE);
+    cmd_set_repeat(
+        &mut Player::default(),
+        &mut queue,
+        &mut GameState::default(),
+        2,
+    );
+    pop(&mut output, "repeat", &mut queue, CmdContext::CTX_GAME);
+    pop(
+        &mut output,
+        "next-after-repeat",
+        &mut queue,
+        CmdContext::CTX_DEATH,
+    );
+    pop(
+        &mut output,
+        "empty-after-repeat",
+        &mut queue,
+        CmdContext::CTX_GAME,
+    );
+
+    for index in 0..19 {
+        let code = if index % 2 == 0 {
+            CmdCode::CMD_NEWGAME
+        } else {
+            CmdCode::CMD_HELP
+        };
+        insert(&mut queue, code, index % 3, 100 + index);
+    }
+    for index in 0..6 {
+        pop(
+            &mut output,
+            &format!("pop-{index:02}"),
+            &mut queue,
+            CmdContext::CTX_BIRTH,
+        );
+    }
+    let mut drained = Vec::new();
+    cmdq_execute(
+        &mut queue,
+        CmdContext::CTX_STORE,
+        &mut |queue, context, slot| {
+            dispatch(queue, context, slot);
+            drained.push(slot);
+        },
+    );
+    for (index, slot) in drained.into_iter().enumerate() {
+        record(
+            &mut output,
+            &format!("drain-{:02}", index + 6),
+            &queue,
+            Some(slot),
+        );
+    }
+    pop(
+        &mut output,
+        "empty-after-drain",
+        &mut queue,
+        CmdContext::CTX_GAME,
+    );
+    assert_eq!(
+        output,
+        include_str!("../../../../parity/tests/fixtures/command-queue-consumption.tsv"),
+    );
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Remove all commands from the queue and release any allocated resources.
 /// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_release:476-487`.
