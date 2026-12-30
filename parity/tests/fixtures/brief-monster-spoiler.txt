@@ -1,0 +1,11 @@
+Monster Spoilers for Angband 4.2.6
+------------------------------------------
+
+Name                                     Lev Rar   Spd      Hp  Ac  Visual Info
+----                                     --- ---   ---      --  --  -----------
+The Mélange                                1   2    +0       7   5       Red ''
+[Q] Écho d'une clairière aux mille lumiè   2   3    +0      11   9   Green 'Ω'
+The Pebble                                 4   1    -5      80  34  Slate (inva
+The Trellis                               12   4   +13     140  55  Light Red '
+[U] Prism                                 12   6    -2      25  18     Blue 'P'
+
