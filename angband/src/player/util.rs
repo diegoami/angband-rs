@@ -1286,12 +1286,14 @@ fn reading_prerequisites_match_pinned_c() {
 /// Give the player the choice of persistent level to recall to.  Note that if
 /// a level greater than the player's maximum depth is chosen, we silently go
 /// to the maximum depth.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_get_recall_depth:100-136`.
 pub fn player_get_recall_depth(
-    chunk_list: &mut crate::types::state::ChunkList,
+    chunk_list: &crate::types::state::ChunkList,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
     p: Option<&mut crate::player::types::Player>,
 ) -> bool {
     todo!()
