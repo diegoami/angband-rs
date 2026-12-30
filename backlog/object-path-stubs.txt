@@ -16,9 +16,6 @@ src/obj-ignore.c:rune_autoinscribe            P10.6
 src/obj-knowledge.c:equip_learn_after_time   P9.4
 src/obj-knowledge.c:object_learn_on_use      P9.3
 src/obj-knowledge.c:player_learn_curse       P9.4
-src/obj-knowledge.c:player_learn_flag        P8.2
-src/obj-knowledge.c:shape_learn_on_assume    P8.2
 src/obj-pile.c:floor_item_charges            P9.3
 src/obj-randart.c:do_randart                 T5.19         M5
 src/obj-util.h:item_test                     P10.5
-src/wiz-spoil.c:spoil_artifact               T5.20         M5
