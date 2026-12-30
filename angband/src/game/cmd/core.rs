@@ -47,6 +47,10 @@ pub struct QueuedCommand {
     pub args: [Option<CommandArgument>; 4],
 }
 
+/// A ring slot selected for execution by the command queue.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommandSlot(usize);
+
 /// Owned state for the command queue.
 #[derive(Default)]
 pub struct CommandQueue {
@@ -1252,47 +1256,23 @@ fn command_repeat_counts_match_the_pinned_c_ring() {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Get the next game command from the queue and process it.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_pop:399-422`.
 pub fn cmdq_pop(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    c: crate::types::cmd::CmdContext,
+    queue: &mut CommandQueue,
+    context: CmdContext,
+    process: &mut dyn FnMut(&mut CommandQueue, CmdContext, CommandSlot),
 ) -> bool {
     todo!()
 }
 /// Shorthand to execute all commands in the queue right now, no waiting
 /// for input.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_execute:460-463`.
 pub fn cmdq_execute(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    ctx: crate::types::cmd::CmdContext,
+    queue: &mut CommandQueue,
+    context: CmdContext,
+    process: &mut dyn FnMut(&mut CommandQueue, CmdContext, CommandSlot),
 ) {
     todo!()
 }
