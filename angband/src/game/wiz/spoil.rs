@@ -667,17 +667,19 @@ pub fn spoil_obj_desc(
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Create a spoiler file for artifacts
+/// Rust ownership signature.
 /// Port of `src/wiz-spoil.c:spoil_artifact:381-484`.
 pub fn spoil_artifact(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    fname: Option<&std::ffi::CStr>,
+    game_state: &crate::types::state::GameState,
+    host: &mut dyn crate::base::file::Host,
+    build_id: &CStr,
+    fname: Option<&CStr>,
 ) {
     todo!()
 }

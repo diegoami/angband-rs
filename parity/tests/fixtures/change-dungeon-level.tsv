@@ -1,0 +1,11 @@
+scenario	start	destination	stores	days	frequency	debug	seed	depth	generate	autosave	days_left	next_draw	owners_and_messages
+town-to-dungeon	0	1	3	5	1	1	17	1	1	1	5	563517	0	0	0
+same-dungeon-level	6	6	3	3	1	1	85	6	1	1	3	194588	0	0	0
+dungeon-to-dungeon	6	20	3	7	1	1	1128	20	1	1	7	512113	0	0	0
+town-without-days	10	0	3	0	1	1	17	0	1	1	0	563517	0	0	0
+town-with-days	10	0	3	5	1	1	17	0	1	1	0	811589	0	2	2	1:Done.	5:Shuffling a Shopkeeper...	1:Updating Shops...
+town-to-town-with-days	0	0	3	7	5	1	17	0	1	1	0	218503	0	0	2	1:Done.	1:Shuffling a Shopkeeper...	1:Updating Shops...
+home-only	10	0	1	4	1	1	17	0	1	1	0	563517	0	1:Done.	4:Shuffling a Shopkeeper...	1:Updating Shops...
+no-shops	10	0	0	4	1	0	17	0	1	1	0	563517
+silent-return	10	0	3	12	7	0	1128	0	1	1	0	288487	0	2	0
+wrapped-depth	10	65536	3	5	1	1	17	0	1	1	5	563517	0	0	0
