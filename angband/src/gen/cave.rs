@@ -12,9 +12,9 @@ use crate::base::util::{quit, Log, Quit};
 use crate::cave::map::cave_illuminate;
 use crate::cave::square::{
     feat_is_shop, square_in_bounds, square_isfiery, square_isfloor, square_isperm, square_isrock,
-    square_isshop, square_set_feat, square_upgrade_mineral,
+    square_isshop, square_set_feat, square_set_mon, square_upgrade_mineral,
 };
-use crate::cave::{cave_free, cave_new, DDD, DDGRID};
+use crate::cave::{cave_free, cave_monster, cave_new, DDD, DDGRID};
 use crate::game::world::is_daytime;
 use crate::gen::chunk::{chunk_copy, chunk_find_name, chunk_list_remove};
 use crate::gen::room::{draw_rectangle, fill_rectangle, generate_starburst_room};
@@ -24,8 +24,10 @@ use crate::list::terrain::{
     FEAT_FLOOR, FEAT_GRANITE, FEAT_LAVA, FEAT_MAX, FEAT_MORE, FEAT_PASS_RUBBLE, FEAT_PERM,
     FEAT_RUBBLE,
 };
+use crate::mon::group::monster_group_start;
 use crate::mon::make::pick_and_place_distant_monster;
-use crate::mon::types::Monster;
+use crate::mon::types::{Monster, MonsterGroupType::PRIMARY_GROUP};
+use crate::mon::util::update_mon;
 use crate::obj::types::Object;
 use crate::player::types::{ChunkId, Player};
 use crate::player::util::player_place;
@@ -1144,6 +1146,99 @@ pub fn town_gen(
     Ok(Some(town))
 }
 
+/// Generate the arena around the player and a copy of the tracked opponent.
+/// Port of `src/gen-cave.c:arena_gen:4010-4046`.
+pub fn arena_gen(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    events: &mut EventBus,
+    min_height: i32,
+    min_width: i32,
+) -> Option<ChunkId> {
+    if min_height < 3 || min_width < 3 {
+        return None;
+    }
+    let target = player.upkeep.health_who?;
+    let slot = u16::try_from(target.0).ok()?;
+    if slot >= game_data.constants.level_monster_max {
+        return None;
+    }
+    let old_level = game_state.chunk(game_state.cave?)?;
+    let mut opponent = cave_monster(old_level, i32::from(target.0))
+        .filter(|monster| monster.race.is_some())?
+        .clone();
+
+    let arena = cave_new(game_data, game_state, min_height, min_width)?;
+    let chunk = game_state.chunk_mut(arena).expect("new arena exists");
+    chunk.depth = i32::from(player.depth);
+    chunk.name = Some("arena".to_owned());
+
+    fill_rectangle(
+        game_data,
+        player,
+        rng,
+        messages,
+        events,
+        game_state,
+        arena,
+        0,
+        0,
+        min_height - 1,
+        min_width - 1,
+        FEAT_FLOOR,
+        SQUARE_NONE,
+    );
+    draw_rectangle(
+        game_data,
+        player,
+        rng,
+        messages,
+        events,
+        game_state,
+        arena,
+        0,
+        0,
+        min_height - 1,
+        min_width - 1,
+        FEAT_PERM,
+        SQUARE_NONE,
+        true,
+    );
+
+    let chunk = game_state.chunk_mut(arena).expect("new arena exists");
+    player_place(Some(chunk), Some(player), loc(1, min_height - 2));
+    opponent.grid = loc(min_width - 2, 1);
+    square_set_mon(chunk, opponent.grid, i32::from(target.0));
+    chunk.monsters[usize::from(slot)] = Some(opponent);
+    chunk.mon_max = slot + 1;
+    chunk.mon_cnt = 1;
+
+    update_mon(
+        game_data,
+        player,
+        command_queue,
+        events,
+        game_state,
+        target,
+        arena,
+        true,
+    );
+
+    // Health tracking uses the same slot number on both levels. The original
+    // monster and its held objects remain in the old chunk.
+    let chunk = game_state.chunk_mut(arena).expect("new arena exists");
+    chunk.monsters[usize::from(slot)]
+        .as_mut()
+        .expect("copied monster")
+        .held_obj = None;
+    monster_group_start(game_data, chunk, target, PRIMARY_GROUP);
+    Some(arena)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Generate a new dungeon level.
@@ -1453,27 +1548,6 @@ pub fn gauntlet_gen<'a>(
     p_error: Option<&'a mut Option<&'a std::ffi::CStr>>,
 ) -> Option<&'a mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>>
 {
-    todo!()
-}
-/// Generate an arena level - an open single combat arena.
-///
-/// \param p is the player
-/// \param min_height is the minimum expected height, in grids, for the level
-/// \param min_width is the minimum expected width, in grids, for the level
-/// \return a pointer to the generated chunk
-/// Rust ownership signature.
-/// Port of `src/gen-cave.c:arena_gen:4010-4046`.
-pub fn arena_gen(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    events: &mut EventBus,
-    min_height: i32,
-    min_width: i32,
-) -> Option<ChunkId> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

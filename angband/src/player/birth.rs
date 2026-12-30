@@ -1306,191 +1306,87 @@ pub fn player_make_simple(
 ) -> Result<(), BirthError> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_birth_init:1049-1084`.
 pub fn do_cmd_birth_init(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+) -> Result<(), BirthError> {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_birth_reset:1086-1092`.
-pub fn do_cmd_birth_reset(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_birth_reset(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_choose_race:1094-1103`.
 pub fn do_cmd_choose_race(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &crate::game::cmd::core::QueuedCommand,
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_choose_class:1105-1114`.
 pub fn do_cmd_choose_class(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &crate::game::cmd::core::QueuedCommand,
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_buy_stat:1116-1125`.
 pub fn do_cmd_buy_stat(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &crate::game::cmd::core::QueuedCommand,
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_sell_stat:1127-1136`.
 pub fn do_cmd_sell_stat(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &crate::game::cmd::core::QueuedCommand,
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_reset_stats:1138-1150`.
 pub fn do_cmd_reset_stats(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &crate::game::cmd::core::QueuedCommand,
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_refresh_stats:1152-1157`.
-pub fn do_cmd_refresh_stats(
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_refresh_stats(birth: &PlayerBirth, event_bus: &mut EventBus) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_roll_stats:1159-1193`.
-pub fn do_cmd_roll_stats(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_roll_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_prev_stats:1195-1208`.
-pub fn do_cmd_prev_stats(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_prev_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_choose_name:1210-1217`.
-pub fn do_cmd_choose_name(
-    player: &crate::player::types::Player,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_choose_name(player: &mut Player, cmd: &crate::game::cmd::core::QueuedCommand) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_choose_history:1219-1230`.
-pub fn do_cmd_choose_history(
-    player: &mut crate::player::types::Player,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_choose_history(player: &mut Player, cmd: &crate::game::cmd::core::QueuedCommand) {
     todo!()
 }
 /// Rust ownership signature.

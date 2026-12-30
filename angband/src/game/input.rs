@@ -81,6 +81,20 @@ pub fn get_aim_dir(ui: &mut dyn crate::types::state::Ui, dir: Option<&mut i32>) 
     ui.get_aim_dir(dir)
 }
 
+/// Ask the frontend to choose an effect from the linked alternatives.
+/// Port of `src/game-input.c:get_effect_from_list:263-276`.
+pub fn get_effect_from_list(
+    ui: &mut dyn crate::types::state::Ui,
+    prompt: Option<&std::ffi::CStr>,
+    effects: &crate::rules::effects::EffectStore,
+    first: Option<crate::types::misc::EffectId>,
+    count: i32,
+    allow_random: bool,
+) -> i32 {
+    ui.get_effect_from_list(prompt, effects, first, count, allow_random)
+        .unwrap_or(if allow_random { -2 } else { -1 })
+}
+
 /// Confirm whether to enable the debugging commands.
 /// Port of `src/game-input.c:confirm_debug:281-295`.
 pub fn confirm_debug(
@@ -118,6 +132,106 @@ pub fn view_ability_menu(
     num_abilities: i32,
 ) {
     ui.view_abilities(ability_list, num_abilities);
+}
+
+#[test]
+fn effect_selection_prompt_matches_pinned_c() {
+    use crate::list::effects::{EF_HEAL_HP, EF_WAKE};
+    use crate::obj::types::Effect;
+    use crate::rules::effects::EffectStore;
+    use crate::types::misc::EffectId;
+    use crate::types::state::Ui;
+    use std::ffi::CStr;
+    use std::fmt::Write;
+
+    struct NoChooser;
+    impl Ui for NoChooser {}
+
+    struct Chooser {
+        response: i32,
+        requests: Vec<String>,
+    }
+    impl Ui for Chooser {
+        fn get_effect_from_list(
+            &mut self,
+            prompt: Option<&CStr>,
+            effects: &EffectStore,
+            first: Option<EffectId>,
+            count: i32,
+            allow_random: bool,
+        ) -> Option<i32> {
+            let first = first.and_then(|id| effects.effect(id));
+            let second = first
+                .and_then(|effect| effect.next)
+                .and_then(|id| effects.effect(id));
+            let index =
+                |effect: Option<&Effect>| effect.map_or(-1, |effect| i32::from(effect.index));
+            let text = prompt.map_or("<null>", |text| text.to_str().unwrap());
+            self.requests.push(format!(
+                "{text}\t{}\t{}\t{count}\t{}",
+                index(first),
+                index(second),
+                i32::from(allow_random),
+            ));
+            Some(self.response)
+        }
+    }
+
+    let mut effects = EffectStore::default();
+    let last = effects
+        .insert_effect(Effect {
+            index: EF_WAKE as u16,
+            ..Effect::default()
+        })
+        .unwrap();
+    let first = effects
+        .insert_effect(Effect {
+            index: EF_HEAL_HP as u16,
+            next: Some(last),
+            ..Effect::default()
+        })
+        .unwrap();
+    let prompts = [
+        (None, None, -1, false),
+        (Some(c""), None, 0, true),
+        (Some(c"Choose an effect."), Some(first), -1, true),
+        (None, Some(first), 2, false),
+        (Some(c"One effect."), Some(last), 1, true),
+    ];
+    let mut rows =
+        String::from("mode\tcase\tchoice\tcalls\tprompt\tfirst\tsecond\tcount\trandom\n");
+    for (mode, response) in [None, Some(-2), Some(-1), Some(0), Some(1), Some(7)]
+        .into_iter()
+        .enumerate()
+    {
+        for (case, (prompt, first, count, allow_random)) in prompts.into_iter().enumerate() {
+            let mut absent = NoChooser;
+            let mut chooser = Chooser {
+                response: response.unwrap_or_default(),
+                requests: Vec::new(),
+            };
+            let ui: &mut dyn Ui = if response.is_some() {
+                &mut chooser
+            } else {
+                &mut absent
+            };
+            let choice = get_effect_from_list(ui, prompt, &effects, first, count, allow_random);
+            let args = chooser
+                .requests
+                .first()
+                .map_or("<uncalled>\t-1\t-1\t-999\t0", String::as_str);
+            writeln!(
+                rows,
+                "{mode}\t{case}\t{choice}\t{}\t{args}",
+                chooser.requests.len()
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        rows,
+        include_str!("../../../parity/tests/fixtures/effect-selection-prompt.tsv")
+    );
 }
 
 #[test]
@@ -295,18 +409,25 @@ fn frontend_prompts_and_debug_event_order_match_the_pinned_c() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Prompt for a string from the user.
 ///
 /// \param prompt is the prompt to the user, and should take the form "Prompt: "
 /// \param buf is the user string, and the value passed in is the default
 /// \param len is the length of buf
 /// \return whether the user accepted the entered value or escaped
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_string:59-66`.
-pub fn get_string(prompt: Option<&std::ffi::CStr>, buf: &mut [u8], len: usize) -> bool {
-    todo!()
+pub fn get_string(
+    ui: &mut dyn crate::types::state::Ui,
+    prompt: Option<&std::ffi::CStr>,
+    buf: &mut [u8],
+    len: usize,
+) -> bool {
+    ui.get_string(prompt, buf, len)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Prompts for a keypress
 ///
 /// \param prompt is the prompt to the user, and should take the form "Command: "
@@ -413,27 +534,6 @@ pub fn get_curse(
     obj: Option<&mut crate::obj::types::Object>,
     dice_string: &mut [u8],
 ) -> bool {
-    todo!()
-}
-/// Select an effect from a list.
-/// \param prompt is the prompt to present to the user.  May be NULL to use
-/// a default prompt.
-/// \param effect is the pointer to the first effect in the linked list.
-/// \param count is the number of effects in the list.  If count is -1, use
-/// all of the effects in the list.
-/// \param allow_random if true, present an additional option which will
-/// select a random effect from the list.  If false, only present the options
-/// corresponding to the effects in the list.
-/// \return the index of the selected item in the list, -2 if the user selected
-/// the random option enabled by allow_random, or -1 to indicate a canceled or
-/// invalid selection
-/// Port of `src/game-input.c:get_effect_from_list:263-276`.
-pub fn get_effect_from_list(
-    prompt: Option<&std::ffi::CStr>,
-    effect: Option<&mut crate::obj::types::Effect>,
-    count: i32,
-    allow_random: bool,
-) -> i32 {
     todo!()
 }
 /// Get the borders of the area the player can see (the "panel")
