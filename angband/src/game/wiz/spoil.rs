@@ -559,9 +559,9 @@ pub fn spoil_obj_desc(
     for &(heading, tvals) in GROUPS {
         file_putf(Some(&mut file), c"\n\n%s\n\n", &[Text(heading.to_owned())]);
         let mut kinds = Vec::new();
+        let records = &game_data.object_kinds.records[..usize::from(game_data.constants.k_max)];
         for tval in tvals {
-            for index in 1..usize::from(game_data.constants.k_max) {
-                let kind = &game_data.object_kinds.records[index];
+            for (index, kind) in records.iter().enumerate().skip(1) {
                 if kind.tval == *tval && !flag_has(&kind.kind_flags, KF_SIZE, KF_INSTA_ART) {
                     kinds.push(index);
                 }
