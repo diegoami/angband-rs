@@ -12,9 +12,10 @@
 /// Actually, remember the flush, using the "inkey_xtra" flag, and in the
 /// next call to "inkey()", perform the actual flushing, for efficiency,
 /// and correctness of the "inkey()" function.
+/// Rust ownership signature.
 /// Port of `src/ui-input.c:flush:65-69`.
 pub fn flush(
-    game_state: &mut crate::types::state::GameState,
+    terminals: &mut crate::types::state::Terminals,
     unused: crate::types::event::GameEventType,
     data: Option<&mut crate::types::event::GameEventData>,
     user: Option<&mut dyn std::any::Any>,
@@ -51,11 +52,11 @@ pub fn flush(
 ///
 /// Mega-Hack -- Note the use of "inkey_hack" to allow the "Borg" to steal
 /// control of the keyboard from the user.
+/// Rust ownership signature.
 /// Port of `src/ui-input.c:inkey_ex:166-305`.
 pub fn inkey_ex(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
     target: &mut crate::types::target::Target,
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
@@ -77,11 +78,11 @@ pub fn anykey(
     todo!()
 }
 /// Get a "keypress" from the user.
+/// Rust ownership signature.
 /// Port of `src/ui-input.c:inkey:325-351`.
 pub fn inkey(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
     target: &mut crate::types::target::Target,
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
