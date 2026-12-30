@@ -671,6 +671,101 @@ fn virtual_terminal_lifecycle_matches_pinned_c() {
     assert_eq!(cases, 5);
 }
 
+/// Flush pending input in the active frontend and forget queued events.
+/// Port of `src/ui-term.c:Term_flush:2578-2591`.
+pub fn term_flush(terminals: &mut crate::types::state::Terminals) -> Errr {
+    const TERM_XTRA_FLUSH: i32 = 2;
+
+    term_xtra(terminals, TERM_XTRA_FLUSH, 0);
+    if let Some(terminal) = active_terminal_mut(terminals) {
+        terminal.key_head = 0;
+        terminal.key_tail = 0;
+    }
+    0
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_flush_matches_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use crate::ui::types::{Keypress, UiEventType};
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    static CALLS: AtomicI32 = AtomicI32::new(0);
+    static OPERATION: AtomicI32 = AtomicI32::new(-1);
+    static VALUE: AtomicI32 = AtomicI32::new(-1);
+    static HOOK_STATUS: AtomicI32 = AtomicI32::new(0);
+
+    fn hook(operation: i32, value: i32) -> Errr {
+        CALLS.fetch_add(1, Ordering::Relaxed);
+        OPERATION.store(operation, Ordering::Relaxed);
+        VALUE.store(value, Ordering::Relaxed);
+        HOOK_STATUS.load(Ordering::Relaxed)
+    }
+
+    let mut actual =
+        String::from("case\tstatus\tcalls\toperation\tvalue\thead\ttail\textra\tslots\n");
+    for scenario in 0..4 {
+        CALLS.store(0, Ordering::Relaxed);
+        OPERATION.store(-1, Ordering::Relaxed);
+        VALUE.store(-1, Ordering::Relaxed);
+        HOOK_STATUS.store(if scenario == 2 { -7 } else { 0 }, Ordering::Relaxed);
+
+        let mut term = Box::new(Term::default());
+        assert_eq!(
+            term_init(&GameState::default(), Some(&mut term), 7, 4, 4),
+            0
+        );
+        term.key_head = 3;
+        term.key_tail = 1;
+        term.key_xtra = 2;
+        for (index, slot) in term.key_queue.iter_mut().enumerate() {
+            *slot = UiEvent::Key(Keypress {
+                r#type: UiEventType::EVT_KBRD,
+                code: u32::from(b'A') + index as u32,
+                mods: index as u8,
+            });
+        }
+        let expected_queue = term.key_queue.clone();
+        if scenario != 3 {
+            term.xtra_hook = Some(hook);
+        }
+        let mut terminals = Terminals {
+            active: (scenario != 0).then_some(TerminalId(3)),
+            ..Terminals::default()
+        };
+        terminals.windows[3] = Some(term);
+
+        let status = term_flush(&mut terminals);
+        let term = terminals.windows[3].as_ref().unwrap();
+        assert_eq!(term.key_queue, expected_queue);
+        write!(
+            actual,
+            "{scenario}\t{status}\t{}\t{}\t{}\t{}\t{}\t{}\t",
+            CALLS.load(Ordering::Relaxed),
+            OPERATION.load(Ordering::Relaxed),
+            VALUE.load(Ordering::Relaxed),
+            term.key_head,
+            term.key_tail,
+            term.key_xtra,
+        )
+        .unwrap();
+        for entry in &term.key_queue {
+            let UiEvent::Key(key) = entry else {
+                panic!("flushing changed a queue slot");
+            };
+            actual.push(char::from_u32(key.code).unwrap());
+        }
+        actual.push('\n');
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/terminal-flush.tsv")
+    );
+}
+
 #[test]
 fn terminal_cursor_and_screen_queries_match_pinned_c() {
     use std::fmt::Write as _;
@@ -1121,11 +1216,6 @@ pub fn term_redraw_section(
     x2: i32,
     y2: i32,
 ) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Flush and forget the input
-/// Port of `src/ui-term.c:Term_flush:2578-2591`.
-pub fn term_flush(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
     todo!()
 }
 /// Check for a pending event on the active terminal's input queue.
