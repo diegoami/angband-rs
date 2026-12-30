@@ -674,16 +674,8 @@ fn group_fear_checks_consume_the_role_and_member_draws_in_order() {
 /// Rust ownership signature.
 /// Port of `src/mon-group.c:monster_group_rouse:407-429`.
 pub fn monster_group_rouse(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
+    transition: &mut crate::mon::util::MonsterTransition<'_>,
     log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
 ) {
     todo!()
 }
