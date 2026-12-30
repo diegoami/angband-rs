@@ -1379,11 +1379,13 @@ pub fn player_can_read(
 /// \param p is the player
 /// \param show_msg should be set to true if a failure message should be
 /// displayed.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_fire:1206-1218`.
 pub fn player_can_fire(
+    equipment: &[crate::player::types::EquipSlot],
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
+    p: Option<&crate::player::types::Player>,
     show_msg: bool,
 ) -> bool {
     todo!()
@@ -1393,11 +1395,13 @@ pub fn player_can_fire(
 /// \param p is the player
 /// \param show_msg should be set to true if a failure message should be
 /// displayed.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_refuel:1227-1240`.
 pub fn player_can_refuel(
+    equipment: &[crate::player::types::EquipSlot],
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
+    p: Option<&crate::player::types::Player>,
     show_msg: bool,
 ) -> bool {
     todo!()
@@ -1437,8 +1441,10 @@ pub fn player_can_read_prereq(
 }
 /// Prerequisite function for command. See struct cmd_info in ui-input.h and
 /// it's use in ui-game.c.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_fire_prereq:1278-1281`.
 pub fn player_can_fire_prereq(
+    equipment: &[crate::player::types::EquipSlot],
     player: &crate::player::types::Player,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
@@ -1447,8 +1453,10 @@ pub fn player_can_fire_prereq(
 }
 /// Prerequisite function for command. See struct cmd_info in ui-input.h and
 /// it's use in ui-game.c.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_refuel_prereq:1287-1290`.
 pub fn player_can_refuel_prereq(
+    equipment: &[crate::player::types::EquipSlot],
     player: &crate::player::types::Player,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
