@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::savefile::{rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b};
+use super::savefile::{rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b, strip_bytes};
 use crate::base::rand::{Rng, RAND_DEG};
 use crate::base::util::{Log, Quit};
 use crate::data::option::option_set;
@@ -56,16 +56,17 @@ pub fn rd_options(
     rd_byte(save_reader, log, Some(&mut player.opts.hitpoint_warn))?;
     rd_byte(save_reader, log, Some(&mut player.opts.lazymove_delay))?;
 
-    // The pinned strip_bytes(1) branch consumes the same byte.
     let mut value = 0;
-    rd_byte(save_reader, log, Some(&mut value))?;
     if let Some(primary) = terminals.windows[0].as_deref_mut() {
+        rd_byte(save_reader, log, Some(&mut value))?;
         let mode = if value < SIDEBAR_MAX {
             value
         } else {
             SIDEBAR_LEFT
         };
         primary.sidebar_mode = i32::from(mode);
+    } else {
+        strip_bytes(save_reader, log, 1)?;
     }
 
     let mut name = [0; 40];
