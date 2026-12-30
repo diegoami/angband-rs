@@ -45,6 +45,18 @@ pub trait Ui {
         false
     }
 
+    /// Choose an effect from the supplied list, or return `None` when no chooser is available.
+    fn get_effect_from_list(
+        &mut self,
+        _prompt: Option<&std::ffi::CStr>,
+        _effects: &crate::rules::effects::EffectStore,
+        _first: Option<crate::types::misc::EffectId>,
+        _count: i32,
+        _allow_random: bool,
+    ) -> Option<i32> {
+        None
+    }
+
     /// Return a frontend-specific debug response, or let the engine ask.
     fn confirm_debug(&mut self) -> Option<bool> {
         None
