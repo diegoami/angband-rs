@@ -6,9 +6,10 @@ use angband::base::file::StdHost;
 use angband::base::rand::{rand_div, rand_state_init};
 use angband::base::util::{quit, Log, Quit, TextHooks};
 use angband::cave::cave_new;
-use angband::data::datafile::FileParserContext;
+use angband::data::datafile::{set_archive_user_prefix, FileParserContext};
 use angband::data::gamedata::GameSeeds;
 use angband::data::option::options_init_defaults;
+use angband::game::cmd::core::{cmd_set_arg_choice, cmd_set_arg_string, QueuedCommand};
 use angband::game::event::event_add_handler;
 use angband::game::message::messages_init;
 use angband::list::options::{
@@ -16,9 +17,13 @@ use angband::list::options::{
 };
 use angband::list::{player_timed::TMD_FOOD, stats::STAT_STR};
 use angband::player::birth::{
+    do_cmd_accept_character, do_cmd_birth_init, do_cmd_birth_reset, do_cmd_buy_stat,
+    do_cmd_choose_class, do_cmd_choose_name, do_cmd_choose_race, do_cmd_prev_stats,
+    do_cmd_refresh_stats, do_cmd_reset_stats, do_cmd_roll_stats, do_cmd_sell_stat,
     make_simple_player, player_init, try_make_simple_player, BirthContext, BirthError, PlayerBirth,
 };
 use angband::player::types::Player;
+use angband::types::cmd::{CmdCode, CmdContext};
 use angband::types::event::GameEventType::EVENT_LEAVE_BIRTH;
 use angband::types::state::{CommandQueue, EventBus, GameData, Paths, Rng};
 use angband_parity::reference::read_text;
@@ -28,6 +33,16 @@ use common::{repository_root, TempDir};
 
 struct TestLog;
 impl Log for TestLog {}
+
+fn birth_choice(code: CmdCode, choice: i32) -> QueuedCommand {
+    let mut command = QueuedCommand {
+        code,
+        context: CmdContext::CTX_BIRTH,
+        ..Default::default()
+    };
+    cmd_set_arg_choice(&mut command, c"choice", choice);
+    command
+}
 
 fn reference() -> String {
     read_text(&repository_root().join("parity/tests/fixtures/player-birth-controlled-store.tsv.xz"))
@@ -294,26 +309,39 @@ fn point_buy_roll_previous_and_quickstart_match_the_pinned_birth_commands() {
         events: &mut events,
     };
     let mut birth = PlayerBirth::default();
-    birth.begin(&mut ctx).unwrap();
-    birth.reset(&mut ctx);
-    assert!(birth.choose_class(&mut ctx, 1));
+    do_cmd_birth_init(&mut birth, &mut ctx).unwrap();
+    do_cmd_birth_reset(&mut birth, &mut ctx);
+    do_cmd_choose_class(
+        &mut birth,
+        &mut ctx,
+        &birth_choice(CmdCode::CMD_CHOOSE_CLASS, 1),
+    );
     let points = snapshot(&ctx, "points");
     let history = ctx.player.history.clone();
-    birth.roll_stats(&mut ctx);
+    do_cmd_roll_stats(&mut birth, &mut ctx);
     let rolled = snapshot(&ctx, "rolled");
-    assert!(!birth.buy_stat(&mut ctx, STAT_STR as usize));
-    assert!(!birth.sell_stat(&mut ctx, STAT_STR as usize));
-    birth.previous_stats(&mut ctx);
+    let buy_command = birth_choice(CmdCode::CMD_BUY_STAT, STAT_STR);
+    let sell_command = birth_choice(CmdCode::CMD_SELL_STAT, STAT_STR);
+    do_cmd_buy_stat(&mut birth, &mut ctx, &buy_command);
+    do_cmd_sell_stat(&mut birth, &mut ctx, &sell_command);
+    assert_eq!(snapshot(&ctx, "rolled"), rolled);
+    do_cmd_prev_stats(&mut birth, &mut ctx);
     assert_eq!(ctx.player.history, history);
     let previous = snapshot(&ctx, "previous");
-    PlayerBirth::choose_name(ctx.player, c"Tester IV");
-    birth.begin(&mut ctx).unwrap();
-    birth.reset(&mut ctx);
+    let mut command = QueuedCommand {
+        code: CmdCode::CMD_NAME_CHOICE,
+        context: CmdContext::CTX_BIRTH,
+        ..Default::default()
+    };
+    cmd_set_arg_string(&mut command, c"name", Some(c"Tester IV"));
+    do_cmd_choose_name(ctx.player, &command);
+    do_cmd_birth_init(&mut birth, &mut ctx).unwrap();
+    do_cmd_birth_reset(&mut birth, &mut ctx);
     assert_eq!(ctx.player.history, history);
     let quickstart = snapshot(&ctx, "quickstart");
-    assert!(birth.buy_stat(&mut ctx, STAT_STR as usize));
+    do_cmd_buy_stat(&mut birth, &mut ctx, &buy_command);
     let buy = snapshot(&ctx, "buy");
-    assert!(birth.sell_stat(&mut ctx, STAT_STR as usize));
+    do_cmd_sell_stat(&mut birth, &mut ctx, &sell_command);
     let sell = snapshot(&ctx, "sell");
     let text = reference();
     let oracle = text
@@ -324,6 +352,160 @@ fn point_buy_roll_previous_and_quickstart_match_the_pinned_birth_commands() {
         [points, rolled, previous, quickstart, buy, sell],
         oracle.as_slice()
     );
+}
+
+#[test]
+fn queued_birth_state_matches_pinned_transitions_and_events() {
+    use angband::types::event::GameEventType::{
+        EVENT_AC, EVENT_BIRTHPOINTS, EVENT_ENTER_BIRTH, EVENT_GOLD, EVENT_HP, EVENT_STATS,
+    };
+    use angband::types::event::{GameEventData, GameEventType};
+    use angband::types::misc::HostDataId;
+    use std::sync::Mutex;
+
+    static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn record_event(event: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        let mut observed = (event as i32).to_string();
+        match data {
+            Some(GameEventData::Flag(flag)) => {
+                write!(observed, ":{}", i32::from(*flag)).unwrap();
+            }
+            Some(GameEventData::Birthpoints(points)) => {
+                write!(observed, ":{}", points.remaining).unwrap();
+                for (spent, cost) in points.points.iter().zip(&points.inc_points) {
+                    write!(observed, ":{spent}:{cost}").unwrap();
+                }
+            }
+            _ => {}
+        }
+        EVENTS.lock().unwrap().push(observed);
+    }
+
+    let data_dir = repository_root().join("engine/angband/lib/gamedata");
+    let paths = Paths {
+        gamedata: CString::new(data_dir.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (mut data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    let mut player = Player::default();
+    let mut rng = Rng::default();
+    rand_state_init(&mut rng, 777);
+    rng.rand_quick = false;
+    let mut messages = std::mem::take(&mut state.messages);
+    let mut commands = CommandQueue::default();
+    let mut events = EventBus::default();
+    player_init(&mut data, &mut state, &mut events, &mut player);
+    for event in [
+        EVENT_ENTER_BIRTH,
+        EVENT_BIRTHPOINTS,
+        EVENT_GOLD,
+        EVENT_AC,
+        EVENT_HP,
+        EVENT_STATS,
+    ] {
+        event_add_handler(&mut events, event, record_event, None);
+    }
+    let mut ctx = BirthContext {
+        data: &mut data,
+        state: &mut state,
+        player: &mut player,
+        rng: &mut rng,
+        messages: &mut messages,
+        commands: &mut commands,
+        events: &mut events,
+    };
+    let mut trace = Vec::new();
+    let mut record = |id: &str, ctx: &BirthContext<'_>| {
+        let player = &ctx.player;
+        let race = &ctx.data.player_races[player.race.unwrap().0 as usize];
+        let class = &ctx.data.classes.records[player.r#class.unwrap().0 as usize];
+        let events = std::mem::take(&mut *EVENTS.lock().unwrap());
+        let events = if events.is_empty() {
+            "-".to_owned()
+        } else {
+            events.join(",")
+        };
+        let mut row = format!(
+            "{id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{events}",
+            race.ridx,
+            class.cidx,
+            ctx.rng.state_i,
+            player.age,
+            player.chp,
+            player.csp,
+            player.au_birth,
+            player.ht,
+            player.wt,
+        );
+        for stat in player.stat_birth {
+            write!(row, "\t{stat}").unwrap();
+        }
+        trace.push(row);
+    };
+
+    let mut birth = PlayerBirth::default();
+    do_cmd_birth_init(&mut birth, &mut ctx).unwrap();
+    record("init", &ctx);
+    do_cmd_birth_reset(&mut birth, &mut ctx);
+    record("reset", &ctx);
+    do_cmd_choose_race(
+        &mut birth,
+        &mut ctx,
+        &birth_choice(CmdCode::CMD_CHOOSE_RACE, 2),
+    );
+    record("race", &ctx);
+    do_cmd_choose_class(
+        &mut birth,
+        &mut ctx,
+        &birth_choice(CmdCode::CMD_CHOOSE_CLASS, 1),
+    );
+    record("class", &ctx);
+    do_cmd_refresh_stats(&birth, ctx.events);
+    record("refresh", &ctx);
+    do_cmd_reset_stats(
+        &mut birth,
+        &mut ctx,
+        &birth_choice(CmdCode::CMD_RESET_STATS, 0),
+    );
+    record("points-reset", &ctx);
+    let buy = birth_choice(CmdCode::CMD_BUY_STAT, STAT_STR);
+    let sell = birth_choice(CmdCode::CMD_SELL_STAT, STAT_STR);
+    do_cmd_buy_stat(&mut birth, &mut ctx, &buy);
+    record("buy", &ctx);
+    do_cmd_sell_stat(&mut birth, &mut ctx, &sell);
+    record("sell", &ctx);
+    do_cmd_reset_stats(
+        &mut birth,
+        &mut ctx,
+        &birth_choice(CmdCode::CMD_RESET_STATS, 1),
+    );
+    record("points-generate", &ctx);
+    do_cmd_prev_stats(&mut birth, &mut ctx);
+    record("no-previous", &ctx);
+    do_cmd_roll_stats(&mut birth, &mut ctx);
+    record("roll", &ctx);
+    do_cmd_refresh_stats(&birth, ctx.events);
+    record("rolled-refresh", &ctx);
+    do_cmd_buy_stat(&mut birth, &mut ctx, &buy);
+    do_cmd_sell_stat(&mut birth, &mut ctx, &sell);
+    record("rolled-points", &ctx);
+    do_cmd_prev_stats(&mut birth, &mut ctx);
+    record("previous", &ctx);
+    PlayerBirth::choose_name(ctx.player, c"Tester IV");
+    do_cmd_birth_init(&mut birth, &mut ctx).unwrap();
+    record("quickstart-init", &ctx);
+    do_cmd_birth_reset(&mut birth, &mut ctx);
+    record("quickstart-reset", &ctx);
+    trace.push(format!("next\t{}", ctx.rng.randint0(100_000)));
+
+    let expected = include_str!("fixtures/queued-birth-state.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(trace.len(), expected.clone().count());
+    for (row, expected) in trace.iter().zip(expected) {
+        assert_eq!(row, expected);
+    }
 }
 
 #[test]
@@ -375,6 +557,21 @@ fn birth_rejects_bad_selections_without_mutating_the_player_or_rng() {
     let mut birth = PlayerBirth::default();
     assert!(!birth.choose_race(&mut ctx, u32::MAX));
     assert!(!birth.choose_class(&mut ctx, u32::MAX));
+    let mut invalid = birth_choice(CmdCode::CMD_CHOOSE_RACE, -1);
+    do_cmd_choose_race(&mut birth, &mut ctx, &invalid);
+    cmd_set_arg_string(&mut invalid, c"choice", Some(c"1"));
+    do_cmd_choose_class(&mut birth, &mut ctx, &invalid);
+    do_cmd_reset_stats(&mut birth, &mut ctx, &invalid);
+    do_cmd_buy_stat(
+        &mut birth,
+        &mut ctx,
+        &birth_choice(CmdCode::CMD_BUY_STAT, -1),
+    );
+    do_cmd_sell_stat(
+        &mut birth,
+        &mut ctx,
+        &birth_choice(CmdCode::CMD_SELL_STAT, i32::MAX),
+    );
     assert_eq!(*ctx.player, Player::default());
     assert_eq!(*ctx.rng, Rng::default());
 }
@@ -437,12 +634,24 @@ fn store_reset_quit_stops_birth_at_the_original_callback_boundary() {
     let mut log = RecordingLog::default();
     let mut rng_at_reset = None;
     let reason = c"store reset failed";
-    let result = birth.try_accept(&mut ctx, &paths, &mut log, |ctx, log| {
-        assert_eq!(ctx.player.au, i32::from(ctx.data.constants.start_gold));
-        ctx.rng.randint0(13);
-        rng_at_reset = Some(ctx.rng.clone());
-        Err(quit(log, Some(reason)))
-    });
+    let command = QueuedCommand {
+        code: CmdCode::CMD_ACCEPT_CHARACTER,
+        context: CmdContext::CTX_BIRTH,
+        ..QueuedCommand::default()
+    };
+    let result = do_cmd_accept_character(
+        &mut birth,
+        &mut ctx,
+        &paths,
+        &mut log,
+        &command,
+        |ctx, log| {
+            assert_eq!(ctx.player.au, i32::from(ctx.data.constants.start_gold));
+            ctx.rng.randint0(13);
+            rng_at_reset = Some(ctx.rng.clone());
+            Err(quit(log, Some(reason)))
+        },
+    );
 
     assert!(matches!(
         result,
@@ -458,4 +667,73 @@ fn store_reset_quit_stops_birth_at_the_original_callback_boundary() {
     assert!(ctx.player.gear.is_none());
     assert!(ctx.player.is_dead);
     assert!(!ctx.player.upkeep.playing);
+}
+
+#[test]
+fn birth_acceptance_archives_the_active_randart_file_after_store_reset() {
+    use std::fs;
+
+    let data_dir = repository_root().join("engine/angband/lib/gamedata");
+    let user = TempDir::new("m6-birth-randart-archive");
+    let archive_dir = user.path().join("archive");
+    fs::create_dir(&archive_dir).unwrap();
+    let paths = Paths {
+        gamedata: CString::new(data_dir.as_os_str().as_encoded_bytes()).unwrap(),
+        user: CString::new(user.path().as_os_str().as_encoded_bytes()).unwrap(),
+        archive: CString::new(archive_dir.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (mut data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    let mut player = Player::default();
+    let mut events = EventBus::default();
+    let mut messages = std::mem::take(&mut state.messages);
+    messages_init(&mut messages);
+    player_init(&mut data, &mut state, &mut events, &mut player);
+    let mut rng = Rng::default();
+    rand_state_init(&mut rng, 17);
+    rng.rand_quick = false;
+    let mut commands = CommandQueue::default();
+    let mut ctx = BirthContext {
+        data: &mut data,
+        state: &mut state,
+        player: &mut player,
+        rng: &mut rng,
+        messages: &mut messages,
+        commands: &mut commands,
+        events: &mut events,
+    };
+    let mut birth = PlayerBirth::default();
+    birth.begin(&mut ctx).unwrap();
+    birth.reset(&mut ctx);
+    ctx.player.opts.opt[OPT_BIRTH_RANDARTS as usize] = false;
+    ctx.state.seed_randart = 0x0123_abcd;
+    set_archive_user_prefix(ctx.state, Some(c"M6-"));
+    let active = user.path().join("randart.txt");
+    let archive = archive_dir.join("M6-randart_0123abcd.txt");
+    fs::write(&active, b"active artifact archive\n").unwrap();
+    fs::write(&archive, b"older archive\n").unwrap();
+
+    let command = QueuedCommand {
+        code: CmdCode::CMD_ACCEPT_CHARACTER,
+        context: CmdContext::CTX_BIRTH,
+        ..QueuedCommand::default()
+    };
+    do_cmd_accept_character(
+        &mut birth,
+        &mut ctx,
+        &paths,
+        &mut TestLog,
+        &command,
+        |_, _| {
+            assert_eq!(fs::read(&active).unwrap(), b"active artifact archive\n");
+            assert_eq!(fs::read(&archive).unwrap(), b"older archive\n");
+            Ok(())
+        },
+    )
+    .unwrap();
+
+    assert!(!active.exists());
+    assert_eq!(fs::read(archive).unwrap(), b"active artifact archive\n");
+    assert_eq!(ctx.state.seed_randart, 0x0123_abcd);
+    assert!(ctx.player.upkeep.playing);
 }
