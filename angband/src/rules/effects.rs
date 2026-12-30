@@ -13,13 +13,14 @@ use crate::list::effects::{EF_MAX, EF_NONE, EF_RANDOM, EF_SELECT};
 use crate::mon::summon::summon_name_to_idx;
 use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
+use crate::mon::util::ShapeRelocation;
 use crate::obj::source::EffectSource;
 use crate::obj::types::{DiceId, Effect, ObjectLocation};
 use crate::player::stat_name_to_idx;
 use crate::player::timed::{timed_name_to_idx, PlayerTimedContext};
 use crate::player::types::PlayerShape;
 use crate::player::util::shape_name_to_idx;
-use crate::types::misc::{EffectId, RandomValue};
+use crate::types::misc::{EffectId, Loc, RandomValue};
 use crate::types::state::{EventBus, GameData, Messages, Ui};
 use std::ffi::CStr;
 
@@ -39,6 +40,8 @@ pub struct EffectRuntime<'a, 'game> {
     pub ui: &'a mut dyn Ui,
     pub log: &'a mut dyn crate::types::state::Log,
     pub timed_hooks: &'a mut dyn crate::player::timed::PlayerTimedHooks,
+    pub panel_contains: &'a dyn Fn(Loc) -> bool,
+    pub relocate: &'a mut ShapeRelocation<'a>,
 }
 
 /// The table to consult for each effect and its dice.
