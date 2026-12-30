@@ -1614,11 +1614,11 @@ pub fn term_redraw_section(
 /// something in the terminal's input queue.
 ///
 /// Remove the input event if "take" is true.
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_inkey:2740-2787`.
 pub fn term_inkey(
-    game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-    ch: Option<&mut crate::ui::types::UiEvent>,
+    ch: &mut crate::ui::types::UiEvent,
     wait: bool,
     take: bool,
 ) -> crate::types::misc::Errr {
