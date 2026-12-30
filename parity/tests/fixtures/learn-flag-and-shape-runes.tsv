@@ -1,0 +1,15 @@
+scenario	input	shape	known_input	events	next_rng	flags_hex	messages_oldest_first
+direct-new	12	-	0	MIEIE	309155	0008000000	128:You have learned the rune of regeneration.
+direct-new	15	-	0	MIEIE	309155	0040000000	128:You have learned the rune of free action.
+direct-new	14	-	0	MIEIE	309155	0020000000	128:You have learned the rune of see invisible.
+direct-known	14	-	14	IE	309155	0020000000
+direct-known	12	-	12	IE	309155	0008000000
+shape	0	normal	0		309155	0000000000
+shape	0	fox	0		309155	0000000000
+shape	0	Pukel-man	0		309155	0000000000
+shape	0	eagle	0	MIE	309155	0020000000	128:You have learned the rune of see invisible.
+shape	0	eagle	14		309155	0020000000
+shape	0	vampire	0	MIE	309155	0020000000	128:You have learned the rune of see invisible.
+shape	0	Mixed control	0	MIEMIE	309155	0030000000	128:You have learned the rune of telepathy.	128:You have learned the rune of see invisible.
+shape	0	Mixed control	13	MIE	309155	0030000000	128:You have learned the rune of see invisible.
+shape	0	Mixed control	14	MIE	309155	0030000000	128:You have learned the rune of telepathy.

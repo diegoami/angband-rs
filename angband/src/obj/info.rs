@@ -1606,10 +1606,10 @@ fn describe_curses(out: &mut InfoText, data: &GameData, known: &Object) -> bool 
         let Some(description) = record.desc.as_deref().filter(|_| curse.power != 0) else {
             continue;
         };
-        out.write("Curse: ");
+        out.write("It ");
         out.value(COLOUR_L_RED, description);
         if curse.power == 100 {
-            out.write("; permanent");
+            out.write("; this curse cannot be removed");
         }
         out.write(".\n");
         printed = true;
@@ -1756,7 +1756,7 @@ fn describe_damage_properties(
         .filter_map(|(_, slay)| {
             let mut label = slay.name.as_ref()?.to_bytes().to_vec();
             if slay.multiplier > 3 {
-                label.extend_from_slice(b" (strong)");
+                label.extend_from_slice(b" (powerfully)");
             }
             CString::new(label).ok()
         });
@@ -1787,7 +1787,7 @@ fn describe_damage_properties(
         if direct {
             "Branded with "
         } else {
-            "Adds melee brands for "
+            "It brands your melee attacks with "
         },
         brands,
     );
@@ -1819,9 +1819,9 @@ fn describe_light(
         return false;
     }
     if light {
-        out.write("Light radius: ");
+        out.write("Intensity ");
         out.colored(COLOUR_L_GREEN, &intensity.to_string());
-        out.write(".");
+        out.write(" light.");
         if real.artifact.is_none()
             && (known.artifact.is_some() || flag_has(&known.flags, OF_SIZE, OF_NO_FUEL))
         {
@@ -2035,7 +2035,7 @@ fn describe_effect(
         .and_then(|id| data.activations.records.get(id.0 as usize));
     if let Some(description) = activation.and_then(|record| record.desc.as_deref()) {
         if effect.aimed {
-            out.write("Requires a target. ");
+            out.write("It requires a target. ");
         }
         out.write("When used, it ");
         out.value(COLOUR_WHITE, description);
@@ -2065,7 +2065,7 @@ fn describe_effect(
             "When used, it "
         };
         let prefix = if effect.aimed {
-            format!("Requires a target. {use_prefix}")
+            format!("It requires a target. {use_prefix}")
         } else {
             use_prefix.to_owned()
         };
@@ -2110,7 +2110,7 @@ fn describe_effect(
     if effect.failure_chance > 0 {
         let success = 1000 - effect.failure_chance;
         out.write(&format!(
-            "Chance of success: {}.{}%\n",
+            "Your chance of success is {}.{}%\n",
             success / 10,
             success % 10
         ));
