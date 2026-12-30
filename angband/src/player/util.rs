@@ -611,6 +611,75 @@ pub fn player_is_immune(p: Option<&Player>, element: i32) -> bool {
         .is_some_and(|info| info.res_level == 3)
 }
 
+/// Confirm access to the gameplay debug commands and mark the save for scoring.
+/// Port of `src/player-util.c:player_can_debug_prereq:1296-1307`.
+pub fn player_can_debug_prereq(
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    ui: &mut dyn crate::types::state::Ui,
+) -> bool {
+    use crate::game::input::confirm_debug;
+    use crate::game::score::NOSCORE_DEBUG;
+
+    if player.noscore & NOSCORE_DEBUG != 0 {
+        return true;
+    }
+    if !confirm_debug(messages, event_bus, ui) {
+        return false;
+    }
+    player.noscore |= NOSCORE_DEBUG;
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn gameplay_debug_prerequisite_matches_pinned_c() {
+    use crate::game::message::{messages_init, messages_num};
+    use crate::types::state::Ui;
+
+    struct TestUi {
+        consent: bool,
+        calls: u8,
+    }
+    impl Ui for TestUi {
+        fn confirm_debug(&mut self) -> Option<bool> {
+            self.calls += 1;
+            Some(self.consent)
+        }
+    }
+
+    let mut cases = include_str!("../../../parity/tests/fixtures/player-debug-prereq.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("previous\tconsent\tallowed\tflags\tprompts")
+    );
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [previous, consent, allowed, flags, prompts] = fields.as_slice() else {
+            panic!("invalid gameplay debug row {row}");
+        };
+        let mut player = Player {
+            noscore: previous.parse().unwrap(),
+            ..Player::default()
+        };
+        let mut ui = TestUi {
+            consent: *consent == "1",
+            calls: 0,
+        };
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut events = EventBus::default();
+
+        let result = player_can_debug_prereq(&mut player, &mut messages, &mut events, &mut ui);
+
+        assert_eq!(result, *allowed == "1", "{row}");
+        assert_eq!(player.noscore, flags.parse::<u16>().unwrap(), "{row}");
+        assert_eq!(ui.calls, prompts.parse::<u8>().unwrap(), "{row}");
+        assert_eq!(messages_num(&messages), 0);
+    }
+}
+
 /// Check active trap protection and the player's trap immunity flag.
 /// Port of `src/player-util.c:player_is_trapsafe:1073-1078`.
 pub fn player_is_trapsafe(p: Option<&Player>) -> bool {
@@ -1606,17 +1675,6 @@ pub fn player_can_refuel_prereq(
     player: &crate::player::types::Player,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_debug_prereq:1296-1307`.
-pub fn player_can_debug_prereq(
-    player: &mut crate::player::types::Player,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    ui: &mut dyn crate::types::state::Ui,
 ) -> bool {
     todo!()
 }
