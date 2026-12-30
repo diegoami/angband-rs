@@ -433,21 +433,16 @@ pub fn place_random_stairs(
 /// \param great is it a great object?
 /// \param origin item origin
 /// \param tval specified tval, if any
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:place_object:488-531`.
 pub fn place_object(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     grid: crate::types::misc::Loc,
     level: i32,
     good: bool,
@@ -462,20 +457,16 @@ pub fn place_object(
 /// \param grid location
 /// \param level generation depth
 /// \param origin item origin
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:place_gold:541-558`.
 pub fn place_gold(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     grid: crate::types::misc::Loc,
     level: i32,
     origin: u8,
