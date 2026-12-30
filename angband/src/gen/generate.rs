@@ -162,6 +162,64 @@ pub fn get_level_profile_name_from_index(
     game_data.cave_profiles.get(index)?.name.as_deref()
 }
 
+/// Release the owned scratch data for a level generation attempt.
+/// Port of `src/generate.c:cleanup_dun_data:1054-1076`.
+fn cleanup_dun_data(workspace: crate::types::misc::DunData, connectors: &mut [Option<Connector>]) {
+    for head in [
+        workspace.join,
+        workspace.one_off_above,
+        workspace.one_off_below,
+    ] {
+        crate::cave::cave_connectors_free(connectors, head);
+    }
+}
+
+#[test]
+fn dungeon_generation_cleanup_matches_pinned_c() {
+    use crate::types::misc::DunData;
+    use std::fmt::Write;
+
+    let mut output = String::new();
+    for scenario in 0..3 {
+        let mut connectors: Vec<_> = (0..8)
+            .map(|index| {
+                Some(Connector {
+                    grid: loc(index, index + 1),
+                    feat: 0,
+                    info: [0; SQUARE_SIZE],
+                    next: None,
+                })
+            })
+            .collect();
+        let mut workspace = DunData::default();
+        if scenario >= 1 {
+            workspace.join = Some(ConnectorId(0));
+            connectors[0].as_mut().unwrap().next = Some(ConnectorId(3));
+            workspace.cent = vec![loc(1, 2)];
+            workspace.ent_n = vec![1, 0, 0];
+            workspace.ent = vec![vec![loc(2, 1)], Vec::new(), Vec::new()];
+        }
+        if scenario == 2 {
+            workspace.one_off_above = Some(ConnectorId(2));
+            workspace.one_off_below = Some(ConnectorId(5));
+            connectors[5].as_mut().unwrap().next = Some(ConnectorId(6));
+            workspace.ent2room = vec![vec![0, 1], vec![1, 0]];
+            workspace.door = vec![loc(2, 2)];
+            workspace.wall = vec![loc(3, 3)];
+            workspace.tunn = vec![loc(4, 4)];
+        }
+        cleanup_dun_data(workspace, &mut connectors);
+        write!(output, "{scenario}").unwrap();
+        for entry in connectors {
+            let grid = entry.map_or(-1, |connector| connector.grid.y);
+            write!(output, "\t{grid}").unwrap();
+        }
+        writeln!(output).unwrap();
+    }
+    let pinned = include_str!("../../../parity/tests/fixtures/generation-workspace-cleanup.tsv");
+    assert_eq!(output, pinned);
+}
+
 /// Store a live level or a terrain-only copy under its world name.
 /// Port of `src/generate.c:cave_store:1018-1035`.
 fn cave_store(
