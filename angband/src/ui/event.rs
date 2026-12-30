@@ -9,13 +9,18 @@ use std::ffi::CStr;
 
 use crate::ui::types::{Keycode, Keypress, UiEventType};
 
+pub(super) const KEY_ENTER: Keycode = 0x9c;
+pub(super) const KEY_TAB: Keycode = 0x9d;
+pub(super) const KEY_BACKSPACE: Keycode = 0x9f;
+pub(super) const KEY_ESCAPE: Keycode = 0xe000;
+
 /// Ordered names from `src/ui-event.c:mappings`, using codes from `ui-event.h`.
 const KEY_NAMES: &[(Keycode, &[u8])] = &[
-    (0xe000, b"Escape"),
-    (0x9c, b"Enter"),
-    (0x9d, b"Tab"),
+    (KEY_ESCAPE, b"Escape"),
+    (KEY_ENTER, b"Enter"),
+    (KEY_TAB, b"Tab"),
     (0x9e, b"Delete"),
-    (0x9f, b"Backspace"),
+    (KEY_BACKSPACE, b"Backspace"),
     (0x80, b"Down"),
     (0x81, b"Left"),
     (0x82, b"Right"),

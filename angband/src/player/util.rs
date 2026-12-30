@@ -88,6 +88,95 @@ pub fn shape_name_to_idx(
     lookup_player_shape(shapes, messages, event_bus, name).map_or(-1, |shape| shape.sidx)
 }
 
+/// Find the first catalogue entry with the given shape index.
+/// Port of `src/player-util.c:player_shape_by_idx:1000-1011`.
+pub fn player_shape_by_idx<'a>(
+    shapes: &'a [crate::player::types::PlayerShape],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    index: i32,
+) -> Option<&'a crate::player::types::PlayerShape> {
+    if let Some(shape) = shapes.iter().find(|shape| shape.sidx == index) {
+        return Some(shape);
+    }
+    crate::game::message::msg(
+        messages,
+        event_bus,
+        Some(c"Could not find shape %d!"),
+        &[crate::types::state::VariadicArg::Signed(i64::from(index))],
+    );
+    None
+}
+
+/// Check the name of the player's assigned shape against the normal shape.
+/// Port of `src/player-util.c:player_is_shapechanged:1065-1068`.
+pub fn player_is_shapechanged(
+    shapes: &[crate::player::types::PlayerShape],
+    p: Option<&Player>,
+) -> bool {
+    p.and_then(|player| player.shape)
+        .and_then(|id| usize::try_from(id.0).ok())
+        .and_then(|index| shapes.get(index))
+        .and_then(|shape| shape.name.as_deref())
+        .is_some_and(|name| name != c"normal")
+}
+
+#[cfg(test)]
+#[test]
+fn player_shape_queries_match_pinned_c() {
+    use crate::game::message::{message_str, messages_init};
+    use crate::player::types::{PlayerShape, PlayerShapeId};
+    use crate::types::state::{EventBus, Messages};
+
+    let catalogue = [
+        (c"normal", 7),
+        (c"Normal", 9),
+        (c"Mirage", 9),
+        (c"Quartz", -4),
+    ]
+    .map(|(name, sidx)| PlayerShape {
+        name: Some(name.to_owned()),
+        sidx,
+        ..PlayerShape::default()
+    });
+    let mut cases = include_str!("../../../parity/tests/fixtures/player-shape-lookup.tsv").lines();
+    assert_eq!(cases.next(), Some("kind\tinput\tresult\tmessage"));
+    let mut events = EventBus::default();
+    let mut player = Player::default();
+    assert!(!player_is_shapechanged(&catalogue, Some(&player)));
+
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [kind, input, result, message] = fields.as_slice() else {
+            panic!("invalid player shape row {row}");
+        };
+        let index = input.parse().unwrap();
+        if *kind == "lookup" {
+            let mut messages = Messages::default();
+            messages_init(&mut messages);
+            let shape = player_shape_by_idx(&catalogue, &mut messages, &mut events, index);
+            let actual = shape
+                .and_then(|shape| shape.name.as_ref())
+                .map_or("-", |name| name.to_str().unwrap());
+            assert_eq!(actual, *result, "{row}");
+            let actual_message = message_str(&messages, 0).to_str().unwrap();
+            assert_eq!(
+                actual_message,
+                if *message == "-" { "" } else { message },
+                "{row}"
+            );
+        } else {
+            assert_eq!(*kind, "changed", "{row}");
+            player.shape = Some(PlayerShapeId(index));
+            assert_eq!(
+                player_is_shapechanged(&catalogue, Some(&player)),
+                *result == "1",
+                "{row}"
+            );
+        }
+    }
+}
+
 /// Apply the player's movement-rate adjustment to the configured energy cost.
 /// Port of `src/player-util.c:energy_per_move:323-328`.
 pub fn energy_per_move(game_data: &GameData, p: Option<&mut Player>) -> i32 {
@@ -1371,17 +1460,6 @@ pub fn player_take_terrain_damage(
 ) {
     todo!()
 }
-/// Find a player shape from the index
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_shape_by_idx:1000-1011`.
-pub fn player_shape_by_idx<'a>(
-    shapes: &'a [crate::player::types::PlayerShape],
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    index: i32,
-) -> Option<&'a crate::player::types::PlayerShape> {
-    todo!()
-}
 /// Give shapechanged players a choice of returning to normal shape and
 /// performing a command, just returning to normal shape without acting, or
 /// canceling.
@@ -1427,15 +1505,6 @@ pub fn player_resume_normal_shape(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Check if the player is shapechanged
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_is_shapechanged:1065-1068`.
-pub fn player_is_shapechanged(
-    shapes: &[crate::player::types::PlayerShape],
-    p: Option<&Player>,
-) -> bool {
     todo!()
 }
 /// Return true if the player can cast a spell.

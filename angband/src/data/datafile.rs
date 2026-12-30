@@ -640,28 +640,179 @@ fn datafile_value_writers_match_pinned_c_bytes() {
     assert_eq!(bytes.as_slice(), expected);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Set the prefix to use for the current user when archiving files.
-/// \param pfx Is the new prefix to use.  May be NULL which is treated
-/// like an empty string.
+/// Set the per-game prefix used when archiving user files.
 /// Port of `src/datafile.c:set_archive_user_prefix:679-683`.
 pub fn set_archive_user_prefix(
     game_state: &mut crate::types::state::GameState,
-    pfx: Option<&std::ffi::CStr>,
+    prefix: Option<&CStr>,
 ) {
-    todo!()
+    game_state.archive_user_prefix = prefix.map(CStr::to_owned);
 }
-/// Archive a data file from ANGBAND_DIR_USER into ANGBAND_DIR_ARCHIVE
+
+/// Move a user text file into the archive under its next available name.
 /// Port of `src/datafile.c:file_archive:688-715`.
 pub fn file_archive(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
-    fname: Option<&std::ffi::CStr>,
-    append: Option<&std::ffi::CStr>,
+    name: Option<&CStr>,
+    suffix: Option<&CStr>,
 ) {
-    todo!()
+    use crate::base::file::{file_exists, file_move, StdHost};
+
+    let Some(name) = name else {
+        return;
+    };
+    let prefix = game_state.archive_user_prefix.as_deref().unwrap_or(c"");
+    let mut buffer = FormatBuffer::default();
+    let mut archive_path = |format_string, suffix| {
+        let basename = format(
+            &mut buffer,
+            Some(format_string),
+            &[
+                VariadicArg::Text(prefix.to_owned()),
+                VariadicArg::Text(name.to_owned()),
+                suffix,
+            ],
+        );
+        let mut path = [0; 1024];
+        path_build(
+            &StdHost,
+            &mut path,
+            1024,
+            Some(&paths.archive),
+            Some(basename),
+        );
+        path
+    };
+    let target = if let Some(suffix) = suffix {
+        Some(archive_path(
+            c"%s%s_%s.txt",
+            VariadicArg::Text(suffix.to_owned()),
+        ))
+    } else {
+        (1..10000)
+            .map(|index| archive_path(c"%s%s_%d.txt", VariadicArg::Signed(index)))
+            .find(|path| !file_exists(CStr::from_bytes_until_nul(path).expect("a terminated path")))
+    };
+    let Some(target) = target else {
+        return;
+    };
+    let basename = format(
+        &mut buffer,
+        Some(c"%s.txt"),
+        &[VariadicArg::Text(name.to_owned())],
+    );
+    let mut source = [0; 1024];
+    path_build(
+        &StdHost,
+        &mut source,
+        1024,
+        Some(&paths.user),
+        Some(basename),
+    );
+    file_move(
+        CStr::from_bytes_until_nul(&source).expect("a terminated path"),
+        CStr::from_bytes_until_nul(&target).expect("a terminated path"),
+    );
 }
+
+#[cfg(test)]
+#[test]
+fn data_archive_matches_c_files() {
+    use crate::types::state::{GameState, Paths};
+    use std::fmt::Write as _;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let user = std::env::temp_dir().join(format!(
+        "angband-data-archive-{}-{nonce}",
+        std::process::id()
+    ));
+    let archive = user.join("archive");
+    fs::create_dir(&user).unwrap();
+    fs::create_dir(&archive).unwrap();
+    let paths = Paths {
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        archive: CString::new(archive.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let cases = [
+        ("default", None, "record_1.txt", Some("first")),
+        ("next", None, "record_2.txt", Some("second")),
+        ("prefixed", None, "person-record_1.txt", Some("prefixed")),
+        (
+            "suffix",
+            Some(c"done"),
+            "person-record_done.txt",
+            Some("custom"),
+        ),
+        (
+            "replace",
+            Some(c"done"),
+            "person-record_done.txt",
+            Some("replacement"),
+        ),
+        ("skip-directory", None, "record_4.txt", Some("fourth")),
+        ("empty-suffix", Some(c""), "record_.txt", Some("empty")),
+        (
+            "missing-source",
+            Some(c"missing"),
+            "record_missing.txt",
+            None,
+        ),
+    ];
+    let mut actual = String::from("operation\tsource\ttarget\n");
+    let mut game = GameState::default();
+    let source = user.join("record.txt");
+    let read = |file| match fs::read_to_string(file) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "-".to_owned(),
+        Err(error) => panic!("read archive fixture: {error}"),
+    };
+    for (name, suffix, target, payload) in cases {
+        match name {
+            "prefixed" => set_archive_user_prefix(&mut game, Some(c"person-")),
+            "skip-directory" => {
+                set_archive_user_prefix(&mut game, None);
+                fs::create_dir(archive.join("record_3.txt")).unwrap();
+            }
+            _ => {}
+        }
+        if let Some(payload) = payload {
+            fs::write(&source, payload).unwrap();
+        }
+        file_archive(&paths, &mut game, Some(c"record"), suffix);
+        writeln!(
+            actual,
+            "{name}\t{}\t{}",
+            read(source.clone()),
+            read(archive.join(target))
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(archive.join("record_1.txt")).unwrap(),
+        "first"
+    );
+    assert_eq!(
+        fs::read_to_string(archive.join("record_2.txt")).unwrap(),
+        "second"
+    );
+    assert!(archive.join("record_3.txt").is_dir());
+    fs::remove_dir_all(&user).unwrap();
+
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/data-archive.tsv")
+    );
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Check if an archived randart file for the current seed exists
 /// Port of `src/datafile.c:randart_file_exists:720-730`.
 pub fn randart_file_exists(
