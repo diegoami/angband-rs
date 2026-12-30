@@ -17,7 +17,7 @@ use angband::game::paths::Paths;
 use angband::list::options::{
     OPT_BIRTH_KNOW_FLAVORS, OPT_BIRTH_KNOW_RUNES, OPT_BIRTH_RANDARTS, OPT_BIRTH_START_KIT,
 };
-use angband::player::birth::{player_init, try_make_simple_player, BirthContext, BirthError};
+use angband::player::birth::{player_init, player_make_simple, BirthContext, BirthError};
 use angband::player::types::Player;
 use angband::rules::store::store_reset;
 
@@ -135,7 +135,7 @@ pub fn create_stock_character(
         commands: &mut commands,
         events: &mut events,
     };
-    try_make_simple_player(
+    player_make_simple(
         &mut ctx,
         paths,
         log,
