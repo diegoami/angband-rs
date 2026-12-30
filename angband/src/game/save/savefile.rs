@@ -6,7 +6,7 @@
 )]
 
 use crate::base::file::{file_open, file_read, file_skip, AngFile, FileMode, FileType, StdHost};
-use crate::base::util::Quit;
+use crate::base::util::{quit, Log, Quit};
 use crate::game::event::event_signal_message;
 use crate::list::message::MSG_BIRTH;
 use crate::types::event::GameEventType;
@@ -87,19 +87,156 @@ fn load_block(file: &mut AngFile, block: &BlockHeader, reader: &mut SaveReader) 
     true
 }
 
+type DecodeSaveBlock<C> = fn(&mut SaveReader, &mut C, &mut dyn Log) -> Result<bool, Quit>;
+
+struct SaveBlockLoader<'a, C> {
+    name: &'a CStr,
+    version: u32,
+    decode: DecodeSaveBlock<C>,
+}
+
+/// Pick the first registered decoder with the block's name and version.
+/// Port of `src/savefile.c:find_loader:507-521`.
+fn find_loader<C>(
+    block: &BlockHeader,
+    loaders: &[SaveBlockLoader<'_, C>],
+) -> Option<DecodeSaveBlock<C>> {
+    loaders
+        .iter()
+        .find(|loader| loader.name == block.name.as_c_str() && loader.version == block.version)
+        .map(|loader| loader.decode)
+}
+
+/// Read the save and dispatch every complete block to its registered decoder.
+/// Port of `src/savefile.c:try_load:555-586`.
+fn try_load<C>(
+    file: &mut AngFile,
+    loaders: &[SaveBlockLoader<'_, C>],
+    context: &mut C,
+    events: &mut EventBus,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    if !check_header(file) {
+        note(
+            events,
+            Some(c"Savefile is corrupted -- incorrect file header."),
+        );
+        return Ok(false);
+    }
+
+    let mut reader = SaveReader::default();
+    loop {
+        let block = match next_blockheader(file) {
+            Ok(Some(block)) => block,
+            Ok(None) => return Ok(true),
+            Err(()) => {
+                note(
+                    events,
+                    Some(c"Savefile is corrupted -- block header mangled."),
+                );
+                return Ok(false);
+            }
+        };
+        let Some(decode) = find_loader(&block, loaders) else {
+            note(events, Some(c"Savefile block can't be read."));
+            note(
+                events,
+                Some(c"Maybe try and load the savefile in an earlier version of Angband."),
+            );
+            return Ok(false);
+        };
+        if load_block(file, &block, &mut reader) && decode(&mut reader, context, log)? {
+            continue;
+        }
+        let mut buffer = crate::base::form::FormatBuffer::default();
+        let message = crate::base::form::format(
+            &mut buffer,
+            Some(c"Savefile corrupted - Couldn't load block %s"),
+            &[crate::types::state::VariadicArg::Text(block.name)],
+        );
+        note(events, Some(message));
+        return Ok(false);
+    }
+}
+
 /// Skip an uninterpreted padded payload.
 /// Port of `src/savefile.c:skip_block:547-550`.
 fn skip_block(file: &mut AngFile, block: &BlockHeader) -> bool {
     i32::try_from(block.padded_size).is_ok_and(|size| file_skip(file, size))
 }
 
-/// Trim the owned payload to the preview's C string capacity.
+/// Read one byte and update the block's position and checksum.
+/// Port of `src/savefile.c:sf_get:208-216`.
+fn sf_get(reader: &mut SaveReader, log: &mut dyn Log) -> Result<u8, Quit> {
+    let codec = &mut reader.codec;
+    let Some(&byte) = codec.buffer.get(codec.buffer_pos as usize) else {
+        return Err(quit(
+            log,
+            Some(c"Broken savefile - probably from a development version"),
+        ));
+    };
+    codec.buffer_check = codec.buffer_check.wrapping_add(u32::from(byte));
+    codec.buffer_pos += 1;
+    Ok(byte)
+}
+
+/// Read and account for one byte from the current savefile block.
+/// Port of `src/savefile.c:rd_byte:264-267`.
+pub fn rd_byte(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    output: Option<&mut u8>,
+) -> Result<(), Quit> {
+    let byte = sf_get(reader, log)?;
+    if let Some(output) = output {
+        *output = byte;
+    }
+    Ok(())
+}
+
+/// Consume a delimited string and retain the prefix that fits the destination.
+/// Port of `src/savefile.c:rd_string:293-306`.
+pub fn rd_string(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    str: &mut [u8],
+    max: i32,
+) -> Result<(), Quit> {
+    let capacity = usize::try_from(max).unwrap_or_default().min(str.len());
+    let output = &mut str[..capacity];
+    let mut slots = output.iter_mut();
+    loop {
+        let mut byte = 0;
+        rd_byte(reader, log, Some(&mut byte))?;
+        if let Some(slot) = slots.next() {
+            *slot = byte;
+        }
+        if byte == 0 {
+            break;
+        }
+    }
+    if let Some(last) = output.last_mut() {
+        *last = 0;
+    }
+    Ok(())
+}
+
+/// Read a description into the preview's C string capacity.
 /// Port of `src/savefile.c:get_desc:590-593`.
 fn get_desc(reader: &mut SaveReader) -> Option<&CStr> {
+    struct PreviewLog;
+    impl Log for PreviewLog {
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    let mut text = [0; 120];
+    rd_string(reader, &mut PreviewLog, &mut text, 120).ok()?;
+    let description = CStr::from_bytes_until_nul(&text).ok()?;
     let buffer = &mut reader.codec.buffer;
-    let length = buffer.iter().position(|&byte| byte == 0)?;
-    buffer.truncate(length.min(119) + 1);
-    *buffer.last_mut()? = 0;
+    buffer.clear();
+    buffer.extend_from_slice(description.to_bytes_with_nul());
     CStr::from_bytes_with_nul(buffer).ok()
 }
 
@@ -126,6 +263,217 @@ pub fn savefile_get_description<'a>(
         }
     }
     Some(c"")
+}
+
+#[test]
+fn save_block_dispatch_matches_pinned_c() {
+    use crate::game::event::event_add_handler;
+    use crate::types::event::GameEventData;
+    use crate::types::misc::HostDataId;
+    use std::fmt::Write;
+    use std::sync::Mutex;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TRACE: Mutex<String> = Mutex::new(String::new());
+
+    struct TestLog;
+    impl Log for TestLog {
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    fn observe_note(event: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        assert_eq!(event, GameEventType::EVENT_INITSTATUS);
+        let Some(GameEventData::Message(message)) = data else {
+            panic!("expected a loading message");
+        };
+        let message = message.msg.as_deref().expect("a loading message has text");
+        write!(TRACE.lock().unwrap(), "N{message}|").unwrap();
+    }
+
+    fn decode<const ID: u8>(
+        reader: &mut SaveReader,
+        calls: &mut Vec<u8>,
+        log: &mut dyn Log,
+    ) -> Result<bool, Quit> {
+        calls.push(ID);
+        let len = reader.codec.buffer.len();
+        let last = reader
+            .codec
+            .buffer
+            .last()
+            .map_or(-1, |byte| i32::from(*byte));
+        let first = if len == 0 {
+            -1
+        } else {
+            let mut first = 0;
+            rd_byte(reader, log, Some(&mut first))?;
+            i32::from(first)
+        };
+        write!(TRACE.lock().unwrap(), "D{ID}:{len}:{first}:{last}|").unwrap();
+        Ok(ID != 3)
+    }
+
+    let loaders = [
+        SaveBlockLoader {
+            name: c"data",
+            version: 1,
+            decode: decode::<1>,
+        },
+        SaveBlockLoader {
+            name: c"data",
+            version: 2,
+            decode: decode::<2>,
+        },
+        SaveBlockLoader {
+            name: c"data",
+            version: 1,
+            decode: decode::<3>,
+        },
+        SaveBlockLoader {
+            name: c"reject",
+            version: 1,
+            decode: decode::<3>,
+        },
+    ];
+    let mut events = EventBus::default();
+    event_add_handler(
+        &mut events,
+        GameEventType::EVENT_INITSTATUS,
+        observe_note,
+        None,
+    );
+    let fixture = include_str!("../../../../parity/tests/fixtures/save-block-dispatch.tsv");
+    let mut rows = fixture.lines();
+    assert_eq!(rows.next(), Some("case\tinput\ttrace"));
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [case, input, expected] = fields.as_slice() else {
+            panic!("invalid save block fixture row {row}");
+        };
+        let data: Vec<_> = (0..input.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+            .collect();
+        let path = std::env::temp_dir().join(format!("angband-save-dispatch-{nonce}-{case}"));
+        std::fs::write(&path, data).unwrap();
+        let path_c = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+        let mut file = file_open(&mut StdHost, &path_c, FileMode::Read, FileType::Raw)
+            .expect("the synthetic savefile exists");
+        let mut calls = Vec::new();
+        let result = try_load(&mut file, &loaders, &mut calls, &mut events, &mut TestLog);
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+        let mut trace = std::mem::take(&mut *TRACE.lock().unwrap());
+        write!(trace, "R{}", u8::from(result.unwrap())).unwrap();
+        assert_eq!(trace, *expected, "{case}");
+        assert_eq!(
+            calls.len(),
+            trace
+                .split('|')
+                .filter(|item| item.starts_with('D'))
+                .count()
+        );
+    }
+}
+
+#[test]
+fn save_decoder_matches_c_reads() {
+    use crate::types::savefile::SaveCodecState;
+
+    #[derive(Default)]
+    struct CaptureLog {
+        events: Vec<CString>,
+    }
+    impl Log for CaptureLog {
+        fn quit_aux(&mut self, message: Option<&CStr>) {
+            self.events.push(message.unwrap().to_owned());
+        }
+
+        fn plog_aux(&mut self, message: &CStr) -> bool {
+            self.events.push(message.to_owned());
+            true
+        }
+    }
+
+    fn decode_hex(input: &str) -> Vec<u8> {
+        (0..input.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+            .collect()
+    }
+
+    let mut cases = include_str!("../../../../parity/tests/fixtures/save-decoder.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("case\tinput\tmax\tstart\tinitial_check\tstatus\toutput\tposition\tchecksum"),
+    );
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [name, input, max, start, initial_check, status, expected, position, checksum] =
+            fields.as_slice()
+        else {
+            panic!("invalid decoder fixture row {row}");
+        };
+        let buffer = if *input == "-" {
+            Vec::new()
+        } else {
+            decode_hex(input)
+        };
+        let mut reader = SaveReader {
+            codec: SaveCodecState {
+                buffer,
+                buffer_pos: start.parse().unwrap(),
+                buffer_check: initial_check.parse().unwrap(),
+            },
+        };
+        let mut log = CaptureLog::default();
+        let mut output = [0xaa; 6];
+        let max: i32 = max.parse().unwrap();
+        let result = if max == 0 {
+            rd_byte(&mut reader, &mut log, Some(&mut output[0]))
+        } else {
+            rd_string(&mut reader, &mut log, &mut output, max)
+        };
+        if *status == "broken" {
+            let message = c"Broken savefile - probably from a development version";
+            assert_eq!(result, Err(Quit::Fatal(message.to_owned())), "{name}");
+            assert_eq!(
+                log.events,
+                [message.to_owned(), message.to_owned()],
+                "{name}"
+            );
+        } else {
+            assert_eq!(*status, "ok", "{name}");
+            assert_eq!(result, Ok(()), "{name}");
+            assert!(log.events.is_empty(), "{name}");
+        }
+        assert_eq!(output.as_slice(), decode_hex(expected), "{name}");
+        assert_eq!(
+            reader.codec.buffer_pos,
+            position.parse::<u32>().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            reader.codec.buffer_check,
+            checksum.parse::<u32>().unwrap(),
+            "{name}"
+        );
+    }
+
+    let mut reader = SaveReader::default();
+    reader.codec.buffer = b"abc\0d\0".to_vec();
+    let mut log = CaptureLog::default();
+    let mut narrow = [0xff; 2];
+    rd_string(&mut reader, &mut log, &mut narrow, 5).unwrap();
+    assert_eq!(narrow, *b"a\0");
+    rd_string(&mut reader, &mut log, &mut [], 0).unwrap();
+    assert_eq!(reader.codec.buffer_pos, 6);
 }
 
 #[test]
@@ -311,16 +659,6 @@ pub fn wr_string(
 ) {
     todo!()
 }
-/// Reading bits
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_byte:264-267`.
-pub fn rd_byte(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    ip: Option<&mut u8>,
-) -> Result<(), Quit> {
-    todo!()
-}
 /// Port of `src/savefile.c:rd_u16b:269-273`.
 pub fn rd_u16b(
     save_reader: &mut crate::types::savefile::SaveReader,
@@ -351,16 +689,6 @@ pub fn rd_s32b(
     log: &mut dyn crate::types::state::Log,
     ip: Option<&mut i32>,
 ) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_string:293-306`.
-pub fn rd_string(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    str: &mut [u8],
-    max: i32,
-) -> Result<(), Quit> {
     todo!()
 }
 /// Port of `src/savefile.c:strip_bytes:308-312`.
