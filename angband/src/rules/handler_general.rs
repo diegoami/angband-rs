@@ -5,13 +5,18 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::types::misc::RandomValue;
+use crate::types::state::{GameState, Rng};
+
 // BEGIN GENERATED SIGNATURE STUBS
 
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_calculate_value:58-79`.
 pub fn effect_calculate_value(
-    rng: &mut crate::types::state::Rng,
-    game_state: &crate::types::state::GameState,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    rng: &mut Rng,
+    game_state: &GameState,
+    value: RandomValue,
+    boost: i32,
     use_boost: bool,
 ) -> i32 {
     todo!()
@@ -1311,21 +1316,20 @@ pub fn effect_handler_select(
 /// The value will not use the device boost, which should not be a problem
 /// as it is unlikely to be used for damage (the main use case is to
 /// synchronise the end of timed effects).
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_SET_VALUE:3626-3630`.
 pub fn effect_handler_set_value(
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    rng: &mut Rng,
+    game_state: &mut GameState,
+    value: RandomValue,
 ) -> bool {
     todo!()
 }
 /// Dummy effect, to tell the effect code to clear a value set by the
 /// SET_VALUE effect.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_CLEAR_VALUE:3636-3640`.
-pub fn effect_handler_clear_value(
-    game_state: &mut crate::types::state::GameState,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
+pub fn effect_handler_clear_value(game_state: &mut GameState) -> bool {
     todo!()
 }
 /// Scramble the player's stats.  This is only intended for use by the
