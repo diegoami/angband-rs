@@ -837,23 +837,28 @@ pub fn rune_autoinscribe(
     todo!()
 }
 /// Ignore the flavor of an object
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:object_ignore_flavor_of:370-376`.
-pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
+pub fn object_ignore_flavor_of(game_data: &mut GameData, obj: &Object) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ego_ignore:525-530`.
 pub fn ego_ignore(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &GameData,
+    player: &mut Player,
+    game_state: &mut GameState,
+    obj: &Object,
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:ego_ignore_clear:532-537`.
 pub fn ego_ignore_clear(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &GameData,
+    player: &mut Player,
+    game_state: &mut GameState,
+    obj: &Object,
 ) {
     todo!()
 }
