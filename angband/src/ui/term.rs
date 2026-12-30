@@ -20,6 +20,363 @@ fn active_terminal_mut(terminals: &mut crate::types::state::Terminals) -> Option
         .as_deref_mut()
 }
 
+/// Flush changed picture cells as contiguous rows of four-layer data.
+/// Port of `src/ui-term.c:Term_fresh_row_pict:809-893`.
+fn term_fresh_row_pict(terminal: &mut Term, row: usize, first: usize, last: usize) {
+    refresh_picture_row(terminal, row, first, last, |_, _, _, changed| changed);
+}
+
+/// Redraw double-height tiles that overlap a changed adjacent row.
+/// Port of `src/ui-term.c:Term_fresh_row_pict_dblh:901-1074`.
+fn term_fresh_row_pict_dblh(
+    terminal: &mut Term,
+    row: usize,
+    first: usize,
+    last: usize,
+    tile_height: u8,
+    previous_drawn: &mut [bool],
+) {
+    let Some(double_height) = terminal.dblh_hook else {
+        return;
+    };
+    let next_row = row + usize::from(tile_height);
+    let next_row = (next_row < terminal.hgt as usize).then_some(next_row);
+    previous_drawn[..first].fill(false);
+    previous_drawn[last + 1..terminal.wid as usize].fill(false);
+    refresh_picture_row(
+        terminal,
+        row,
+        first,
+        last,
+        |screen, old, column, changed| {
+            let draw = changed
+                || double_height_overlap(
+                    screen,
+                    old,
+                    row,
+                    next_row,
+                    column,
+                    previous_drawn[column],
+                    double_height,
+                );
+            previous_drawn[column] = draw;
+            draw
+        },
+    );
+}
+
+fn double_height_overlap(
+    screen: &TermWin,
+    old: &TermWin,
+    row: usize,
+    next_row: Option<usize>,
+    column: usize,
+    previous_drawn: bool,
+    double_height: fn(i32, Wchar) -> i32,
+) -> bool {
+    let is_double = |[attr, character, terrain, terrain_character]: [i32; 4]| {
+        double_height(attr, character) != 0 || double_height(terrain, terrain_character) != 0
+    };
+    let current = screen_tile(screen, row, column);
+    if previous_drawn && is_double(current) {
+        return true;
+    }
+    let (previous_below, desired_below) = next_row.map_or((current, current), |below| {
+        (
+            screen_tile(old, below, column),
+            screen_tile(screen, below, column),
+        )
+    });
+    is_double(previous_below) && desired_below != previous_below
+}
+
+fn refresh_picture_row(
+    terminal: &mut Term,
+    row: usize,
+    first: usize,
+    last: usize,
+    mut redraw: impl FnMut(&TermWin, &TermWin, usize, bool) -> bool,
+) {
+    let (Some(screen), Some(old)) = (terminal.scr.as_deref(), terminal.old.as_deref_mut()) else {
+        return;
+    };
+    let draw = |start: usize, end: usize| {
+        if let Some(picture) = terminal.pict_hook {
+            picture(
+                start as i32,
+                row as i32,
+                (end - start) as i32,
+                Some(&screen.a[row][start..end]),
+                Some(&screen.c[row][start..end]),
+                Some(&screen.ta[row][start..end]),
+                Some(&screen.tc[row][start..end]),
+            );
+        }
+    };
+    let mut pending = None;
+    for column in first..=last {
+        let values = screen_tile(screen, row, column);
+        let changed = values != screen_tile(old, row, column);
+        if !redraw(screen, old, column, changed) {
+            if let Some(start) = pending.take() {
+                draw(start, column);
+            }
+        } else {
+            [
+                old.a[row][column],
+                old.c[row][column],
+                old.ta[row][column],
+                old.tc[row][column],
+            ] = values;
+            pending.get_or_insert(column);
+        }
+    }
+    if let Some(start) = pending {
+        draw(start, last + 1);
+    }
+}
+
+/// Test whether any padding cell of a large tile changes on the new screen.
+/// Port of `src/ui-term.c:is_padding_changed:1086-1114`.
+fn is_padding_changed(
+    terminal: &Term,
+    row: usize,
+    column: usize,
+    tile_width: u8,
+    tile_height: u8,
+) -> bool {
+    let (Some(screen), Some(old)) = (terminal.scr.as_deref(), terminal.old.as_deref()) else {
+        return false;
+    };
+    let right = (column + usize::from(tile_width)).min(terminal.wid as usize);
+    let bottom = (row + usize::from(tile_height.max(1))).min(terminal.hgt as usize);
+    for y in row..bottom {
+        let left = column + usize::from(y == row);
+        for x in left..right {
+            let values = screen_tile(screen, y, x);
+            if values[0] == 255 && values != screen_tile(old, y, x) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn screen_tile(screen: &TermWin, row: usize, column: usize) -> [i32; 4] {
+    [
+        screen.a[row][column],
+        screen.c[row][column],
+        screen.ta[row][column],
+        screen.tc[row][column],
+    ]
+}
+
+#[cfg(test)]
+thread_local! {
+    static PICTURE_TRACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+#[cfg(test)]
+fn record_test_picture(
+    x: i32,
+    y: i32,
+    count: i32,
+    attrs: Option<&[i32]>,
+    chars: Option<&[Wchar]>,
+    terrain_attrs: Option<&[i32]>,
+    terrain_chars: Option<&[Wchar]>,
+) -> Errr {
+    use std::fmt::Write;
+
+    let layers = [
+        attrs.unwrap(),
+        chars.unwrap(),
+        terrain_attrs.unwrap(),
+        terrain_chars.unwrap(),
+    ];
+    assert!(layers.iter().all(|values| values.len() == count as usize));
+    PICTURE_TRACE.with_borrow_mut(|calls| {
+        write!(calls, "P\t{x}\t{y}\t{count}").unwrap();
+        for i in 0..count as usize {
+            let [a, c, ta, tc] = layers.map(|values| values[i]);
+            write!(calls, "\t{a},{c},{ta},{tc}").unwrap();
+        }
+        calls.push('\n');
+    });
+    -1
+}
+
+#[cfg(test)]
+fn picture_test_terminal(game: &GameState) -> Term {
+    let mut term = Term::default();
+    assert_eq!(term_init(game, Some(&mut term), 6, 4, 3), 0);
+    term.pict_hook = Some(record_test_picture);
+    term
+}
+
+#[cfg(test)]
+fn seed_picture_screens(term: &mut Term) {
+    for screen in [
+        term.old.as_deref_mut().unwrap(),
+        term.scr.as_deref_mut().unwrap(),
+    ] {
+        for row in 0..4 {
+            for column in 0..6 {
+                screen.a[row][column] = 1;
+                screen.c[row][column] = i32::from(b'A') + column as i32;
+                screen.ta[row][column] = 2;
+                screen.tc[row][column] = i32::from(b'a') + column as i32;
+            }
+        }
+    }
+}
+
+#[test]
+fn terminal_picture_rows_and_padding_match_pinned_c() {
+    use std::fmt::Write;
+
+    let game = GameState::default();
+    let mut actual = String::new();
+    for (scenario, (start, end)) in [(0, 5), (1, 4), (0, 5), (5, 4)].into_iter().enumerate() {
+        let mut term = picture_test_terminal(&game);
+        seed_picture_screens(&mut term);
+        if scenario != 2 {
+            let screen = term.scr.as_deref_mut().unwrap();
+            screen.a[2][0] = 3;
+            screen.c[2][1] = '★' as Wchar;
+            screen.ta[2][3] = 129;
+            screen.tc[2][4] = i32::from(b'z');
+            screen.a[2][5] = 255;
+        }
+        writeln!(actual, "C\t{scenario}").unwrap();
+        term_fresh_row_pict(&mut term, 2, start, end);
+        PICTURE_TRACE.with_borrow_mut(|calls| actual.push_str(&std::mem::take(calls)));
+        let old = term.old.as_deref().unwrap();
+        for column in 0..6 {
+            let [a, c, ta, tc] = screen_tile(old, 2, column);
+            writeln!(actual, "O\t{column}\t{a}\t{c}\t{ta}\t{tc}").unwrap();
+        }
+    }
+    let padding = [
+        ((0, 1), (0, 2), 0, true, (2, 1)),
+        ((0, 1), (1, 1), 1, true, (1, 2)),
+        ((1, 2), (2, 3), 2, true, (2, 2)),
+        ((0, 2), (0, 3), 3, true, (2, 3)),
+        ((0, 1), (0, 1), 0, true, (3, 2)),
+        ((0, 1), (1, 1), 2, false, (1, 2)),
+        ((3, 4), (3, 5), 1, true, (4, 4)),
+        ((3, 5), (3, 5), 1, true, (4, 4)),
+        ((0, 0), (2, 0), 0, true, (2, 2)),
+        ((0, 0), (1, 0), 4, true, (2, 2)),
+        ((0, 0), (0, 1), 0, true, (2, 0)),
+    ];
+    for (id, ((row, column), (changed_row, changed_col), layer, padding, (width, height))) in
+        padding.into_iter().enumerate()
+    {
+        let mut term = picture_test_terminal(&game);
+        let old = term.old.as_deref_mut().unwrap();
+        old.a[changed_row][changed_col] = if layer == 0 { 254 } else { 255 };
+        let screen = term.scr.as_deref_mut().unwrap();
+        screen.a[changed_row][changed_col] = if padding { 255 } else { 1 };
+        match layer {
+            1 => screen.c[changed_row][changed_col] = 41,
+            2 => screen.ta[changed_row][changed_col] = 42,
+            3 => screen.tc[changed_row][changed_col] = 43,
+            _ => {}
+        }
+        let changed = is_padding_changed(&term, row, column, width, height);
+        writeln!(actual, "D\t{id}\t{}", u8::from(changed)).unwrap();
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-picture-row.tsv");
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn double_height_picture_rows_match_pinned_c() {
+    use std::fmt::Write;
+
+    fn double_height(attr: i32, character: Wchar) -> i32 {
+        PICTURE_TRACE.with_borrow_mut(|trace| writeln!(trace, "H\t{attr}\t{character}").unwrap());
+        if attr < 140 {
+            0
+        } else if attr & 1 != 0 {
+            -1
+        } else {
+            1
+        }
+    }
+
+    let game = GameState::default();
+    let mut trace = String::new();
+    for (scenario, (row, first, last, height)) in [
+        (1, 1, 5, 1u8),
+        (1, 1, 4, 1),
+        (1, 1, 5, 2),
+        (3, 1, 5, 2),
+        (1, 4, 3, 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut terminal = picture_test_terminal(&game);
+        seed_picture_screens(&mut terminal);
+        terminal.dblh_hook = Some(double_height);
+        let old = terminal.old.as_deref_mut().unwrap();
+        let screen = terminal.scr.as_deref_mut().unwrap();
+        let mut previous = [true, true, true, false, true, true];
+        match scenario {
+            0 => {
+                screen.a[row][1] = 3;
+                screen.c[row][2] = '★' as Wchar;
+                screen.ta[row][4] = 131;
+            }
+            1 => {
+                old.a[row][1] = 140;
+                screen.a[row][1] = 140;
+                old.ta[row][2] = 141;
+                screen.ta[row][2] = 141;
+                old.a[row][3] = 142;
+                screen.a[row][3] = 142;
+            }
+            2 => {
+                let next_row = row + usize::from(height);
+                old.ta[next_row][1] = 142;
+                screen.a[next_row][2] = 144;
+                old.a[next_row][3] = 143;
+                screen.a[next_row][3] = 143;
+                screen.c[next_row][3] = i32::from(b'z');
+                old.a[row + 1][4] = 145;
+            }
+            3 => {
+                old.a[row][1] = 140;
+                screen.a[row][1] = 140;
+                previous[1] = false;
+                old.ta[row][2] = 141;
+                screen.ta[row][2] = 141;
+                screen.tc[row][5] = i32::from(b'z');
+            }
+            _ => {}
+        }
+        writeln!(trace, "C\t{scenario}").unwrap();
+        term_fresh_row_pict_dblh(&mut terminal, row, first, last, height, &mut previous);
+        PICTURE_TRACE.with_borrow_mut(|calls| trace.push_str(&std::mem::take(calls)));
+        let old = terminal.old.as_deref().unwrap();
+        for (column, drawn) in previous.into_iter().enumerate() {
+            let [a, c, ta, tc] = screen_tile(old, row, column);
+            writeln!(
+                trace,
+                "O\t{column}\t{}\t{a}\t{c}\t{ta}\t{tc}",
+                u8::from(drawn)
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        trace,
+        include_str!("../../../parity/tests/fixtures/terminal-double-height-picture.tsv")
+    );
+}
+
 #[test]
 fn terminal_clearing_operations_match_pinned_c() {
     use crate::types::state::Terminals;
@@ -1558,6 +1915,143 @@ fn extra_terminal_operations_match_pinned_c() {
     }
 }
 
+/// Flush changed text cells, merging adjacent cells of the same attribute.
+/// Port of `src/ui-term.c:Term_fresh_row_text:1531-1622`.
+fn term_fresh_row_text(terminal: &mut Term, row: usize, first: usize, last: usize) {
+    let (Some(screen), Some(old)) = (terminal.scr.as_deref(), terminal.old.as_deref_mut()) else {
+        return;
+    };
+    let current_attributes = &screen.a[row];
+    let current_characters = &screen.c[row];
+    let old_attributes = &mut old.a[row];
+    let old_characters = &mut old.c[row];
+    let draw = |start: usize, end: usize, attribute: i32| {
+        let count = (end - start) as i32;
+        if attribute != 0 || terminal.always_text {
+            if let Some(text) = terminal.text_hook {
+                text(
+                    start as i32,
+                    row as i32,
+                    count,
+                    attribute,
+                    Some(&current_characters[start..end]),
+                );
+            }
+        } else if let Some(wipe) = terminal.wipe_hook {
+            wipe(start as i32, row as i32, count);
+        }
+    };
+
+    let mut pending = None;
+    for column in first..=last {
+        let attribute = current_attributes[column];
+        let character = current_characters[column];
+        let changed = attribute != old_attributes[column] || character != old_characters[column];
+        if changed {
+            old_attributes[column] = attribute;
+            old_characters[column] = character;
+        }
+        if let Some((start, run_attribute)) =
+            pending.filter(|&(_, run_attribute)| !changed || run_attribute != attribute)
+        {
+            draw(start, column, run_attribute);
+            pending = None;
+        }
+        if changed && pending.is_none() {
+            pending = Some((column, attribute));
+        }
+    }
+    if let Some((start, attribute)) = pending {
+        draw(start, last + 1, attribute);
+    }
+}
+
+#[test]
+fn terminal_text_rows_match_pinned_c_hook_runs() {
+    use std::cell::RefCell;
+    use std::fmt::Write;
+
+    thread_local! {
+        static HOOKS: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    fn text(x: i32, y: i32, count: i32, attribute: i32, characters: Option<&[Wchar]>) -> Errr {
+        HOOKS.with_borrow_mut(|hooks| {
+            let characters = characters.unwrap();
+            assert_eq!(characters.len(), count as usize);
+            write!(hooks, "T\t{x}\t{y}\t{count}\t{attribute}").unwrap();
+            for character in characters {
+                write!(hooks, "\t{character}").unwrap();
+            }
+            hooks.push('\n');
+        });
+        -1
+    }
+
+    fn wipe(x: i32, y: i32, count: i32) -> Errr {
+        HOOKS.with_borrow_mut(|hooks| writeln!(hooks, "W\t{x}\t{y}\t{count}").unwrap());
+        -1
+    }
+
+    let mut actual = String::new();
+    let attributes = [0, 0, 1, 1, 2, 2, 2, 3];
+    let characters = ['u', 'v', 'x', 'k', 'w', '★', 'r', 'z'].map(|character| character as Wchar);
+    for (id, (always_text, start, end)) in [
+        (false, 0, 7),
+        (true, 0, 7),
+        (false, 1, 5),
+        (false, 0, 7),
+        (false, 0, 7),
+        (false, 6, 5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut old_attributes = [1; 8];
+        let mut old_characters = [b'x' as Wchar; 8];
+        if id == 3 {
+            old_attributes[5] = attributes[5];
+            old_characters[5] = characters[5];
+        }
+        if id == 4 {
+            old_attributes = attributes;
+            old_characters = characters;
+        }
+        let mut terminal = Term {
+            old: Some(Box::new(TermWin {
+                a: vec![Vec::new(), old_attributes.into()],
+                c: vec![Vec::new(), old_characters.into()],
+                ta: vec![Vec::new(), vec![7; 8]],
+                tc: vec![Vec::new(), vec![b't' as Wchar; 8]],
+                ..TermWin::default()
+            })),
+            scr: Some(Box::new(TermWin {
+                a: vec![Vec::new(), attributes.into()],
+                c: vec![Vec::new(), characters.into()],
+                ..TermWin::default()
+            })),
+            always_text,
+            text_hook: Some(text),
+            wipe_hook: Some(wipe),
+            ..Term::default()
+        };
+        writeln!(actual, "C\t{id}").unwrap();
+        term_fresh_row_text(&mut terminal, 1, start, end);
+        HOOKS.with_borrow_mut(|hooks| actual.push_str(&std::mem::take(hooks)));
+        let old = terminal.old.as_deref().unwrap();
+        for column in 0..attributes.len() {
+            writeln!(
+                actual,
+                "O\t{column}\t{}\t{}\t{}\t{}",
+                old.a[1][column], old.c[1][column], old.ta[1][column], old.tc[1][column],
+            )
+            .unwrap();
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-text-row.tsv");
+    assert_eq!(actual, expected);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Clear all the terminals.
@@ -1737,11 +2231,9 @@ pub fn term_mark(
 /// corner, if needed, though I doubt such placement is ever a problem.
 /// Currently, the use of "Term->icky_corner" and "Term->soft_cursor"
 /// together may result in undefined behavior.
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_fresh:1770-2046`.
-pub fn term_fresh(
-    game_state: &crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-) -> crate::types::misc::Errr {
+pub fn term_fresh(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
     todo!()
 }
 /// At a given location, place an attr/char
