@@ -5,11 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::flag_off;
+use crate::base::bitflag::{flag_off, flag_on};
 use crate::base::types::loc;
 use crate::base::util::{quit, Log, Quit};
 use crate::cave::map::{cave_illuminate, cave_known};
-use crate::cave::square::square_isstairs;
+use crate::cave::square::{square_allowsfeel, square_isfeel, square_isstairs};
 use crate::cave::{cave_free, cave_monster_max, cave_new};
 use crate::data::datafile::{
     run_parser, run_parser_with_contextual_finish, FileParseError, FileParser, FileParserContext,
@@ -29,7 +29,7 @@ use crate::gen::cave::town_gen;
 use crate::gen::chunk::chunk_validate_objects;
 use crate::list::options::{OPT_BIRTH_LEVELS_PERSIST, OPT_BIRTH_LOSE_ARTS, OPT_CHEAT_ROOM};
 use crate::list::square_flags::{
-    SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
+    SQUARE_FEEL, SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
 };
 use crate::mon::make::wipe_mon_list;
 use crate::mon::types::Monster;
@@ -276,6 +276,133 @@ pub fn prepare_next_level(
         return Ok(());
     }
     Err(quit(log, Some(c"cave_generate() failed 100 times!")))
+}
+
+/// Mark the hidden squares that reveal the feeling of a new level.
+/// Port of `src/generate.c:place_feeling:677-704`.
+fn place_feeling(game_data: &GameData, rng: &mut Rng, chunk: &mut Chunk<Object, Monster>) {
+    for _ in 0..game_data.constants.feeling_total {
+        for _ in 0..500 {
+            // Evaluate loc's arguments in the pinned C compiler's order.
+            let y = rng.randint0(chunk.height);
+            let x = rng.randint0(chunk.width);
+            let grid = loc(x, y);
+            if square_allowsfeel(game_data, chunk, grid) && !square_isfeel(chunk, grid) {
+                flag_on(
+                    &mut chunk.squares[y as usize][x as usize].info,
+                    SQUARE_SIZE,
+                    SQUARE_FEEL,
+                );
+                break;
+            }
+        }
+    }
+    chunk.feeling_squares = 0;
+}
+
+/// Test whether the depth and the next random draw allow a labyrinth.
+/// Port of `src/generate.c:labyrinth_check:788-808`.
+fn labyrinth_check(rng: &mut Rng, depth: i32) -> bool {
+    if depth < 13 {
+        return false;
+    }
+    let bonuses = [3, 5, 7, 11, 13]
+        .iter()
+        .filter(|&&divisor| depth % divisor == 0)
+        .count();
+    rng.randint0(100) < 2 + bonuses as i32
+}
+
+#[test]
+fn generation_random_decisions_match_pinned_c() {
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_LAVA, FEAT_MAX, FEAT_PERM};
+    use crate::list::terrain_flags::{TF_FIERY, TF_PASSABLE};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use std::fmt::Write;
+
+    let mut actual = String::new();
+    let mut rng = Rng::default();
+    for seed in [0, 1, 2, 3, 4, 17, 47, 12345] {
+        for depth in [0, 12, 13, 14, 15, 20, 22, 101, 105, 15015] {
+            rng.rand_value = seed;
+            let allowed = labyrinth_check(&mut rng, depth);
+            let next = rng.randint0(100_000);
+            writeln!(actual, "L\t{seed}\t{depth}\t{}\t{next}", u8::from(allowed)).unwrap();
+        }
+    }
+
+    let mut data = GameData {
+        features: vec![Feature::default(); FEAT_MAX as usize],
+        ..GameData::default()
+    };
+    data.constants.level_monster_max = 4;
+    flag_on(
+        &mut data.features[FEAT_FLOOR as usize].flags,
+        TF_SIZE,
+        TF_PASSABLE,
+    );
+    flag_on(
+        &mut data.features[FEAT_LAVA as usize].flags,
+        TF_SIZE,
+        TF_PASSABLE,
+    );
+    flag_on(
+        &mut data.features[FEAT_LAVA as usize].flags,
+        TF_SIZE,
+        TF_FIERY,
+    );
+    let mut game = GameState::default();
+    let cases = [
+        (3, 3, 0),
+        (7, 1, 5),
+        (17, 1, 12),
+        (23, 0, 2),
+        (37, 2, 4),
+        (139, 3, 18),
+    ];
+    for (seed, mode, count) in cases {
+        let chunk = cave_new(&data, &mut game, 5, 7).unwrap();
+        let chunk = game.chunk_mut(chunk).unwrap();
+        data.constants.feeling_total = count;
+        chunk.feeling_squares = 4;
+        rng.rand_value = seed;
+        for (y, row) in chunk.squares.iter_mut().enumerate() {
+            for (x, sq) in row.iter_mut().enumerate() {
+                sq.feat = match mode {
+                    3 => FEAT_FLOOR,
+                    2 if (x, y) == (2, 3) => FEAT_FLOOR,
+                    1 if (x + y) % 4 == 0 => FEAT_LAVA,
+                    1 if (x + y) % 3 == 0 => FEAT_FLOOR,
+                    _ => FEAT_PERM,
+                } as u8;
+            }
+        }
+        if mode == 1 {
+            flag_on(&mut chunk.squares[3][3].info, SQUARE_SIZE, SQUARE_FEEL);
+        }
+        place_feeling(&data, &mut rng, chunk);
+        let next = rng.randint0(100_000);
+        write!(
+            actual,
+            "F\t{seed}\t{mode}\t{count}\t{}\t{next}\t",
+            chunk.feeling_squares
+        )
+        .unwrap();
+        for row in &chunk.squares {
+            for square in row {
+                actual.push(
+                    if crate::base::bitflag::flag_has(&square.info, SQUARE_SIZE, SQUARE_FEEL) {
+                        '1'
+                    } else {
+                        '0'
+                    },
+                );
+            }
+        }
+        actual.push('\n');
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/generation-random-decisions.tsv");
+    assert_eq!(actual, expected);
 }
 
 /// Calculate the rating for objects on a newly generated level.
