@@ -389,6 +389,148 @@ pub fn get_lore(lore: &mut LoreTable, race: MonsterRaceId) -> Option<&mut Monste
     lore.records.get_mut(race.0 as usize)
 }
 
+/// Record observed treasure and make newly observed flags visible in tracked recall.
+/// Port of `src/mon-lore.c:lore_treasure:853-894`.
+pub fn lore_treasure(
+    data: &GameData,
+    table: &mut LoreTable,
+    rng: &mut Rng,
+    player: Option<&mut Player>,
+    monster: Option<&crate::mon::types::Monster>,
+    num_item: i32,
+    num_gold: i32,
+) {
+    let Some(race_id) = monster.and_then(|monster| monster.race) else {
+        return;
+    };
+    let Some(lore) = get_lore(table, race_id) else {
+        return;
+    };
+
+    assert!(num_item >= 0);
+    assert!(num_gold >= 0);
+    if num_item > i32::from(lore.drop_item) {
+        lore.drop_item = num_item as u8;
+    }
+    if num_gold > i32::from(lore.drop_gold) {
+        lore.drop_gold = num_gold as u8;
+    }
+
+    let mut learned = flag_on(&mut lore.flags, RF_SIZE, RF_DROP_GOOD);
+    learned |= flag_on(&mut lore.flags, RF_SIZE, RF_DROP_GREAT);
+    if num_item != 0 && lore.drop_gold == 0 && rng.one_in_(4) {
+        learned |= flag_on(&mut lore.flags, RF_SIZE, RF_ONLY_ITEM);
+    }
+    if num_gold != 0 && lore.drop_item == 0 && rng.one_in_(4) {
+        learned |= flag_on(&mut lore.flags, RF_SIZE, RF_ONLY_GOLD);
+    }
+
+    if let Some(race) = data
+        .monsters
+        .records
+        .get(race_id.0 as usize)
+        .filter(|_| learned)
+    {
+        mark_lore_redraw(player, race);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn lore_treasure_matches_pinned_c() {
+    use crate::mon::types::Monster;
+
+    let mut data = GameData::default();
+    data.monsters.records = vec![
+        MonsterRace::default(),
+        MonsterRace {
+            ridx: 1,
+            ..MonsterRace::default()
+        },
+    ];
+    let monster = Monster {
+        race: Some(MonsterRaceId(1)),
+        original_race: Some(MonsterRaceId(0)),
+        ..Monster::default()
+    };
+    let flags = [
+        RF_DROP_GOOD,
+        RF_DROP_GREAT,
+        RF_ONLY_ITEM,
+        RF_ONLY_GOLD,
+        RF_UNIQUE,
+    ];
+    let mut cases = include_str!("../../../parity/tests/fixtures/lore-treasure.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("tracking\tseed\titem\tgold\told_item\told_gold\tknown\tnew_item\tnew_gold\tflags\tredraw\trng\tother_sights"),
+    );
+    for row in cases {
+        let values: Vec<u32> = row
+            .split('\t')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [tracking, seed, item, gold, old_item, old_gold, known, new_item, new_gold, expected, redraw, random, other_sights] =
+            values.as_slice()
+        else {
+            panic!("invalid lore treasure row {row}");
+        };
+        let mut table = LoreTable {
+            records: vec![
+                MonsterLore {
+                    sights: 99,
+                    ..MonsterLore::default()
+                },
+                MonsterLore {
+                    drop_item: *old_item as u8,
+                    drop_gold: *old_gold as u8,
+                    ..MonsterLore::default()
+                },
+            ],
+            ..LoreTable::default()
+        };
+        for (index, flag) in flags.into_iter().enumerate() {
+            if known & (1 << index) != 0 {
+                flag_on(&mut table.records[1].flags, RF_SIZE, flag);
+            }
+        }
+        let mut rng = Rng::default();
+        rng.rand_quick = true;
+        rng.rand_value = *seed;
+        let mut player = Player::default();
+        player.upkeep.redraw = 0x80;
+        player.upkeep.monster_race = match tracking {
+            1 => Some(MonsterRaceId(1)),
+            2 => Some(MonsterRaceId(0)),
+            _ => None,
+        };
+
+        lore_treasure(
+            &data,
+            &mut table,
+            &mut rng,
+            Some(&mut player),
+            Some(&monster),
+            *item as i32,
+            *gold as i32,
+        );
+
+        let observed = &table.records[1];
+        let learned = flags
+            .into_iter()
+            .enumerate()
+            .fold(0, |mask, (index, flag)| {
+                mask | (u32::from(flag_has(&observed.flags, RF_SIZE, flag)) << index)
+            });
+        assert_eq!(u32::from(observed.drop_item), *new_item, "{row}");
+        assert_eq!(u32::from(observed.drop_gold), *new_gold, "{row}");
+        assert_eq!(learned, *expected, "{row}");
+        assert_eq!(player.upkeep.redraw, *redraw, "{row}");
+        assert_eq!(rng.rand_value, *random, "{row}");
+        assert_eq!(u32::from(table.records[0].sights), *other_sights, "{row}");
+    }
+}
+
 fn update_after_flag_learned(
     constants: &AngbandConstants,
     lore: &mut MonsterLore,
@@ -731,6 +873,135 @@ pub fn cheat_monster_lore(
     let race = race.expect("a monster race");
     lore.all_known = true;
     lore_update(&game_data.constants, Some(lore), None, Some(race));
+}
+
+/// Disclose the lore of the monster's current race.
+/// Port of `src/mon-lore.c:lore_do_probe:780-786`.
+pub fn lore_do_probe(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: Option<&mut Player>,
+    monster: Option<&crate::mon::types::Monster>,
+) {
+    let Some(race_id) = monster.and_then(|monster| monster.race) else {
+        return;
+    };
+    let Some(race) = game_data.monsters.records.get(race_id.0 as usize) else {
+        return;
+    };
+    let Some(lore) = get_lore(&mut game_state.lore, race_id) else {
+        return;
+    };
+    lore.all_known = true;
+    lore_update(&game_data.constants, Some(lore), player, Some(race));
+}
+
+#[test]
+fn lore_probing_matches_pinned_c_on_the_current_race() {
+    use std::fmt::Write as _;
+
+    use crate::list::mon_spells::{RSF_BLINK, RSF_HEAL};
+    use crate::mon::types::Monster;
+    use crate::types::misc::RandomValue;
+
+    let fixture = include_str!("../../../parity/tests/fixtures/lore-probe.tsv");
+    let mut cases = 0;
+    for row in fixture.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let current: u32 = fields[0].parse().unwrap();
+        let tracking: u32 = fields[1].parse().unwrap();
+        let known = fields[2] == "1";
+        let other = 1 - current;
+        let mut game_data = GameData::default();
+        game_data.constants.mon_blows_max = 2;
+        let mut game_state = GameState::default();
+        for (index, spell) in [RSF_HEAL, RSF_BLINK].into_iter().enumerate() {
+            let blow = |base| MonsterBlow {
+                dice: RandomValue {
+                    base,
+                    ..RandomValue::default()
+                },
+                ..MonsterBlow::default()
+            };
+            let mut race = MonsterRace {
+                ridx: index as u32,
+                blow: vec![blow(3 + index as i32), blow(5 + index as i32)],
+                ..MonsterRace::default()
+            };
+            flag_on(&mut race.spell_flags, RSF_SIZE, spell);
+            game_data.monsters.records.push(race);
+            game_state.lore.records.push(MonsterLore {
+                sights: 10 + index as u16,
+                blows: vec![
+                    MonsterBlow {
+                        times_seen: 2 + index as i32,
+                        ..MonsterBlow::default()
+                    },
+                    MonsterBlow::default(),
+                ],
+                blow_known: vec![false; 2],
+                all_known: known && index == current as usize,
+                ..MonsterLore::default()
+            });
+        }
+        let monster = Monster {
+            race: Some(MonsterRaceId(current)),
+            original_race: Some(MonsterRaceId(other)),
+            ..Monster::default()
+        };
+        let mut player = Player::default();
+        player.upkeep.redraw = 0x80;
+        player.upkeep.monster_race = match tracking {
+            1 => Some(MonsterRaceId(current)),
+            2 => Some(MonsterRaceId(other)),
+            _ => None,
+        };
+        lore_do_probe(
+            &game_data,
+            &mut game_state,
+            (tracking != 3).then_some(&mut player),
+            Some(&monster),
+        );
+        let lore = &game_state.lore.records[current as usize];
+        let unrelated = &game_state.lore.records[other as usize];
+        let mut actual = format!(
+            "{}\t{}\t{}\t{}\t{}\t",
+            player.upkeep.redraw,
+            lore.sights,
+            unrelated.sights,
+            i32::from(lore.all_known),
+            i32::from(unrelated.all_known)
+        );
+        for value in [
+            lore.armour_known,
+            lore.drop_known,
+            lore.sleep_known,
+            lore.innate_freq_known,
+            lore.spell_freq_known,
+        ] {
+            write!(actual, "{}", u8::from(value)).unwrap();
+        }
+        write!(
+            actual,
+            "\t{}{}\t{}\t{}\t{}\t",
+            u8::from(lore.blow_known[0]),
+            u8::from(lore.blow_known[1]),
+            lore.blows[0].dice.base,
+            lore.blows[1].dice.base,
+            lore.blows[0].times_seen
+        )
+        .unwrap();
+        for flag in lore.flags {
+            write!(actual, "{flag:02x}").unwrap();
+        }
+        actual.push('\t');
+        for flag in lore.spell_flags {
+            write!(actual, "{flag:02x}").unwrap();
+        }
+        assert_eq!(actual, fields[3..].join("\t"), "{row}");
+        cases += 1;
+    }
+    assert_eq!(cases, 16);
 }
 
 /// Append remembered fights and victories against this race.
@@ -2221,6 +2492,292 @@ pub fn lore_learn_flags_if_visible(
     }
 }
 
+/// Write observed lore to a file in the user directory.
+/// Port of `src/mon-lore.c:lore_save:2306-2319`.
+pub fn lore_save(
+    paths: &crate::types::state::Paths,
+    game_data: &GameData,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut GameState,
+    name: Option<&CStr>,
+) -> bool {
+    use crate::base::file::{path_build, StdHost};
+    use crate::base::textblock::{text_lines_to_file, TextOut};
+    use crate::data::lore::write_lore_entries;
+    use crate::game::message::msg;
+
+    let Some(name) = name else {
+        return false;
+    };
+    let mut buffer = [0; 1024];
+    path_build(&StdHost, &mut buffer, 1024, Some(&paths.user), Some(name));
+    let path = CStr::from_bytes_until_nul(&buffer).expect("a terminated path");
+    let status = text_lines_to_file(&mut StdHost, &mut TextOut::default(), path, &mut |output| {
+        let file = output.file.as_mut().expect("the text writer opened a file");
+        write_lore_entries(file, game_data, &mut game_state.lore);
+    });
+    if status != 0 {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Failed to create file %s.new"),
+            &[VariadicArg::Text(path.to_owned())],
+        );
+    }
+    status == 0
+}
+
+#[cfg(test)]
+#[test]
+fn lore_save_matches_c_file() {
+    use crate::game::message::{message_str, messages_init};
+    use crate::list::mon_race_flags::RF_OPEN_DOOR;
+    use crate::list::mon_spells::{RSF_BLINK, RSF_HEAL};
+    use crate::list::tvals::{TV_POTION, TV_RING};
+    use crate::mon::types::{
+        BlowEffect, BlowEffectId, BlowMethod, BlowMethodId, MonsterBase, MonsterBlow,
+        MonsterDropId, MonsterFriends, MonsterFriendsBase, MonsterFriendsBaseId, MonsterFriendsId,
+        MonsterGroupRole, MonsterMimic, MonsterMimicId,
+    };
+    use crate::obj::types::ObjectKind;
+    use crate::types::misc::{MonsterBaseId, ObjectKindId, RandomValue};
+    use crate::types::state::{EventBus, Messages, Paths};
+    use std::ffi::CString;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let mut data = GameData::default();
+    data.constants.r_max = 4;
+    data.constants.mon_blows_max = 2;
+    data.monster_bases.push(MonsterBase {
+        name: Some(c"Field".to_owned()),
+        ..MonsterBase::default()
+    });
+    data.monsters.records = vec![
+        MonsterRace::default(),
+        MonsterRace {
+            name: Some(c"Lumen".to_owned()),
+            base: Some(MonsterBaseId(0)),
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            name: Some(c"Unseen".to_owned()),
+            ..MonsterRace::default()
+        },
+        MonsterRace {
+            name: Some(c"Quartz".to_owned()),
+            base: Some(MonsterBaseId(0)),
+            ..MonsterRace::default()
+        },
+    ];
+    data.blow_methods.records.push(BlowMethod {
+        name: Some(c"Tap".to_owned()),
+        ..BlowMethod::default()
+    });
+    data.blow_effects.push(BlowEffect {
+        name: Some(c"Ripple".to_owned()),
+        ..BlowEffect::default()
+    });
+    data.object_kinds.records = vec![
+        ObjectKind {
+            name: Some(c"& Dummy~".to_owned()),
+            tval: TV_POTION,
+            ..ObjectKind::default()
+        },
+        ObjectKind {
+            name: Some(c"& Token~".to_owned()),
+            tval: TV_RING,
+            ..ObjectKind::default()
+        },
+    ];
+    flag_on(
+        &mut data.monsters.records[1].spell_flags,
+        RSF_SIZE,
+        RSF_HEAL,
+    );
+
+    let blows = vec![
+        MonsterBlow {
+            method: Some(BlowMethodId(0)),
+            effect: Some(BlowEffectId(0)),
+            dice: RandomValue {
+                base: 2,
+                dice: 1,
+                sides: 3,
+                m_bonus: 5,
+            },
+            times_seen: 9,
+            ..MonsterBlow::default()
+        },
+        MonsterBlow {
+            method: Some(BlowMethodId(0)),
+            effect: Some(BlowEffectId(0)),
+            dice: RandomValue {
+                base: 4,
+                dice: 2,
+                sides: 6,
+                m_bonus: 0,
+            },
+            times_seen: 1,
+            ..MonsterBlow::default()
+        },
+    ];
+    let mut lore = LoreTable {
+        records: vec![
+            MonsterLore {
+                sights: 1,
+                ..MonsterLore::default()
+            },
+            MonsterLore {
+                sights: 3,
+                deaths: 4,
+                tkills: 5,
+                wake: 6,
+                ignore: 7,
+                cast_innate: 8,
+                cast_spell: 9,
+                blows: blows.clone(),
+                blow_known: vec![true, false],
+                drops: Some(MonsterDropId(0)),
+                friends: Some(MonsterFriendsId(0)),
+                friends_base: Some(MonsterFriendsBaseId(0)),
+                mimic_kinds: Some(MonsterMimicId(0)),
+                ..MonsterLore::default()
+            },
+            MonsterLore::default(),
+            MonsterLore {
+                all_known: true,
+                blows,
+                blow_known: vec![true, false],
+                ..MonsterLore::default()
+            },
+        ],
+        drops: vec![
+            MonsterDrop {
+                next: Some(MonsterDropId(1)),
+                kind: Some(ObjectKindId(0)),
+                percent_chance: 100,
+                min: 2,
+                max: 5,
+                ..MonsterDrop::default()
+            },
+            MonsterDrop {
+                tval: TV_RING as u32,
+                percent_chance: 20,
+                min: 1,
+                max: 2,
+                ..MonsterDrop::default()
+            },
+        ],
+        friends: vec![
+            MonsterFriends {
+                next: Some(MonsterFriendsId(1)),
+                race: Some(MonsterRaceId(3)),
+                role: MonsterGroupRole::MON_GROUP_MEMBER,
+                percent_chance: 70,
+                number_dice: 1,
+                number_side: 5,
+                ..MonsterFriends::default()
+            },
+            MonsterFriends {
+                race: Some(MonsterRaceId(2)),
+                role: MonsterGroupRole::MON_GROUP_SERVANT,
+                percent_chance: 30,
+                number_dice: 2,
+                number_side: 3,
+                ..MonsterFriends::default()
+            },
+        ],
+        friends_bases: vec![MonsterFriendsBase {
+            base: Some(MonsterBaseId(0)),
+            role: MonsterGroupRole::MON_GROUP_BODYGUARD,
+            percent_chance: 85,
+            number_dice: 1,
+            number_side: 2,
+            ..MonsterFriendsBase::default()
+        }],
+        mimics: vec![
+            MonsterMimic {
+                next: Some(MonsterMimicId(1)),
+                kind: Some(ObjectKindId(0)),
+            },
+            MonsterMimic {
+                next: None,
+                kind: Some(ObjectKindId(1)),
+            },
+        ],
+    };
+    flag_on(&mut lore.records[1].flags, RF_SIZE, RF_OPEN_DOOR);
+    flag_on(&mut lore.records[1].spell_flags, RSF_SIZE, RSF_HEAL);
+    flag_on(&mut lore.records[1].spell_flags, RSF_SIZE, RSF_BLINK);
+    let mut state = GameState {
+        lore,
+        ..GameState::default()
+    };
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut events = EventBus::default();
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir =
+        std::env::temp_dir().join(format!("angband-lore-save-{}-{nonce}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("lore-synthetic.txt");
+    fs::write(&path, b"stale").unwrap();
+    let paths = Paths {
+        user: CString::new(dir.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let saved = lore_save(
+        &paths,
+        &data,
+        &mut messages,
+        &mut events,
+        &mut state,
+        Some(c"lore-synthetic.txt"),
+    );
+    let bytes = fs::read(&path).unwrap();
+    let files = fs::read_dir(&dir).unwrap().count();
+    let failed = !lore_save(
+        &paths,
+        &data,
+        &mut messages,
+        &mut events,
+        &mut state,
+        Some(c"missing/lore.txt"),
+    );
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(saved);
+    assert_eq!(files, 1);
+    assert_eq!(
+        bytes,
+        include_bytes!("../../../parity/tests/fixtures/lore-save.txt")
+    );
+    assert!(flag_has(
+        &state.lore.records[1].spell_flags,
+        RSF_SIZE,
+        RSF_HEAL
+    ));
+    assert!(!flag_has(
+        &state.lore.records[1].spell_flags,
+        RSF_SIZE,
+        RSF_BLINK
+    ));
+    assert!(failed);
+    assert_eq!(
+        message_str(&messages, 0).to_str().unwrap(),
+        format!(
+            "Failed to create file {}.new",
+            dir.join("missing/lore.txt").display()
+        )
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Forget everything about a monster.
@@ -2232,60 +2789,6 @@ pub fn wipe_monster_lore(
     lore: Option<&mut crate::mon::types::MonsterLore>,
     race: Option<&crate::mon::types::MonsterRace>,
 ) {
-    todo!()
-}
-/// Learn about a monster (by "probing" it).
-///
-/// \param mon points to the monster being probed.
-/// \param p is the player doing the probing.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_do_probe:780-786`.
-pub fn lore_do_probe(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    p: Option<&mut crate::player::types::Player>,
-    mon: Option<&crate::mon::types::Monster>,
-) {
-    todo!()
-}
-/// Take note that the given monster just dropped some treasure
-///
-/// Note that learning the "GOOD"/"GREAT" flags gives information
-/// about the treasure (even when the monster is killed for the first
-/// time, such as uniques, and the treasure has not been examined yet).
-///
-/// This "indirect" method was used to prevent the player from learning
-/// exactly how much treasure a monster can drop from observing only
-/// a single example of a drop.  This method actually observes how much
-/// gold and items are dropped, and remembers that information to be
-/// described later by the monster recall code.  It gives the player a chance
-/// to learn if a monster drops only objects or only gold.
-/// Port of `src/mon-lore.c:lore_treasure:853-894`.
-pub fn lore_treasure(
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-    mon: Option<&crate::mon::types::Monster>,
-    num_item: i32,
-    num_gold: i32,
-) {
-    todo!()
-}
-/// Save the lore to a file in the user directory.
-///
-/// \param name is the filename
-///
-/// \returns true on success, false otherwise.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_save:2306-2319`.
-pub fn lore_save(
-    paths: &crate::types::state::Paths,
-    game_data: &GameData,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut GameState,
-    name: Option<&std::ffi::CStr>,
-) -> bool {
     todo!()
 }
 /// Port of `src/mon-lore.h:get_attack_colors:77-77`.
