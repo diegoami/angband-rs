@@ -48,10 +48,11 @@ pub fn race_has_ability(race: Option<&PlayerRace>, ability: Option<&mut PlayerAb
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Interact with abilities -BR-
+/// Rust ownership signature.
 /// Port of `src/player-properties.c:do_cmd_abilities:96-102`.
 pub fn do_cmd_abilities(
     player: &crate::player::types::Player,
-    game_state: &crate::types::state::GameState,
+    game_data: &crate::types::state::GameData,
     ui: &mut dyn crate::types::state::Ui,
 ) {
     todo!()
