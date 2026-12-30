@@ -21,6 +21,4 @@ src/obj-knowledge.c:shape_learn_on_assume    P8.2
 src/obj-pile.c:floor_item_charges            P9.3
 src/obj-randart.c:do_randart                 T5.19         M5
 src/obj-util.h:item_test                     P10.5
-src/ui-prefs.c:dump_features                 T5.20         M5
-src/ui-prefs.c:dump_flavors                  T5.20         M5
 src/wiz-spoil.c:spoil_artifact               T5.20         M5
