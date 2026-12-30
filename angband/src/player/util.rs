@@ -2695,21 +2695,19 @@ fn player_over_exertion_matches_pinned_c() {
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Change dungeon level - e.g. by going up stairs or with WoR.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:dungeon_change_level:141-156`.
 pub fn dungeon_change_level(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    game_state: &mut crate::types::state::GameState,
+    player: &mut crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    daycount: &mut u16,
     dlev: i32,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Win or not, know inventory, home items and history upon death, enter score
