@@ -303,8 +303,14 @@ fn frontend_prompts_and_debug_event_order_match_the_pinned_c() {
 /// \param buf is the user string, and the value passed in is the default
 /// \param len is the length of buf
 /// \return whether the user accepted the entered value or escaped
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_string:59-66`.
-pub fn get_string(prompt: Option<&std::ffi::CStr>, buf: &mut [u8], len: usize) -> bool {
+pub fn get_string(
+    ui: &mut dyn crate::types::state::Ui,
+    prompt: Option<&std::ffi::CStr>,
+    buf: &mut [u8],
+    len: usize,
+) -> bool {
     todo!()
 }
 /// Prompts for a keypress
