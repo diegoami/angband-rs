@@ -308,15 +308,15 @@ pub fn rd_misc(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_artifacts:1052-1078`.
 pub fn rd_artifacts(
     game_data: &crate::types::state::GameData,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
+    artifact_upkeep: &mut [crate::obj::types::ArtifactUpkeep],
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Rust ownership signature.
