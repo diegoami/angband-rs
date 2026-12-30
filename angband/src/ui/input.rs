@@ -5,6 +5,156 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::types::state::Terminals;
+use crate::ui::term::{term_inkey, term_xtra};
+use crate::ui::types::UiEvent;
+
+const SCAN_OFF: i32 = 0;
+const TERM_XTRA_DELAY: i32 = 13;
+
+/// Wait for terminal input or stop after the requested number of polls.
+/// Port of `src/ui-input.c:inkey_aux:75-104`.
+fn inkey_aux(terminals: &mut Terminals, scan_cutoff: i32) -> UiEvent {
+    let mut event = UiEvent::default();
+    if scan_cutoff == SCAN_OFF {
+        term_inkey(terminals, &mut event, true, true);
+        return event;
+    }
+
+    let mut attempts = 0;
+    while term_inkey(terminals, &mut event, false, true) != 0 {
+        attempts += 1;
+        if attempts >= scan_cutoff {
+            return UiEvent::default();
+        }
+        term_xtra(terminals, TERM_XTRA_DELAY, 10);
+    }
+    event
+}
+
+#[test]
+fn terminal_scan_cutoff_matches_pinned_c() {
+    use crate::types::misc::Errr;
+    use crate::types::state::GameState;
+    use crate::ui::term::{term_init, term_keypress};
+    use crate::ui::terminals::TerminalId;
+    use crate::ui::types::Term;
+    use std::sync::Mutex;
+
+    struct Frontend {
+        key_poll: usize,
+        polls: usize,
+        on_bored: bool,
+        disconnect: bool,
+        calls: Vec<(i32, i32)>,
+    }
+
+    static FRONTEND: Mutex<Frontend> = Mutex::new(Frontend {
+        key_poll: 0,
+        polls: 0,
+        on_bored: false,
+        disconnect: false,
+        calls: Vec::new(),
+    });
+
+    fn poll(terminals: &mut Terminals, operation: i32, value: i32) -> Errr {
+        const TERM_XTRA_EVENT: i32 = 1;
+        const TERM_XTRA_BORED: i32 = 9;
+        let mut frontend = FRONTEND.lock().unwrap();
+        frontend.calls.push((operation, value));
+        if operation == TERM_XTRA_BORED && frontend.on_bored {
+            term_keypress(terminals, u32::from(b'b'), 0);
+        }
+        if operation == TERM_XTRA_EVENT {
+            frontend.polls += 1;
+            if frontend.polls == frontend.key_poll {
+                term_keypress(terminals, u32::from(b'e'), 0);
+            }
+            if frontend.disconnect {
+                terminals.disconnecting = true;
+            }
+        }
+        0
+    }
+
+    fn delay(operation: i32, value: i32) -> Errr {
+        FRONTEND.lock().unwrap().calls.push((operation, value));
+        0
+    }
+
+    let cases = include_str!("../../../parity/tests/fixtures/terminal-scan-cutoff.tsv");
+    let mut cases = cases.lines();
+    assert_eq!(
+        cases.next(),
+        Some("cutoff\tarrival\tbuffered\tbored\tdisconnect_on_poll\tdisconnected\ttype\tkey\thead\ttail\tfinal_disconnect\thooks")
+    );
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [cutoff, arrival, buffered, bored, disconnect_on_poll, disconnected, kind, key, head, tail, final_disconnect, hooks] =
+            fields.as_slice()
+        else {
+            panic!("invalid terminal scan row {row}");
+        };
+        *FRONTEND.lock().unwrap() = Frontend {
+            key_poll: arrival.parse().unwrap(),
+            polls: 0,
+            on_bored: *bored == "1",
+            disconnect: *disconnect_on_poll == "1",
+            calls: Vec::new(),
+        };
+        let mut terminal = Term::default();
+        term_init(&GameState::default(), Some(&mut terminal), 8, 2, 16);
+        terminal.xtra_hook = Some(delay);
+        let mut terminals = Terminals {
+            active: Some(TerminalId(0)),
+            input_hook: Some(poll),
+            disconnecting: *disconnected == "1",
+            ..Terminals::default()
+        };
+        terminals.windows[0] = Some(Box::new(terminal));
+        if *buffered == "1" {
+            term_keypress(&mut terminals, u32::from(b'q'), 0);
+        }
+
+        let event = inkey_aux(&mut terminals, cutoff.parse().unwrap());
+        let (actual_kind, code) = match event {
+            UiEvent::Key(key) => (key.r#type, key.code),
+            UiEvent::Mouse(mouse) => (mouse.r#type, 0),
+            UiEvent::Other(kind) => (kind, 0),
+        };
+        let terminal = terminals.windows[0].as_ref().unwrap();
+        let calls = std::mem::take(&mut FRONTEND.lock().unwrap().calls);
+        let recorded_hooks = if calls.is_empty() {
+            "-".to_owned()
+        } else {
+            calls
+                .iter()
+                .map(|(op, value)| format!("{op}:{value}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        assert_eq!(
+            (
+                actual_kind as i32,
+                code,
+                terminal.key_head,
+                terminal.key_tail,
+                terminals.disconnecting,
+                recorded_hooks.as_str()
+            ),
+            (
+                kind.parse().unwrap(),
+                key.parse().unwrap(),
+                head.parse().unwrap(),
+                tail.parse().unwrap(),
+                *final_disconnect == "1",
+                *hooks
+            ),
+            "{row}",
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Flush all pending input.

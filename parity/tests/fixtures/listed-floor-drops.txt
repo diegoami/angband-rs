@@ -1,0 +1,4 @@
+floor-placement listed-retained 2 2 0 1 2 0 0 0 2 0 12345
+floor-placement listed-absorbed 1 3 12 0 0 0 0 0 0 0 12345
+floor-placement listed-broken 0 0 0 0 0 0 0 0 0 1 12345
+floor-placement listed-blocked 0 0 0 0 0 0 0 0 0 1 12345
