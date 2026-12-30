@@ -1765,14 +1765,16 @@ pub fn cmd_get_spell(
 /// options that correspond to the effects in the list.
 /// \return CMD_OK if *choice was updated with a valid selection; otherwise
 /// return CMD_ARG_ABORTED.
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_effect_from_list:769-800`.
 pub fn cmd_get_effect_from_list(
-    rng: &mut crate::types::state::Rng,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    choice: Option<&mut i32>,
-    prompt: Option<&std::ffi::CStr>,
-    effect: Option<&mut crate::obj::types::Effect>,
+    cmd: &mut QueuedCommand,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    effects: &crate::rules::effects::EffectChainSource<'_>,
+    arg: &CStr,
+    choice: &mut i32,
+    prompt: Option<&CStr>,
+    effect: Option<crate::types::misc::EffectId>,
     count: i32,
     allow_random: bool,
 ) -> i32 {
