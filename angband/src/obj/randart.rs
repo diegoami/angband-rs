@@ -9,7 +9,14 @@
 
 use crate::base::bitflag::{flag_has, flag_off, flag_on};
 use crate::base::rand::{m_bonus, rand_sample, randcalc_min};
-use crate::base::util::{mean, my_strcap, variance};
+use crate::base::util::{mean, my_strcap, variance, Quit};
+use crate::data::artifact::{
+    finish_artifact_records, init_parse_artifact, ArtifactLookups, ArtifactParse, ArtifactTable,
+};
+use crate::data::datafile::{
+    parse_file_quit_not_found, run_parser_with_contextual_finish, FileParseError, FileParserContext,
+};
+use crate::data::parser::{parser_destroy, parser_priv, Parser, ParserError};
 use crate::data::randname::{randname_make, NameSections, RandnameGenerator, RandnameType};
 use crate::list::elements::{
     ELEM_ACID, ELEM_CHAOS, ELEM_COLD, ELEM_DARK, ELEM_DISEN, ELEM_ELEC, ELEM_FIRE, ELEM_LIGHT,
@@ -43,13 +50,13 @@ use crate::obj::slays::{
 };
 use crate::obj::tval::tval_find_name;
 use crate::obj::types::{
-    ActivationId, Artifact, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MIN, EL_INFO_IGNORE,
-    KF_SIZE, OBJ_MOD_MIN_STAT, OF_SIZE, TV_MAX,
+    ActivationId, Artifact, ArtifactUpkeep, Object, ObjectKind, ELEM_BASE_MIN, ELEM_HIGH_MIN,
+    EL_INFO_IGNORE, KF_SIZE, OBJ_MOD_MIN_STAT, OF_SIZE, TV_MAX,
 };
 use crate::obj::util::lookup_kind;
 use crate::player::types::Player;
 use crate::rules::info::{effect_summarize_properties, EffectObjectPropertyKind};
-use crate::types::misc::{MyRational, RandomValue};
+use crate::types::misc::{Errr, MyRational, RandomValue};
 use crate::types::state::{EventBus, GameData, Messages, Rng};
 use std::ffi::CString;
 
@@ -3107,27 +3114,47 @@ mod calibration_tests {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// ------------------------------------------------------------------------
-/// Initialize random artifacts
-/// This mostly uses the artifact functions
-/// ------------------------------------------------------------------------
-/// Rust ownership signature.
+/// Read the active randart file through the normal datafile parser.
 /// Port of `src/obj-init.c:run_parse_randart:3138-3140`.
 pub fn run_parse_randart(
-    p: &mut crate::data::parser::Parser<crate::data::artifact::ArtifactParse<'_>>,
-    context: &mut crate::data::datafile::FileParserContext<'_>,
-) -> Result<crate::data::parser::ParserError, crate::base::util::Quit> {
-    todo!()
+    p: &mut Parser<ArtifactParse<'_>>,
+    context: &mut FileParserContext<'_>,
+) -> Result<ParserError, Quit> {
+    parse_file_quit_not_found(p, context, c"randart")
 }
-/// Rust ownership signature.
+
+/// Finish the records and upkeep for an archived set of random artifacts.
 /// Port of `src/obj-init.c:finish_parse_randart:3142-3174`.
-pub fn finish_parse_randart(
-    p: crate::data::parser::Parser<crate::data::artifact::ArtifactParse<'_>>,
-) -> Result<crate::data::artifact::ArtifactTable, crate::types::misc::Errr> {
-    todo!()
+pub fn finish_parse_randart(mut p: Parser<ArtifactParse<'_>>) -> Result<ArtifactTable, Errr> {
+    let parse = parser_priv(&mut p).expect("artifact parser state");
+    let table = finish_artifact_records(parse);
+    parser_destroy(p);
+    Ok(table)
 }
+
+/// Install the parsed artifact records while retaining the existing generic kinds and curses.
+pub fn load_archived_randarts(
+    table: &mut ArtifactTable,
+    upkeep: &mut Vec<ArtifactUpkeep>,
+    lookups: ArtifactLookups<'_>,
+    context: &mut FileParserContext<'_>,
+) -> Result<(), FileParseError> {
+    let loaded = run_parser_with_contextual_finish(
+        c"randart",
+        || init_parse_artifact(lookups),
+        run_parse_randart,
+        context,
+        |parser, _| finish_parse_randart(parser),
+    )?;
+    table.records = loaded.records;
+    // Once installed, the game state owns artifact upkeep.
+    table.upkeep.clear();
+    *upkeep = loaded.upkeep;
+    Ok(())
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Randomize the artifacts
 /// Port of `src/obj-randart.c:do_randart:3154-3219`.
 pub fn do_randart(
