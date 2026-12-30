@@ -170,161 +170,6 @@ pub fn term_nuke(_game_state: &mut GameState, t: Option<&mut Term>) -> Errr {
     0
 }
 
-#[test]
-fn virtual_terminal_lifecycle_matches_pinned_c() {
-    use std::fmt::Write as _;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    static NUKE_CALLS: AtomicUsize = AtomicUsize::new(0);
-
-    fn observe_nuke(terminal: Option<&mut Term>) {
-        let terminal = terminal.unwrap();
-        assert!(terminal.active_flag);
-        assert!(terminal.scr.is_some() && terminal.old.is_some());
-        NUKE_CALLS.fetch_add(1, Ordering::Relaxed);
-    }
-
-    fn empty_screen(screen: &TermWin, width: usize, height: usize) -> bool {
-        !screen.cu
-            && !screen.cv
-            && (screen.cx, screen.cy, screen.cnx, screen.cny) == (0, 0, 0, 0)
-            && [&screen.a, &screen.c, &screen.ta, &screen.tc]
-                .into_iter()
-                .all(|rows| {
-                    rows.len() == height
-                        && rows
-                            .iter()
-                            .all(|row| row.len() == width && row.iter().all(|&cell| cell == 0))
-                })
-    }
-
-    let fixture = include_str!("../../../parity/tests/fixtures/terminal-lifecycle.tsv");
-    let mut game = GameState::default();
-    let mut cases = 0;
-    for row in fixture.lines().skip(1) {
-        let fields: Vec<_> = row.split('\t').collect();
-        let w: i32 = fields[0].parse().unwrap();
-        let h: i32 = fields[1].parse().unwrap();
-        let key_count: i32 = fields[2].parse().unwrap();
-        let active = fields[3] == "1";
-        let mut terminal = Term::default();
-        assert_eq!(term_init(&game, Some(&mut terminal), w, h, key_count), 0);
-        let (mut width, mut height, mut visible) = (0, 0, true);
-        assert_eq!(term_get_size(Some(&terminal), &mut width, &mut height), 0);
-        assert_eq!(term_get_cursor(&terminal, &mut visible), 0);
-        assert_eq!(terminal.x1.len(), h as usize);
-        assert_eq!(terminal.x2.len(), h as usize);
-        assert_eq!(terminal.key_queue.len(), key_count as usize);
-        let dirty = terminal.y1 == 0
-            && terminal.y2 == h - 1
-            && terminal.x1.iter().all(|&x| x == 0)
-            && terminal.x2.iter().all(|&x| x == w - 1);
-        let queue_empty = terminal.key_head == 0
-            && terminal.key_tail == 0
-            && terminal
-                .key_queue
-                .iter()
-                .all(|&event| event == UiEvent::default());
-        let old_zero = empty_screen(terminal.old.as_deref().unwrap(), w as usize, h as usize);
-        let scr_zero = empty_screen(terminal.scr.as_deref().unwrap(), w as usize, h as usize);
-        let mut actual = format!(
-            "{width}\t{height}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-            terminal.key_size,
-            i32::from(visible),
-            i32::from(dirty),
-            i32::from(queue_empty),
-            i32::from(terminal.total_erase),
-            i32::from(old_zero),
-            i32::from(scr_zero),
-        );
-        terminal.active_flag = active;
-        terminal.mapped_flag = active;
-        terminal.nuke_hook = Some(observe_nuke);
-        let cleanup = term_nuke(&mut game, Some(&mut terminal));
-        let calls = NUKE_CALLS.swap(0, Ordering::Relaxed);
-        write!(
-            actual,
-            "\t{cleanup}\t{calls}\t{}\t{}",
-            i32::from(terminal.active_flag),
-            i32::from(terminal.mapped_flag),
-        )
-        .unwrap();
-        assert_eq!(actual, fields[4..].join("\t"), "{row}");
-        assert!(terminal.scr.is_none() && terminal.old.is_none());
-        assert!(terminal.key_queue.is_empty() && terminal.x1.is_empty() && terminal.x2.is_empty());
-        cases += 1;
-    }
-    assert_eq!(cases, 5);
-}
-
-#[test]
-fn terminal_cursor_and_screen_queries_match_pinned_c() {
-    use std::fmt::Write as _;
-
-    use crate::ui::types::TermWin;
-
-    let mut output = String::new();
-    let (mut width, mut height) = (0, 0);
-    let size = term_get_size(None, &mut width, &mut height);
-    writeln!(output, "size\t{size}\t{width}\t{height}").unwrap();
-    for (width, height) in [(3, 2), (1, 1), (81, 25)] {
-        let mut screen = TermWin {
-            a: vec![vec![0; width]; height],
-            c: vec![vec![0; width]; height],
-            ..TermWin::default()
-        };
-        screen.a[0][0] = 9;
-        screen.c[0][0] = i32::from(b'z');
-        screen.a[height - 1][width - 1] = 287;
-        screen.c[height - 1][width - 1] = 0x03a9;
-        let mut term = Term {
-            wid: width as i32,
-            hgt: height as i32,
-            scr: Some(Box::new(screen)),
-            ..Term::default()
-        };
-        let (mut width, mut height) = (0, 0);
-        let size = term_get_size(Some(&term), &mut width, &mut height);
-        writeln!(output, "size\t{size}\t{width}\t{height}").unwrap();
-
-        for requested in [false, true, true, false] {
-            let mut visible = !requested;
-            let change = term_set_cursor(&mut term, requested);
-            let query = term_get_cursor(&term, &mut visible);
-            writeln!(
-                output,
-                "visibility\t{change}\t{query}\t{}",
-                u8::from(visible)
-            )
-            .unwrap();
-        }
-
-        let screen = term.scr.as_mut().unwrap();
-        screen.cu = true;
-        (screen.cx, screen.cy) = (width - 1, height - 1);
-        for (x, y) in [
-            (-1, 0),
-            (0, 0),
-            (width - 1, height - 1),
-            (0, -1),
-            (width, 0),
-            (0, height),
-        ] {
-            let (mut cx, mut cy) = (0, 0);
-            let moved = term_gotoxy(&mut term, x, y);
-            let located = term_locate(&term, &mut cx, &mut cy);
-            writeln!(output, "position\t{x}\t{y}\t{moved}\t{located}\t{cx}\t{cy}").unwrap();
-
-            let (mut attr, mut ch) = (-7, i32::from(b'?'));
-            let read = term_what(&term, x, y, &mut attr, &mut ch);
-            writeln!(output, "cell\t{x}\t{y}\t{read}\t{attr}\t{ch}").unwrap();
-        }
-    }
-
-    let expected = include_str!("../../../parity/tests/fixtures/terminal-queries.tsv");
-    assert_eq!(output, expected);
-}
-
 fn input_terminal(terminals: &mut crate::ui::terminals::Terminals) -> Option<&mut Term> {
     let terminal = terminals
         .windows
@@ -533,6 +378,161 @@ fn terminal_input_queue_matches_c() {
         term_event_push(&mut unavailable, Some(&UiEvent::default())),
         -1
     );
+}
+
+#[test]
+fn virtual_terminal_lifecycle_matches_pinned_c() {
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NUKE_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    fn observe_nuke(terminal: Option<&mut Term>) {
+        let terminal = terminal.unwrap();
+        assert!(terminal.active_flag);
+        assert!(terminal.scr.is_some() && terminal.old.is_some());
+        NUKE_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    fn empty_screen(screen: &TermWin, width: usize, height: usize) -> bool {
+        !screen.cu
+            && !screen.cv
+            && (screen.cx, screen.cy, screen.cnx, screen.cny) == (0, 0, 0, 0)
+            && [&screen.a, &screen.c, &screen.ta, &screen.tc]
+                .into_iter()
+                .all(|rows| {
+                    rows.len() == height
+                        && rows
+                            .iter()
+                            .all(|row| row.len() == width && row.iter().all(|&cell| cell == 0))
+                })
+    }
+
+    let fixture = include_str!("../../../parity/tests/fixtures/terminal-lifecycle.tsv");
+    let mut game = GameState::default();
+    let mut cases = 0;
+    for row in fixture.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let w: i32 = fields[0].parse().unwrap();
+        let h: i32 = fields[1].parse().unwrap();
+        let key_count: i32 = fields[2].parse().unwrap();
+        let active = fields[3] == "1";
+        let mut terminal = Term::default();
+        assert_eq!(term_init(&game, Some(&mut terminal), w, h, key_count), 0);
+        let (mut width, mut height, mut visible) = (0, 0, true);
+        assert_eq!(term_get_size(Some(&terminal), &mut width, &mut height), 0);
+        assert_eq!(term_get_cursor(&terminal, &mut visible), 0);
+        assert_eq!(terminal.x1.len(), h as usize);
+        assert_eq!(terminal.x2.len(), h as usize);
+        assert_eq!(terminal.key_queue.len(), key_count as usize);
+        let dirty = terminal.y1 == 0
+            && terminal.y2 == h - 1
+            && terminal.x1.iter().all(|&x| x == 0)
+            && terminal.x2.iter().all(|&x| x == w - 1);
+        let queue_empty = terminal.key_head == 0
+            && terminal.key_tail == 0
+            && terminal
+                .key_queue
+                .iter()
+                .all(|&event| event == UiEvent::default());
+        let old_zero = empty_screen(terminal.old.as_deref().unwrap(), w as usize, h as usize);
+        let scr_zero = empty_screen(terminal.scr.as_deref().unwrap(), w as usize, h as usize);
+        let mut actual = format!(
+            "{width}\t{height}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            terminal.key_size,
+            i32::from(visible),
+            i32::from(dirty),
+            i32::from(queue_empty),
+            i32::from(terminal.total_erase),
+            i32::from(old_zero),
+            i32::from(scr_zero),
+        );
+        terminal.active_flag = active;
+        terminal.mapped_flag = active;
+        terminal.nuke_hook = Some(observe_nuke);
+        let cleanup = term_nuke(&mut game, Some(&mut terminal));
+        let calls = NUKE_CALLS.swap(0, Ordering::Relaxed);
+        write!(
+            actual,
+            "\t{cleanup}\t{calls}\t{}\t{}",
+            i32::from(terminal.active_flag),
+            i32::from(terminal.mapped_flag),
+        )
+        .unwrap();
+        assert_eq!(actual, fields[4..].join("\t"), "{row}");
+        assert!(terminal.scr.is_none() && terminal.old.is_none());
+        assert!(terminal.key_queue.is_empty() && terminal.x1.is_empty() && terminal.x2.is_empty());
+        cases += 1;
+    }
+    assert_eq!(cases, 5);
+}
+
+#[test]
+fn terminal_cursor_and_screen_queries_match_pinned_c() {
+    use std::fmt::Write as _;
+
+    use crate::ui::types::TermWin;
+
+    let mut output = String::new();
+    let (mut width, mut height) = (0, 0);
+    let size = term_get_size(None, &mut width, &mut height);
+    writeln!(output, "size\t{size}\t{width}\t{height}").unwrap();
+    for (width, height) in [(3, 2), (1, 1), (81, 25)] {
+        let mut screen = TermWin {
+            a: vec![vec![0; width]; height],
+            c: vec![vec![0; width]; height],
+            ..TermWin::default()
+        };
+        screen.a[0][0] = 9;
+        screen.c[0][0] = i32::from(b'z');
+        screen.a[height - 1][width - 1] = 287;
+        screen.c[height - 1][width - 1] = 0x03a9;
+        let mut term = Term {
+            wid: width as i32,
+            hgt: height as i32,
+            scr: Some(Box::new(screen)),
+            ..Term::default()
+        };
+        let (mut width, mut height) = (0, 0);
+        let size = term_get_size(Some(&term), &mut width, &mut height);
+        writeln!(output, "size\t{size}\t{width}\t{height}").unwrap();
+
+        for requested in [false, true, true, false] {
+            let mut visible = !requested;
+            let change = term_set_cursor(&mut term, requested);
+            let query = term_get_cursor(&term, &mut visible);
+            writeln!(
+                output,
+                "visibility\t{change}\t{query}\t{}",
+                u8::from(visible)
+            )
+            .unwrap();
+        }
+
+        let screen = term.scr.as_mut().unwrap();
+        screen.cu = true;
+        (screen.cx, screen.cy) = (width - 1, height - 1);
+        for (x, y) in [
+            (-1, 0),
+            (0, 0),
+            (width - 1, height - 1),
+            (0, -1),
+            (width, 0),
+            (0, height),
+        ] {
+            let (mut cx, mut cy) = (0, 0);
+            let moved = term_gotoxy(&mut term, x, y);
+            let located = term_locate(&term, &mut cx, &mut cy);
+            writeln!(output, "position\t{x}\t{y}\t{moved}\t{located}\t{cx}\t{cy}").unwrap();
+
+            let (mut attr, mut ch) = (-7, i32::from(b'?'));
+            let read = term_what(&term, x, y, &mut attr, &mut ch);
+            writeln!(output, "cell\t{x}\t{y}\t{read}\t{attr}\t{ch}").unwrap();
+        }
+    }
+
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-queries.tsv");
+    assert_eq!(output, expected);
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
