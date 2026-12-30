@@ -6,13 +6,14 @@
 )]
 
 use crate::base::bitflag::flag_has;
-use crate::base::rand::{random_chance_check, RandomChance};
+use crate::base::rand::{damroll, random_chance_check, RandomChance};
 use crate::list::message::{MSG_HIT, MSG_SHOOT_HIT};
 use crate::list::object_flags::OF_EXPLODE;
 use crate::mon::types::Monster;
+use crate::obj::slays::get_monster_brand_multiplier;
 use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
-use crate::obj::util::{obj_is_throwing, object_to_hit};
+use crate::obj::util::{obj_is_throwing, object_to_dam, object_to_hit, object_weight_one};
 use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
 use crate::types::misc::{AngbandConstants, CriticalLevel, OCriticalLevel};
 use crate::types::state::{GameData, Rng};
@@ -429,6 +430,239 @@ fn o_critical_dice(rng: &mut Rng, mut level: &OCriticalLevel) -> (i32, u32) {
     (level.added_dice as i32, level.msgt as u32)
 }
 
+fn o_damage_die_sides(rng: &mut Rng, mut average: i32, deadliness: i32) -> i32 {
+    apply_deadliness(&mut average, deadliness);
+    let scaled_sides = 2 * average - 10_000;
+    let round_up = rng.randint0(10_000) < scaled_sides % 10_000;
+    scaled_sides / 10_000 + i32::from(round_up)
+}
+
+/// Roll O-combat melee damage, including any extra critical dice.
+/// Port of `src/player-attack.c:o_melee_damage:501-547`.
+fn o_melee_damage(
+    game_data: &GameData,
+    rng: &mut Rng,
+    player: &Player,
+    monster: &Monster,
+    weapon: Option<&Object>,
+    brand: usize,
+    slay: usize,
+    message: &mut u32,
+) -> i32 {
+    let multiplier = if slay != 0 {
+        game_data.slays[slay].o_multiplier
+    } else if brand != 0 {
+        crate::obj::slays::get_monster_brand_multiplier(
+            game_data,
+            Some(monster),
+            Some(&game_data.brands[brand]),
+            true,
+        )
+    } else {
+        10
+    };
+    let average = 5 * (weapon.map_or(1, |obj| i32::from(obj.ds)) + 1) * multiplier;
+    let deadliness = player.state.to_d + crate::obj::util::object_to_dam(game_data, weapon);
+    let sides = o_damage_die_sides(rng, average, deadliness);
+    let dice = if let Some(weapon) = weapon {
+        let (extra, kind) = o_critical_melee(game_data, rng, player, monster, Some(weapon));
+        *message = kind;
+        i32::from(weapon.dd) + extra
+    } else {
+        1
+    };
+    crate::base::rand::damroll(rng, dice, sides) + multiplier - 10
+}
+
+/// Roll O-combat ranged damage with the appropriate launcher or throwing dice.
+/// Port of `src/player-attack.c:o_ranged_damage:590-652`.
+fn o_ranged_damage(
+    game_data: &GameData,
+    rng: &mut Rng,
+    player: &Player,
+    monster: &Monster,
+    missile: &Object,
+    launcher: Option<&Object>,
+    brand: usize,
+    slay: usize,
+    message: &mut u32,
+) -> i32 {
+    let multiplier = if brand != 0 {
+        crate::obj::slays::get_monster_brand_multiplier(
+            game_data,
+            Some(monster),
+            Some(&game_data.brands[brand]),
+            true,
+        )
+    } else if slay != 0 {
+        game_data.slays[slay].o_multiplier
+    } else {
+        10
+    };
+    let launcher_multiplier = launcher.map_or(1, |_| player.state.ammo_mult);
+    let throwing = launcher.is_none() && obj_is_throwing(Some(missile));
+    let average = 5 * (i32::from(missile.ds) + 1) * launcher_multiplier * multiplier;
+    let mut deadliness = crate::obj::util::object_to_dam(game_data, Some(missile));
+    if launcher.is_some() || throwing {
+        deadliness += player.state.to_d + crate::obj::util::object_to_dam(game_data, launcher);
+    }
+    let sides = o_damage_die_sides(rng, average, deadliness);
+    let mut dice = i32::from(missile.dd);
+    if launcher.is_some() || throwing {
+        let (extra, kind) = o_critical_shot(game_data, rng, player, monster, missile, launcher);
+        *message = kind;
+        dice += extra;
+    }
+    if throwing {
+        dice *= 2 + i32::from(crate::obj::util::object_weight_one(
+            game_data,
+            Some(missile),
+        )) / 12;
+    }
+    crate::base::rand::damroll(rng, dice, sides) + multiplier - 10
+}
+
+#[test]
+fn percent_attack_damage_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::list::message::MSG_HIT_GOOD;
+    use crate::list::mon_race_flags::RF_HURT_FIRE;
+    use crate::list::mon_timed::MON_TMD_STUN;
+    use crate::list::object_flags::OF_THROWING;
+    use crate::mon::types::{MonsterRace, RF_SIZE};
+    use crate::obj::types::{Brand, Slay};
+    use crate::types::misc::MonsterRaceId;
+
+    let mut game_data = GameData {
+        constants: AngbandConstants {
+            o_m_crit_debuff_toh: 4,
+            o_m_crit_power_toh_scl_num: 1,
+            o_m_crit_power_toh_scl_den: 2,
+            o_m_crit_chance_power_scl_num: 3,
+            o_m_crit_chance_power_scl_den: 4,
+            o_m_crit_chance_add_den: 150,
+            o_r_crit_debuff_toh: 5,
+            o_r_crit_power_launched_toh_scl_num: 2,
+            o_r_crit_power_launched_toh_scl_den: 3,
+            o_r_crit_power_thrown_toh_scl_num: 1,
+            o_r_crit_power_thrown_toh_scl_den: 5,
+            o_r_crit_chance_power_scl_num: 3,
+            o_r_crit_chance_power_scl_den: 4,
+            o_r_crit_chance_add_den: 200,
+            ..AngbandConstants::default()
+        },
+        ..GameData::default()
+    };
+    game_data.brands.extend([
+        Brand::default(),
+        Brand {
+            vuln_flag: RF_HURT_FIRE,
+            o_multiplier: 17,
+            ..Brand::default()
+        },
+    ]);
+    game_data.slays.extend([
+        Slay::default(),
+        Slay {
+            o_multiplier: 22,
+            ..Slay::default()
+        },
+    ]);
+    game_data.monsters.records.push(MonsterRace::default());
+    let critical = OCriticalLevel {
+        chance: 1,
+        added_dice: 2,
+        msgt: MSG_HIT_GOOD,
+        next: None,
+    };
+    let pinned = include_str!("../../../parity/tests/fixtures/percent-attack-damage.tsv");
+    let mut rows = pinned.lines();
+    assert_eq!(
+        rows.next(),
+        Some("mode\tseed\tmelee\tmelee_msg\tranged\tranged_msg\tnext_rng")
+    );
+    for (mode, deadliness) in [-240, -80, -20, 0, 9, 30, 149, 260].into_iter().enumerate() {
+        let mode = mode as i16;
+        let mut player = Player::default();
+        player.state.to_d = deadliness;
+        player.state.ammo_mult = i32::from(2 + mode % 4);
+        game_data.constants.o_m_crit_level_head = (mode != 7).then(|| Box::new(critical.clone()));
+        game_data.constants.o_r_crit_level_head = (mode != 7).then(|| Box::new(critical.clone()));
+        let flags = &mut game_data.monsters.records[0].flags;
+        flags.fill(0);
+        if mode & 1 != 0 {
+            flag_on(flags, RF_SIZE, RF_HURT_FIRE);
+        }
+        let mut mon = Monster {
+            race: Some(MonsterRaceId(0)),
+            ..Monster::default()
+        };
+        if mode & 4 != 0 {
+            mon.m_timed[MON_TMD_STUN as usize] = 3;
+        }
+        let weapon = Object {
+            dd: 3,
+            ds: 5,
+            to_d: 6 - mode,
+            ..Object::default()
+        };
+        let mut missile = Object {
+            dd: 2,
+            ds: 6,
+            to_d: mode - 5,
+            weight: 12 * mode - 9,
+            ..Object::default()
+        };
+        let launcher = Object {
+            to_d: mode - 2,
+            ..Object::default()
+        };
+        if mode & 2 != 0 {
+            flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
+        }
+        for seed in 0..8 {
+            let held = (seed % 4 != 0).then_some(&weapon);
+            let bow = (seed % 3 == 0).then_some(&launcher);
+            let brand = (seed & 1) as usize;
+            let slay = ((seed >> 1) & 1) as usize;
+            player.state.skills[SKILL_TO_HIT_MELEE] = 8 + seed * 44;
+            player.state.skills[SKILL_TO_HIT_BOW] = 5 + seed * 45;
+            player.state.skills[SKILL_TO_HIT_THROW] = 7 + seed * 67;
+            let mut rng = Rng::default();
+            rand_state_init(&mut rng, 71073 + 17 * mode as u32 + seed as u32);
+            rng.rand_quick = false;
+            let (mut melee_msg, mut ranged_msg) = (91, 91);
+            let melee = o_melee_damage(
+                &game_data,
+                &mut rng,
+                &player,
+                &mon,
+                held,
+                brand,
+                slay,
+                &mut melee_msg,
+            );
+            let ranged = o_ranged_damage(
+                &game_data,
+                &mut rng,
+                &player,
+                &mon,
+                &missile,
+                bow,
+                brand,
+                slay,
+                &mut ranged_msg,
+            );
+            let next_rng = rng.randint0(100_000);
+            let result =
+                format!("{mode}\t{seed}\t{melee}\t{melee_msg}\t{ranged}\t{ranged_msg}\t{next_rng}");
+            assert_eq!(Some(result.as_str()), rows.next());
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
 /// Roll extra O-combat ranged damage dice and the accompanying message type.
 /// Port of `src/player-attack.c:o_critical_shot:351-393`.
 pub fn o_critical_shot(
@@ -513,6 +747,165 @@ pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
         (100 - adjustment).max(0)
     };
     *die_average *= percent;
+}
+
+/// Roll standard melee damage with the selected modifier and weapon bonus.
+/// Port of `src/player-attack.c:melee_damage:480-493`.
+fn melee_damage(
+    game_data: &GameData,
+    rng: &mut Rng,
+    mon: &Monster,
+    weapon: Option<&Object>,
+    brand: usize,
+    slay: usize,
+) -> i32 {
+    let dice = weapon.map_or(1, |obj| damroll(rng, i32::from(obj.dd), i32::from(obj.ds)));
+    let multiplier = if slay != 0 {
+        game_data.slays[slay].multiplier
+    } else if brand != 0 {
+        get_monster_brand_multiplier(game_data, Some(mon), Some(&game_data.brands[brand]), false)
+    } else {
+        1
+    };
+    dice * multiplier + object_to_dam(game_data, weapon)
+}
+
+/// Roll standard ranged damage for a launched or thrown item.
+/// Port of `src/player-attack.c:ranged_damage:554-582`.
+fn ranged_damage(
+    game_data: &GameData,
+    rng: &mut Rng,
+    player: &Player,
+    mon: &Monster,
+    missile: &Object,
+    launcher: Option<&Object>,
+    brand: usize,
+    slay: usize,
+) -> i32 {
+    let mut multiplier = launcher.map_or(1, |_| player.state.ammo_mult);
+    if brand != 0 {
+        multiplier += get_monster_brand_multiplier(
+            game_data,
+            Some(mon),
+            Some(&game_data.brands[brand]),
+            false,
+        );
+    } else if slay != 0 {
+        multiplier += game_data.slays[slay].multiplier;
+    }
+
+    let mut damage = damroll(rng, i32::from(missile.dd), i32::from(missile.ds))
+        + object_to_dam(game_data, Some(missile));
+    if let Some(launcher) = launcher {
+        damage += object_to_dam(game_data, Some(launcher));
+    } else if obj_is_throwing(Some(missile)) {
+        damage *= 2 + i32::from(object_weight_one(game_data, Some(missile))) / 12;
+    }
+    damage * multiplier
+}
+
+#[test]
+fn standard_attack_damage_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::list::mon_race_flags::RF_HURT_FIRE;
+    use crate::list::object_flags::OF_THROWING;
+    use crate::mon::types::{MonsterRace, RF_SIZE};
+    use crate::obj::types::{Brand, Curse, CurseData, Slay};
+    use crate::types::misc::{MonsterRaceId, ObjectId};
+    use std::fmt::Write;
+
+    let mut game_data = GameData::default();
+    game_data.brands.extend([
+        Brand::default(),
+        Brand {
+            vuln_flag: RF_HURT_FIRE,
+            multiplier: 3,
+            ..Brand::default()
+        },
+    ]);
+    game_data.slays.extend([
+        Slay::default(),
+        Slay {
+            multiplier: 5,
+            ..Slay::default()
+        },
+    ]);
+    game_data.curses.records.extend([
+        Curse::default(),
+        Curse {
+            obj: Some(ObjectId(0)),
+            ..Curse::default()
+        },
+    ]);
+    game_data.curses.objects.push(Object {
+        to_d: -4,
+        weight: 15,
+        ..Object::default()
+    });
+    game_data.monsters.records.push(MonsterRace::default());
+    let mon = Monster {
+        race: Some(MonsterRaceId(0)),
+        ..Monster::default()
+    };
+    let mut output = String::from("mode\tseed\tmelee\tranged\tnext_rng\n");
+    for mode in 0i16..8 {
+        let mut player = Player::default();
+        player.state.ammo_mult = i32::from(2 + mode % 4);
+        let flags = &mut game_data.monsters.records[0].flags;
+        flags.fill(0);
+        if mode & 1 != 0 {
+            flag_on(flags, RF_SIZE, RF_HURT_FIRE);
+        }
+        let mut weapon = Object {
+            dd: 3,
+            ds: 5,
+            to_d: 6 - mode,
+            ..Object::default()
+        };
+        let mut missile = Object {
+            dd: 2,
+            ds: 6,
+            to_d: mode - 5,
+            weight: 12 * mode - 9,
+            ..Object::default()
+        };
+        let mut launcher = Object {
+            to_d: -2 + mode,
+            ..Object::default()
+        };
+        if mode & 2 != 0 {
+            flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
+        }
+        if mode & 4 != 0 {
+            for item in [&mut weapon, &mut missile, &mut launcher] {
+                item.curses = vec![
+                    CurseData::default(),
+                    CurseData {
+                        power: 1,
+                        timeout: 0,
+                    },
+                ];
+            }
+        }
+        for seed in 0u32..8 {
+            let held = (seed % 4 != 0).then_some(&weapon);
+            let bow = (seed % 3 == 0).then_some(&launcher);
+            let brand = (seed & 1) as usize;
+            let slay = ((seed >> 1) & 1) as usize;
+            let mut rng = Rng::default();
+            rand_state_init(&mut rng, 90210 + 17 * mode as u32 + seed);
+            rng.rand_quick = false;
+            let melee = melee_damage(&game_data, &mut rng, &mon, held, brand, slay);
+            let ranged = ranged_damage(
+                &game_data, &mut rng, &player, &mon, &missile, bow, brand, slay,
+            );
+            let next_rng = rng.randint0(100_000);
+            writeln!(output, "{mode}\t{seed}\t{melee}\t{ranged}\t{next_rng}").unwrap();
+        }
+    }
+    let pinned = include_str!("../../../parity/tests/fixtures/standard-attack-damage.tsv");
+    assert_eq!(output, pinned);
 }
 
 /// Roll a physical attack against the specified armor class.
