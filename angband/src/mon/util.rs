@@ -1272,6 +1272,7 @@ fn monster_carry_keeps_list_order_and_pairs_known_objects() {
     }
 }
 
+/// Reveal a camouflaged monster and update its disguise and map memory.
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:become_aware:715-781`.
 pub fn become_aware(
@@ -2264,12 +2265,6 @@ pub fn monster_wake(
 ) {
     todo!()
 }
-/// Make player fully aware of the given mimic.
-///
-/// \param c Is the chunk with the monster.
-/// \param mon Is the monster.
-/// When a player becomes aware of a mimic, we update the monster memory
-/// and delete the "fake item" that the monster was mimicking.
 /// Handles the "death" of a monster.
 ///
 /// Disperses treasures carried by the monster centered at the monster location.
