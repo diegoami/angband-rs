@@ -25,10 +25,10 @@ use crate::list::object_flags::{OF_NONE, OF_PROT_FEAR};
 use crate::list::player_flags::PF_BRAVERY_30;
 use crate::list::player_timed::TMD_TRAPSAFE;
 use crate::list::stats::STAT_COUNT;
-use crate::obj::properties::lookup_obj_property;
-use crate::obj::types::OBJ_PROPERTY_STAT;
-use crate::player::calcs::{handle_stuff, update_stuff, PlayerDisplay};
+use crate::player::calcs::{handle_stuff, PlayerDisplay};
 use crate::player::history::history_add;
+use crate::player::timed::PlayerTimedContext;
+use crate::rules::handler_general::effect_handler_restore_stat;
 use crate::types::misc::{Bitflag, OF_SIZE, PF_SIZE};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
@@ -402,26 +402,18 @@ fn adjust_level(
             &[VariadicArg::Signed(i64::from(player.lev))],
         );
 
-        // The level-up path applies RESTORE_STAT with constant zero dice in stat order.
-        // `src/effect-handler-general.c:effect_handler_RESTORE_STAT:773-798`.
-        for stat in 0..STAT_COUNT {
-            if player.stat_cur[stat] == player.stat_max[stat] {
-                continue;
-            }
-            player.stat_cur[stat] = player.stat_max[stat];
-            player.upkeep.update |= PU_BONUS;
-            update_stuff(
-                game_data, game_state, rng, messages, commands, events, display, player,
-            );
-            let description = lookup_obj_property(game_data, OBJ_PROPERTY_STAT as i32, stat as i32)
-                .and_then(|property| property.neg_adj.clone())
-                .expect("a stat property with a negative adjective");
-            msg(
-                messages,
-                events,
-                Some(c"You feel less %s."),
-                &[VariadicArg::Text(description)],
-            );
+        // The pinned level-up path applies RESTORE_STAT with zero dice in stat order.
+        let context = &mut PlayerTimedContext {
+            data: game_data,
+            state: game_state,
+            player,
+            rng,
+            commands,
+            events,
+        };
+        for stat in 0..STAT_COUNT as i32 {
+            let mut identified = false;
+            effect_handler_restore_stat(context, messages, display, stat, &mut identified);
         }
     }
     while player.max_lev < PY_MAX_LEVEL as i16 && player.max_exp >= threshold(player.max_lev) {
