@@ -22,8 +22,9 @@ use crate::data::room_template::{
 };
 use crate::data::vault::{cleanup_vault, finish_parse_vault, init_parse_vault, run_parse_vault};
 use crate::game::event::{event_signal_flag, event_signal_message, event_signal_string};
-use crate::game::input::check_break;
+use crate::game::input::{check_break, get_string};
 use crate::game::message::msg;
+use crate::game::score::NOSCORE_JUMPING;
 use crate::game::world::is_daytime;
 use crate::gen::cave::town_gen;
 use crate::gen::chunk::chunk_validate_objects;
@@ -34,6 +35,7 @@ use crate::list::square_flags::{
 use crate::mon::make::wipe_mon_list;
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
+use crate::player::quest::is_quest;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, Connector, SQUARE_SIZE};
 use crate::types::event::GameEventType;
@@ -243,24 +245,29 @@ pub fn prepare_next_level(
             Some(c"Only initial town preparation is available."),
         ));
     }
-    let profile = find_cave_profile(game_data, c"town")
-        .map(|index| game_data.cave_profiles[index].str.clone())
-        .ok_or_else(|| quit(log, Some(c"Cannot find the town generation profile.")))?;
-
     for _ in 0..100 {
         check_break(ui, false, 0);
+        let index = choose_profile(game_data, player, rng, ui, log)?;
+        let profile = &game_data.cave_profiles[index];
         event_signal_string(
             event_bus,
             GameEventType::EVENT_GEN_LEVEL_START,
-            Some("town"),
+            profile.name.as_deref().and_then(|name| name.to_str().ok()),
         );
+        if profile.builder != Some(crate::types::misc::CaveBuilder::Town) {
+            return Err(quit(
+                log,
+                Some(c"Only the town generation builder is available."),
+            ));
+        }
+        let streamers = profile.str.clone();
         let mut reason = None;
         let Some(town) = town_gen(
             paths,
             game_data,
             game_state,
             player,
-            &profile,
+            &streamers,
             chunk_list,
             rng,
             messages,
@@ -369,6 +376,235 @@ fn labyrinth_check(rng: &mut Rng, depth: i32) -> bool {
         .filter(|&&divisor| depth % divisor == 0)
         .count();
     rng.randint0(100) < 2 + bonuses as i32
+}
+
+/// Choose the catalogue profile and leave the generator at its next C draw.
+/// Port of `src/generate.c:choose_profile:814-889`.
+fn choose_profile(
+    game_data: &GameData,
+    player: &mut Player,
+    rng: &mut Rng,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+) -> Result<usize, Quit> {
+    let moria = find_cave_profile(game_data, c"moria");
+    let labyrinth = find_cave_profile(game_data, c"labyrinth");
+    let special_allowed = |index: Option<usize>| {
+        index.is_some_and(|index| {
+            let allocation = game_data.cave_profiles[index].alloc;
+            allocation > 0 || allocation == -1
+        })
+    };
+
+    if player.noscore & NOSCORE_JUMPING != 0 {
+        player.noscore &= !NOSCORE_JUMPING;
+        let mut name = [0; 30];
+        let length = name.len();
+        if get_string(ui, Some(c"Profile name (eg classic): "), &mut name, length) {
+            if let Some(index) = CStr::from_bytes_until_nul(&name)
+                .ok()
+                .and_then(|name| find_cave_profile(game_data, name))
+            {
+                return Ok(index);
+            }
+        }
+    }
+
+    let depth = i32::from(player.depth);
+    let profile = if depth == 0 {
+        find_cave_profile(game_data, c"town")
+    } else if is_quest(game_data, Some(player), depth) {
+        find_cave_profile(game_data, c"classic")
+    } else if labyrinth_check(rng, depth) && special_allowed(labyrinth) {
+        labyrinth
+    } else if (10..40).contains(&depth) && rng.one_in_(40) && special_allowed(moria) {
+        moria
+    } else {
+        let mut selected = None;
+        let mut total = 0;
+        for (index, candidate) in game_data
+            .cave_profiles
+            .iter()
+            .take(usize::from(game_data.constants.profile_max))
+            .enumerate()
+        {
+            if candidate.alloc <= 0 || depth < candidate.min_level {
+                continue;
+            }
+            total += candidate.alloc;
+            if rng.randint0(total) < candidate.alloc {
+                selected = Some(index);
+            }
+        }
+        selected.or_else(|| find_cave_profile(game_data, c"classic"))
+    };
+    profile.ok_or_else(|| quit(log, Some(c"Failed to find cave profile!")))
+}
+
+#[test]
+fn generation_profile_choice_matches_pinned_c() {
+    use crate::game::score::NOSCORE_DEBUG;
+    use crate::player::types::Quest;
+    use crate::types::misc::CaveProfile;
+
+    struct ProfilePrompt {
+        mode: i32,
+        calls: usize,
+    }
+
+    impl Ui for ProfilePrompt {
+        fn get_string(&mut self, prompt: Option<&CStr>, buf: &mut [u8], len: usize) -> bool {
+            assert_eq!(prompt, Some(c"Profile name (eg classic): "));
+            assert_eq!(len, 30);
+            assert_eq!(buf, &[0; 30]);
+            self.calls += 1;
+            match self.mode {
+                1 | 3 => buf[..5].copy_from_slice(b"deep\0"),
+                2 => buf[..5].copy_from_slice(b"Deep\0"),
+                _ => {}
+            }
+            self.mode != 3
+        }
+    }
+
+    struct DefaultUi;
+    impl Ui for DefaultUi {}
+
+    #[derive(Default)]
+    struct QuitLog(Option<std::ffi::CString>);
+    impl Log for QuitLog {
+        fn quit_aux(&mut self, text: Option<&CStr>) {
+            self.0 = text.map(CStr::to_owned);
+        }
+
+        fn plog_aux(&mut self, _text: &CStr) -> bool {
+            true
+        }
+    }
+
+    let catalogue = [
+        (c"town", 0, 0),
+        (c"classic", 2, 1),
+        (c"moria", -1, 10),
+        (c"labyrinth", -1, 13),
+        (c"alternate", 5, 8),
+        (c"deep", 11, 22),
+        (c"deep", 6, 15_000),
+    ];
+    let mut rng = Rng::default();
+    let mut log = QuitLog::default();
+    for row in include_str!("../../../parity/tests/fixtures/generation-profiles.tsv").lines() {
+        let fields: Vec<_> = row.split('\t').collect();
+        match fields.as_slice() {
+            [scenario @ ("missing-town" | "missing-classic"), expected] => {
+                let depth = if *scenario == "missing-town" { 0 } else { 13 };
+                let mut player = Player {
+                    depth,
+                    quests: vec![Quest {
+                        level: depth as u8,
+                        ..Quest::default()
+                    }],
+                    ..Player::default()
+                };
+                let result = choose_profile(
+                    &GameData::default(),
+                    &mut player,
+                    &mut rng,
+                    &mut DefaultUi,
+                    &mut log,
+                );
+                let expected = std::ffi::CString::new(*expected).unwrap();
+                assert_eq!(result, Err(Quit::Fatal(expected.clone())), "{row}");
+                assert_eq!(log.0.take(), Some(expected), "{row}");
+            }
+            [method @ ("hook" | "no-hook"), accepted, expected] => {
+                struct DirectInput;
+                impl Ui for DirectInput {
+                    fn get_string(
+                        &mut self,
+                        prompt: Option<&CStr>,
+                        buf: &mut [u8],
+                        len: usize,
+                    ) -> bool {
+                        assert!(prompt.is_none());
+                        assert_eq!(len, 9);
+                        assert_eq!(CStr::from_bytes_until_nul(buf).unwrap(), c"default");
+                        buf[..8].copy_from_slice(b"entered\0");
+                        true
+                    }
+                }
+                let mut buf = *b"default\0\0";
+                let result = if *method == "hook" {
+                    get_string(&mut DirectInput, None, &mut buf, 9)
+                } else {
+                    get_string(&mut DefaultUi, Some(c"Ignored"), &mut buf, 9)
+                };
+                assert_eq!(u8::from(result).to_string(), *accepted, "{row}");
+                assert_eq!(
+                    CStr::from_bytes_until_nul(&buf).unwrap().to_bytes(),
+                    expected.as_bytes(),
+                    "{row}"
+                );
+            }
+            [seed, depth, catalog, quest, prompt, index, flags, calls, next] => {
+                let mut data = GameData {
+                    cave_profiles: catalogue
+                        .iter()
+                        .map(|(name, alloc, min_level)| CaveProfile {
+                            name: Some((*name).to_owned()),
+                            alloc: *alloc,
+                            min_level: *min_level,
+                            ..CaveProfile::default()
+                        })
+                        .collect(),
+                    ..GameData::default()
+                };
+                data.constants.profile_max = catalogue.len() as u16;
+                match *catalog {
+                    "0" => {}
+                    "1" => {
+                        data.cave_profiles[2].alloc = 0;
+                        data.cave_profiles[3].alloc = 0;
+                    }
+                    "2" => {
+                        data.cave_profiles[2].alloc = 7;
+                        data.cave_profiles[3].alloc = 3;
+                    }
+                    "3" => data
+                        .cave_profiles
+                        .iter_mut()
+                        .for_each(|profile| profile.alloc = 0),
+                    "4" => data.constants.profile_max = 2,
+                    _ => panic!("Invalid catalogue in {row}"),
+                }
+                let depth: i16 = depth.parse().unwrap();
+                let mode: i32 = prompt.parse().unwrap();
+                let mut player = Player {
+                    depth,
+                    quests: vec![Quest {
+                        level: if *quest == "1" { depth as u8 } else { 0 },
+                        ..Quest::default()
+                    }],
+                    noscore: NOSCORE_DEBUG | if mode > 0 { NOSCORE_JUMPING } else { 0 },
+                    ..Player::default()
+                };
+                rng.rand_value = seed.parse().unwrap();
+                let mut default_ui = DefaultUi;
+                let mut frontend = ProfilePrompt { mode, calls: 0 };
+                let ui: &mut dyn Ui = if mode == 5 {
+                    &mut default_ui
+                } else {
+                    &mut frontend
+                };
+                let actual = choose_profile(&data, &mut player, &mut rng, ui, &mut log).unwrap();
+                assert_eq!(actual, index.parse::<usize>().unwrap(), "{row}");
+                assert_eq!(player.noscore, flags.parse::<u16>().unwrap(), "{row}");
+                assert_eq!(frontend.calls, calls.parse::<usize>().unwrap(), "{row}");
+                assert_eq!(rng.randint0(100_000), next.parse::<i32>().unwrap(), "{row}");
+            }
+            _ => panic!("Invalid fixture row {row}"),
+        }
+    }
 }
 
 #[test]
