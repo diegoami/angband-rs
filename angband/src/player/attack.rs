@@ -6,13 +6,14 @@
 )]
 
 use crate::base::bitflag::flag_has;
-use crate::base::rand::{random_chance_check, RandomChance};
+use crate::base::rand::{damroll, random_chance_check, RandomChance};
 use crate::list::message::{MSG_HIT, MSG_SHOOT_HIT};
 use crate::list::object_flags::OF_EXPLODE;
 use crate::mon::types::Monster;
+use crate::obj::slays::get_monster_brand_multiplier;
 use crate::obj::tval::tval_is_ammo;
 use crate::obj::types::{Object, OF_SIZE};
-use crate::obj::util::{obj_is_throwing, object_to_hit};
+use crate::obj::util::{obj_is_throwing, object_to_dam, object_to_hit, object_weight_one};
 use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
 use crate::types::misc::{AngbandConstants, CriticalLevel, OCriticalLevel};
 use crate::types::state::{GameData, Rng};
@@ -535,6 +536,165 @@ pub fn apply_deadliness(die_average: &mut i32, deadliness: i32) {
         (100 - adjustment).max(0)
     };
     *die_average *= percent;
+}
+
+/// Roll standard melee damage with the selected modifier and weapon bonus.
+/// Port of `src/player-attack.c:melee_damage:480-493`.
+fn melee_damage(
+    game_data: &GameData,
+    rng: &mut Rng,
+    mon: &Monster,
+    weapon: Option<&Object>,
+    brand: usize,
+    slay: usize,
+) -> i32 {
+    let dice = weapon.map_or(1, |obj| damroll(rng, i32::from(obj.dd), i32::from(obj.ds)));
+    let multiplier = if slay != 0 {
+        game_data.slays[slay].multiplier
+    } else if brand != 0 {
+        get_monster_brand_multiplier(game_data, Some(mon), Some(&game_data.brands[brand]), false)
+    } else {
+        1
+    };
+    dice * multiplier + object_to_dam(game_data, weapon)
+}
+
+/// Roll standard ranged damage for a launched or thrown item.
+/// Port of `src/player-attack.c:ranged_damage:554-582`.
+fn ranged_damage(
+    game_data: &GameData,
+    rng: &mut Rng,
+    player: &Player,
+    mon: &Monster,
+    missile: &Object,
+    launcher: Option<&Object>,
+    brand: usize,
+    slay: usize,
+) -> i32 {
+    let mut multiplier = launcher.map_or(1, |_| player.state.ammo_mult);
+    if brand != 0 {
+        multiplier += get_monster_brand_multiplier(
+            game_data,
+            Some(mon),
+            Some(&game_data.brands[brand]),
+            false,
+        );
+    } else if slay != 0 {
+        multiplier += game_data.slays[slay].multiplier;
+    }
+
+    let mut damage = damroll(rng, i32::from(missile.dd), i32::from(missile.ds))
+        + object_to_dam(game_data, Some(missile));
+    if let Some(launcher) = launcher {
+        damage += object_to_dam(game_data, Some(launcher));
+    } else if obj_is_throwing(Some(missile)) {
+        damage *= 2 + i32::from(object_weight_one(game_data, Some(missile))) / 12;
+    }
+    damage * multiplier
+}
+
+#[test]
+fn standard_attack_damage_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::list::mon_race_flags::RF_HURT_FIRE;
+    use crate::list::object_flags::OF_THROWING;
+    use crate::mon::types::{MonsterRace, RF_SIZE};
+    use crate::obj::types::{Brand, Curse, CurseData, Slay};
+    use crate::types::misc::{MonsterRaceId, ObjectId};
+    use std::fmt::Write;
+
+    let mut game_data = GameData::default();
+    game_data.brands.extend([
+        Brand::default(),
+        Brand {
+            vuln_flag: RF_HURT_FIRE,
+            multiplier: 3,
+            ..Brand::default()
+        },
+    ]);
+    game_data.slays.extend([
+        Slay::default(),
+        Slay {
+            multiplier: 5,
+            ..Slay::default()
+        },
+    ]);
+    game_data.curses.records.extend([
+        Curse::default(),
+        Curse {
+            obj: Some(ObjectId(0)),
+            ..Curse::default()
+        },
+    ]);
+    game_data.curses.objects.push(Object {
+        to_d: -4,
+        weight: 15,
+        ..Object::default()
+    });
+    game_data.monsters.records.push(MonsterRace::default());
+    let mon = Monster {
+        race: Some(MonsterRaceId(0)),
+        ..Monster::default()
+    };
+    let mut output = String::from("mode\tseed\tmelee\tranged\tnext_rng\n");
+    for mode in 0i16..8 {
+        let mut player = Player::default();
+        player.state.ammo_mult = i32::from(2 + mode % 4);
+        let flags = &mut game_data.monsters.records[0].flags;
+        flags.fill(0);
+        if mode & 1 != 0 {
+            flag_on(flags, RF_SIZE, RF_HURT_FIRE);
+        }
+        let mut weapon = Object {
+            dd: 3,
+            ds: 5,
+            to_d: 6 - mode,
+            ..Object::default()
+        };
+        let mut missile = Object {
+            dd: 2,
+            ds: 6,
+            to_d: mode - 5,
+            weight: 12 * mode - 9,
+            ..Object::default()
+        };
+        let mut launcher = Object {
+            to_d: -2 + mode,
+            ..Object::default()
+        };
+        if mode & 2 != 0 {
+            flag_on(&mut missile.flags, OF_SIZE, OF_THROWING);
+        }
+        if mode & 4 != 0 {
+            for item in [&mut weapon, &mut missile, &mut launcher] {
+                item.curses = vec![
+                    CurseData::default(),
+                    CurseData {
+                        power: 1,
+                        timeout: 0,
+                    },
+                ];
+            }
+        }
+        for seed in 0u32..8 {
+            let held = (seed % 4 != 0).then_some(&weapon);
+            let bow = (seed % 3 == 0).then_some(&launcher);
+            let brand = (seed & 1) as usize;
+            let slay = ((seed >> 1) & 1) as usize;
+            let mut rng = Rng::default();
+            rand_state_init(&mut rng, 90210 + 17 * mode as u32 + seed);
+            rng.rand_quick = false;
+            let melee = melee_damage(&game_data, &mut rng, &mon, held, brand, slay);
+            let ranged = ranged_damage(
+                &game_data, &mut rng, &player, &mon, &missile, bow, brand, slay,
+            );
+            let next_rng = rng.randint0(100_000);
+            writeln!(output, "{mode}\t{seed}\t{melee}\t{ranged}\t{next_rng}").unwrap();
+        }
+    }
+    let pinned = include_str!("../../../parity/tests/fixtures/standard-attack-damage.tsv");
+    assert_eq!(output, pinned);
 }
 
 /// Roll a physical attack against the specified armor class.
