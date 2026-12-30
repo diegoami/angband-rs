@@ -427,21 +427,13 @@ fn attribute_merge_combines_active_templates_in_order() {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Do a curse effect.
-///
-/// \param i the index into the curses array
-/// \param obj the object with the curse
+/// Execute the curse attached to a live object.
+/// Rust ownership signature.
 /// Port of `src/obj-curse.c:do_curse_effect:353-371`.
 pub fn do_curse_effect(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    i: i32,
-    obj: Option<&mut crate::obj::types::Object>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    curse_index: i32,
+    source: Option<crate::types::misc::ObjectRef>,
 ) -> bool {
     todo!()
 }
