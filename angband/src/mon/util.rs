@@ -3260,48 +3260,34 @@ pub fn monster_swap(
 /// of simply "(m_exp * m_lev) / (p_lev)", to make the first monster
 /// worth more than subsequent monsters.  This would also need to
 /// induce changes in the monster recall code.  XXX XXX XXX
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:mon_take_hit:1258-1307`.
 pub fn mon_take_hit(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
-    p: Option<&mut crate::player::types::Player>,
+    log: &mut dyn Log,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
     dam: i32,
-    fear: Option<&mut bool>,
+    fear: &mut bool,
     note: Option<&std::ffi::CStr>,
 ) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:kill_arena_monster:1309-1316`.
 pub fn kill_arena_monster(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
+    log: &mut dyn Log,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
 ) {
     todo!()
 }
