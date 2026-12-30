@@ -16,7 +16,9 @@ use crate::mon::types::{
 use crate::obj::types::Object;
 use crate::types::cave::Chunk;
 use crate::types::misc::{MonsterGroupId, MonsterId, MonsterRaceId};
-use crate::types::state::{GameData, GameState, Log, Rng};
+use crate::types::state::{GameData, Log};
+#[cfg(test)]
+use crate::types::state::{GameState, Rng};
 
 use MonsterGroupRole::{MON_GROUP_LEADER, MON_GROUP_MEMBER, MON_GROUP_SUMMON};
 use MonsterGroupType::{PRIMARY_GROUP, SUMMON_GROUP};
