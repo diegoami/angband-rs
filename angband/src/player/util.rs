@@ -1172,6 +1172,115 @@ pub fn player_set_recall_depth(
     player.recall_depth = player.recall_depth.max(1);
 }
 
+/// Check whether the player can read and optionally explain the first obstacle.
+/// Port of `src/player-util.c:player_can_read:1166-1197`.
+pub fn player_can_read(
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: Option<&Player>,
+    show_msg: bool,
+) -> bool {
+    use crate::cave::square::square_isseen;
+    use crate::list::player_timed::{TMD_AMNESIA, TMD_BLIND, TMD_CONFUSED};
+
+    let Some(player) = player else {
+        return false;
+    };
+    let timed = |effect| {
+        player
+            .timed
+            .get(effect as usize)
+            .is_some_and(|&value| value != 0)
+    };
+    let failure = if timed(TMD_BLIND) {
+        c"You can't see anything."
+    } else if !square_isseen(chunk, player.grid) {
+        c"You have no light to read by."
+    } else if timed(TMD_CONFUSED) {
+        c"You are too confused to read!"
+    } else if timed(TMD_AMNESIA) {
+        c"You can't remember how to read!"
+    } else {
+        return true;
+    };
+    if show_msg {
+        crate::game::message::msg(messages, event_bus, Some(failure), &[]);
+    }
+    false
+}
+
+/// Check the read command, which can also release a commanded monster.
+/// Port of `src/player-util.c:player_can_read_prereq:1264-1272`.
+pub fn player_can_read_prereq(
+    player: &Player,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> bool {
+    use crate::list::player_timed::TMD_COMMAND;
+
+    player
+        .timed
+        .get(TMD_COMMAND as usize)
+        .is_some_and(|&value| value != 0)
+        || player_can_read(chunk, messages, event_bus, Some(player), true)
+}
+
+#[cfg(test)]
+#[test]
+fn reading_prerequisites_match_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init};
+    use crate::list::player_timed::{TMD_AMNESIA, TMD_BLIND, TMD_COMMAND, TMD_CONFUSED, TMD_MAX};
+    use crate::list::square_flags::SQUARE_SEEN;
+    use crate::types::cave::SQUARE_SIZE;
+
+    let mut state = GameState::default();
+    let chunk = cave_new(&GameData::default(), &mut state, 1, 1).unwrap();
+    let chunk = state.chunk_mut(chunk).unwrap();
+    let mut player = Player {
+        timed: vec![0; TMD_MAX as usize],
+        ..Player::default()
+    };
+    let mut events = EventBus::default();
+    let mut cases =
+        include_str!("../../../parity/tests/fixtures/player-reading-prereq.tsv").lines();
+    assert_eq!(cases.next(), Some("conditions\tmode\tallowed\tmessage"));
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [conditions, mode, allowed, message] = fields.as_slice() else {
+            panic!("invalid player reading row {row}");
+        };
+        let conditions: u8 = conditions.parse().unwrap();
+        let mode: u8 = mode.parse().unwrap();
+        player.timed[TMD_BLIND as usize] = i16::from(conditions & 1 != 0);
+        player.timed[TMD_CONFUSED as usize] = i16::from(conditions & 4 != 0);
+        player.timed[TMD_AMNESIA as usize] = i16::from(conditions & 8 != 0);
+        player.timed[TMD_COMMAND as usize] = i16::from(mode == 3);
+        chunk.squares[0][0].info.fill(0);
+        if conditions & 2 == 0 {
+            flag_on(&mut chunk.squares[0][0].info, SQUARE_SIZE, SQUARE_SEEN);
+        }
+
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let actual = if mode < 2 {
+            player_can_read(chunk, &mut messages, &mut events, Some(&player), mode == 1)
+        } else {
+            player_can_read_prereq(&player, chunk, &mut messages, &mut events)
+        };
+        assert_eq!(actual, *allowed == "1", "{row}");
+        let actual_message = message_str(&messages, 0).to_str().unwrap();
+        assert_eq!(
+            actual_message,
+            if *message == "-" { "" } else { message },
+            "{row}"
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Give the player the choice of persistent level to recall to.  Note that if
@@ -1428,21 +1537,6 @@ pub fn player_can_study(
 ) -> bool {
     todo!()
 }
-/// Return true if the player can read scrolls or books.
-///
-/// \param p is the player
-/// \param show_msg should be set to true if a failure message should be
-/// displayed.
-/// Port of `src/player-util.c:player_can_read:1166-1197`.
-pub fn player_can_read(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&crate::player::types::Player>,
-    show_msg: bool,
-) -> bool {
-    todo!()
-}
 /// Return true if the player can fire something with a launcher.
 ///
 /// \param p is the player
@@ -1486,17 +1580,6 @@ pub fn player_can_cast_prereq(
 /// it's use in ui-game.c.
 /// Port of `src/player-util.c:player_can_study_prereq:1255-1258`.
 pub fn player_can_study_prereq(
-    player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_read_prereq:1264-1272`.
-pub fn player_can_read_prereq(
     player: &crate::player::types::Player,
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     messages: &mut crate::types::state::Messages,
