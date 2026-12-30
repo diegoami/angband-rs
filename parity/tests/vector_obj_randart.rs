@@ -1,23 +1,30 @@
-//! Compare each numeric random-artifact row with the pinned vector.
+//! Compare complete random-artifact files, numeric rows and descriptions with pinned C.
 
 mod common;
 #[allow(dead_code)] // The shared module also drives the made-object vectors.
 #[path = "common/m5_object_vectors.rs"]
 mod m5_object_vectors;
 
+use angband::base::color::Colors;
+use angband::base::file::{file_close, file_open, FileMode, FileType, StdHost};
+use angband::base::util::TextHooks;
 use angband::obj::make::make_fake_artifact;
-use angband::obj::randart::generate_random_artifacts;
+use angband::obj::randart::{generate_random_artifacts, write_randart_file};
 use angband::obj::tval::tval_find_name;
 use angband::obj::types::Object;
 use angband::types::state::EventBus;
 use angband_parity::diff::json_difference_ordered_with;
 use angband_parity::json::JsonValue;
 use angband_parity::reference::{build_engine_pin, VectorFile};
+use angband_parity::trace::decode_hex;
+use angband_parity::transcript::sha256_hex;
 use common::cave_capture::{number, object, text};
 use common::{repository_root, TempDir};
 use m5_object_vectors::{
     fixture_player, fixture_rng, load_fixture, object_snapshot, FIXTURE_SEED, FLAVOR_SEED,
 };
+use std::ffi::CString;
+use std::fs;
 
 // engine/frontend/vec_obj.c:capture_randart:496-530.
 #[test]
@@ -54,6 +61,8 @@ fn seeded_artifacts_match_every_numeric_row() {
     let mut rng = fixture_rng();
     let mut bus = EventBus::default();
     let mut index = 0;
+    let mut descriptions = include_str!("fixtures/randart-description-bytes.tsv").lines();
+    assert_eq!(descriptions.next(), Some("seed\tid\tdescription"));
     // Pinned C after the generated set's final power pass.
     for (seed, quick_checkpoint) in [(1, 3_090_475_512), (FIXTURE_SEED, 1_714_057_919)] {
         data.artifacts.records.clone_from(&templates);
@@ -67,17 +76,43 @@ fn seeded_artifacts_match_every_numeric_row() {
             seed,
         )
         .unwrap_or_else(|| panic!("generation failed for seed {seed}"));
-        assert!(!rng.rand_quick);
-        assert_eq!(rng.rand_value, quick_checkpoint, "seed {seed}");
-        assert_eq!((rng.state, rng.state_i), complex);
 
-        // The vector also records the C writer's complete file digest. This
-        // test visits that row as metadata before comparing the numeric rows.
+        // Compare both the size and digest of the C writer's complete file.
         assert_eq!(
             expected[index].get("output").and_then(JsonValue::as_str),
             Some("randart.txt")
         );
         assert_eq!(expected[index].get("seed"), Some(&number(i64::from(seed))));
+        let path = user.path().join(format!("randart-{seed}.txt"));
+        let filename = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+        let mut file = file_open(&mut StdHost, &filename, FileMode::Write, FileType::Text)
+            .expect("open randart output");
+        write_randart_file(
+            &mut file,
+            &data,
+            &mut state.messages,
+            &mut bus,
+            &Colors::default(),
+            &TextHooks::default(),
+            seed,
+        )
+        .expect("generated artifacts have valid catalogue links");
+        assert!(file_close(file), "close randart output for seed {seed}");
+        let contents = fs::read(path).expect("read randart output");
+        assert_eq!(
+            expected[index].get("bytes"),
+            Some(&number(contents.len() as i64)),
+            "randart file size for seed {seed}"
+        );
+        let digest = sha256_hex(&contents);
+        assert_eq!(
+            expected[index].get("sha256").and_then(JsonValue::as_str),
+            Some(digest.as_str()),
+            "randart file digest for seed {seed}"
+        );
+        assert!(!rng.rand_quick);
+        assert_eq!(rng.rand_value, quick_checkpoint, "seed {seed}");
+        assert_eq!((rng.state, rng.state_i), complex);
         index += 1;
         let start = index;
         let mut generated_descriptions = 0;
@@ -85,23 +120,42 @@ fn seeded_artifacts_match_every_numeric_row() {
             if artifact.name.is_none() {
                 continue;
             }
+            let row = descriptions
+                .next()
+                .expect("pinned artifact description row");
+            let mut columns = row.split('\t');
+            assert_eq!(columns.next().unwrap().parse::<u32>().unwrap(), seed);
+            assert_eq!(columns.next().unwrap().parse::<usize>().unwrap(), id);
+            let expected_description = columns.next().unwrap();
+            assert_eq!(columns.next(), None);
             if artifact.name == templates[id].name {
+                assert_eq!(expected_description, "retained");
                 assert!(
                     artifact.text == templates[id].text,
                     "retained artifact {id}"
                 );
             } else {
                 let category = tval_find_name(artifact.tval).expect("generated category");
-                let prefix = format!("Generated {}, power ", category.to_string_lossy());
+                let prefix = format!("Random {} of power ", category.to_string_lossy());
                 let description = artifact
                     .text
                     .as_deref()
-                    .expect("generated artifact description")
-                    .to_str()
-                    .expect("UTF-8 description");
+                    .expect("generated artifact description");
+                let expected_bytes = decode_hex(
+                    expected_description
+                        .strip_prefix("hex:")
+                        .expect("pinned generated description bytes"),
+                )
+                .expect("valid hex description");
+                assert_eq!(
+                    description.to_bytes(),
+                    expected_bytes,
+                    "description bytes for seed {seed}, artifact {id}"
+                );
                 let power: i32 = description
+                    .to_str()
+                    .expect("UTF-8 description")
                     .strip_prefix(&prefix)
-                    .and_then(|text| text.strip_suffix('.'))
                     .expect("description uses the final category")
                     .parse()
                     .expect("description contains numeric power");
@@ -146,8 +200,9 @@ fn seeded_artifacts_match_every_numeric_row() {
             }
             index += 1;
         }
-        assert!(generated_descriptions > 0, "seed {seed}");
+        assert_eq!(generated_descriptions, 135, "seed {seed}");
         assert_eq!(index - start, 138);
     }
     assert_eq!(index, expected.len());
+    assert_eq!(descriptions.next(), None);
 }
