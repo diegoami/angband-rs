@@ -9,10 +9,26 @@ use crate::base::file::{file_open, file_read, file_skip, AngFile, FileMode, File
 use crate::base::util::{quit, Log, Quit};
 use crate::game::event::event_signal_message;
 use crate::list::message::MSG_BIRTH;
+use crate::player::types::Player;
 use crate::types::event::GameEventType;
 use crate::types::savefile::SaveReader;
-use crate::types::state::EventBus;
+use crate::types::state::{
+    ChunkList, CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng, Terminals,
+};
 use std::ffi::{CStr, CString};
+
+/// Game and terminal state available to the save block decoders.
+pub struct SaveLoadContext<'a> {
+    pub paths: &'a Paths,
+    pub data: &'a mut GameData,
+    pub state: &'a mut GameState,
+    pub player: &'a mut Player,
+    pub chunk_list: &'a mut ChunkList,
+    pub rng: &'a mut Rng,
+    pub messages: &'a mut Messages,
+    pub commands: &'a mut CommandQueue,
+    pub terminals: &'a mut Terminals,
+}
 
 /// Tell the UI something about loading the game.
 /// Port of `src/savefile.c:note:180-183`.
@@ -716,21 +732,16 @@ pub fn savefile_save(
     todo!()
 }
 /// Load a savefile.
+/// Rust ownership signature.
 /// Port of `src/savefile.c:savefile_load:632-680`.
 pub fn savefile_load(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    path: Option<&std::ffi::CStr>,
+    context: &mut SaveLoadContext<'_>,
+    events: &mut EventBus,
+    log: &mut dyn Log,
+    character_generated: &mut bool,
+    path: Option<&CStr>,
     cheat_death: bool,
-) -> bool {
+) -> Result<bool, Quit> {
     todo!()
 }
 /// Fill the given buffer with the panic save equivalent for a savefile.
