@@ -1708,6 +1708,299 @@ fn persistent_recall_prompt_matches_pinned_c() {
     assert_eq!(actual, expected);
 }
 
+/// Apply hitpoint damage and handle the player's warnings and death.
+/// Port of `src/player-util.c:take_hit:197-276`.
+pub fn take_hit(
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    p: &mut Player,
+    dam: i32,
+    kb_str: &std::ffi::CStr,
+) {
+    use crate::base::util::my_strcpy;
+    use crate::game::input::get_check;
+    use crate::game::message::{bell, msgt};
+    use crate::list::message::{MSG_DEATH, MSG_HITPOINT_WARN};
+    use crate::list::options::OPT_CHEAT_LIVE;
+    use crate::list::player_timed::TMD_BLOODLUST;
+    use crate::types::event::GameEventType::{EVENT_CHEAT_DEATH, EVENT_MESSAGE_FLUSH};
+
+    let old_hp = i32::from(p.chp);
+    let warning = i32::from(p.mhp) * i32::from(p.opts.hitpoint_warn) / 10;
+    if p.is_dead || dam <= 0 {
+        return;
+    }
+
+    disturb(command_queue, event_bus, game_state, Some(p));
+    p.chp = p.chp.wrapping_sub(dam as i16);
+    if flag_has(&p.state.pflags, PF_SIZE, PF_COMBAT_REGEN)
+        && !matches!(
+            kb_str.to_bytes(),
+            b"poison" | b"a fatal wound" | b"starvation"
+        )
+        && p.mhp != 0
+    {
+        let mana_per_hp = (i32::from(p.msp.max(10)) * RESOURCE_UNIT) / i32::from(p.mhp);
+        player_adjust_mana_precise(Some(p), mana_per_hp.wrapping_mul(dam));
+    }
+    p.upkeep.redraw |= PR_HP;
+
+    if p.chp < 0 {
+        let bloodlust = p.timed.get(TMD_BLOODLUST as usize).copied().unwrap_or(0);
+        if bloodlust != 0 && i32::from(p.chp) + i32::from(bloodlust) + i32::from(p.lev) >= 0 {
+            if rng.randint0(10) != 0 {
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"Your lust for blood keeps you alive!"),
+                    &[],
+                );
+            } else {
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"So great was his prowess and skill in warfare, the Elves said: "),
+                    &[],
+                );
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"'The Mormegil cannot be slain, save by mischance.'"),
+                    &[],
+                );
+            }
+        } else {
+            let capacity = p.died_from.0.len();
+            my_strcpy(&mut p.died_from.0, kb_str, capacity);
+            if (p.wizard || p.opts.opt[OPT_CHEAT_LIVE as usize]) && !get_check(ui, Some(c"Die? ")) {
+                event_signal(event_bus, EVENT_CHEAT_DEATH);
+            } else {
+                msgt(
+                    p,
+                    messages,
+                    event_bus,
+                    MSG_DEATH as u32,
+                    Some(c"You die."),
+                    &[],
+                );
+                event_signal(event_bus, EVENT_MESSAGE_FLUSH);
+                p.total_winner = 0;
+                p.is_dead = true;
+                return;
+            }
+        }
+    }
+
+    if i32::from(p.chp) < warning {
+        if old_hp > warning {
+            bell(event_bus);
+        }
+        msgt(
+            p,
+            messages,
+            event_bus,
+            MSG_HITPOINT_WARN as u32,
+            Some(c"*** LOW HITPOINT WARNING! ***"),
+            &[],
+        );
+        event_signal(event_bus, EVENT_MESSAGE_FLUSH);
+    }
+}
+
+#[test]
+fn player_damage_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::util::my_strcpy;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, message_type, messages_init, messages_num};
+    use crate::list::options::{OPT_CHEAT_LIVE, OPT_USE_SOUND};
+    use crate::list::player_timed::{TMD_BLOODLUST, TMD_COUNT};
+    use crate::types::event::GameEventType::{
+        EVENT_BELL, EVENT_CHEAT_DEATH, EVENT_MESSAGE, EVENT_MESSAGE_FLUSH, EVENT_SOUND,
+    };
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::HostDataId;
+    use crate::types::state::Ui;
+    use std::cell::RefCell;
+    use std::ffi::{CStr, CString};
+    use std::fmt::Write as _;
+
+    const DEAD: u8 = 1;
+    const REGEN: u8 = 2;
+    const WIZARD: u8 = 4;
+    const CHEAT: u8 = 8;
+    const ACCEPT: u8 = 16;
+    const RUNNING: u8 = 32;
+    const SOUND: u8 = 64;
+
+    thread_local! {
+        static TRACE: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    struct Frontend(bool);
+
+    impl Ui for Frontend {
+        fn get_check(&mut self, prompt: Option<&CStr>) -> bool {
+            let prompt = prompt.unwrap().to_str().unwrap();
+            TRACE.with_borrow_mut(|trace| writeln!(trace, "P\t{prompt}\t!").unwrap());
+            self.0
+        }
+    }
+
+    fn record_event(
+        event: GameEventType,
+        _data: Option<&mut GameEventData>,
+        _user: Option<HostDataId>,
+    ) {
+        TRACE.with_borrow_mut(|trace| writeln!(trace, "E\t{}", event as i32).unwrap());
+    }
+
+    let long_cause = CString::new("x".repeat(95)).unwrap();
+    let ordinary_cause = c"blunt damage";
+    let lava = c"lava";
+    let cases = [
+        ("zero", 20, 12, 0, 0, RUNNING, 17, ordinary_cause),
+        ("negative", 20, 12, -5, 0, REGEN, 17, ordinary_cause),
+        (
+            "already-dead",
+            20,
+            12,
+            10,
+            0,
+            DEAD | RUNNING,
+            17,
+            ordinary_cause,
+        ),
+        ("exact-zero", 15, 12, 15, 0, 0, 17, ordinary_cause),
+        ("equal-warning", 51, 12, 1, 0, 0, 17, ordinary_cause),
+        ("new-warning", 51, 12, 2, 0, SOUND, 17, ordinary_cause),
+        ("below-warning", 49, 12, 1, 0, 0, 17, ordinary_cause),
+        ("old-equals-warning", 50, 12, 1, 0, 0, 17, ordinary_cause),
+        ("regen", 85, 12, 6, 0, REGEN, 17, ordinary_cause),
+        ("regen-minimum", 85, 5, 6, 0, REGEN, 17, ordinary_cause),
+        ("regen-clamp", 85, 2, 20, 0, REGEN, 17, ordinary_cause),
+        ("poison", 85, 12, 9, 0, REGEN, 17, c"poison"),
+        ("wound", 85, 12, 9, 0, REGEN, 17, c"a fatal wound"),
+        ("starvation", 85, 12, 9, 0, REGEN, 17, c"starvation"),
+        ("ordinary-death", 4, 12, 5, 0, SOUND, 17, lava),
+        ("wizard-accept", 4, 12, 5, 0, WIZARD | ACCEPT, 17, lava),
+        ("wizard-decline", 4, 12, 5, 0, WIZARD, 17, lava),
+        ("cheat-decline", 4, 12, 5, 0, CHEAT, 17, lava),
+        ("bloodlust", 4, 12, 6, 3, 0, 17, lava),
+        ("bloodlust-quoted", 4, 12, 6, 3, 0, 0, lava),
+        ("bloodlust-overkill", 4, 12, 16, 3, 0, 17, lava),
+        ("long-cause", 4, 12, 5, 0, 0, 17, long_cause.as_c_str()),
+        (
+            "interrupt-running",
+            80,
+            12,
+            5,
+            0,
+            RUNNING,
+            17,
+            ordinary_cause,
+        ),
+    ];
+    let mut actual = String::new();
+    for (scenario, hp, mana, damage, bloodlust, flags, seed, cause) in cases {
+        let mut player = Player {
+            lev: 7,
+            mhp: 100,
+            chp: hp,
+            chp_frac: 13,
+            msp: mana,
+            csp: 1,
+            csp_frac: 59,
+            total_winner: 1,
+            timed: vec![0; TMD_COUNT],
+            is_dead: flags & DEAD != 0,
+            wizard: flags & WIZARD != 0,
+            ..Player::default()
+        };
+        player.opts.hitpoint_warn = 5;
+        player.opts.opt[OPT_CHEAT_LIVE as usize] = flags & CHEAT != 0;
+        player.opts.opt[OPT_USE_SOUND as usize] = flags & SOUND != 0;
+        if flags & REGEN != 0 {
+            flag_on(&mut player.state.pflags, PF_SIZE, PF_COMBAT_REGEN);
+        }
+        if flags & RUNNING != 0 {
+            player.upkeep.running = 4;
+            player.upkeep.resting = 3;
+        }
+        player.timed[TMD_BLOODLUST as usize] = bloodlust;
+        let capacity = player.died_from.0.len();
+        my_strcpy(&mut player.died_from.0, c"old cause", capacity);
+        let mut events = EventBus::default();
+        for kind in [
+            EVENT_INPUT_FLUSH,
+            EVENT_PLAYERMOVED,
+            EVENT_MAP,
+            EVENT_MESSAGE,
+            EVENT_SOUND,
+            EVENT_BELL,
+            EVENT_MESSAGE_FLUSH,
+            EVENT_CHEAT_DEATH,
+        ] {
+            event_add_handler(&mut events, kind, record_event, None);
+        }
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut rng = Rng::default();
+        rng.rand_value = seed;
+        writeln!(actual, "C\t{scenario}").unwrap();
+        take_hit(
+            &mut rng,
+            &mut messages,
+            &mut CommandQueue::default(),
+            &mut events,
+            &mut GameState::default(),
+            &mut Frontend(flags & ACCEPT != 0),
+            &mut player,
+            damage,
+            cause,
+        );
+        actual.push_str(&TRACE.with_borrow_mut(std::mem::take));
+        let died_from = CStr::from_bytes_until_nul(&player.died_from.0)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        writeln!(
+            actual,
+            "R\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{died_from}",
+            player.chp,
+            player.chp_frac,
+            player.csp,
+            player.csp_frac,
+            u8::from(player.is_dead),
+            player.total_winner,
+            player.upkeep.redraw,
+            player.upkeep.update,
+            player.upkeep.running,
+            player.upkeep.resting,
+            rng.rand_value,
+        )
+        .unwrap();
+        for age in (0..messages_num(&messages)).rev() {
+            let description = message_str(&messages, age).to_str().unwrap();
+            writeln!(
+                actual,
+                "M\t{}\t{description}\t!",
+                message_type(&messages, age)
+            )
+            .unwrap();
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/player-damage.tsv");
+    for (index, (got, want)) in actual.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "trace line {}", index + 1);
+    }
+    assert_eq!(actual, expected);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Change dungeon level - e.g. by going up stairs or with WoR.
@@ -1725,35 +2018,6 @@ pub fn dungeon_change_level(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
     dlev: i32,
-) {
-    todo!()
-}
-/// Decreases players hit points and sets death flag if necessary
-///
-/// \param p is the player of interest.
-/// \param dam is the amount of damage to apply.  If dam is less than
-/// or equal to zero, nothing will be done.  The amount of damage should have
-/// been processed with player_apply_damage_reduction(); that is not done
-/// internally here so the caller can display messages that include the amount of
-/// damage.
-/// \param kb_str is the null-terminated string describing the cause of the
-/// damage.
-///
-/// This function allows the user to save (or quit) the game
-/// when he dies, since the "You die." message is shown before setting
-/// the player to "dead".
-/// Rust ownership signature.
-/// Port of `src/player-util.c:take_hit:197-276`.
-pub fn take_hit(
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    p: &mut Player,
-    dam: i32,
-    kb_str: &std::ffi::CStr,
 ) {
     todo!()
 }
