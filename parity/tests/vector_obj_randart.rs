@@ -1,4 +1,4 @@
-//! Compare each numeric random-artifact row with the pinned vector.
+//! Compare each numeric random-artifact row and description with pinned C.
 
 mod common;
 #[allow(dead_code)] // The shared module also drives the made-object vectors.
@@ -13,6 +13,7 @@ use angband::types::state::EventBus;
 use angband_parity::diff::json_difference_ordered_with;
 use angband_parity::json::JsonValue;
 use angband_parity::reference::{build_engine_pin, VectorFile};
+use angband_parity::trace::decode_hex;
 use common::cave_capture::{number, object, text};
 use common::{repository_root, TempDir};
 use m5_object_vectors::{
@@ -54,6 +55,8 @@ fn seeded_artifacts_match_every_numeric_row() {
     let mut rng = fixture_rng();
     let mut bus = EventBus::default();
     let mut index = 0;
+    let mut descriptions = include_str!("fixtures/randart-description-bytes.tsv").lines();
+    assert_eq!(descriptions.next(), Some("seed\tid\tdescription"));
     // Pinned C after the generated set's final power pass.
     for (seed, quick_checkpoint) in [(1, 3_090_475_512), (FIXTURE_SEED, 1_714_057_919)] {
         data.artifacts.records.clone_from(&templates);
@@ -85,23 +88,42 @@ fn seeded_artifacts_match_every_numeric_row() {
             if artifact.name.is_none() {
                 continue;
             }
+            let row = descriptions
+                .next()
+                .expect("pinned artifact description row");
+            let mut columns = row.split('\t');
+            assert_eq!(columns.next().unwrap().parse::<u32>().unwrap(), seed);
+            assert_eq!(columns.next().unwrap().parse::<usize>().unwrap(), id);
+            let expected_description = columns.next().unwrap();
+            assert_eq!(columns.next(), None);
             if artifact.name == templates[id].name {
+                assert_eq!(expected_description, "retained");
                 assert!(
                     artifact.text == templates[id].text,
                     "retained artifact {id}"
                 );
             } else {
                 let category = tval_find_name(artifact.tval).expect("generated category");
-                let prefix = format!("Generated {}, power ", category.to_string_lossy());
+                let prefix = format!("Random {} of power ", category.to_string_lossy());
                 let description = artifact
                     .text
                     .as_deref()
-                    .expect("generated artifact description")
-                    .to_str()
-                    .expect("UTF-8 description");
+                    .expect("generated artifact description");
+                let expected_bytes = decode_hex(
+                    expected_description
+                        .strip_prefix("hex:")
+                        .expect("pinned generated description bytes"),
+                )
+                .expect("valid hex description");
+                assert_eq!(
+                    description.to_bytes(),
+                    expected_bytes,
+                    "description bytes for seed {seed}, artifact {id}"
+                );
                 let power: i32 = description
+                    .to_str()
+                    .expect("UTF-8 description")
                     .strip_prefix(&prefix)
-                    .and_then(|text| text.strip_suffix('.'))
                     .expect("description uses the final category")
                     .parse()
                     .expect("description contains numeric power");
@@ -146,8 +168,9 @@ fn seeded_artifacts_match_every_numeric_row() {
             }
             index += 1;
         }
-        assert!(generated_descriptions > 0, "seed {seed}");
+        assert_eq!(generated_descriptions, 135, "seed {seed}");
         assert_eq!(index - start, 138);
     }
     assert_eq!(index, expected.len());
+    assert_eq!(descriptions.next(), None);
 }

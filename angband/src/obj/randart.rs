@@ -1758,11 +1758,12 @@ impl<'a> ArtifactDesigner<'a> {
         if artifact.activation.is_none() && kind.activation.is_none() && kind.effect.is_none() {
             artifact.level = artifact.alloc_min;
         }
+        // src/obj-randart.c:describe_artifact:2731-2739.
         let category = tval_find_name(artifact.tval)
-            .unwrap_or(c"item")
+            .unwrap_or(c"unknown")
             .to_string_lossy();
         artifact.text = Some(
-            CString::new(format!("Generated {category}, power {power}."))
+            CString::new(format!("Random {category} of power {power}"))
                 .expect("generated description contains no NUL"),
         );
         replacements.push((*index, artifact));
