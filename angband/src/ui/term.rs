@@ -217,6 +217,148 @@ fn mark_requested_range(terminal: &mut Term, row: usize, first: i32, last: i32) 
     terminal.y2 = terminal.y2.max(row as i32);
 }
 
+/// Convert and queue a multibyte string at the requested screen's cursor.
+/// Port of `src/ui-term.c:Term_addstr:2185-2230`.
+pub fn term_addstr(
+    terminals: &mut crate::types::state::Terminals,
+    hooks: &crate::base::util::TextHooks,
+    n: i32,
+    a: i32,
+    buf: Option<&std::ffi::CStr>,
+) -> Errr {
+    use crate::base::util::text_mbstowcs;
+
+    let (Some(terminal), Some(buf)) = (active_terminal_mut(terminals), buf) else {
+        return -1;
+    };
+    let Some(screen) = terminal.scr.as_deref() else {
+        return -1;
+    };
+    let (x, y) = (screen.cx, screen.cy);
+    if screen.cu
+        || terminal.wid <= 0
+        || !(0..=terminal.wid).contains(&x)
+        || !(0..terminal.hgt).contains(&y)
+    {
+        return -1;
+    }
+    let remaining = terminal.wid - x;
+    let mut s = [0; 1024];
+    let converted = text_mbstowcs(hooks, Some(&mut s), buf, 1024);
+    if converted > s.len() {
+        return -1;
+    }
+    if converted == 0 {
+        return 0;
+    }
+
+    let requested = if n < 0 {
+        converted
+    } else {
+        converted.min(n as usize)
+    };
+    let written = requested.min(remaining as usize) as i32;
+    let result = if requested >= remaining as usize {
+        remaining
+    } else {
+        0
+    };
+    term_queue_chars(terminals, x, y, written, a, &s);
+    let screen = active_terminal_mut(terminals)
+        .and_then(|terminal| terminal.scr.as_deref_mut())
+        .expect("the requested screen remains active after queuing text");
+    screen.cx += written;
+    if result != 0 {
+        screen.cu = true;
+    }
+    result
+}
+
+#[test]
+fn terminal_multibyte_strings_match_pinned_c() {
+    use crate::base::util::TextHooks;
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use std::ffi::{CStr, CString};
+    use std::fmt::Write;
+
+    let mut actual = String::new();
+    let game = GameState::default();
+    let hooks = TextHooks::default();
+    let mut bound = vec![b'L'; 1024];
+    bound.push(0xff);
+    let bound = CString::new(bound).unwrap();
+    let cases: [(i32, i32, i32, bool, &CStr); 9] = [
+        (7, 2, -1, false, c""),
+        (7, 2, 0, false, c"ABC"),
+        (7, 1, 2, false, c"AΩé"),
+        (7, 4, -1, false, c"xyz"),
+        (7, 5, -1, false, c"ABCDE"),
+        (7, 1, -1, true, c"skip"),
+        (7, 2, 0, false, c"A\xff"),
+        (1026, 0, -1, false, &bound),
+        (7, 3, -1, false, c"🙂"),
+    ];
+    for (id, (width, cursor, limit, unusable, input)) in cases.into_iter().enumerate() {
+        let mut term = Box::new(Term::default());
+        assert_eq!(term_init(&game, Some(&mut term), width, 2, 3), 0);
+        let screen = term.scr.as_deref_mut().unwrap();
+        screen.cx = cursor;
+        screen.cy = 1;
+        screen.cu = unusable;
+        term.y1 = 2;
+        term.y2 = -1;
+        term.x1.fill(width);
+        term.x2.fill(-1);
+        for y in 0..2 {
+            for x in 0..width as usize {
+                screen.a[y][x] = 1;
+                screen.c[y][x] = i32::from(b'a') + (x % 26) as i32;
+                screen.ta[y][x] = 9;
+                screen.tc[y][x] = i32::from(b't');
+            }
+        }
+        let mut terminals = Terminals {
+            active: Some(TerminalId(3)),
+            ..Terminals::default()
+        };
+        terminals.windows[3] = Some(term);
+        let result = term_addstr(&mut terminals, &hooks, limit, 5, Some(input));
+        let repeat = if id == 3 {
+            term_addstr(&mut terminals, &hooks, -1, 3, Some(c"next"))
+        } else {
+            -9
+        };
+        let term = terminals.windows[3].as_deref().unwrap();
+        let screen = term.scr.as_deref().unwrap();
+        writeln!(
+            actual,
+            "C\t{id}\t{result}\t{repeat}\t{}\t{}\t{}\t{}\t{}",
+            screen.cx,
+            screen.cy,
+            u8::from(screen.cu),
+            term.y1,
+            term.y2
+        )
+        .unwrap();
+        for y in 0..2 {
+            writeln!(actual, "B\t{y}\t{}\t{}", term.x1[y], term.x2[y]).unwrap();
+            for x in 0..width as usize {
+                if width <= 7 || x < 3 || x >= width as usize - 4 {
+                    writeln!(
+                        actual,
+                        "S\t{y}\t{x}\t{}\t{}\t{}\t{}",
+                        screen.a[y][x], screen.c[y][x], screen.ta[y][x], screen.tc[y][x]
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-multibyte-strings.tsv");
+    assert_eq!(actual, expected);
+}
+
 /// Queue text and affected row bounds on the active requested screen.
 /// Port of `src/ui-term.c:Term_queue_chars:751-794`.
 pub fn term_queue_chars(
@@ -1400,34 +1542,6 @@ pub fn term_addch(
 ) -> crate::types::misc::Errr {
     todo!()
 }
-/// At the current location, using an attr, add a string
-///
-/// We also take a length "n", using negative values to imply
-/// the largest possible value, and then we use the minimum of
-/// this length and the "actual" length of the string as the
-/// actual number of characters to attempt to display, never
-/// displaying more characters than will actually fit, since
-/// we do NOT attempt to "wrap" the cursor at the screen edge.
-///
-/// We return "-1" if the cursor is currently unusable.
-/// We return "N" if we were "only" able to write "N" chars,
-/// even if all of the given characters fit on the screen,
-/// and mark the cursor as unusable for future attempts.
-///
-/// So when this function, or the preceding one, return a
-/// positive value, future calls to either function will
-/// return negative ones.
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_addstr:2185-2230`.
-pub fn term_addstr(
-    terminals: &mut crate::types::state::Terminals,
-    hooks: &crate::base::util::TextHooks,
-    n: i32,
-    a: i32,
-    buf: Option<&std::ffi::CStr>,
-) -> crate::types::misc::Errr {
-    todo!()
-}
 /// Move to a location and, using an attr, add a char
 /// Port of `src/ui-term.c:Term_putch:2236-2248`.
 pub fn term_putch(
@@ -1500,11 +1614,11 @@ pub fn term_redraw_section(
 /// something in the terminal's input queue.
 ///
 /// Remove the input event if "take" is true.
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_inkey:2740-2787`.
 pub fn term_inkey(
-    game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-    ch: Option<&mut crate::ui::types::UiEvent>,
+    ch: &mut crate::ui::types::UiEvent,
     wait: bool,
     take: bool,
 ) -> crate::types::misc::Errr {
