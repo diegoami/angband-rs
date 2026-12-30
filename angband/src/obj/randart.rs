@@ -3156,11 +3156,12 @@ pub fn load_archived_randarts(
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Randomize the artifacts
+/// Rust ownership signature.
 /// Port of `src/obj-randart.c:do_randart:3154-3219`.
 pub fn do_randart(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
+    player: &crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
@@ -3168,7 +3169,7 @@ pub fn do_randart(
     log: &mut dyn crate::types::state::Log,
     randart_seed: u32,
     create_file: bool,
-) {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
