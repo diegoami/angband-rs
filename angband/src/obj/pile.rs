@@ -1970,7 +1970,12 @@ fn move_pushed_mimic(
 /// Describe the charges on an item on the floor.
 /// Rust ownership signature.
 /// Port of `src/obj-pile.c:floor_item_charges:1275-1286`.
-pub fn floor_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
+pub fn floor_item_charges(
+    game_data: &GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj: &Object,
+) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

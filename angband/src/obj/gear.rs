@@ -1796,7 +1796,12 @@ pub fn equip_describe<'a>(
 /// Describe the charges on an item in the inventory.
 /// Rust ownership signature.
 /// Port of `src/obj-gear.c:inven_item_charges:793-801`.
-pub fn inven_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
+pub fn inven_item_charges(
+    game_data: &GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj: &Object,
+) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
