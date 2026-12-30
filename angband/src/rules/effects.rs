@@ -14,13 +14,13 @@ use crate::mon::summon::summon_name_to_idx;
 use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
 use crate::obj::source::EffectSource;
-use crate::obj::types::{DiceId, Effect};
+use crate::obj::types::{DiceId, Effect, ObjectLocation};
 use crate::player::stat_name_to_idx;
 use crate::player::timed::{timed_name_to_idx, PlayerTimedContext};
 use crate::player::types::PlayerShape;
 use crate::player::util::shape_name_to_idx;
 use crate::types::misc::EffectId;
-use crate::types::state::{EventBus, Messages, Ui};
+use crate::types::state::{EventBus, GameData, Messages, Ui};
 use std::ffi::CStr;
 
 /// The effects and dice that belong to one table of loaded records.
@@ -28,6 +28,35 @@ use std::ffi::CStr;
 pub struct EffectStore {
     effects: Vec<Option<Effect>>,
     dice: Vec<Option<Dice>>,
+}
+
+/// Live game and frontend services available when an effect runs.
+pub struct EffectRuntime<'a, 'game> {
+    pub paths: &'a crate::types::state::Paths,
+    pub context: &'a mut PlayerTimedContext<'game>,
+    pub messages: &'a mut Messages,
+    pub target: &'a mut crate::types::target::Target,
+    pub ui: &'a mut dyn Ui,
+    pub log: &'a mut dyn crate::types::state::Log,
+    pub timed_hooks: &'a mut dyn crate::player::timed::PlayerTimedHooks,
+}
+
+/// The table to consult for each effect and its dice.
+pub enum EffectChainSource<'a> {
+    /// A table owned by game data, borrowed briefly between handler calls.
+    Loaded(fn(&GameData) -> &EffectStore),
+    /// A temporary chain constructed outside the loaded game data.
+    Standalone(&'a EffectStore),
+}
+
+/// Inputs shared by the effects in one invocation of a chain.
+pub struct EffectInvocation<'a> {
+    pub origin: EffectSource<'a>,
+    pub object: Option<ObjectLocation<'a>>,
+    pub aware: bool,
+    pub direction: i32,
+    pub beam: i32,
+    pub boost: i32,
 }
 
 /// The data used to resolve effect subtype names while reading a file.
@@ -414,20 +443,15 @@ pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::f
 /// command can use the same information without prompting the
 /// player again.  Use NULL for this if not invoked as part of
 /// a command.
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_do:381-515`.
 pub fn effect_do(
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    effect: Option<&mut crate::obj::types::Effect>,
-    origin: crate::types::state::OpaqueSource,
-    obj: Option<&mut crate::obj::types::Object>,
-    ident: Option<&mut bool>,
-    aware: bool,
-    dir: i32,
-    beam: i32,
-    boost: i32,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    runtime: &mut EffectRuntime<'_, '_>,
+    chain: EffectChainSource<'_>,
+    first: Option<EffectId>,
+    invocation: &mut EffectInvocation<'_>,
+    ident: &mut bool,
+    command: Option<&mut crate::game::cmd::core::QueuedCommand>,
 ) -> bool {
     todo!()
 }
@@ -437,9 +461,7 @@ pub fn effect_do(
 /// Rust ownership signature.
 /// Port of `src/effects.c:effect_simple:522-558`.
 pub fn effect_simple(
-    context: &mut PlayerTimedContext<'_>,
-    messages: &mut Messages,
-    ui: &mut dyn Ui,
+    runtime: &mut EffectRuntime<'_, '_>,
     index: i32,
     origin: EffectSource<'_>,
     dice_string: Option<&CStr>,
