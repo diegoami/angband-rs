@@ -295,8 +295,6 @@ fn frontend_prompts_and_debug_event_order_match_the_pinned_c() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Prompt for a string from the user.
 ///
 /// \param prompt is the prompt to the user, and should take the form "Prompt: "
@@ -311,8 +309,11 @@ pub fn get_string(
     buf: &mut [u8],
     len: usize,
 ) -> bool {
-    todo!()
+    ui.get_string(prompt, buf, len)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Prompts for a keypress
 ///
 /// \param prompt is the prompt to the user, and should take the form "Command: "
