@@ -378,6 +378,200 @@ fn cave_clear(
     cave_free(game_state, Some(player), cave);
 }
 
+/// Forget the active level and account for its abandoned artifacts.
+/// Port of `src/generate.c:forget_cave:1346-1382`.
+fn forget_cave(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    target: &mut Target,
+) {
+    use crate::obj::knowledge::object_is_known_artifact;
+    use crate::obj::util::mark_artifact_created;
+    use crate::player::history::history_lose_artifact;
+
+    let active = game_state.cave;
+    if let Some(remembered) = player.cave {
+        let mut abandoned = Vec::new();
+        if let Some(old_level) = active.and_then(|id| game_state.chunk(id)) {
+            let known_level = game_state.chunk(remembered);
+            for square in old_level.squares.iter().flatten() {
+                let mut next = square.obj;
+                while let Some(object) = next.and_then(|id| old_level.object(id)) {
+                    if let Some(artifact) = object.artifact {
+                        let known = object.known.and_then(|id| known_level?.object(id));
+                        let lost = player.opts.opt[OPT_BIRTH_LOSE_ARTS as usize]
+                            || object_is_known_artifact(object, known);
+                        abandoned.push((artifact, lost));
+                    }
+                    next = object.next;
+                }
+            }
+        }
+        for (id, lost) in abandoned {
+            let Some(artifact) = game_data.artifacts.records.get(id.0 as usize).cloned() else {
+                continue;
+            };
+            if lost {
+                history_lose_artifact(
+                    game_data,
+                    rng,
+                    messages,
+                    events,
+                    game_state,
+                    Some(player),
+                    Some(&artifact),
+                );
+            }
+            mark_artifact_created(&mut game_state.artifact_upkeep, Some(&artifact), lost);
+        }
+        cave_free(game_state, Some(player), remembered);
+        player.cave = None;
+    }
+    if let Some(active) = active {
+        cave_clear(game_data, game_state, target, player, active);
+        game_state.cave = None;
+    }
+}
+
+#[test]
+fn old_level_cleanup_matches_pinned_c_artifact_history() {
+    use crate::base::bitflag::{flag_has, flag_on};
+    use crate::list::history_types::{
+        HIST_ARTIFACT_KNOWN, HIST_ARTIFACT_LOST, HIST_ARTIFACT_UNKNOWN,
+    };
+    use crate::obj::types::{Artifact, ArtifactId, ArtifactUpkeep};
+    use crate::player::history::history_add_full;
+    use crate::player::types::HIST_SIZE;
+    use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
+    use std::fmt::Write;
+
+    let mut actual = String::new();
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 4;
+    data.artifacts.records = (0..3)
+        .map(|aidx| Artifact {
+            aidx,
+            ..Artifact::default()
+        })
+        .collect();
+    for (scenario, (remember, lose)) in [(true, false), (true, true), (false, false), (false, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut game = GameState {
+            artifact_upkeep: (0..3)
+                .map(|aidx| ArtifactUpkeep {
+                    aidx,
+                    created: aidx > 0,
+                    ..ArtifactUpkeep::default()
+                })
+                .collect(),
+            ..GameState::default()
+        };
+        let mut player = Player::default();
+        player.opts.opt[OPT_BIRTH_LOSE_ARTS as usize] = lose;
+        let active = cave_new(&data, &mut game, 4, 4).unwrap();
+        let remembered = remember.then(|| cave_new(&data, &mut game, 4, 4).unwrap());
+        game.cave = Some(active);
+        player.cave = remembered;
+        let grid = loc(1, 2);
+        let first = Object {
+            artifact: Some(ArtifactId(1)),
+            grid,
+            oidx: 1,
+            number: 1,
+            next: Some(ObjectId(2)),
+            known: remember.then_some(ObjectId(1)),
+            ..Object::default()
+        };
+        let second = Object {
+            artifact: Some(ArtifactId(2)),
+            grid,
+            oidx: 2,
+            number: 1,
+            prev: Some(ObjectId(1)),
+            ..Object::default()
+        };
+        let chunk = game.chunk_mut(active).unwrap();
+        chunk.objects[1] = Some(first);
+        chunk.objects[2] = Some(second);
+        chunk.squares[2][1].obj = Some(ObjectId(1));
+        if let Some(remembered) = remembered {
+            let known = game.chunk_mut(remembered).unwrap();
+            known.objects[1] = Some(Object {
+                artifact: Some(ArtifactId(1)),
+                grid,
+                oidx: 1,
+                number: 1,
+                ..Object::default()
+            });
+            known.squares[2][1].obj = Some(ObjectId(1));
+        }
+        player.upkeep.object = Some(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id: ObjectId(1),
+        });
+        for (index, kind, message) in [
+            (1, HIST_ARTIFACT_KNOWN, c"known artifact"),
+            (2, HIST_ARTIFACT_UNKNOWN, c"unidentified artifact"),
+        ] {
+            let mut flags = [0; HIST_SIZE];
+            flag_on(&mut flags, HIST_SIZE, kind);
+            assert!(history_add_full(
+                Some(&mut player),
+                &mut flags,
+                index,
+                1,
+                1,
+                2 + index,
+                Some(message)
+            ));
+        }
+        forget_cave(
+            &mut data,
+            &mut game,
+            &mut player,
+            &mut Rng::default(),
+            &mut Messages::default(),
+            &mut EventBus::default(),
+            &mut Target::default(),
+        );
+        assert!(game.chunk(active).is_none());
+        if let Some(remembered) = remembered {
+            assert!(game.chunk(remembered).is_none());
+        }
+        writeln!(
+            actual,
+            "C\t{scenario}\t{}\t{}\t{}\t{}",
+            u8::from(game.cave.is_some()),
+            u8::from(player.cave.is_some()),
+            u8::from(player.upkeep.object.is_some()),
+            player.hist.next
+        )
+        .unwrap();
+        for i in 1..3 {
+            let lost = flag_has(
+                &player.hist.entries[i - 1].r#type,
+                HIST_SIZE,
+                HIST_ARTIFACT_LOST,
+            );
+            writeln!(
+                actual,
+                "A\t{i}\t{}\t{}",
+                u8::from(game.artifact_upkeep[i].created),
+                u8::from(lost)
+            )
+            .unwrap();
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/forget-old-level.tsv");
+    assert_eq!(actual, expected);
+}
+
 /// Clear generation markers and preserve the stair connectors for the new town.
 fn finish_town_terrain(
     game_data: &GameData,
