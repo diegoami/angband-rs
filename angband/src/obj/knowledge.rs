@@ -1496,9 +1496,6 @@ fn player_learn_rune(
 /// Port of `src/obj-knowledge.c:player_learn_slay:1388-1406`.
 pub fn player_learn_slay(
     game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
@@ -1530,9 +1527,6 @@ pub fn player_learn_slay(
 /// Port of `src/obj-knowledge.c:player_learn_brand:1411-1429`.
 pub fn player_learn_brand(
     game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
@@ -1593,11 +1587,9 @@ fn learn_combat_property(
 #[cfg(test)]
 #[test]
 fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
-    use crate::cave::cave_new;
     use crate::game::message::{message_str, message_type, messages_init, messages_num};
     use crate::obj::types::{Brand, Slay};
     use crate::types::misc::ObjectKindId;
-    use crate::types::state::Stores;
 
     let brand = Brand {
         name: Some(c"sample trait".to_owned()),
@@ -1637,8 +1629,6 @@ fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
         runes: init_rune(&data),
         ..GameState::default()
     };
-    let chunk_id = cave_new(&data, &mut state, 1, 1).unwrap();
-    let chunk = state.chunks[chunk_id.0].take().unwrap();
     let real_slot = ObjectId(0);
     let known_slot = ObjectId(0);
     let kind = Some(ObjectKindId(0));
@@ -1663,15 +1653,10 @@ fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
     let mut messages = Messages::default();
     messages_init(&mut messages);
     let mut events = EventBus::default();
-    let mut stores = Stores;
-    let mut rng = Rng::default();
 
     for index in [2, 1, -1, 4] {
         player_learn_brand(
             &mut data,
-            &chunk,
-            &mut stores,
-            &mut rng,
             &mut messages,
             &mut events,
             &mut state,
@@ -1680,9 +1665,6 @@ fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
         );
         player_learn_slay(
             &mut data,
-            &chunk,
-            &mut stores,
-            &mut rng,
             &mut messages,
             &mut events,
             &mut state,
