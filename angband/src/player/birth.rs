@@ -17,7 +17,10 @@ use crate::data::datafile::{deactivate_randart_file, FileParseError, FileParserC
 use crate::data::history::HistoryTable;
 use crate::data::option::options_init_cheat;
 use crate::data::parser::get_parser_error_limit;
-use crate::game::cmd::core::{cmd_disable_repeat, cmd_get_arg_string, QueuedCommand};
+use crate::game::cmd::core::{
+    cmd_disable_repeat, cmd_get_arg_choice, cmd_get_arg_string, cmd_set_arg_choice,
+    cmd_set_arg_string, QueuedCommand,
+};
 use crate::game::event::{event_signal, event_signal_birthpoints, event_signal_flag};
 use crate::game::message::{message_add, msg};
 use crate::list::history_types::HIST_PLAYER_BIRTH;
@@ -1014,6 +1017,96 @@ impl PlayerBirth {
     }
 }
 
+/// Start a fresh or quickstart birth from the birth command.
+/// Port of `src/player-birth.c:do_cmd_birth_init:1049-1084`.
+pub fn do_cmd_birth_init(
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+) -> Result<(), BirthError> {
+    birth.begin(ctx)
+}
+
+/// Reset the character to the initial or quickstart profile.
+/// Port of `src/player-birth.c:do_cmd_birth_reset:1086-1092`.
+pub fn do_cmd_birth_reset(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
+    birth.reset(ctx);
+}
+
+fn birth_choice(cmd: &QueuedCommand) -> Option<i32> {
+    let mut choice = 0;
+    (cmd_get_arg_choice(cmd, c"choice", &mut choice) == 0).then_some(choice)
+}
+
+/// Select the race stored in the queued birth command.
+/// Port of `src/player-birth.c:do_cmd_choose_race:1094-1103`.
+pub fn do_cmd_choose_race(
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &QueuedCommand,
+) {
+    if let Some(race) = birth_choice(cmd).and_then(|choice| u32::try_from(choice).ok()) {
+        birth.choose_race(ctx, race);
+    }
+}
+
+/// Select the class stored in the queued birth command.
+/// Port of `src/player-birth.c:do_cmd_choose_class:1105-1114`.
+pub fn do_cmd_choose_class(
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &QueuedCommand,
+) {
+    if let Some(class) = birth_choice(cmd).and_then(|choice| u32::try_from(choice).ok()) {
+        birth.choose_class(ctx, class);
+    }
+}
+
+/// Spend points on the selected stat when using point buy.
+/// Port of `src/player-birth.c:do_cmd_buy_stat:1116-1125`.
+pub fn do_cmd_buy_stat(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>, cmd: &QueuedCommand) {
+    if let Some(stat) = birth_choice(cmd).and_then(|choice| usize::try_from(choice).ok()) {
+        birth.buy_stat(ctx, stat);
+    }
+}
+
+/// Recover points from the selected stat when using point buy.
+/// Port of `src/player-birth.c:do_cmd_sell_stat:1127-1136`.
+pub fn do_cmd_sell_stat(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>, cmd: &QueuedCommand) {
+    if let Some(stat) = birth_choice(cmd).and_then(|choice| usize::try_from(choice).ok()) {
+        birth.sell_stat(ctx, stat);
+    }
+}
+
+/// Reset point buy and optionally spend points on the profile's default stats.
+/// Port of `src/player-birth.c:do_cmd_reset_stats:1138-1150`.
+pub fn do_cmd_reset_stats(
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    cmd: &QueuedCommand,
+) {
+    if let Some(generate) = birth_choice(cmd) {
+        birth.reset_stats(ctx, generate != 0);
+    }
+}
+
+/// Publish the current point-buy balance.
+/// Port of `src/player-birth.c:do_cmd_refresh_stats:1152-1157`.
+pub fn do_cmd_refresh_stats(birth: &PlayerBirth, event_bus: &mut EventBus) {
+    birth.refresh_stats(event_bus);
+}
+
+/// Roll a replacement profile and save the current one.
+/// Port of `src/player-birth.c:do_cmd_roll_stats:1159-1193`.
+pub fn do_cmd_roll_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
+    birth.roll_stats(ctx);
+}
+
+/// Switch to the previous saved roll.
+/// Port of `src/player-birth.c:do_cmd_prev_stats:1195-1208`.
+pub fn do_cmd_prev_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
+    birth.previous_stats(ctx);
+}
+
 /// Apply the name stored in the queued birth command.
 /// Port of `src/player-birth.c:do_cmd_choose_name:1210-1217`.
 pub fn do_cmd_choose_name(player: &mut Player, cmd: &QueuedCommand) {
@@ -1180,18 +1273,30 @@ pub fn player_make_simple(
     .ok_or(BirthError::UnknownClass)?
     .cidx;
 
-    let mut birth = PlayerBirth::default();
-    birth.begin(ctx)?;
-    birth.reset(ctx);
-    birth.choose_race(ctx, race);
-    birth.choose_class(ctx, class);
-    PlayerBirth::choose_name(ctx.player, name.unwrap_or(c"Simple"));
-    let command = crate::game::cmd::core::QueuedCommand {
-        code: CmdCode::CMD_ACCEPT_CHARACTER,
+    let race = i32::try_from(race).map_err(|_| BirthError::UnknownRace)?;
+    let class = i32::try_from(class).map_err(|_| BirthError::UnknownClass)?;
+    let command = |code| QueuedCommand {
+        code,
         context: CmdContext::CTX_BIRTH,
         ..Default::default()
     };
-    do_cmd_accept_character(&mut birth, ctx, paths, log, &command, reset_stores)
+
+    let mut birth = PlayerBirth::default();
+    do_cmd_birth_init(&mut birth, ctx)?;
+    do_cmd_birth_reset(&mut birth, ctx);
+
+    let mut race_command = command(CmdCode::CMD_CHOOSE_RACE);
+    cmd_set_arg_choice(&mut race_command, c"choice", race);
+    do_cmd_choose_race(&mut birth, ctx, &race_command);
+    let mut class_command = command(CmdCode::CMD_CHOOSE_CLASS);
+    cmd_set_arg_choice(&mut class_command, c"choice", class);
+    do_cmd_choose_class(&mut birth, ctx, &class_command);
+    let mut name_command = command(CmdCode::CMD_NAME_CHOICE);
+    cmd_set_arg_string(&mut name_command, c"name", Some(name.unwrap_or(c"Simple")));
+    do_cmd_choose_name(ctx.player, &name_command);
+
+    let accept = command(CmdCode::CMD_ACCEPT_CHARACTER);
+    do_cmd_accept_character(&mut birth, ctx, paths, log, &accept, reset_stores)
 }
 
 /// Complete birth from the queued acceptance command.
@@ -1201,7 +1306,7 @@ pub fn do_cmd_accept_character(
     ctx: &mut BirthContext<'_>,
     paths: &Paths,
     log: &mut dyn Log,
-    _cmd: &crate::game::cmd::core::QueuedCommand,
+    _cmd: &QueuedCommand,
     reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
 ) -> Result<(), BirthError> {
     birth.try_accept(ctx, paths, log, reset_stores)
@@ -1417,80 +1522,3 @@ fn advance_roman_suffix(player: &mut Player, messages: &mut Messages, events: &m
         );
     }
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_birth_init:1049-1084`.
-pub fn do_cmd_birth_init(
-    birth: &mut PlayerBirth,
-    ctx: &mut BirthContext<'_>,
-) -> Result<(), BirthError> {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_birth_reset:1086-1092`.
-pub fn do_cmd_birth_reset(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_choose_race:1094-1103`.
-pub fn do_cmd_choose_race(
-    birth: &mut PlayerBirth,
-    ctx: &mut BirthContext<'_>,
-    cmd: &crate::game::cmd::core::QueuedCommand,
-) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_choose_class:1105-1114`.
-pub fn do_cmd_choose_class(
-    birth: &mut PlayerBirth,
-    ctx: &mut BirthContext<'_>,
-    cmd: &crate::game::cmd::core::QueuedCommand,
-) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_buy_stat:1116-1125`.
-pub fn do_cmd_buy_stat(
-    birth: &mut PlayerBirth,
-    ctx: &mut BirthContext<'_>,
-    cmd: &crate::game::cmd::core::QueuedCommand,
-) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_sell_stat:1127-1136`.
-pub fn do_cmd_sell_stat(
-    birth: &mut PlayerBirth,
-    ctx: &mut BirthContext<'_>,
-    cmd: &crate::game::cmd::core::QueuedCommand,
-) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_reset_stats:1138-1150`.
-pub fn do_cmd_reset_stats(
-    birth: &mut PlayerBirth,
-    ctx: &mut BirthContext<'_>,
-    cmd: &crate::game::cmd::core::QueuedCommand,
-) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_refresh_stats:1152-1157`.
-pub fn do_cmd_refresh_stats(birth: &PlayerBirth, event_bus: &mut EventBus) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_roll_stats:1159-1193`.
-pub fn do_cmd_roll_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_prev_stats:1195-1208`.
-pub fn do_cmd_prev_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
-    todo!()
-}
-// END GENERATED SIGNATURE STUBS
