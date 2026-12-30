@@ -544,6 +544,125 @@ pub fn term_xtra(
     hook.map_or(-1, |handler| handler(operation, value))
 }
 
+/// Switch the active window and notify its frontend.
+/// Port of `src/ui-term.c:Term_activate:3126-3154`.
+pub fn term_activate(
+    terminals: &mut crate::types::state::Terminals,
+    selected: Option<crate::ui::terminals::TerminalId>,
+) -> Errr {
+    const TERM_XTRA_LEVEL: i32 = 12;
+
+    if terminals.active == selected {
+        return 1;
+    }
+    if selected.is_some_and(|id| terminals.windows.get(id.0).is_none_or(Option::is_none)) {
+        return -1;
+    }
+
+    term_xtra(terminals, TERM_XTRA_LEVEL, 0);
+    if let Some(window) = selected.and_then(|id| terminals.windows[id.0].as_deref_mut()) {
+        if !window.active_flag {
+            if let Some(hook) = window.init_hook {
+                hook(Some(window));
+            }
+            window.active_flag = true;
+            window.mapped_flag = true;
+        }
+    }
+
+    terminals.active = selected;
+    term_xtra(terminals, TERM_XTRA_LEVEL, 1);
+    0
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_activation_matches_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use std::fmt::Write as _;
+    use std::sync::Mutex;
+
+    static CALLS: Mutex<String> = Mutex::new(String::new());
+
+    fn record(window: char, operation: i32, value: i32) {
+        write!(CALLS.lock().unwrap(), "{window}{operation},{value};").unwrap();
+    }
+
+    fn init_a(window: Option<&mut Term>) {
+        let window = window.unwrap();
+        record('A', -1, i32::from(window.active_flag));
+        window.user_flag = true;
+    }
+
+    fn init_b(window: Option<&mut Term>) {
+        let window = window.unwrap();
+        record('B', -1, i32::from(window.active_flag));
+        window.user_flag = true;
+    }
+
+    fn hook_a(operation: i32, value: i32) -> Errr {
+        record('A', operation, value);
+        0
+    }
+
+    fn hook_b(operation: i32, value: i32) -> Errr {
+        record('B', operation, value);
+        -7
+    }
+
+    let game = GameState::default();
+    let mut a = Box::new(Term::default());
+    let mut b = Box::new(Term::default());
+    assert_eq!(term_init(&game, Some(&mut a), 8, 4, 3), 0);
+    assert_eq!(term_init(&game, Some(&mut b), 8, 4, 3), 0);
+    a.init_hook = Some(init_a);
+    a.xtra_hook = Some(hook_a);
+    b.init_hook = Some(init_b);
+    b.xtra_hook = Some(hook_b);
+    let mut terminals = Terminals::default();
+    terminals.windows[1] = Some(a);
+    terminals.windows[2] = Some(b);
+    let a_slot = Some(TerminalId(1));
+    let b_slot = Some(TerminalId(2));
+    let steps = [None, a_slot, a_slot, b_slot, a_slot, None, None, b_slot];
+
+    let mut actual = String::from("step\tstatus\tactive\ta_flags\tb_flags\tcalls\n");
+    for (step, selected) in steps.into_iter().enumerate() {
+        CALLS.lock().unwrap().clear();
+        let status = term_activate(&mut terminals, selected);
+        let selected = terminals.active.map_or(0, |id| id.0);
+        let a = terminals.windows[1].as_ref().unwrap();
+        let b = terminals.windows[2].as_ref().unwrap();
+        let calls = CALLS.lock().unwrap();
+        let calls = if calls.is_empty() {
+            "-"
+        } else {
+            calls.as_str()
+        };
+        writeln!(
+            actual,
+            "{step}\t{status}\t{selected}\t{}{}{}\t{}{}{}\t{calls}",
+            u8::from(a.active_flag),
+            u8::from(a.mapped_flag),
+            u8::from(a.user_flag),
+            u8::from(b.active_flag),
+            u8::from(b.mapped_flag),
+            u8::from(b.user_flag),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/terminal-activation.tsv")
+    );
+
+    CALLS.lock().unwrap().clear();
+    assert_eq!(term_activate(&mut terminals, Some(TerminalId(5))), -1);
+    assert_eq!(terminals.active, b_slot);
+    assert!(CALLS.lock().unwrap().is_empty());
+}
+
 #[test]
 fn extra_terminal_operations_match_pinned_c() {
     use crate::types::state::Terminals;
@@ -1022,21 +1141,6 @@ pub fn term_resize(
     terminals: &mut crate::types::state::Terminals,
     w: i32,
     h: i32,
-) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Activate a new Term (and deactivate the current Term)
-///
-/// This function is extremely important, and also somewhat bizarre.
-/// It is the only function that should "modify" the value of "Term".
-///
-/// To "create" a valid "term", one should do "term_init(t)", then
-/// set the various flags and hooks, and then do "Term_activate(t)".
-/// Rust ownership signature.
-/// Port of `src/ui-term.c:Term_activate:3126-3154`.
-pub fn term_activate(
-    terminals: &mut crate::types::state::Terminals,
-    window: Option<crate::ui::terminals::TerminalId>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
