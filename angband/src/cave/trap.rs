@@ -625,16 +625,15 @@ pub fn square_set_trap_timeout(
 /// Otherwise, the caller must assume responsibilty for updating the player's
 /// memory.
 /// \return true if the trap was removed; otherwise return false.
+/// Rust ownership signature.
 /// Port of `src/trap.c:square_remove_trap:136-172`.
 pub fn square_remove_trap(
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    event_bus: &mut crate::types::state::EventBus,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    trap: Option<&mut crate::types::trap::Trap>,
+    game_state: &mut GameState,
+    player: &mut Player,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    trap_index: usize,
     memorize: bool,
 ) -> bool {
     todo!()
