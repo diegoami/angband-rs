@@ -550,10 +550,12 @@ pub mod util;
 /// buf.
 /// \return the number of characters, excluding the terminating null, written
 /// to the buffer
+/// Rust ownership signature.
 /// Port of `src/player.c:player_random_name:388-395`.
 pub fn player_random_name(
     rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
+    generator: &mut crate::data::randname::RandnameGenerator,
+    sections: &crate::data::randname::NameSections,
     buf: &mut [u8],
     buflen: usize,
 ) -> usize {
