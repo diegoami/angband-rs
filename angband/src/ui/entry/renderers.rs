@@ -5,6 +5,39 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::color::{color_char_to_attr, Colors};
+
+/// Update the supplied palette attributes from character bytes.
+/// Port of `src/ui-entry-renderers.c:convert_chars_to_attrs:1354-1361`.
+fn convert_chars_to_attrs(palette: &Colors, colors: &[u8], attr: &mut [i32]) {
+    for (attribute, &code) in attr.iter_mut().zip(colors) {
+        *attribute = color_char_to_attr(palette, code as i8);
+    }
+}
+
+#[test]
+fn renderer_color_conversion_matches_pinned_c() {
+    use std::fmt::Write;
+
+    let mut output = String::new();
+    let mut palette = Colors::default();
+    let codes = [b'd', b'w', b'G', 0, b' ', b'#', 0x80, 0xff];
+    for (case, n) in [0, 3, 8, 8].into_iter().enumerate() {
+        if case == 3 {
+            palette.color_table[12].index_char = b'#' as i8;
+        }
+        let mut attributes = [91, 92, 93, 94, 95, 96, 97, 98];
+        convert_chars_to_attrs(&palette, &codes[..n], &mut attributes);
+        write!(output, "{case}").unwrap();
+        for attribute in attributes {
+            write!(output, "\t{attribute}").unwrap();
+        }
+        writeln!(output).unwrap();
+    }
+    let pinned = include_str!("../../../../parity/tests/fixtures/renderer-color-conversion.tsv");
+    assert_eq!(output, pinned);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return the first valid index accepted by ui_entry_renderer_apply()
