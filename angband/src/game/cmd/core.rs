@@ -1803,7 +1803,7 @@ pub fn cmd_get_direction(
     command_queue: &mut crate::types::state::CommandQueue,
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    cmd: &mut QueuedCommand,
+    slot: CommandSlot,
     arg: &CStr,
     dir: &mut i32,
     allow_5: bool,
