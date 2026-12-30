@@ -189,13 +189,14 @@ pub fn rd_item<'a>(
     todo!()
 }
 /// Read options.
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_options:424-466`.
 pub fn rd_options(
     player: &mut crate::player::types::Player,
     save_reader: &mut crate::types::savefile::SaveReader,
     terminals: &mut crate::types::state::Terminals,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Read monster memory.
