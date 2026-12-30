@@ -733,6 +733,135 @@ pub fn cheat_monster_lore(
     lore_update(&game_data.constants, Some(lore), None, Some(race));
 }
 
+/// Disclose the lore of the monster's current race.
+/// Port of `src/mon-lore.c:lore_do_probe:780-786`.
+pub fn lore_do_probe(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: Option<&mut Player>,
+    monster: Option<&crate::mon::types::Monster>,
+) {
+    let Some(race_id) = monster.and_then(|monster| monster.race) else {
+        return;
+    };
+    let Some(race) = game_data.monsters.records.get(race_id.0 as usize) else {
+        return;
+    };
+    let Some(lore) = get_lore(&mut game_state.lore, race_id) else {
+        return;
+    };
+    lore.all_known = true;
+    lore_update(&game_data.constants, Some(lore), player, Some(race));
+}
+
+#[test]
+fn lore_probing_matches_pinned_c_on_the_current_race() {
+    use std::fmt::Write as _;
+
+    use crate::list::mon_spells::{RSF_BLINK, RSF_HEAL};
+    use crate::mon::types::Monster;
+    use crate::types::misc::RandomValue;
+
+    let fixture = include_str!("../../../parity/tests/fixtures/lore-probe.tsv");
+    let mut cases = 0;
+    for row in fixture.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let current: u32 = fields[0].parse().unwrap();
+        let tracking: u32 = fields[1].parse().unwrap();
+        let known = fields[2] == "1";
+        let other = 1 - current;
+        let mut game_data = GameData::default();
+        game_data.constants.mon_blows_max = 2;
+        let mut game_state = GameState::default();
+        for (index, spell) in [RSF_HEAL, RSF_BLINK].into_iter().enumerate() {
+            let blow = |base| MonsterBlow {
+                dice: RandomValue {
+                    base,
+                    ..RandomValue::default()
+                },
+                ..MonsterBlow::default()
+            };
+            let mut race = MonsterRace {
+                ridx: index as u32,
+                blow: vec![blow(3 + index as i32), blow(5 + index as i32)],
+                ..MonsterRace::default()
+            };
+            flag_on(&mut race.spell_flags, RSF_SIZE, spell);
+            game_data.monsters.records.push(race);
+            game_state.lore.records.push(MonsterLore {
+                sights: 10 + index as u16,
+                blows: vec![
+                    MonsterBlow {
+                        times_seen: 2 + index as i32,
+                        ..MonsterBlow::default()
+                    },
+                    MonsterBlow::default(),
+                ],
+                blow_known: vec![false; 2],
+                all_known: known && index == current as usize,
+                ..MonsterLore::default()
+            });
+        }
+        let monster = Monster {
+            race: Some(MonsterRaceId(current)),
+            original_race: Some(MonsterRaceId(other)),
+            ..Monster::default()
+        };
+        let mut player = Player::default();
+        player.upkeep.redraw = 0x80;
+        player.upkeep.monster_race = match tracking {
+            1 => Some(MonsterRaceId(current)),
+            2 => Some(MonsterRaceId(other)),
+            _ => None,
+        };
+        lore_do_probe(
+            &game_data,
+            &mut game_state,
+            (tracking != 3).then_some(&mut player),
+            Some(&monster),
+        );
+        let lore = &game_state.lore.records[current as usize];
+        let unrelated = &game_state.lore.records[other as usize];
+        let mut actual = format!(
+            "{}\t{}\t{}\t{}\t{}\t",
+            player.upkeep.redraw,
+            lore.sights,
+            unrelated.sights,
+            i32::from(lore.all_known),
+            i32::from(unrelated.all_known)
+        );
+        for value in [
+            lore.armour_known,
+            lore.drop_known,
+            lore.sleep_known,
+            lore.innate_freq_known,
+            lore.spell_freq_known,
+        ] {
+            write!(actual, "{}", u8::from(value)).unwrap();
+        }
+        write!(
+            actual,
+            "\t{}{}\t{}\t{}\t{}\t",
+            u8::from(lore.blow_known[0]),
+            u8::from(lore.blow_known[1]),
+            lore.blows[0].dice.base,
+            lore.blows[1].dice.base,
+            lore.blows[0].times_seen
+        )
+        .unwrap();
+        for flag in lore.flags {
+            write!(actual, "{flag:02x}").unwrap();
+        }
+        actual.push('\t');
+        for flag in lore.spell_flags {
+            write!(actual, "{flag:02x}").unwrap();
+        }
+        assert_eq!(actual, fields[3..].join("\t"), "{row}");
+        cases += 1;
+    }
+    assert_eq!(cases, 16);
+}
+
 /// Append remembered fights and victories against this race.
 /// Port of `src/mon-lore.c:lore_append_kills:1230-1298`.
 pub fn lore_append_kills(
@@ -2517,20 +2646,6 @@ pub fn wipe_monster_lore(
     game_data: &mut crate::types::state::GameData,
     lore: Option<&mut crate::mon::types::MonsterLore>,
     race: Option<&crate::mon::types::MonsterRace>,
-) {
-    todo!()
-}
-/// Learn about a monster (by "probing" it).
-///
-/// \param mon points to the monster being probed.
-/// \param p is the player doing the probing.
-/// Rust ownership signature.
-/// Port of `src/mon-lore.c:lore_do_probe:780-786`.
-pub fn lore_do_probe(
-    game_data: &GameData,
-    game_state: &mut GameState,
-    p: Option<&mut crate::player::types::Player>,
-    mon: Option<&crate::mon::types::Monster>,
 ) {
     todo!()
 }
