@@ -209,6 +209,144 @@ impl MonsterTransition<'_> {
     }
 }
 
+/// Clear the selected monster's sleep and make the awareness roll.
+/// Port of `src/mon-util.c:monster_wake:690-697`.
+pub fn monster_wake(
+    transition: &mut MonsterTransition<'_>,
+    log: &mut dyn Log,
+    notify: bool,
+    aware_chance: i32,
+) {
+    use crate::list::mon_temp_flags::MFLAG_AWARE;
+    use crate::list::mon_timed::MON_TMD_SLEEP;
+    use crate::mon::timed::{mon_clear_timed, MON_TMD_FLG_NOMESSAGE, MON_TMD_FLG_NOTIFY};
+
+    if transition.monster().is_none() {
+        return;
+    }
+    let flags = if notify {
+        MON_TMD_FLG_NOTIFY
+    } else {
+        MON_TMD_FLG_NOMESSAGE
+    };
+    mon_clear_timed(transition, log, MON_TMD_SLEEP, flags);
+    if transition.rng.randint0(100) < aware_chance {
+        if let Some(monster) = transition.monster_mut() {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_AWARE);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn monster_wake_matches_pinned_c() {
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init};
+    use crate::list::mon_temp_flags::MFLAG_AWARE;
+    use crate::list::mon_timed::MON_TMD_SLEEP;
+    use crate::mon::msg::show_monster_messages;
+    use crate::mon::types::MonsterLore;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut cases = include_str!("../../../parity/tests/fixtures/monster-wake.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("seed\ttimer\tnotify\tchance\tvisible\taware\ttracked\tsleep_after\taware_after\trng\tredraw\tmessage"),
+    );
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 2;
+    data.monsters.records.push(MonsterRace {
+        name: Some(c"Lumen".to_owned()),
+        ..MonsterRace::default()
+    });
+    let id = MonsterId(1);
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [seed, timer, notify, chance, visible, aware, tracked, sleep_after, aware_after, random, redraw, message] =
+            fields.as_slice()
+        else {
+            panic!("invalid monster wake row {row}");
+        };
+        let mut state = GameState::default();
+        messages_init(&mut state.messages);
+        state.lore.records.push(MonsterLore::default());
+        let chunk = cave_new(&data, &mut state, 1, 1).unwrap();
+        state.cave = Some(chunk);
+        let mut monster = Monster {
+            race: Some(MonsterRaceId(0)),
+            midx: 1,
+            ..Monster::default()
+        };
+        monster.m_timed[MON_TMD_SLEEP as usize] = timer.parse().unwrap();
+        if *visible == "1" {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        }
+        if *aware == "1" {
+            flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_AWARE);
+        }
+        let arena = state.chunk_mut(chunk).unwrap();
+        arena.mon_max = 2;
+        arena.monsters[1] = Some(monster);
+        arena.squares[0][0].mon = id.0;
+
+        let mut player = Player::default();
+        player.upkeep.health_who = (*tracked == "1").then_some(id);
+        let mut rng = Rng::default();
+        rng.rand_quick = true;
+        rng.rand_value = seed.parse().unwrap();
+        let mut events = EventBus::default();
+        monster_wake(
+            &mut MonsterTransition {
+                data: &mut data,
+                player: &mut player,
+                rng: &mut rng,
+                events: &mut events,
+                state: &mut state,
+                chunk,
+                monster: id,
+                panel_contains: &|_| true,
+                relocate: &mut |_, _, _, _, _, _, _, _| panic!("wake relocated the monster"),
+            },
+            &mut TestLog,
+            *notify == "1",
+            chance.parse().unwrap(),
+        );
+        show_monster_messages(
+            &data,
+            &player,
+            &mut state.messages,
+            &mut events,
+            &mut state.monster_messages,
+        );
+
+        let observed = state.chunk(chunk).unwrap().monsters[1].as_ref().unwrap();
+        assert_eq!(
+            observed.m_timed[MON_TMD_SLEEP as usize],
+            sleep_after.parse::<i16>().unwrap(),
+            "{row}"
+        );
+        assert_eq!(
+            flag_has(&observed.mflag, MFLAG_SIZE, MFLAG_AWARE),
+            *aware_after == "1",
+            "{row}"
+        );
+        assert_eq!(rng.rand_value, random.parse::<u32>().unwrap(), "{row}");
+        assert_eq!(
+            player.upkeep.redraw,
+            redraw.parse::<u32>().unwrap(),
+            "{row}"
+        );
+        let observed_message = message_str(&state.messages, 0).to_str().unwrap();
+        assert_eq!(
+            observed_message,
+            if *message == "-" { "" } else { message },
+            "{row}"
+        );
+    }
+}
+
 /// Print an obvious monster's shape message and redraw its old location.
 /// Port of `src/mon-util.c:monster_change_shape:1665-1675`.
 fn notify_shape_change(transition: &mut MonsterTransition<'_>) {
@@ -2006,6 +2144,325 @@ pub fn get_random_monster_object(
     picked
 }
 
+/// Apply the fear reaction after damage has already been deducted.
+/// Port of `src/mon-util.c:monster_scared_by_damage:1131-1173`.
+fn monster_scared_by_damage(
+    transition: &mut MonsterTransition<'_>,
+    log: &mut dyn Log,
+    damage: i32,
+) -> bool {
+    use crate::list::mon_timed::MON_TMD_FEAR;
+    use crate::mon::predicate::monster_can_be_scared;
+    use crate::mon::timed::{
+        mon_clear_timed, mon_dec_timed, mon_inc_timed, MON_TMD_FLG_NOFAIL, MON_TMD_FLG_NOMESSAGE,
+    };
+
+    let Some(chunk) = transition.state.chunk(transition.chunk) else {
+        return false;
+    };
+    let Some(monster) = cave_monster(chunk, i32::from(transition.monster.0))
+        .filter(|monster| monster.race.is_some())
+    else {
+        return false;
+    };
+    let current_fear = i32::from(monster.m_timed[MON_TMD_FEAR as usize]);
+    if current_fear != 0 {
+        let relief = transition.rng.randint1(damage);
+        if relief < current_fear {
+            mon_dec_timed(transition, log, MON_TMD_FEAR, relief, MON_TMD_FLG_NOMESSAGE);
+        } else {
+            mon_clear_timed(transition, log, MON_TMD_FEAR, MON_TMD_FLG_NOMESSAGE);
+        }
+        return false;
+    }
+
+    let hp = i32::from(monster.hp);
+    let max_hp = i32::from(monster.maxhp);
+    if !monster_can_be_scared(
+        &transition.data.monsters.records,
+        chunk,
+        transition.rng,
+        Some(monster),
+    ) {
+        return false;
+    }
+
+    let percentage = 100 * hp / max_hp;
+    let low_hp = transition.rng.randint1(10) >= percentage;
+    let big_hit = damage >= hp && transition.rng.randint0(100) < 80;
+    if !low_hp && !big_hit {
+        return false;
+    }
+
+    let mut time = transition.rng.randint1(10);
+    if damage >= hp && percentage > 7 {
+        time += 20;
+    } else {
+        time += (11 - percentage) * 5;
+    }
+    mon_inc_timed(
+        transition,
+        log,
+        MON_TMD_FEAR,
+        time,
+        MON_TMD_FLG_NOMESSAGE | MON_TMD_FLG_NOFAIL,
+        false,
+    );
+    true
+}
+
+#[test]
+fn live_damage_fear_matches_pinned_c() {
+    use crate::cave::cave_new;
+    use crate::game::message::{messages_init, messages_num};
+    use crate::list::mon_race_flags::RF_NO_FEAR;
+    use crate::list::mon_timed::MON_TMD_FEAR;
+    use crate::mon::msg::show_monster_messages;
+    use crate::mon::types::{MonsterGroup, MonsterGroupInfo, MonsterGroupRole};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let cases = include_str!("../../../parity/tests/fixtures/monster-damage-fear.tsv");
+    let mut cases = cases.lines();
+    assert_eq!(
+        cases.next(),
+        Some("seed\tdamage\thp\tmaxhp\tfear\trole\tgroup_size\timmune\ttracked\tacquired\ttimer\trng\tredraw\tmessages")
+    );
+    let id = MonsterId(1);
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 5;
+    data.monsters.records.push(MonsterRace {
+        name: Some(c"Lumen".to_owned()),
+        ..MonsterRace::default()
+    });
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [seed, damage, hp, maxhp, fear, role, group_size, immune, tracked, acquired, timer, random, redraw, messages] =
+            fields.as_slice()
+        else {
+            panic!("invalid monster damage fear row {row}");
+        };
+        let role = match *role {
+            "0" => MonsterGroupRole::MON_GROUP_LEADER,
+            "1" => MonsterGroupRole::MON_GROUP_SERVANT,
+            "2" => MonsterGroupRole::MON_GROUP_BODYGUARD,
+            "3" => MonsterGroupRole::MON_GROUP_MEMBER,
+            other => panic!("unexpected group role {other}"),
+        };
+        let flags = &mut data.monsters.records[0].flags;
+        flag_off(flags, RF_SIZE, RF_NO_FEAR);
+        if *immune == "1" {
+            flag_on(flags, RF_SIZE, RF_NO_FEAR);
+        }
+        let mut state = GameState::default();
+        messages_init(&mut state.messages);
+        let chunk = cave_new(&data, &mut state, 1, 1).unwrap();
+        state.cave = Some(chunk);
+        let mut monster = Monster {
+            race: Some(MonsterRaceId(0)),
+            midx: 1,
+            hp: hp.parse().unwrap(),
+            maxhp: maxhp.parse().unwrap(),
+            ..Monster::default()
+        };
+        monster.group_info[0] = MonsterGroupInfo { index: 1, role };
+        monster.m_timed[MON_TMD_FEAR as usize] = fear.parse().unwrap();
+        flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        let arena = state.chunk_mut(chunk).unwrap();
+        arena.mon_max = 2;
+        arena.monsters[1] = Some(monster);
+        arena.squares[0][0].mon = id.0;
+        arena.monster_groups[1] = Some(MonsterGroup {
+            index: 1,
+            leader: 1,
+            member_list: (1..=group_size.parse().unwrap()).map(MonsterId).collect(),
+        });
+
+        let mut player = Player::default();
+        player.upkeep.health_who = (*tracked == "1").then_some(id);
+        let mut rng = Rng::default();
+        rng.rand_quick = true;
+        rng.rand_value = seed.parse().unwrap();
+        let mut events = EventBus::default();
+        let became_afraid = monster_scared_by_damage(
+            &mut MonsterTransition {
+                data: &mut data,
+                player: &mut player,
+                rng: &mut rng,
+                events: &mut events,
+                state: &mut state,
+                chunk,
+                monster: id,
+                panel_contains: &|_| true,
+                relocate: &mut |_, _, _, _, _, _, _, _| panic!("fear relocated the monster"),
+            },
+            &mut TestLog,
+            damage.parse().unwrap(),
+        );
+        show_monster_messages(
+            &data,
+            &player,
+            &mut state.messages,
+            &mut events,
+            &mut state.monster_messages,
+        );
+        let actual_timer = cave_monster(state.chunk(chunk).unwrap(), i32::from(id.0))
+            .unwrap()
+            .m_timed[MON_TMD_FEAR as usize];
+        assert_eq!(
+            (
+                became_afraid,
+                actual_timer,
+                rng.rand_value,
+                player.upkeep.redraw,
+                messages_num(&state.messages)
+            ),
+            (
+                *acquired == "1",
+                timer.parse().unwrap(),
+                random.parse().unwrap(),
+                redraw.parse().unwrap(),
+                messages.parse().unwrap()
+            ),
+            "{row}",
+        );
+    }
+}
+
+/// Drop a defeated monster's property and record the lore and quest effects.
+/// Port of `src/mon-util.c:monster_death:951-1008`.
+pub fn monster_death(
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn Log,
+    stats: bool,
+) {
+    use crate::cave::square::square_delete_object;
+    use crate::list::origins::{
+        ORIGIN_DROP, ORIGIN_DROP_BREED, ORIGIN_DROP_PIT, ORIGIN_DROP_POLY, ORIGIN_DROP_SPECIAL,
+        ORIGIN_DROP_SUMMON, ORIGIN_DROP_UNKNOWN, ORIGIN_DROP_VAULT, ORIGIN_DROP_WIZARD,
+        ORIGIN_STOLEN,
+    };
+    use crate::mon::lore::lore_treasure;
+    use crate::mon::predicate::monster_is_unique;
+    use crate::obj::pile::{drop_listed_near, pile_excise};
+    use crate::obj::tval::tval_is_money;
+    use crate::player::quest::check_defeated_monster;
+
+    let Some(monster) = transition.monster() else {
+        return;
+    };
+    let grid = monster.grid;
+    let race = monster.race.expect("live monster race");
+    let mimic = monster.mimicked_obj;
+    let visible = monster_is_visible(Some(monster))
+        || monster_is_unique(&transition.data.monsters.records, Some(monster));
+    if let Some(mimic) = mimic {
+        square_delete_object(
+            transition.data,
+            transition.state,
+            transition.player,
+            transition.rng,
+            messages,
+            transition.events,
+            transition.chunk,
+            grid,
+            mimic,
+            true,
+            true,
+        );
+        transition.monster_mut().expect("live monster").mimicked_obj = None;
+    }
+
+    let mut dump_item = 0;
+    let mut dump_gold = 0;
+    loop {
+        let chunk = transition
+            .state
+            .chunk_mut(transition.chunk)
+            .expect("monster chunk");
+        let monster = slots::get_mut(&mut chunk.monsters, transition.monster.0 as usize)
+            .expect("live monster");
+        let Some(id) = monster.held_obj else {
+            break;
+        };
+        slots::get_mut(&mut chunk.objects, usize::from(id.0))
+            .expect("carried item")
+            .held_m_idx = 0;
+        pile_excise(&mut chunk.objects, &mut monster.held_obj, id);
+        let object =
+            slots::get_mut(&mut chunk.objects, usize::from(id.0)).expect("unlinked carried item");
+        if !stats {
+            match (tval_is_money(Some(object)), i32::from(object.origin)) {
+                (true, ORIGIN_STOLEN) => {}
+                (true, _) => dump_gold += 1,
+                (
+                    false,
+                    ORIGIN_DROP | ORIGIN_DROP_PIT | ORIGIN_DROP_VAULT | ORIGIN_DROP_SUMMON
+                    | ORIGIN_DROP_SPECIAL | ORIGIN_DROP_BREED | ORIGIN_DROP_POLY
+                    | ORIGIN_DROP_WIZARD,
+                ) => {
+                    dump_item += 1;
+                }
+                _ => {}
+            }
+            if !visible {
+                object.origin = ORIGIN_DROP_UNKNOWN as u8;
+            }
+        }
+        drop_listed_near(
+            transition.data,
+            transition.state,
+            transition.player,
+            transition.rng,
+            messages,
+            transition.events,
+            transition.chunk,
+            id,
+            0,
+            grid,
+            true,
+            false,
+        );
+    }
+
+    if visible && (dump_item != 0 || dump_gold != 0) {
+        let state = &mut *transition.state;
+        let monster = slots::get(&state.chunks, transition.chunk.0)
+            .and_then(|chunk| cave_monster(chunk, i32::from(transition.monster.0)));
+        lore_treasure(
+            transition.data,
+            &mut state.lore,
+            transition.rng,
+            Some(transition.player),
+            monster,
+            dump_item,
+            dump_gold,
+        );
+    }
+    transition.player.upkeep.redraw |= PR_MONLIST;
+    check_defeated_monster(
+        paths,
+        transition.data,
+        transition.rng,
+        messages,
+        command_queue,
+        transition.events,
+        target,
+        transition.state,
+        ui,
+        log,
+        transition.player,
+        race,
+        grid,
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Swap the players/monsters (if any) at two locations.
@@ -2023,17 +2480,6 @@ pub fn monster_swap(
     log: &mut dyn Log,
     grid1: Loc,
     grid2: Loc,
-) {
-    todo!()
-}
-/// Monster wakes up and possibly becomes aware of the player
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:monster_wake:690-697`.
-pub fn monster_wake(
-    transition: &mut MonsterTransition<'_>,
-    log: &mut dyn Log,
-    notify: bool,
-    aware_chance: i32,
 ) {
     todo!()
 }
@@ -2060,40 +2506,6 @@ pub fn become_aware(
 ) {
     todo!()
 }
-/// Handles the "death" of a monster.
-///
-/// Disperses treasures carried by the monster centered at the monster location.
-/// Note that objects dropped may disappear in crowded rooms.
-///
-/// Checks for "Quest" completion when a quest monster is killed.
-///
-/// Note that only the player can induce "monster_death()" on Uniques.
-/// Thus (for now) all Quest monsters should be Uniques.
-///
-/// If `stats` is true, then we skip updating the monster memory. This is
-/// used by stats-generation code, for efficiency.
-/// Port of `src/mon-util.c:monster_death:951-1008`.
-pub fn monster_death(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    mon: Option<&mut crate::mon::types::Monster>,
-    p: Option<&mut crate::player::types::Player>,
-    stats: bool,
-) {
-    todo!()
-}
 /// Deal damage to a monster from another monster (or at least not the player).
 ///
 /// This is a helper for melee handlers. It is very similar to mon_take_hit(),
@@ -2104,27 +2516,19 @@ pub fn monster_death(
 /// \param hurt_msg is the message, if any, to use when the monster is hurt
 /// \param die_msg is the message, if any to use when the monster dies
 /// \return true if the monster died, false if it is still alive
+/// Rust ownership signature.
 /// Port of `src/mon-util.c:mon_take_nonplayer_hit:1187-1240`.
 pub fn mon_take_nonplayer_hit(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
+    log: &mut dyn Log,
     dam: i32,
-    t_mon: Option<&mut crate::mon::types::Monster>,
-    hurt_msg: crate::types::state::OpaqueMonMessages,
-    die_msg: crate::types::state::OpaqueMonMessages,
+    hurt_msg: i32,
+    die_msg: i32,
 ) -> bool {
     todo!()
 }
