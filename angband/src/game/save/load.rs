@@ -5,15 +5,16 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::savefile::{rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b, strip_bytes};
+use super::savefile::{note, rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b, strip_bytes};
 use crate::base::rand::{Rng, RAND_DEG};
 use crate::base::util::{Log, Quit};
 use crate::data::option::option_set;
 use crate::game::message::{message_add, Messages};
+use crate::player::spell::player_spells_init;
 use crate::player::types::Player;
 use crate::types::savefile::SaveReader;
-use crate::types::state::Terminals;
-use std::ffi::CStr;
+use crate::types::state::{EventBus, GameData, Terminals};
+use std::ffi::{CStr, CString};
 
 /// Restore the saved RNG state and consume its compatibility words.
 /// Port of `src/load.c:rd_randomizer:388-418`.
@@ -102,6 +103,63 @@ pub fn rd_messages(
         message_add(messages, message, kind);
     }
     Ok(())
+}
+
+/// Restore the saved hitpoint progression up to the encoded level count.
+/// Port of `src/load.c:rd_player_hp:1082-1099`.
+pub fn rd_player_hp(
+    player: &mut Player,
+    event_bus: &mut EventBus,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    let count = usize::from(count);
+    if count > player.player_hp.len() {
+        let message = CString::new(format!("Too many ({count}) hitpoint entries!"))
+            .expect("a hitpoint count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    for hitpoints in &mut player.player_hp[..count] {
+        rd_s16b(save_reader, log, Some(hitpoints))?;
+    }
+    Ok(true)
+}
+
+/// Initialize the class spell arrays and restore the saved flags and order.
+/// Port of `src/load.c:rd_player_spells:1105-1132`.
+pub fn rd_player_spells(
+    game_data: &GameData,
+    player: &mut Player,
+    event_bus: &mut EventBus,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    let total = player
+        .r#class
+        .and_then(|id| game_data.classes.records.get(id.0 as usize))
+        .map_or(0, |class| class.magic.total_spells);
+    if i32::from(count) > total {
+        let message = CString::new(format!("Too many player spells ({count})."))
+            .expect("a spell count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    player_spells_init(game_data, player);
+    let count = usize::from(count);
+    for flag in &mut player.spell_flags[..count] {
+        rd_byte(save_reader, log, Some(flag))?;
+    }
+    for spell in &mut player.spell_order[..count] {
+        rd_byte(save_reader, log, Some(spell))?;
+    }
+    Ok(true)
 }
 
 #[test]
@@ -317,28 +375,6 @@ pub fn rd_artifacts(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
 ) -> i32 {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_player_hp:1082-1099`.
-pub fn rd_player_hp(
-    player: &mut crate::player::types::Player,
-    event_bus: &mut crate::types::state::EventBus,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<bool, crate::base::util::Quit> {
-    todo!()
-}
-/// Read the player spells
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_player_spells:1105-1132`.
-pub fn rd_player_spells(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    event_bus: &mut crate::types::state::EventBus,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player gear - wrapper functions
