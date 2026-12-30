@@ -15,6 +15,26 @@ use std::ffi::CString;
 use std::fs;
 
 const FREQUENCY_HEADER: &str = "\n****** BEGINNING GENERATION OF FREQUENCIES\n\n";
+const POWER_HEADER: &str = "********** Evaluating for original power ********\n";
+
+fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32) {
+    let [lines, bytes, digest] = expected;
+    assert_eq!(
+        section.lines().count(),
+        lines.parse::<usize>().unwrap(),
+        "{phase} line count for seed {seed}"
+    );
+    assert_eq!(
+        section.len(),
+        bytes.parse::<usize>().unwrap(),
+        "{phase} byte count for seed {seed}"
+    );
+    assert_eq!(
+        sha256_hex(section.as_bytes()),
+        digest,
+        "{phase} digest for seed {seed}"
+    );
+}
 
 #[test]
 fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
@@ -36,6 +56,8 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         frequency_rows.next(),
         Some("seed\tphase\tlines\tbytes\tsha256")
     );
+    let mut generated_power_rows = include_str!("fixtures/randart-generated-power-log.tsv").lines();
+    assert_eq!(generated_power_rows.next(), Some("seed\tlines\tbytes\tsha256"));
 
     for seed in [1, FIXTURE_SEED] {
         let row: Vec<_> = rows
@@ -70,29 +92,38 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             .match_indices(FREQUENCY_HEADER)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
-        let [original, generated] = starts.as_slice() else {
+        let [original_frequency, generated_frequency] = starts.as_slice() else {
             panic!("expected two frequency analyses for seed {seed}");
         };
-        let baseline = &contents[..*original];
-        assert_eq!(
-            baseline.lines().count(),
-            lines.parse::<usize>().unwrap(),
-            "baseline lines for seed {seed}"
+        let generated_power = contents[*original_frequency..*generated_frequency]
+            .find(POWER_HEADER)
+            .expect("generated power pass before its frequency analysis")
+            + *original_frequency;
+        assert_log_section(
+            &contents[..*original_frequency],
+            [lines, bytes, digest],
+            "baseline power",
+            seed,
         );
-        assert_eq!(
-            baseline.len(),
-            bytes.parse::<usize>().unwrap(),
-            "baseline size for seed {seed}"
-        );
-        assert_eq!(
-            sha256_hex(baseline.as_bytes()),
-            *digest,
-            "baseline digest for seed {seed}"
+        let power_row = generated_power_rows
+            .next()
+            .expect("pinned generated power case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [power_seed, power_lines, power_bytes, power_digest] = power_row.as_slice() else {
+            panic!("invalid generated power row for seed {seed}");
+        };
+        assert_eq!(power_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            &contents[generated_power..*generated_frequency],
+            [power_lines, power_bytes, power_digest],
+            "generated power",
+            seed,
         );
 
         for (phase, section) in [
-            ("original", &contents[*original..*generated]),
-            ("generated", &contents[*generated..]),
+            ("original", &contents[*original_frequency..generated_power]),
+            ("generated", &contents[*generated_frequency..]),
         ] {
             let row = frequency_rows.next().expect("pinned frequency case");
             let columns = row.split('\t').collect::<Vec<_>>();
@@ -101,21 +132,7 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             };
             assert_eq!(row_seed.parse::<u32>().unwrap(), seed);
             assert_eq!(*row_phase, phase);
-            assert_eq!(
-                section.lines().count(),
-                lines.parse::<usize>().unwrap(),
-                "{phase} frequency lines for seed {seed}"
-            );
-            assert_eq!(
-                section.len(),
-                bytes.parse::<usize>().unwrap(),
-                "{phase} frequency size for seed {seed}"
-            );
-            assert_eq!(
-                sha256_hex(section.as_bytes()),
-                *digest,
-                "{phase} frequency digest for seed {seed}"
-            );
+            assert_log_section(section, [lines, bytes, digest], &format!("{phase} frequency"), seed);
         }
         assert!(!rng.rand_quick, "resume the complex RNG for seed {seed}");
         assert_eq!(
@@ -144,4 +161,5 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     }
     assert_eq!(rows.next(), None);
     assert_eq!(frequency_rows.next(), None);
+    assert_eq!(generated_power_rows.next(), None);
 }
