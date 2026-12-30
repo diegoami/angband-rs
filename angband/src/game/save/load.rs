@@ -5,6 +5,174 @@
     clippy::doc_lazy_continuation
 )]
 
+use super::savefile::{rd_s16b, rd_string, rd_u16b, rd_u32b};
+use crate::base::rand::{Rng, RAND_DEG};
+use crate::base::util::{Log, Quit};
+use crate::game::message::{message_add, Messages};
+use crate::types::savefile::SaveReader;
+use std::ffi::CStr;
+
+/// Restore the saved RNG state and consume its compatibility words.
+/// Port of `src/load.c:rd_randomizer:388-418`.
+pub fn rd_randomizer(
+    rng: &mut Rng,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    rd_u32b(save_reader, log, Some(&mut rng.rand_value))?;
+    rd_u32b(save_reader, log, Some(&mut rng.state_i))?;
+    rng.state_i %= RAND_DEG as u32;
+
+    for _ in 0..3 {
+        rd_u32b(save_reader, log, None)?;
+    }
+    for word in &mut rng.state {
+        rd_u32b(save_reader, log, Some(word))?;
+    }
+    for _ in RAND_DEG..59 {
+        rd_u32b(save_reader, log, None)?;
+    }
+
+    rng.rand_quick = false;
+    Ok(())
+}
+
+/// Append the saved messages in their encoded order through the live buffer.
+/// Port of `src/load.c:rd_messages:471-495`.
+pub fn rd_messages(
+    messages: &mut Messages,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    let mut count = 0;
+    rd_s16b(save_reader, log, Some(&mut count))?;
+
+    let mut text = [0; 128];
+    for _ in 0..count {
+        let mut kind = 0;
+        rd_string(save_reader, log, &mut text, 128)?;
+        rd_u16b(save_reader, log, Some(&mut kind))?;
+        let message = CStr::from_bytes_until_nul(&text).expect("the reader terminates the message");
+        message_add(messages, message, kind);
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_rng_and_message_blocks_match_the_pinned_c_decoders() {
+    use crate::game::message::{
+        message_count, message_str, message_type, messages_init, messages_num,
+    };
+    use crate::types::savefile::SaveCodecState;
+    use std::fmt::Write;
+
+    struct CaptureLog;
+
+    impl Log for CaptureLog {
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    fn restore_rng(reader: &mut SaveReader) -> (Result<(), Quit>, String) {
+        let mut rng = Rng::default();
+        rng.rand_value = 0xdead_beef;
+        rng.state_i = 17;
+        rng.state = std::array::from_fn(|index| 0xa5a5_0000 + index as u32);
+
+        let result = rd_randomizer(&mut rng, reader, &mut CaptureLog);
+        let mut state = format!(
+            "{},{:08x},{}",
+            u8::from(rng.rand_quick),
+            rng.rand_value,
+            rng.state_i
+        );
+        for word in rng.state {
+            write!(state, ",{word:08x}").unwrap();
+        }
+        if result.is_ok() {
+            let first = rng.randint0(100_003);
+            let second = rng.randint0(97);
+            write!(state, "/{first},{second}").unwrap();
+        }
+        (result, state)
+    }
+
+    fn restore_messages(reader: &mut SaveReader) -> (Result<(), Quit>, String) {
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        message_add(&mut messages, c"existing", 2);
+
+        let result = rd_messages(&mut messages, reader, &mut CaptureLog);
+        let mut state = String::new();
+        for age in 0..messages_num(&messages) {
+            if age > 0 {
+                state.push(',');
+            }
+            write!(
+                state,
+                "{}:{}:",
+                message_type(&messages, age),
+                message_count(&messages, age)
+            )
+            .unwrap();
+            for byte in message_str(&messages, age).to_bytes() {
+                write!(state, "{byte:02x}").unwrap();
+            }
+        }
+        (result, state)
+    }
+
+    let mut rows =
+        include_str!("../../../../parity/tests/fixtures/saved-rng-and-messages.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("block\tcase\tinput\tresult\tposition\tchecksum\tstate")
+    );
+
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [block, case, input, result, position, checksum, state] = fields.as_slice() else {
+            panic!("invalid save-block fixture row: {row}");
+        };
+        let buffer = (0..input.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+            .collect();
+        let mut reader = SaveReader {
+            codec: SaveCodecState {
+                buffer,
+                buffer_pos: 0,
+                buffer_check: u32::MAX - 100,
+            },
+        };
+        let (actual_result, actual_state) = match *block {
+            "rng" => restore_rng(&mut reader),
+            "messages" => restore_messages(&mut reader),
+            _ => panic!("unknown save-block fixture kind {block}"),
+        };
+        let expected_result = match *result {
+            "ok" => Ok(()),
+            "broken" => Err(Quit::Fatal(
+                c"Broken savefile - probably from a development version".to_owned(),
+            )),
+            _ => panic!("unknown save-block fixture result {result}"),
+        };
+        assert_eq!(actual_result, expected_result, "{block}/{case}");
+        assert_eq!(
+            reader.codec.buffer_pos,
+            position.parse::<u32>().unwrap(),
+            "{block}/{case}"
+        );
+        assert_eq!(
+            reader.codec.buffer_check,
+            checksum.parse::<u32>().unwrap(),
+            "{block}/{case}"
+        );
+        assert_eq!(actual_state, *state, "{block}/{case}");
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Read an object.
@@ -20,34 +188,12 @@ pub fn rd_item<'a>(
 ) -> Option<&'a mut crate::obj::types::Object> {
     todo!()
 }
-/// Read RNG state
-///
-/// There were originally 64 bytes of randomizer saved. Now we only need
-/// 32 + 5 bytes saved, so we'll read an extra 27 bytes at the end which won't
-/// be used.
-/// Port of `src/load.c:rd_randomizer:388-418`.
-pub fn rd_randomizer(
-    rng: &mut crate::types::state::Rng,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> i32 {
-    todo!()
-}
 /// Read options.
 /// Port of `src/load.c:rd_options:424-466`.
 pub fn rd_options(
     player: &mut crate::player::types::Player,
     save_reader: &mut crate::types::savefile::SaveReader,
     terminals: &mut crate::types::state::Terminals,
-    log: &mut dyn crate::types::state::Log,
-) -> i32 {
-    todo!()
-}
-/// Read the saved messages
-/// Port of `src/load.c:rd_messages:471-495`.
-pub fn rd_messages(
-    messages: &mut crate::types::state::Messages,
-    save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
 ) -> i32 {
     todo!()
