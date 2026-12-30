@@ -25,13 +25,14 @@ use crate::game::event::{event_signal_flag, event_signal_message, event_signal_s
 use crate::game::input::{check_break, get_string};
 use crate::game::message::msg;
 use crate::game::score::NOSCORE_JUMPING;
-use crate::game::world::is_daytime;
+use crate::game::world::{is_daytime, level_by_depth};
 use crate::gen::cave::town_gen;
-use crate::gen::chunk::chunk_validate_objects;
+use crate::gen::chunk::{chunk_find_name, chunk_validate_objects};
 use crate::list::options::{OPT_BIRTH_LEVELS_PERSIST, OPT_BIRTH_LOSE_ARTS, OPT_CHEAT_ROOM};
 use crate::list::square_flags::{
     SQUARE_FEEL, SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
 };
+use crate::list::terrain::{FEAT_LESS, FEAT_MORE};
 use crate::mon::make::wipe_mon_list;
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
@@ -39,7 +40,7 @@ use crate::player::quest::is_quest;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, Connector, SQUARE_SIZE};
 use crate::types::event::GameEventType;
-use crate::types::misc::{AngbandConstants, ConnectorId, Loc};
+use crate::types::misc::{AngbandConstants, ConnectorId, DunData, Loc};
 use crate::types::slots;
 use crate::types::state::{
     ChunkList, CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng, Ui,
@@ -220,6 +221,141 @@ fn dungeon_generation_cleanup_matches_pinned_c() {
     }
     let pinned = include_str!("../../../parity/tests/fixtures/generation-workspace-cleanup.tsv");
     assert_eq!(output, pinned);
+}
+
+/// Store a live level or a terrain-only copy under its world name.
+/// Port of `src/generate.c:cave_store:1018-1035`.
+fn cave_store(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    chunk_list: &mut ChunkList,
+    source: ChunkId,
+    known: bool,
+    keep_all: bool,
+) -> Option<ChunkId> {
+    use crate::game::world::level_by_depth;
+    use crate::gen::chunk::{chunk_list_add, chunk_write};
+
+    let depth = game_state.chunk(source)?.depth;
+    let level = level_by_depth(game_data, depth)?;
+    let mut name = level.name.to_str().ok()?.to_owned();
+    if known {
+        name.push_str(" known");
+    }
+    chunk_list.ids.try_reserve(1).ok()?;
+    let stored = if keep_all {
+        source
+    } else {
+        chunk_write(game_data, game_state, source)?
+    };
+    let turn = game_state.turn;
+    let chunk = game_state
+        .chunk_mut(stored)
+        .expect("the stored level exists");
+    chunk.name = Some(name);
+    chunk.turn = turn;
+    chunk_list_add(chunk_list, stored);
+    Some(stored)
+}
+
+#[test]
+fn saved_level_registration_matches_pinned_c() {
+    use crate::base::bitflag::{flag_has, flag_on};
+    use crate::data::world::WorldLevel;
+    use crate::gen::chunk::{chunk_find_name, chunk_list_add};
+    use crate::list::square_flags::SQUARE_GLOW;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_PERM};
+    use std::fmt::Write;
+
+    fn write_chunk(output: &mut String, tag: &str, chunk: &Chunk<Object, Monster>) {
+        writeln!(
+            output,
+            "{tag}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            chunk.name.as_deref().unwrap(),
+            chunk.height,
+            chunk.width,
+            chunk.depth,
+            chunk.turn,
+            chunk.mon_cnt,
+            chunk.obj_rating,
+        )
+        .unwrap();
+        for (y, row) in chunk.squares.iter().enumerate() {
+            for (x, sq) in row.iter().enumerate() {
+                let glow = flag_has(&sq.info, SQUARE_SIZE, SQUARE_GLOW);
+                writeln!(
+                    output,
+                    "S\t{x}\t{y}\t{}\t{}\t{}",
+                    sq.feat,
+                    sq.mon,
+                    u8::from(glow)
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    let mut actual = String::new();
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 8;
+    data.world.push(WorldLevel {
+        depth: 8,
+        name: c"lower hall".to_owned(),
+        up: None,
+        down: None,
+    });
+    for (known, keep_all) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut game = GameState {
+            turn: 100,
+            ..GameState::default()
+        };
+        let mut list = ChunkList::default();
+        let first = cave_new(&data, &mut game, 1, 1).unwrap();
+        game.chunk_mut(first).unwrap().name = Some("staging".to_owned());
+        chunk_list_add(&mut list, first);
+        let source = cave_new(&data, &mut game, 3, 4).unwrap();
+        let original = game.chunk_mut(source).unwrap();
+        original.name = Some("old name".to_owned());
+        original.depth = 8;
+        original.mon_cnt = 1;
+        original.obj_rating = 900;
+        for (y, row) in original.squares.iter_mut().enumerate() {
+            for (x, sq) in row.iter_mut().enumerate() {
+                sq.feat = if (x + y) % 2 == 0 {
+                    FEAT_PERM
+                } else {
+                    FEAT_FLOOR
+                } as u8;
+                if x == y {
+                    flag_on(&mut sq.info, SQUARE_SIZE, SQUARE_GLOW);
+                }
+            }
+        }
+        original.squares[1][2].mon = 3;
+        game.turn = 682;
+        let stored = cave_store(&data, &mut game, &mut list, source, known, keep_all).unwrap();
+        let name = if known {
+            c"lower hall known"
+        } else {
+            c"lower hall"
+        };
+        assert_eq!(chunk_find_name(&list, &game, Some(name)), Some(stored));
+        writeln!(
+            actual,
+            "C\t{}\t{}\t{}\t{}\t{}\t{}",
+            u8::from(known),
+            u8::from(keep_all),
+            list.ids.len(),
+            u8::from(stored == source),
+            u8::from(list.ids[0] == first),
+            u8::from(list.ids[1] == stored),
+        )
+        .unwrap();
+        write_chunk(&mut actual, "stored", game.chunk(stored).unwrap());
+        write_chunk(&mut actual, "source", game.chunk(source).unwrap());
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/saved-level-registration.tsv");
+    assert_eq!(actual, expected);
 }
 
 /// Prepare the first town on the ordinary level-entry route.
@@ -786,6 +922,222 @@ fn generated_level_feelings_match_pinned_thresholds() {
     }
 }
 
+/// Copy incoming stairs from a saved neighbor and record distant conflicts
+/// when the immediate neighbor has not been generated yet.
+/// Port of `src/generate.c:get_join_info:895-993`.
+fn get_join_info(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    chunk_list: &ChunkList,
+    log: &mut dyn Log,
+    depth: i32,
+    generation: &mut DunData,
+) -> Result<(), Quit> {
+    #[derive(Clone, Copy)]
+    enum Destination {
+        Join,
+        Above,
+        Below,
+    }
+
+    let saved_level = |depth| {
+        let level = level_by_depth(game_data, depth)?;
+        let chunk = chunk_find_name(chunk_list, game_state, Some(&level.name))?;
+        game_state.chunk(chunk)
+    };
+    let mut pending = Vec::new();
+    let directions = [
+        (-1, FEAT_MORE, FEAT_LESS, Destination::Above),
+        (1, FEAT_LESS, FEAT_MORE, Destination::Below),
+    ];
+    for (offset, source_feature, reversed, distant) in directions {
+        let (source, feature, destination) = match saved_level(depth + offset) {
+            Some(nearby) => (Some(nearby), reversed, Destination::Join),
+            None => (saved_level(depth + 2 * offset), source_feature, distant),
+        };
+        if let Some(source) = source {
+            for connector in stair_connectors(&game_state.connectors, source.join) {
+                if i32::from(connector.feat) == source_feature {
+                    pending
+                        .try_reserve(1)
+                        .map_err(|_| quit(log, Some(c"Out of memory!")))?;
+                    pending.push((connector.grid, feature as u8, destination));
+                }
+            }
+        }
+    }
+
+    // Reserve room for every new entry before publishing any list links.
+    game_state
+        .connectors
+        .try_reserve(pending.len())
+        .map_err(|_| quit(log, Some(c"Out of memory!")))?;
+    for (grid, feat, destination) in pending {
+        let head = match destination {
+            Destination::Join => &mut generation.join,
+            Destination::Above => &mut generation.one_off_above,
+            Destination::Below => &mut generation.one_off_below,
+        };
+        let connector = Connector {
+            grid,
+            feat,
+            info: [0; SQUARE_SIZE],
+            next: *head,
+        };
+        let id = slots::try_insert(&mut game_state.connectors, connector)
+            .expect("space was reserved for every pending connector");
+        *head = Some(ConnectorId(u32::try_from(id).expect("a connector ID")));
+    }
+    Ok(())
+}
+
+/// Expand the destination bounds to fit stairs from one adjacent level.
+/// Port of `src/generate.c:get_min_level_size:999-1012`.
+fn get_min_level_size(
+    connectors: &[Option<Connector>],
+    chunk: &Chunk<Object, Monster>,
+    min_height: &mut i32,
+    min_width: &mut i32,
+    above: bool,
+) {
+    let feature = if above { FEAT_MORE } else { FEAT_LESS };
+    for connector in stair_connectors(connectors, chunk.join) {
+        if i32::from(connector.feat) == feature {
+            *min_height = (*min_height).max(connector.grid.y + 2);
+            *min_width = (*min_width).max(connector.grid.x + 2);
+        }
+    }
+}
+
+fn stair_connectors(
+    connectors: &[Option<Connector>],
+    head: Option<ConnectorId>,
+) -> impl Iterator<Item = &Connector> {
+    std::iter::successors(
+        head.and_then(|id| slots::get(connectors, id.0 as usize)),
+        |connector| {
+            connector
+                .next
+                .and_then(|id| slots::get(connectors, id.0 as usize))
+        },
+    )
+}
+
+#[test]
+fn saved_stair_links_match_the_pinned_generator() {
+    use crate::base::bitflag::{flag_has, flag_on};
+    use crate::data::world::WorldLevel;
+    use crate::gen::chunk::chunk_list_add;
+    use crate::list::square_flags::SQUARE_GLOW;
+    use std::fmt::Write;
+
+    struct ProbeLog;
+    impl Log for ProbeLog {}
+
+    let mut actual = String::new();
+    let names = [c"far above", c"above", c"below", c"far below"];
+    let depths = [18, 19, 21, 22];
+    for mask in [0, 15, 9, 3, 5, 23, 45] {
+        let mut data = GameData::default();
+        let mut game = GameState::default();
+        let mut saved = ChunkList::default();
+        let mut sources = Vec::new();
+        for (index, (&name, depth)) in names.iter().zip(depths).enumerate() {
+            if index != 2 || mask & 32 == 0 {
+                data.world.push(WorldLevel {
+                    depth,
+                    name: name.to_owned(),
+                    up: None,
+                    down: None,
+                });
+            }
+            let id = cave_new(&data, &mut game, 3, 3).unwrap();
+            let mut cursor = None;
+            if index != 1 || mask & 16 == 0 {
+                let (outward, inward) = if index < 2 {
+                    (FEAT_MORE, FEAT_LESS)
+                } else {
+                    (FEAT_LESS, FEAT_MORE)
+                };
+                for (grid, feat, glow) in [
+                    (loc(8 + index as i32, 3), outward, true),
+                    (loc(11, 12), inward, false),
+                    (loc(2 + index as i32, 9), outward, false),
+                ] {
+                    let mut connector = Connector {
+                        grid,
+                        feat: feat as u8,
+                        info: [0; SQUARE_SIZE],
+                        next: cursor,
+                    };
+                    if glow {
+                        flag_on(&mut connector.info, SQUARE_SIZE, SQUARE_GLOW);
+                    }
+                    let slot = slots::try_insert(&mut game.connectors, connector).unwrap();
+                    cursor = Some(ConnectorId(slot as u32));
+                }
+            }
+            let source = game.chunk_mut(id).unwrap();
+            source.name = Some(name.to_str().unwrap().to_owned());
+            source.depth = depth;
+            source.join = cursor;
+            sources.push(id);
+            if mask & (1 << index) != 0 {
+                chunk_list_add(&mut saved, id);
+            }
+        }
+        let existing = slots::try_insert(
+            &mut game.connectors,
+            Connector {
+                grid: loc(1, 1),
+                feat: FEAT_LESS as u8,
+                info: [0; SQUARE_SIZE],
+                next: None,
+            },
+        )
+        .unwrap();
+        let mut generation = DunData {
+            join: Some(ConnectorId(existing as u32)),
+            ..DunData::default()
+        };
+        let old_connectors = game.connectors.clone();
+        get_join_info(&data, &mut game, &saved, &mut ProbeLog, 20, &mut generation).unwrap();
+        assert_eq!(&game.connectors[..old_connectors.len()], &old_connectors);
+
+        writeln!(actual, "C\t{mask}").unwrap();
+        for (category, head) in [
+            ('J', generation.join),
+            ('A', generation.one_off_above),
+            ('B', generation.one_off_below),
+        ] {
+            actual.push(category);
+            for connector in stair_connectors(&game.connectors, head) {
+                let glow = flag_has(&connector.info, SQUARE_SIZE, SQUARE_GLOW);
+                write!(
+                    actual,
+                    "\t{},{},{},{}",
+                    connector.grid.x,
+                    connector.grid.y,
+                    connector.feat,
+                    u8::from(glow)
+                )
+                .unwrap();
+            }
+            actual.push('\n');
+        }
+        for (index, id) in sources.into_iter().enumerate() {
+            let source = game.chunk(id).unwrap();
+            for above in [false, true] {
+                let (mut height, mut width) = (7, 8);
+                get_min_level_size(&game.connectors, source, &mut height, &mut width, above);
+                writeln!(actual, "D\t{index}\t{}\t{height}\t{width}", u8::from(above)).unwrap();
+            }
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/saved-stair-links.tsv");
+    assert_eq!(actual, expected);
+}
+
 /// Release the monsters and arena storage for a discarded level.
 /// Port of `src/generate.c:cave_clear:1041-1048`.
 fn cave_clear(
@@ -797,6 +1149,200 @@ fn cave_clear(
 ) {
     wipe_mon_list(game_data, target, game_state, cave, Some(player));
     cave_free(game_state, Some(player), cave);
+}
+
+/// Forget the active level and account for its abandoned artifacts.
+/// Port of `src/generate.c:forget_cave:1346-1382`.
+fn forget_cave(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    target: &mut Target,
+) {
+    use crate::obj::knowledge::object_is_known_artifact;
+    use crate::obj::util::mark_artifact_created;
+    use crate::player::history::history_lose_artifact;
+
+    let active = game_state.cave;
+    if let Some(remembered) = player.cave {
+        let mut abandoned = Vec::new();
+        if let Some(old_level) = active.and_then(|id| game_state.chunk(id)) {
+            let known_level = game_state.chunk(remembered);
+            for square in old_level.squares.iter().flatten() {
+                let mut next = square.obj;
+                while let Some(object) = next.and_then(|id| old_level.object(id)) {
+                    if let Some(artifact) = object.artifact {
+                        let known = object.known.and_then(|id| known_level?.object(id));
+                        let lost = player.opts.opt[OPT_BIRTH_LOSE_ARTS as usize]
+                            || object_is_known_artifact(object, known);
+                        abandoned.push((artifact, lost));
+                    }
+                    next = object.next;
+                }
+            }
+        }
+        for (id, lost) in abandoned {
+            let Some(artifact) = game_data.artifacts.records.get(id.0 as usize).cloned() else {
+                continue;
+            };
+            if lost {
+                history_lose_artifact(
+                    game_data,
+                    rng,
+                    messages,
+                    events,
+                    game_state,
+                    Some(player),
+                    Some(&artifact),
+                );
+            }
+            mark_artifact_created(&mut game_state.artifact_upkeep, Some(&artifact), lost);
+        }
+        cave_free(game_state, Some(player), remembered);
+        player.cave = None;
+    }
+    if let Some(active) = active {
+        cave_clear(game_data, game_state, target, player, active);
+        game_state.cave = None;
+    }
+}
+
+#[test]
+fn old_level_cleanup_matches_pinned_c_artifact_history() {
+    use crate::base::bitflag::{flag_has, flag_on};
+    use crate::list::history_types::{
+        HIST_ARTIFACT_KNOWN, HIST_ARTIFACT_LOST, HIST_ARTIFACT_UNKNOWN,
+    };
+    use crate::obj::types::{Artifact, ArtifactId, ArtifactUpkeep};
+    use crate::player::history::history_add_full;
+    use crate::player::types::HIST_SIZE;
+    use crate::types::misc::{ObjectContainer, ObjectId, ObjectRef};
+    use std::fmt::Write;
+
+    let mut actual = String::new();
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 4;
+    data.artifacts.records = (0..3)
+        .map(|aidx| Artifact {
+            aidx,
+            ..Artifact::default()
+        })
+        .collect();
+    for (scenario, (remember, lose)) in [(true, false), (true, true), (false, false), (false, true)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut game = GameState {
+            artifact_upkeep: (0..3)
+                .map(|aidx| ArtifactUpkeep {
+                    aidx,
+                    created: aidx > 0,
+                    ..ArtifactUpkeep::default()
+                })
+                .collect(),
+            ..GameState::default()
+        };
+        let mut player = Player::default();
+        player.opts.opt[OPT_BIRTH_LOSE_ARTS as usize] = lose;
+        let active = cave_new(&data, &mut game, 4, 4).unwrap();
+        let remembered = remember.then(|| cave_new(&data, &mut game, 4, 4).unwrap());
+        game.cave = Some(active);
+        player.cave = remembered;
+        let grid = loc(1, 2);
+        let first = Object {
+            artifact: Some(ArtifactId(1)),
+            grid,
+            oidx: 1,
+            number: 1,
+            next: Some(ObjectId(2)),
+            known: remember.then_some(ObjectId(1)),
+            ..Object::default()
+        };
+        let second = Object {
+            artifact: Some(ArtifactId(2)),
+            grid,
+            oidx: 2,
+            number: 1,
+            prev: Some(ObjectId(1)),
+            ..Object::default()
+        };
+        let chunk = game.chunk_mut(active).unwrap();
+        chunk.objects[1] = Some(first);
+        chunk.objects[2] = Some(second);
+        chunk.squares[2][1].obj = Some(ObjectId(1));
+        if let Some(remembered) = remembered {
+            let known = game.chunk_mut(remembered).unwrap();
+            known.objects[1] = Some(Object {
+                artifact: Some(ArtifactId(1)),
+                grid,
+                oidx: 1,
+                number: 1,
+                ..Object::default()
+            });
+            known.squares[2][1].obj = Some(ObjectId(1));
+        }
+        player.upkeep.object = Some(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id: ObjectId(1),
+        });
+        for (index, kind, message) in [
+            (1, HIST_ARTIFACT_KNOWN, c"known artifact"),
+            (2, HIST_ARTIFACT_UNKNOWN, c"unidentified artifact"),
+        ] {
+            let mut flags = [0; HIST_SIZE];
+            flag_on(&mut flags, HIST_SIZE, kind);
+            assert!(history_add_full(
+                Some(&mut player),
+                &mut flags,
+                index,
+                1,
+                1,
+                2 + index,
+                Some(message)
+            ));
+        }
+        forget_cave(
+            &mut data,
+            &mut game,
+            &mut player,
+            &mut Rng::default(),
+            &mut Messages::default(),
+            &mut EventBus::default(),
+            &mut Target::default(),
+        );
+        assert!(game.chunk(active).is_none());
+        if let Some(remembered) = remembered {
+            assert!(game.chunk(remembered).is_none());
+        }
+        writeln!(
+            actual,
+            "C\t{scenario}\t{}\t{}\t{}\t{}",
+            u8::from(game.cave.is_some()),
+            u8::from(player.cave.is_some()),
+            u8::from(player.upkeep.object.is_some()),
+            player.hist.next
+        )
+        .unwrap();
+        for i in 1..3 {
+            let lost = flag_has(
+                &player.hist.entries[i - 1].r#type,
+                HIST_SIZE,
+                HIST_ARTIFACT_LOST,
+            );
+            writeln!(
+                actual,
+                "A\t{i}\t{}\t{}",
+                u8::from(game.artifact_upkeep[i].created),
+                u8::from(lost)
+            )
+            .unwrap();
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/forget-old-level.tsv");
+    assert_eq!(actual, expected);
 }
 
 /// Clear generation markers and preserve the stair connectors for the new town.
