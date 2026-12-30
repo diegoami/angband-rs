@@ -116,7 +116,7 @@ impl<'a> LivePlayerTimedHooks<'a, TimedEffectDispatch> {
 
 // Lend the timed transition's log to routines that take an explicit log
 // argument. They must use that argument while the log is out of the state.
-fn with_game_messages(
+pub(super) fn with_game_messages(
     context: &mut PlayerTimedContext<'_>,
     operation: impl FnOnce(&mut PlayerTimedContext<'_>, &mut Messages),
 ) {

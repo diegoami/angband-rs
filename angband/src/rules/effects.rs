@@ -13,13 +13,14 @@ use crate::list::effects::{EF_MAX, EF_NONE};
 use crate::mon::summon::summon_name_to_idx;
 use crate::mon::timed::mon_timed_name_to_idx;
 use crate::mon::types::Summon;
+use crate::obj::source::EffectSource;
 use crate::obj::types::{DiceId, Effect};
 use crate::player::stat_name_to_idx;
-use crate::player::timed::timed_name_to_idx;
+use crate::player::timed::{timed_name_to_idx, PlayerTimedContext};
 use crate::player::types::PlayerShape;
 use crate::player::util::shape_name_to_idx;
 use crate::types::misc::EffectId;
-use crate::types::state::{EventBus, Messages};
+use crate::types::state::{EventBus, Messages, Ui};
 use std::ffi::CStr;
 
 /// The effects and dice that belong to one table of loaded records.
@@ -433,16 +434,15 @@ pub fn effect_do(
 /// Perform a single effect with a simple dice string and parameters
 /// Calling with ident a valid pointer will (depending on effect) give success
 /// information; ident = NULL will ignore this
+/// Rust ownership signature.
 /// Port of `src/effects.c:effect_simple:522-558`.
 pub fn effect_simple(
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    ui: &mut dyn Ui,
     index: i32,
-    origin: crate::types::state::OpaqueSource,
-    dice_string: Option<&std::ffi::CStr>,
+    origin: EffectSource<'_>,
+    dice_string: Option<&CStr>,
     subtype: i32,
     radius: i32,
     other: i32,
