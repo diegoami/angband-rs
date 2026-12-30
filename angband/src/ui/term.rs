@@ -1032,10 +1032,11 @@ pub fn term_resize(
 ///
 /// To "create" a valid "term", one should do "term_init(t)", then
 /// set the various flags and hooks, and then do "Term_activate(t)".
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_activate:3126-3154`.
 pub fn term_activate(
     terminals: &mut crate::types::state::Terminals,
-    t: Option<&mut crate::ui::types::Term>,
+    window: Option<crate::ui::terminals::TerminalId>,
 ) -> crate::types::misc::Errr {
     todo!()
 }
