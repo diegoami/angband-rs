@@ -1742,6 +1742,7 @@ pub fn dungeon_change_level(
 /// This function allows the user to save (or quit) the game
 /// when he dies, since the "You die." message is shown before setting
 /// the player to "dead".
+/// Rust ownership signature.
 /// Port of `src/player-util.c:take_hit:197-276`.
 pub fn take_hit(
     rng: &mut crate::types::state::Rng,
@@ -1749,9 +1750,10 @@ pub fn take_hit(
     command_queue: &mut crate::types::state::CommandQueue,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    ui: &mut dyn crate::types::state::Ui,
+    p: &mut Player,
     dam: i32,
-    kb_str: Option<&std::ffi::CStr>,
+    kb_str: &std::ffi::CStr,
 ) {
     todo!()
 }
