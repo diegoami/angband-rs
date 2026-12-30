@@ -530,24 +530,19 @@ pub fn do_cmd_close(
 ///
 /// Digging is very difficult without a "digger" weapon, but can be
 /// accomplished by strong players using heavy weapons.
+/// Rust ownership signature.
 /// Port of `src/cmd-cave.c:do_cmd_tunnel:653-693`.
 pub fn do_cmd_tunnel(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
     target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    panel_contains: &dyn Fn(crate::types::misc::Loc) -> bool,
+    relocate: &mut crate::mon::util::ShapeRelocation<'_>,
+    slot: crate::game::cmd::core::CommandSlot,
 ) {
     todo!()
 }
