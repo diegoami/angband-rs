@@ -1334,9 +1334,11 @@ pub fn player_is_shapechanged(
 /// \param p is the player
 /// \param show_msg should be set to true if a failure message should be
 /// displayed.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_cast:1087-1111`.
 pub fn player_can_cast(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    game_data: &crate::types::state::GameData,
+    game_state: &crate::types::state::GameState,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     p: Option<&crate::player::types::Player>,
@@ -1349,9 +1351,11 @@ pub fn player_can_cast(
 /// \param p is the player
 /// \param show_msg should be set to true if a failure message should be
 /// displayed.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_study:1120-1157`.
 pub fn player_can_study(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    game_data: &crate::types::state::GameData,
+    game_state: &crate::types::state::GameState,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     p: Option<&crate::player::types::Player>,
@@ -1404,10 +1408,12 @@ pub fn player_can_refuel(
 }
 /// Prerequisite function for command. See struct cmd_info in ui-input.h and
 /// it's use in ui-game.c.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_cast_prereq:1246-1249`.
 pub fn player_can_cast_prereq(
+    game_data: &crate::types::state::GameData,
+    game_state: &crate::types::state::GameState,
     player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
 ) -> bool {
@@ -1415,10 +1421,12 @@ pub fn player_can_cast_prereq(
 }
 /// Prerequisite function for command. See struct cmd_info in ui-input.h and
 /// it's use in ui-game.c.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_can_study_prereq:1255-1258`.
 pub fn player_can_study_prereq(
+    game_data: &crate::types::state::GameData,
+    game_state: &crate::types::state::GameState,
     player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
 ) -> bool {
