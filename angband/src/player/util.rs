@@ -2190,6 +2190,145 @@ fn player_damage_matches_pinned_c() {
     assert_eq!(actual, expected);
 }
 
+/// Dispatch an attack against the first eligible adjacent monster from a random start.
+/// Port of `src/player-util.c:player_attack_random_monster:794-813`.
+pub fn player_attack_random_monster(
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    attack_grid: &mut dyn FnMut(&mut crate::player::timed::PlayerTimedContext<'_>, Loc),
+) -> bool {
+    use crate::base::types::loc_sum;
+    use crate::cave::DDGRID_DDD;
+    use crate::mon::predicate::monster_is_camouflaged;
+
+    let start = context.rng.randint0(8) as usize;
+    if context.player.timed[TMD_CONFUSED as usize] != 0 {
+        return false;
+    }
+    let Some(cave) = context.state.cave.and_then(|id| context.state.chunk(id)) else {
+        return false;
+    };
+
+    for offset in 0..8 {
+        let grid = loc_sum(context.player.grid, DDGRID_DDD[(start + offset) % 8]);
+        if square_monster(cave, grid).is_some_and(|mon| !monster_is_camouflaged(Some(mon))) {
+            context.player.upkeep.energy_use = i32::from(context.data.constants.move_energy);
+            msg(
+                &mut context.state.messages,
+                context.events,
+                Some(c"You angrily lash out at a nearby foe!"),
+                &[],
+            );
+            attack_grid(context, grid);
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn random_adjacent_attack_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::types::{loc, loc_sum};
+    use crate::cave::square::square_in_bounds;
+    use crate::cave::{cave_new, DDGRID_DDD};
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::mon_temp_flags::MFLAG_CAMOUFLAGE;
+    use crate::list::player_timed::TMD_MAX;
+    use crate::mon::types::MFLAG_SIZE;
+    use crate::player::timed::PlayerTimedContext;
+    use crate::player::types::PlayerUpkeep;
+    use crate::types::misc::{AngbandConstants, MonsterRaceId};
+    use std::fmt::Write;
+
+    let expected = include_str!("../../../parity/tests/fixtures/random-adjacent-attack.tsv");
+    let mut actual = String::new();
+    let mut data = GameData {
+        constants: AngbandConstants {
+            level_monster_max: 12,
+            move_energy: 83,
+            ..AngbandConstants::default()
+        },
+        ..GameData::default()
+    };
+    let mut rng = Rng::default();
+    for row in expected.lines() {
+        let mut fields = row.split('\t');
+        let seed: u32 = fields.next().unwrap().parse().unwrap();
+        let mode: usize = fields.next().unwrap().parse().unwrap();
+        let confused: i16 = fields.next().unwrap().parse().unwrap();
+        let origin = if mode == 5 { loc(0, 0) } else { loc(2, 2) };
+        let mut player = Player {
+            grid: origin,
+            timed: vec![0; TMD_MAX as usize],
+            upkeep: Box::new(PlayerUpkeep {
+                energy_use: 37,
+                ..PlayerUpkeep::default()
+            }),
+            ..Player::default()
+        };
+        player.timed[TMD_CONFUSED as usize] = confused;
+        let mut state = GameState::default();
+        messages_init(&mut state.messages);
+        let cave_id = cave_new(&data, &mut state, 5, 5).unwrap();
+        state.cave = Some(cave_id);
+        let cave = state.chunk_mut(cave_id).unwrap();
+        let mut slot = 1;
+        for (index, step) in DDGRID_DDD.iter().take(8).enumerate() {
+            let grid = loc_sum(origin, *step);
+            if !square_in_bounds(cave, grid) || mode == 0 || (mode == 1 && index != 4) {
+                continue;
+            }
+            let mut monster = Monster {
+                race: (mode != 4 || index == 6).then_some(MonsterRaceId(0)),
+                grid,
+                midx: slot,
+                ..Monster::default()
+            };
+            if mode == 3 || (mode == 2 && index % 2 == 0) {
+                flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+            }
+            cave.monsters[slot as usize] = Some(monster);
+            square_set_mon(cave, grid, slot);
+            slot += 1;
+        }
+
+        let mut commands = CommandQueue::default();
+        let mut events = EventBus::default();
+        rng.rand_value = seed;
+        let mut context = PlayerTimedContext {
+            data: &mut data,
+            state: &mut state,
+            player: &mut player,
+            rng: &mut rng,
+            commands: &mut commands,
+            events: &mut events,
+        };
+        let mut selected = loc(-1, -1);
+        let mut calls = 0;
+        let mut energy_at_attack = -1;
+        let mut messages_at_attack = 0;
+        let result = player_attack_random_monster(&mut context, &mut |context, grid| {
+            selected = grid;
+            calls += 1;
+            energy_at_attack = context.player.upkeep.energy_use;
+            messages_at_attack = messages_num(&context.state.messages);
+        });
+        let count = messages_num(&state.messages);
+        let message = if count > 0 {
+            message_str(&state.messages, 0).to_str().unwrap()
+        } else {
+            "-"
+        };
+        writeln!(
+            actual,
+            "{seed}\t{mode}\t{confused}\t{}\t{calls}\t{}\t{}\t{energy_at_attack}\t{messages_at_attack}\t{}\t{count}\t{message}\t{}",
+            u8::from(result), selected.x, selected.y, player.upkeep.energy_use, rng.randint0(100_000),
+        )
+        .unwrap();
+    }
+    assert_eq!(actual, expected);
+}
+
 /// Apply the selected over-exertion effects in their roll order.
 /// Port of `src/player-util.c:player_over_exert:820-902`.
 pub fn player_over_exert(
@@ -2513,15 +2652,6 @@ pub fn death_knowledge(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Melee a random adjacent monster
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_attack_random_monster:794-813`.
-pub fn player_attack_random_monster(
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    attack_grid: &mut dyn FnMut(&mut crate::player::timed::PlayerTimedContext<'_>, Loc),
-) -> bool {
     todo!()
 }
 /// Terrain damages the player
