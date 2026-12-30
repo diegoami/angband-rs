@@ -3352,7 +3352,7 @@ mod combat_ability_tests {
             }
 
             let before = counts;
-            count_combat_abilities(&data, &artifact, &kind, &mut counts);
+            count_combat_abilities(&data, &artifact, &kind, &mut counts, &mut None);
             for (index, (&count, old)) in counts.iter().zip(before).enumerate() {
                 println!("artifact-combat {label} {index} {}", count - old);
             }
@@ -3573,13 +3573,13 @@ mod defensive_ability_tests {
                 }
                 previous = *counts;
             };
-            count_modifiers(&artifact, &mut counts);
+            count_modifiers(&artifact, &mut counts, &mut None);
             emit("modifiers", &counts);
-            count_low_resists(&artifact, &mut counts);
+            count_low_resists(&artifact, &mut counts, &mut None);
             emit("low", &counts);
-            count_high_resists(&artifact, &mut counts);
+            count_high_resists(&artifact, &mut counts, &mut None);
             emit("high", &counts);
-            count_abilities(&artifact, &kind, &mut counts);
+            count_abilities(&artifact, &kind, &mut counts, &mut None);
             emit("flags", &counts);
 
             let added = |index: i32| counts[index as usize] - before[index as usize];
