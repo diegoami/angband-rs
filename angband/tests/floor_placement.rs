@@ -10,7 +10,7 @@ use angband::list::square_flags::{SQUARE_SEEN, SQUARE_VIEW};
 use angband::list::terrain::FEAT_FLOOR;
 use angband::list::terrain_flags::{TF_FLOOR, TF_LOS, TF_OBJECT};
 use angband::list::tvals::{TV_CHEST, TV_WAND};
-use angband::obj::pile::{drop_near, floor_carry, object_wipe};
+use angband::obj::pile::{drop_listed_near, drop_near, floor_carry, object_wipe};
 use angband::obj::types::{
     ArtifactId, DetachedObject, Object, ObjectBase, ObjectBaseId, ObjectKind, OBJ_NOTICE_IGNORE,
     OBJ_NOTICE_IMAGINED,
@@ -19,6 +19,7 @@ use angband::player::types::{ChunkId, Player};
 use angband::types::cave::{Feature, SQUARE_SIZE, TF_SIZE};
 use angband::types::misc::{Loc, ObjectContainer, ObjectId, ObjectKindId, ObjectRef};
 use angband::types::state::{EventBus, GameData, GameState, Messages};
+use std::fmt::Write;
 
 const SIDE: i32 = 9;
 const START: Loc = Loc { x: 4, y: 4 };
@@ -398,6 +399,81 @@ fn drops_score_piles_break_ties_and_respect_artifacts() {
             i64::from(FAR.y),
             i64::from(f.rng.rand_value),
         ],
+    );
+}
+
+#[test]
+fn listed_drops_match_pinned_slot_and_memory() {
+    let mut actual = String::new();
+    for (scenario, floor, merge, chance) in [
+        ("retained", true, false, 0),
+        ("absorbed", true, true, 0),
+        ("broken", true, false, 100),
+        ("blocked", false, false, 0),
+    ] {
+        let mut f = Floor::new();
+        if floor {
+            f.open(START);
+        }
+        if merge {
+            assert_eq!(f.carry(START, &mut item(WAND, 1, false)), (true, true));
+        }
+
+        let id = ObjectId(2);
+        let incoming = item(if merge { WAND } else { CHEST }, 2, false).unwrap();
+        let mut real = incoming.real;
+        let mut remembered = incoming.known.unwrap();
+        real.oidx = id.0;
+        real.known = Some(id);
+        real.held_m_idx = 0;
+        remembered.oidx = id.0;
+        f.state.chunk_mut(f.live).unwrap().objects[2] = Some(real);
+        f.state.chunk_mut(f.known).unwrap().objects[2] = Some(remembered);
+        f.actor.upkeep.object = Some(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id,
+        });
+
+        drop_listed_near(
+            &mut f.data,
+            &mut f.state,
+            &mut f.actor,
+            &mut f.rng,
+            &mut f.messages,
+            &mut f.events,
+            f.live,
+            id,
+            chance,
+            START,
+            false,
+            false,
+        );
+        let live = f.state.chunk(f.live).unwrap();
+        let memory = f.state.chunk(f.known).unwrap();
+        let head = f.head(START).and_then(|id| live.object(id));
+        let known = memory.object(id);
+        let track = f.actor.upkeep.object.map_or(0, |item| item.id.0);
+        f.check();
+        writeln!(
+            &mut actual,
+            "floor-placement listed-{scenario} {} {} {} {} {} {} {} {} {} {} {}",
+            head.map_or(0, |object| object.oidx),
+            head.map_or(0, |object| object.number),
+            head.map_or(0, |object| object.pval),
+            u8::from(live.object(id).is_some()),
+            known.map_or(0, |object| object.oidx),
+            known.map_or(0, |object| object.held_m_idx),
+            known.map_or(0, |object| object.grid.x),
+            known.map_or(0, |object| object.grid.y),
+            track,
+            messages_num(&f.messages),
+            f.rng.rand_value,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../parity/tests/fixtures/listed-floor-drops.txt")
     );
 }
 
