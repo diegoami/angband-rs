@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture the ordered design boundary and retry diagnostics from pinned C."""
+"""Capture ordered design, retry and optional base-item diagnostics from pinned C."""
 
 import argparse
 import hashlib
@@ -24,8 +24,13 @@ MARKERS = re.compile(
     + re.escape(DESIGN_END.rstrip(b"\n")) + rb"|Number of tries for artifact \d+ was: \d+)\n"
 )
 
+BASE_PREP = re.compile(
+    rb"(?:Creating [^\n]*|Assigned basic stats, to_hit: -?\d+, to_dam: -?\d+|"
+    rb"Assigned basic stats, AC bonus: -?\d+)\n"
+)
 
-def capture(build: Path) -> None:
+
+def capture(build: Path, base_prep: bool) -> None:
     helpers = HERE.parents[2] / "frontends/headless/tests/fixtures/capture-player-dump.py"
     build_probe = runpy.run_path(helpers)["build_probe"]
     source = HERE.joinpath("randart-baseline-log.c").read_text()
@@ -44,7 +49,8 @@ def capture(build: Path) -> None:
             end = log.index(POWER_HEADER, start, starts[1])
             design = log[start:end]
             selected = b"".join(line for line in design.splitlines(keepends=True)
-                                if MARKERS.fullmatch(line))
+                                if MARKERS.fullmatch(line) or
+                                (base_prep and BASE_PREP.fullmatch(line)))
             if selected.count(DESIGN_START) != design.count(DESIGN_START):
                 raise ValueError(f"{seed}: missing design start markers")
             if selected.count(DESIGN_END) != design.count(DESIGN_END):
@@ -56,4 +62,6 @@ def capture(build: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="Pinned CMake build with oracle-test-player-calc-inventory built")
-    capture(parser.parse_args().build.resolve())
+    parser.add_argument("--base-prep", action="store_true", help="Include selected kinds and initial bonuses")
+    args = parser.parse_args()
+    capture(args.build.resolve(), args.base_prep)
