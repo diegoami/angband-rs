@@ -1,4 +1,4 @@
-//! Compare complete artifact power and frequency log sections with pinned C.
+//! Compare artifact power, frequency, and design diagnostics with pinned C.
 
 mod common;
 #[allow(dead_code)] // The shared module also drives the made-object vectors.
@@ -16,6 +16,7 @@ use std::fs;
 
 const FREQUENCY_HEADER: &str = "\n****** BEGINNING GENERATION OF FREQUENCIES\n\n";
 const POWER_HEADER: &str = "********** Evaluating for original power ********\n";
+const DESIGN_HEADER: &str = ">>>>>>>>>>>>>>>>>>>>>>>>>> CREATING NEW ARTIFACT\n";
 
 fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32) {
     let [lines, bytes, digest] = expected;
@@ -61,6 +62,8 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         generated_power_rows.next(),
         Some("seed\tlines\tbytes\tsha256")
     );
+    let mut design_rows = include_str!("fixtures/randart-design-boundaries.tsv").lines();
+    assert_eq!(design_rows.next(), Some("seed\tlines\tbytes\tsha256"));
 
     for seed in [1, FIXTURE_SEED] {
         let row: Vec<_> = rows
@@ -102,6 +105,10 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             .find(POWER_HEADER)
             .expect("generated power pass before its frequency analysis")
             + *original_frequency;
+        let design_start = contents[*original_frequency..generated_power]
+            .find(DESIGN_HEADER)
+            .expect("design diagnostics before generated power")
+            + *original_frequency;
         assert_log_section(
             &contents[..*original_frequency],
             [lines, bytes, digest],
@@ -124,8 +131,24 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             seed,
         );
 
+        let design_row = design_rows
+            .next()
+            .expect("pinned design diagnostics case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [design_seed, design_lines, design_bytes, design_digest] = design_row.as_slice() else {
+            panic!("invalid design diagnostics row for seed {seed}");
+        };
+        assert_eq!(design_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            &contents[design_start..generated_power],
+            [design_lines, design_bytes, design_digest],
+            "design diagnostics",
+            seed,
+        );
+
         for (phase, section) in [
-            ("original", &contents[*original_frequency..generated_power]),
+            ("original", &contents[*original_frequency..design_start]),
             ("generated", &contents[*generated_frequency..]),
         ] {
             let row = frequency_rows.next().expect("pinned frequency case");
@@ -170,4 +193,5 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     assert_eq!(rows.next(), None);
     assert_eq!(frequency_rows.next(), None);
     assert_eq!(generated_power_rows.next(), None);
+    assert_eq!(design_rows.next(), None);
 }
