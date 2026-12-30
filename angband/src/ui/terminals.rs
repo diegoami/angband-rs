@@ -9,17 +9,6 @@ use crate::ui::types::{Keypress, Term, ANGBAND_TERM_MAX};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TerminalId(pub usize);
 
-/// Pending keymap input and request state for one terminal frontend.
-#[derive(Debug, Default)]
-pub struct TerminalInput {
-    pub pending_keys: VecDeque<Keypress>,
-    pub flush_pending: bool,
-    pub scan_cutoff: u32,
-    pub waiting_for_command: bool,
-    pub keymap_auto_more: bool,
-    pub screen_save_depth: i16,
-}
-
 /// Per-frontend ownership of `angband_term[]` and the active `Term`.
 #[derive(Debug, Default)]
 pub struct Terminals {
@@ -32,4 +21,15 @@ pub struct Terminals {
     /// Recent in-game keypresses, ordered oldest to newest.
     pub recent_keys: VecDeque<Keypress>,
     pub input: TerminalInput,
+}
+
+/// Pending keymap input and request state for one terminal frontend.
+#[derive(Debug, Default)]
+pub struct TerminalInput {
+    pub pending_keys: VecDeque<Keypress>,
+    pub flush_pending: bool,
+    pub scan_cutoff: u32,
+    pub waiting_for_command: bool,
+    pub keymap_auto_more: bool,
+    pub screen_save_depth: i16,
 }
