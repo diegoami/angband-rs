@@ -1623,13 +1623,13 @@ pub fn player_can_debug_prereq(
 /// Return true if the player has access to a book that has unlearned spells.
 ///
 /// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_book_has_unlearned_spells:1315-1346`.
 pub fn player_book_has_unlearned_spells(
-    game_data: &crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    p: Option<&Player>,
 ) -> bool {
     todo!()
 }
