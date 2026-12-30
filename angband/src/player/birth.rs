@@ -1389,18 +1389,14 @@ pub fn do_cmd_roll_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
 pub fn do_cmd_prev_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_choose_name:1210-1217`.
-pub fn do_cmd_choose_name(
-    player: &crate::player::types::Player,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_choose_name(player: &mut Player, cmd: &crate::game::cmd::core::QueuedCommand) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_choose_history:1219-1230`.
-pub fn do_cmd_choose_history(
-    player: &mut crate::player::types::Player,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
+pub fn do_cmd_choose_history(player: &mut Player, cmd: &crate::game::cmd::core::QueuedCommand) {
     todo!()
 }
 /// Port of `src/player-birth.c:do_cmd_accept_character:1232-1319`.
