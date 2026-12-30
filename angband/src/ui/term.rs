@@ -1558,6 +1558,143 @@ fn extra_terminal_operations_match_pinned_c() {
     }
 }
 
+/// Flush changed text cells, merging adjacent cells of the same attribute.
+/// Port of `src/ui-term.c:Term_fresh_row_text:1531-1622`.
+fn term_fresh_row_text(terminal: &mut Term, row: usize, first: usize, last: usize) {
+    let (Some(screen), Some(old)) = (terminal.scr.as_deref(), terminal.old.as_deref_mut()) else {
+        return;
+    };
+    let current_attributes = &screen.a[row];
+    let current_characters = &screen.c[row];
+    let old_attributes = &mut old.a[row];
+    let old_characters = &mut old.c[row];
+    let draw = |start: usize, end: usize, attribute: i32| {
+        let count = (end - start) as i32;
+        if attribute != 0 || terminal.always_text {
+            if let Some(text) = terminal.text_hook {
+                text(
+                    start as i32,
+                    row as i32,
+                    count,
+                    attribute,
+                    Some(&current_characters[start..end]),
+                );
+            }
+        } else if let Some(wipe) = terminal.wipe_hook {
+            wipe(start as i32, row as i32, count);
+        }
+    };
+
+    let mut pending = None;
+    for column in first..=last {
+        let attribute = current_attributes[column];
+        let character = current_characters[column];
+        let changed = attribute != old_attributes[column] || character != old_characters[column];
+        if changed {
+            old_attributes[column] = attribute;
+            old_characters[column] = character;
+        }
+        if let Some((start, run_attribute)) =
+            pending.filter(|&(_, run_attribute)| !changed || run_attribute != attribute)
+        {
+            draw(start, column, run_attribute);
+            pending = None;
+        }
+        if changed && pending.is_none() {
+            pending = Some((column, attribute));
+        }
+    }
+    if let Some((start, attribute)) = pending {
+        draw(start, last + 1, attribute);
+    }
+}
+
+#[test]
+fn terminal_text_rows_match_pinned_c_hook_runs() {
+    use std::cell::RefCell;
+    use std::fmt::Write;
+
+    thread_local! {
+        static HOOKS: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    fn text(x: i32, y: i32, count: i32, attribute: i32, characters: Option<&[Wchar]>) -> Errr {
+        HOOKS.with_borrow_mut(|hooks| {
+            let characters = characters.unwrap();
+            assert_eq!(characters.len(), count as usize);
+            write!(hooks, "T\t{x}\t{y}\t{count}\t{attribute}").unwrap();
+            for character in characters {
+                write!(hooks, "\t{character}").unwrap();
+            }
+            hooks.push('\n');
+        });
+        -1
+    }
+
+    fn wipe(x: i32, y: i32, count: i32) -> Errr {
+        HOOKS.with_borrow_mut(|hooks| writeln!(hooks, "W\t{x}\t{y}\t{count}").unwrap());
+        -1
+    }
+
+    let mut actual = String::new();
+    let attributes = [0, 0, 1, 1, 2, 2, 2, 3];
+    let characters = ['u', 'v', 'x', 'k', 'w', '★', 'r', 'z'].map(|character| character as Wchar);
+    for (id, (always_text, start, end)) in [
+        (false, 0, 7),
+        (true, 0, 7),
+        (false, 1, 5),
+        (false, 0, 7),
+        (false, 0, 7),
+        (false, 6, 5),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut old_attributes = [1; 8];
+        let mut old_characters = [b'x' as Wchar; 8];
+        if id == 3 {
+            old_attributes[5] = attributes[5];
+            old_characters[5] = characters[5];
+        }
+        if id == 4 {
+            old_attributes = attributes;
+            old_characters = characters;
+        }
+        let mut terminal = Term {
+            old: Some(Box::new(TermWin {
+                a: vec![Vec::new(), old_attributes.into()],
+                c: vec![Vec::new(), old_characters.into()],
+                ta: vec![Vec::new(), vec![7; 8]],
+                tc: vec![Vec::new(), vec![b't' as Wchar; 8]],
+                ..TermWin::default()
+            })),
+            scr: Some(Box::new(TermWin {
+                a: vec![Vec::new(), attributes.into()],
+                c: vec![Vec::new(), characters.into()],
+                ..TermWin::default()
+            })),
+            always_text,
+            text_hook: Some(text),
+            wipe_hook: Some(wipe),
+            ..Term::default()
+        };
+        writeln!(actual, "C\t{id}").unwrap();
+        term_fresh_row_text(&mut terminal, 1, start, end);
+        HOOKS.with_borrow_mut(|hooks| actual.push_str(&std::mem::take(hooks)));
+        let old = terminal.old.as_deref().unwrap();
+        for column in 0..attributes.len() {
+            writeln!(
+                actual,
+                "O\t{column}\t{}\t{}\t{}\t{}",
+                old.a[1][column], old.c[1][column], old.ta[1][column], old.tc[1][column],
+            )
+            .unwrap();
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/terminal-text-row.tsv");
+    assert_eq!(actual, expected);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Clear all the terminals.
