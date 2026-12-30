@@ -981,6 +981,83 @@ pub fn player_check_terrain_damage(
     }
 }
 
+/// Apply damage from a square to the player's inventory and hit points.
+/// Port of `src/player-util.c:player_take_terrain_damage:940-966`.
+pub fn player_take_terrain_damage(
+    paths: &crate::types::state::Paths,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    grid: Loc,
+) {
+    use crate::cave::square::{feat_is_fiery, square};
+    use crate::list::options::OPT_SHOW_DAMAGE;
+    use crate::list::projections::PROJ_FIRE;
+    use crate::rules::project::obj::inven_damage;
+    use crate::types::state::VariadicArg::{Signed, Text};
+
+    let damage = player_check_terrain_damage(context, messages, grid, true);
+    if damage == 0 {
+        return;
+    }
+    let reduced = player_apply_damage_reduction(Some(context.player), damage);
+    let cave = context.state.cave.and_then(|id| context.state.chunk(id));
+    let Some(terrain) = cave.and_then(|cave| square(cave, grid)) else {
+        return;
+    };
+    let feat = terrain.feat;
+    if feat_is_fiery(context.data, i32::from(feat)) {
+        let text = context.data.features[usize::from(feat)]
+            .hurt_msg
+            .as_deref()
+            .unwrap_or(c"");
+        if reduced > 0 && context.player.opts.opt[OPT_SHOW_DAMAGE as usize] {
+            msg(
+                messages,
+                context.events,
+                Some(c"%s (%d)"),
+                &[Text(text.to_owned()), Signed(i64::from(reduced))],
+            );
+        } else {
+            msg(
+                messages,
+                context.events,
+                Some(c"%s"),
+                &[Text(text.to_owned())],
+            );
+        }
+        inven_damage(
+            paths,
+            context.data,
+            context.rng,
+            messages,
+            context.commands,
+            context.events,
+            context.state,
+            log,
+            Some(context.player),
+            PROJ_FIRE,
+            damage,
+        );
+    }
+    let cause = context.data.features[usize::from(feat)]
+        .die_msg
+        .as_deref()
+        .unwrap_or(c"");
+    take_hit(
+        context.rng,
+        messages,
+        context.commands,
+        context.events,
+        context.state,
+        ui,
+        context.player,
+        reduced,
+        cause,
+    );
+}
+
 #[test]
 fn player_terrain_damage_matches_pinned_c() {
     use crate::base::bitflag::flag_on;
@@ -2651,19 +2728,6 @@ pub fn death_knowledge(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Terrain damages the player
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_take_terrain_damage:940-966`.
-pub fn player_take_terrain_damage(
-    paths: &crate::types::state::Paths,
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    messages: &mut crate::types::state::Messages,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    grid: crate::types::misc::Loc,
 ) {
     todo!()
 }
