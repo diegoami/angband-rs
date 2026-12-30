@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::{flag_has, flag_inter, flag_is_subset, flag_on};
+use crate::base::bitflag::{flag_diff, flag_has, flag_inter, flag_is_subset, flag_on};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::quark::quark_add;
 use crate::base::rand::{randcalc_max, randcalc_min};
@@ -47,6 +47,7 @@ use crate::obj::types::{
 use crate::obj::util::lookup_sval;
 use crate::player::history::history_find_artifact;
 use crate::player::types::{ChunkId, Player};
+use crate::player::util::lookup_player_shape;
 use crate::types::cave::Chunk;
 use crate::types::event::GameEventType::{EVENT_EQUIPMENT, EVENT_INVENTORY};
 use crate::types::misc::{Bitflag, Loc, ObjectContainer, ObjectId, ObjectRef};
@@ -2191,6 +2192,68 @@ fn learn_observed_rune(
     }
 }
 
+/// Learn a flag rune and refresh object knowledge.
+/// Port of `src/obj-knowledge.c:player_learn_flag:1379-1383`.
+pub fn player_learn_flag(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    flag: i32,
+) {
+    learn_observed_rune(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        p,
+        RuneVariety::Flag,
+        flag,
+    );
+    update_player_object_knowledge(game_data, game_state, messages, event_bus, p);
+}
+
+/// Learn the assumed shape's unknown flags that are obvious on wielding.
+/// Port of `src/obj-knowledge.c:shape_learn_on_assume:1891-1911`.
+pub fn shape_learn_on_assume(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    name: Option<&CStr>,
+) {
+    let Some(shape) = lookup_player_shape(&game_data.shapes.records, messages, event_bus, name)
+    else {
+        return;
+    };
+    let Some(known) = p.obj_k.as_deref() else {
+        return;
+    };
+    let mut flags = shape.flags;
+    flag_diff(&mut flags, &known.flags, OF_SIZE);
+    let mut obvious = [0; OF_SIZE];
+    create_obj_flag_mask(
+        game_data,
+        &mut obvious,
+        true,
+        &[OFID_WIELD as i32, OFT_MAX as i32],
+    );
+    flag_inter(&mut flags, &obvious, OF_SIZE);
+    for flag in (1..OF_MAX).filter(|&flag| flag_has(&flags, OF_SIZE, flag)) {
+        learn_observed_rune(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            RuneVariety::Flag,
+            flag,
+        );
+    }
+}
+
 fn describe_equipment(
     game_data: &mut GameData,
     game_state: &GameState,
@@ -2991,21 +3054,6 @@ pub fn equip_learn_on_melee_attack(
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Learn a flag
-/// Port of `src/obj-knowledge.c:player_learn_flag:1379-1383`.
-pub fn player_learn_flag(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    flag: i32,
-) {
-    todo!()
-}
 /// Learn a curse
 /// Port of `src/obj-knowledge.c:player_learn_curse:1435-1442`.
 pub fn player_learn_curse(
@@ -3018,24 +3066,6 @@ pub fn player_learn_curse(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
     curse: Option<&mut crate::obj::types::Curse>,
-) {
-    todo!()
-}
-/// Learn object properties that become obvious on making a shapechange
-///
-/// \param p is the player
-/// \param name is the name of the assumed shape
-/// Port of `src/obj-knowledge.c:shape_learn_on_assume:1891-1911`.
-pub fn shape_learn_on_assume(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    name: Option<&std::ffi::CStr>,
 ) {
     todo!()
 }

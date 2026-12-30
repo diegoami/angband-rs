@@ -9,7 +9,7 @@
 
 use crate::base::bitflag::{flag_has, flag_off, flag_on};
 use crate::base::color::{attr_to_text, Colors};
-use crate::base::file::{file_put, file_putf, AngFile};
+use crate::base::file::{file_put, file_putf, file_write, AngFile};
 use crate::base::rand::{m_bonus, rand_sample, randcalc_min};
 use crate::base::util::{mean, my_strcap, text_wcsz, text_wctomb, variance, Quit, TextHooks};
 use crate::data::artifact::{
@@ -46,7 +46,9 @@ use crate::list::tvals::{
     TV_SOFT_ARMOR, TV_SWORD,
 };
 use crate::obj::curse::{append_artifact_curse, artifact_curse_conflicts, check_artifact_curses};
+use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX, ODESC_SPOIL};
 use crate::obj::make::make_fake_artifact;
+use crate::obj::pile::object_copy;
 use crate::obj::power::object_power;
 use crate::obj::slays::{
     append_brand, append_slay, brand_count, copy_brands, copy_slays, same_monsters_slain,
@@ -62,7 +64,7 @@ use crate::player::types::Player;
 use crate::rules::info::{effect_summarize_properties, EffectObjectPropertyKind};
 use crate::types::misc::{Errr, MyRational, RandomValue};
 use crate::types::state::VariadicArg::{Pointer, Signed, Text, Unsigned};
-use crate::types::state::{EventBus, GameData, Messages, Rng};
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 use std::ffi::{CStr, CString};
 
 // Word length bounds from `src/obj-randart.h:31-32`.
@@ -169,27 +171,128 @@ fn artifact_power(
     if !make_fake_artifact(game_data, rng, messages, event_bus, &mut obj, artifact) {
         return 0;
     }
-    // The pinned known copy and description serve the optional diagnostics.
     object_power(game_data, player, &obj, false, None)
 }
 
-// src/obj-randart.c:store_base_power:219-337 (static).
-fn store_base_power(
-    game_data: &GameData,
+/// Log an artifact evaluation and return the same rating as the quiet power pass.
+/// Port of `src/obj-randart.c:artifact_power:186-213`.
+fn log_artifact_power(
+    game_data: &mut GameData,
+    game_state: &GameState,
     player: &Player,
     rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
+    index: usize,
+    file: &mut AngFile,
+) -> i32 {
+    file_put(
+        Some(file),
+        c"********** Evaluating for original power ********\n",
+    );
+    file_putf(
+        Some(file),
+        c"Artifact index is %d\n",
+        &[Signed(index as i64)],
+    );
+    let mut obj = Object::default();
+    if !make_fake_artifact(
+        game_data,
+        rng,
+        messages,
+        event_bus,
+        &mut obj,
+        &game_data.artifacts.records[index],
+    ) {
+        return 0;
+    }
+    let mut known = Object::default();
+    object_copy(&mut known, &obj);
+    let mut description = [0; 256];
+    let capacity = description.len();
+    let length = object_desc(
+        game_data,
+        game_state,
+        &mut description,
+        capacity,
+        Some(&obj),
+        Some(&known),
+        ODESC_PREFIX | ODESC_FULL | ODESC_SPOIL,
+        None,
+    );
+    file_write(Some(file), &description[..length], length);
+    file_put(Some(file), c"\n");
+    object_power(game_data, player, &obj, true, Some(file))
+}
+
+/// Port of the summaries in `src/obj-randart.c:store_base_power:286-296`.
+fn log_power_summaries(file: &mut AngFile, baseline: &ArtifactPowerBaseline) {
+    let overall = &baseline.overall;
+    file_putf(
+        Some(file),
+        c"Max power is %d, min is %d\n",
+        &[
+            Signed(i64::from(overall.max)),
+            Signed(i64::from(overall.min)),
+        ],
+    );
+    file_putf(
+        Some(file),
+        c"Mean is %d, variance is %d\n",
+        &[
+            Signed(i64::from(overall.mean)),
+            Signed(i64::from(baseline.variance)),
+        ],
+    );
+    for (tval, summary) in baseline.by_type.iter().enumerate() {
+        if summary.mean != 0 {
+            let name = tval_find_name(tval as i32).expect("rated artifact type name");
+            file_putf(
+                Some(file),
+                c"Power for tval %s: min %d, max %d, avg %d\n",
+                &[
+                    Text(name.to_owned()),
+                    Signed(i64::from(summary.min)),
+                    Signed(i64::from(summary.max)),
+                    Signed(i64::from(summary.mean)),
+                ],
+            );
+        }
+    }
+}
+
+// src/obj-randart.c:store_base_power:219-337 (static).
+fn store_base_power(
+    game_data: &mut GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    mut log: Option<(&GameState, &mut AngFile)>,
 ) -> ArtifactPowerBaseline {
-    let artifacts = &game_data.artifacts.records;
-    let mut entries = Vec::with_capacity(artifacts.len());
+    let artifact_count = game_data.artifacts.records.len();
+    let mut entries = Vec::with_capacity(artifact_count);
     let mut samples = Vec::new();
     let mut by_type: [Vec<i32>; TV_MAX] = std::array::from_fn(|_| Vec::new());
     let mut min = INHIBIT_POWER + 1;
     let mut negative = 0;
     let mut categories = ArtifactCategories::default();
-    for artifact in artifacts {
-        let power = artifact_power(game_data, player, rng, messages, event_bus, artifact);
+    for index in 0..artifact_count {
+        let power = if let Some((game_state, file)) = log.as_mut() {
+            log_artifact_power(
+                game_data, game_state, player, rng, messages, event_bus, index, file,
+            )
+        } else {
+            artifact_power(
+                game_data,
+                player,
+                rng,
+                messages,
+                event_bus,
+                &game_data.artifacts.records[index],
+            )
+        };
+        let artifact = &game_data.artifacts.records[index];
         if power > 0 {
             min = min.min(power);
             if power < INHIBIT_POWER {
@@ -241,15 +344,19 @@ fn store_base_power(
         false,
         Some(&mut MyRational::default()),
     );
-    ArtifactPowerBaseline {
+    let baseline = ArtifactPowerBaseline {
         entries,
         overall,
         by_type: by_type.map(|samples| PowerSummary::from_samples(&samples)),
         variance,
-        total: artifacts.len() as i32,
+        total: artifact_count as i32,
         negative,
         categories,
+    };
+    if let Some((_, file)) = log {
+        log_power_summaries(file, &baseline);
     }
+    baseline
 }
 
 const ARTIFACT_ABILITY_COUNT: usize = ART_IDX_TOTAL as usize;
@@ -262,15 +369,73 @@ const DAM_STARTVAL: i32 = 10;
 const AC_STARTVAL: i32 = 15;
 const AC_INCREMENT: i32 = 5;
 
+fn log_frequency_count(log: &mut Option<&mut AngFile>, format: &CStr, amount: i32) {
+    file_putf(log.as_deref_mut(), format, &[Signed(i64::from(amount))]);
+}
+
+fn count_ability_if(
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
+    present: bool,
+    index: i32,
+    message: &CStr,
+) {
+    if present {
+        counts[index as usize] += 1;
+        file_put(log.as_deref_mut(), message);
+    }
+}
+
 fn count_weapon_hit_damage(
     artifact: &Artifact,
     kind: &ObjectKind,
     counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
 ) {
-    counts[ART_IDX_WEAPON_HIT as usize] +=
-        (artifact.to_h - randcalc_min(kind.to_h) - HIT_STARTVAL) / HIT_INCREMENT;
-    counts[ART_IDX_WEAPON_DAM as usize] +=
-        (artifact.to_d - randcalc_min(kind.to_d) - DAM_STARTVAL) / DAM_INCREMENT;
+    let hit = (artifact.to_h - randcalc_min(kind.to_h) - HIT_STARTVAL) / HIT_INCREMENT;
+    if hit > 0 {
+        log_frequency_count(
+            log,
+            c"Adding %d instances of extra to-hit bonus for weapon\n",
+            hit,
+        );
+    } else if hit < 0 {
+        log_frequency_count(
+            log,
+            c"Subtracting %d instances of extra to-hit bonus for weapon\n",
+            hit,
+        );
+    }
+    counts[ART_IDX_WEAPON_HIT as usize] += hit;
+
+    let damage = (artifact.to_d - randcalc_min(kind.to_d) - DAM_STARTVAL) / DAM_INCREMENT;
+    let message = if damage > 0 {
+        c"Adding %d instances of extra to-dam bonus for weapon\n"
+    } else {
+        c"Subtracting %d instances of extra to-dam bonus for weapon\n"
+    };
+    log_frequency_count(log, message, damage);
+    counts[ART_IDX_WEAPON_DAM as usize] += damage;
+}
+
+fn count_artifact_slays_and_brands(
+    game_data: &GameData,
+    artifact: &Artifact,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
+    slay_index: i32,
+    brand_index: i32,
+) {
+    if !artifact.slays.is_empty() {
+        let amount = slay_count(game_data, &artifact.slays);
+        counts[slay_index as usize] += amount;
+        log_frequency_count(log, c"Adding %d for slays\n", amount);
+    }
+    if !artifact.brands.is_empty() {
+        let amount = brand_count(game_data, &artifact.brands);
+        counts[brand_index as usize] += amount;
+        log_frequency_count(log, c"Adding %d for brands\n", amount);
+    }
 }
 
 // src/obj-randart.c:count_weapon_abilities:342-439 (static).
@@ -279,41 +444,94 @@ fn count_weapon_abilities(
     artifact: &Artifact,
     kind: &ObjectKind,
     counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
 ) {
-    count_weapon_hit_damage(artifact, kind, counts);
+    count_weapon_hit_damage(artifact, kind, counts, log);
     let extra_ac = (artifact.to_a - randcalc_min(kind.to_a)) / AC_INCREMENT;
     if artifact.to_a > 20 {
+        log_frequency_count(log, c"Adding %d for supercharged AC\n", extra_ac);
         counts[ART_IDX_MELEE_AC_SUPER as usize] += 1;
     } else if extra_ac > 0 {
+        log_frequency_count(
+            log,
+            c"Adding %d instances of extra AC bonus for weapon\n",
+            extra_ac,
+        );
         counts[ART_IDX_MELEE_AC as usize] += extra_ac;
     }
 
     if artifact.dd > kind.dd {
         if artifact.dd - kind.dd > 2 {
+            file_put(
+                log.as_deref_mut(),
+                c"Adding 1 for super-charged damage dice!\n",
+            );
             counts[ART_IDX_MELEE_DICE_SUPER as usize] += 1;
         } else {
+            file_put(log.as_deref_mut(), c"Adding 1 for extra damage dice.\n");
             counts[ART_IDX_MELEE_DICE as usize] += 1;
         }
     }
-    counts[ART_IDX_MELEE_WEIGHT as usize] += i32::from(artifact.weight != kind.weight);
+    count_ability_if(
+        counts,
+        log,
+        artifact.weight != kind.weight,
+        ART_IDX_MELEE_WEIGHT,
+        c"Adding 1 for unusual weight.\n",
+    );
 
     let blows = artifact.modifiers[OBJ_MOD_BLOWS as usize];
     if blows > 2 {
+        file_put(
+            log.as_deref_mut(),
+            c"Adding 1 for supercharged blows (3 or more!)\n",
+        );
         counts[ART_IDX_MELEE_BLOWS_SUPER as usize] += 1;
     } else if blows > 0 {
+        file_put(log.as_deref_mut(), c"Adding 1 for extra blows\n");
         counts[ART_IDX_MELEE_BLOWS as usize] += 1;
     }
 
-    counts[ART_IDX_WEAPON_AGGR as usize] +=
-        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE));
-    counts[ART_IDX_MELEE_BLESS as usize] +=
-        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_BLESSED));
-    counts[ART_IDX_MELEE_SINV as usize] +=
-        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_SEE_INVIS));
-    counts[ART_IDX_MELEE_TUNN as usize] +=
-        i32::from(artifact.modifiers[OBJ_MOD_TUNNEL as usize] > 0);
-    counts[ART_IDX_MELEE_SLAY as usize] += slay_count(game_data, &artifact.slays);
-    counts[ART_IDX_MELEE_BRAND as usize] += brand_count(game_data, &artifact.brands);
+    for (flag, index, message) in [
+        (
+            OF_AGGRAVATE,
+            ART_IDX_WEAPON_AGGR,
+            c"Adding 1 for aggravation - weapon\n",
+        ),
+        (
+            OF_BLESSED,
+            ART_IDX_MELEE_BLESS,
+            c"Adding 1 for blessed weapon\n",
+        ),
+        (
+            OF_SEE_INVIS,
+            ART_IDX_MELEE_SINV,
+            c"Adding 1 for see invisible (weapon case)\n",
+        ),
+    ] {
+        count_ability_if(
+            counts,
+            log,
+            flag_has(&artifact.flags, OF_SIZE, flag),
+            index,
+            message,
+        );
+    }
+    count_ability_if(
+        counts,
+        log,
+        artifact.modifiers[OBJ_MOD_TUNNEL as usize] > 0,
+        ART_IDX_MELEE_TUNN,
+        c"Adding 1 for tunnelling bonus.\n",
+    );
+    count_artifact_slays_and_brands(
+        game_data,
+        artifact,
+        counts,
+        log,
+        ART_IDX_MELEE_SLAY,
+        ART_IDX_MELEE_BRAND,
+    );
 }
 
 // src/obj-randart.c:count_bow_abilities:444-511 (static).
@@ -322,28 +540,53 @@ fn count_bow_abilities(
     artifact: &Artifact,
     kind: &ObjectKind,
     counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
 ) {
-    count_weapon_hit_damage(artifact, kind, counts);
+    count_weapon_hit_damage(artifact, kind, counts, log);
     let extra_ac = (artifact.to_a - randcalc_min(kind.to_a) - AC_STARTVAL) / AC_INCREMENT;
-    counts[ART_IDX_GEN_AC as usize] += extra_ac.max(0);
-    counts[ART_IDX_WEAPON_AGGR as usize] +=
-        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE));
+    if extra_ac > 0 {
+        log_frequency_count(log, c"Adding %d for AC bonus - general\n", extra_ac);
+        counts[ART_IDX_GEN_AC as usize] += extra_ac;
+    }
+    count_ability_if(
+        counts,
+        log,
+        flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE),
+        ART_IDX_WEAPON_AGGR,
+        c"Adding 1 for aggravation - weapon\n",
+    );
 
     let shots = artifact.modifiers[OBJ_MOD_SHOTS as usize];
     if shots > 10 {
+        file_put(
+            log.as_deref_mut(),
+            c"Adding 1 for supercharged shots (more than 1!)\n",
+        );
         counts[ART_IDX_BOW_SHOTS_SUPER as usize] += 1;
     } else if shots > 0 {
+        file_put(log.as_deref_mut(), c"Adding 1 for extra shots\n");
         counts[ART_IDX_BOW_SHOTS as usize] += 1;
     }
     let might = artifact.modifiers[OBJ_MOD_MIGHT as usize];
     if might > 2 {
+        file_put(
+            log.as_deref_mut(),
+            c"Adding 1 for supercharged might (3 or more!)\n",
+        );
         counts[ART_IDX_BOW_MIGHT_SUPER as usize] += 1;
     } else if might > 0 {
+        file_put(log.as_deref_mut(), c"Adding 1 for extra might\n");
         counts[ART_IDX_BOW_MIGHT as usize] += 1;
     }
 
-    counts[ART_IDX_BOW_SLAY as usize] += slay_count(game_data, &artifact.slays);
-    counts[ART_IDX_BOW_BRAND as usize] += brand_count(game_data, &artifact.brands);
+    count_artifact_slays_and_brands(
+        game_data,
+        artifact,
+        counts,
+        log,
+        ART_IDX_BOW_SLAY,
+        ART_IDX_BOW_BRAND,
+    );
 }
 
 // src/obj-randart.c:count_nonweapon_abilities:516-624 (static).
@@ -352,50 +595,118 @@ fn count_nonweapon_abilities(
     artifact: &Artifact,
     kind: &ObjectKind,
     counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
 ) {
     let extra_hit = artifact.to_h - randcalc_min(kind.to_h);
     let extra_dam = artifact.to_d - randcalc_min(kind.to_d);
     let extra_ac = (artifact.to_a - randcalc_min(kind.to_a) - AC_STARTVAL) / AC_INCREMENT;
     if extra_ac > 0 {
         if artifact.to_a > 20 {
+            log_frequency_count(log, c"Adding %d for supercharged AC\n", extra_ac);
             counts[ART_IDX_GEN_AC_SUPER as usize] += 1;
         } else {
-            let category = match artifact.tval {
-                TV_BOOTS => ART_IDX_BOOT_AC,
-                TV_GLOVES => ART_IDX_GLOVE_AC,
-                TV_HELM | TV_CROWN => ART_IDX_HELM_AC,
-                TV_SHIELD => ART_IDX_SHIELD_AC,
-                TV_CLOAK => ART_IDX_CLOAK_AC,
-                TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR => ART_IDX_ARMOR_AC,
-                _ => ART_IDX_GEN_AC,
+            let (category, message) = match artifact.tval {
+                TV_BOOTS => (ART_IDX_BOOT_AC, c"Adding %d for AC bonus - boots\n"),
+                TV_GLOVES => (ART_IDX_GLOVE_AC, c"Adding %d for AC bonus - gloves\n"),
+                TV_HELM | TV_CROWN => (ART_IDX_HELM_AC, c"Adding %d for AC bonus - hat\n"),
+                TV_SHIELD => (ART_IDX_SHIELD_AC, c"Adding %d for AC bonus - shield\n"),
+                TV_CLOAK => (ART_IDX_CLOAK_AC, c"Adding %d for AC bonus - cloak\n"),
+                TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR => {
+                    (ART_IDX_ARMOR_AC, c"Adding %d for AC bonus - body armor\n")
+                }
+                _ => (ART_IDX_GEN_AC, c"Adding %d for AC bonus - general\n"),
             };
+            log_frequency_count(log, message, extra_ac);
             counts[category as usize] += extra_ac;
         }
     }
 
     if extra_hit > 0 && extra_dam > 0 {
-        let category = if artifact.tval == TV_GLOVES {
-            ART_IDX_GLOVE_HIT_DAM
-        } else {
-            ART_IDX_NONWEAPON_HIT_DAM
-        };
-        counts[category as usize] += (extra_hit + extra_dam) / (HIT_INCREMENT + DAM_INCREMENT);
+        let amount = (extra_hit + extra_dam) / (HIT_INCREMENT + DAM_INCREMENT);
+        if amount > 0 {
+            let (category, message) = if artifact.tval == TV_GLOVES {
+                (
+                    ART_IDX_GLOVE_HIT_DAM,
+                    c"Adding %d instances of extra to-hit and to-dam bonus for gloves\n",
+                )
+            } else {
+                (
+                    ART_IDX_NONWEAPON_HIT_DAM,
+                    c"Adding %d instances of extra to-hit and to-dam bonus for non-weapon\n",
+                )
+            };
+            log_frequency_count(log, message, amount);
+            counts[category as usize] += amount;
+        }
     } else if extra_hit > 0 {
-        counts[ART_IDX_NONWEAPON_HIT as usize] += extra_hit / HIT_INCREMENT;
+        let amount = extra_hit / HIT_INCREMENT;
+        if amount > 0 {
+            log_frequency_count(
+                log,
+                c"Adding %d instances of extra to-hit bonus for non-weapon\n",
+                amount,
+            );
+            counts[ART_IDX_NONWEAPON_HIT as usize] += amount;
+        }
     } else if extra_dam > 0 {
-        counts[ART_IDX_NONWEAPON_DAM as usize] += extra_dam / DAM_INCREMENT;
+        let amount = extra_dam / DAM_INCREMENT;
+        if amount > 0 {
+            log_frequency_count(
+                log,
+                c"Adding %d instances of extra to-dam bonus for non-weapon\n",
+                amount,
+            );
+            counts[ART_IDX_NONWEAPON_DAM as usize] += amount;
+        }
     }
 
-    counts[ART_IDX_ALLARMOR_WEIGHT as usize] += i32::from(artifact.weight != kind.weight);
-    counts[ART_IDX_NONWEAPON_AGGR as usize] +=
-        i32::from(flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE));
-    counts[ART_IDX_NONWEAPON_SLAY as usize] += slay_count(game_data, &artifact.slays);
-    counts[ART_IDX_NONWEAPON_BRAND as usize] += brand_count(game_data, &artifact.brands);
-    counts[ART_IDX_NONWEAPON_BLOWS as usize] +=
-        i32::from(artifact.modifiers[OBJ_MOD_BLOWS as usize] > 0);
-    counts[ART_IDX_NONWEAPON_SHOTS as usize] +=
-        i32::from(artifact.modifiers[OBJ_MOD_SHOTS as usize] > 0);
-    counts[ART_IDX_GEN_TUNN as usize] += i32::from(artifact.modifiers[OBJ_MOD_TUNNEL as usize] > 0);
+    count_ability_if(
+        counts,
+        log,
+        artifact.weight != kind.weight,
+        ART_IDX_ALLARMOR_WEIGHT,
+        c"Adding 1 for unusual weight.\n",
+    );
+    count_ability_if(
+        counts,
+        log,
+        flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE),
+        ART_IDX_NONWEAPON_AGGR,
+        c"Adding 1 for aggravation - nonweapon\n",
+    );
+    count_artifact_slays_and_brands(
+        game_data,
+        artifact,
+        counts,
+        log,
+        ART_IDX_NONWEAPON_SLAY,
+        ART_IDX_NONWEAPON_BRAND,
+    );
+    for (modifier, index, message) in [
+        (
+            OBJ_MOD_BLOWS,
+            ART_IDX_NONWEAPON_BLOWS,
+            c"Adding 1 for extra blows on nonweapon\n",
+        ),
+        (
+            OBJ_MOD_SHOTS,
+            ART_IDX_NONWEAPON_SHOTS,
+            c"Adding 1 for extra shots on nonweapon\n",
+        ),
+        (
+            OBJ_MOD_TUNNEL,
+            ART_IDX_GEN_TUNN,
+            c"Adding 1 for tunnelling bonus - general.\n",
+        ),
+    ] {
+        count_ability_if(
+            counts,
+            log,
+            artifact.modifiers[modifier as usize] > 0,
+            index,
+            message,
+        );
+    }
 }
 
 // src/obj-randart.c:collect_artifact_data:1088-1096 (combat dispatch).
@@ -404,13 +715,14 @@ fn count_combat_abilities(
     artifact: &Artifact,
     kind: &ObjectKind,
     counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
 ) {
     match artifact.tval {
         TV_DIGGING | TV_HAFTED | TV_POLEARM | TV_SWORD => {
-            count_weapon_abilities(game_data, artifact, kind, counts);
+            count_weapon_abilities(game_data, artifact, kind, counts, log);
         }
-        TV_BOW => count_bow_abilities(game_data, artifact, kind, counts),
-        _ => count_nonweapon_abilities(game_data, artifact, kind, counts),
+        TV_BOW => count_bow_abilities(game_data, artifact, kind, counts, log),
+        _ => count_nonweapon_abilities(game_data, artifact, kind, counts, log),
     }
 }
 
@@ -419,7 +731,11 @@ fn artifact_is_body_armor(artifact: &Artifact) -> bool {
 }
 
 // src/obj-randart.c:count_modifiers:630-759 (static).
-fn count_modifiers(artifact: &Artifact, counts: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+fn count_modifiers(
+    artifact: &Artifact,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
+) {
     let bonus = |modifier: i32| artifact.modifiers[modifier as usize] > 0;
     let mut stats = [
         OBJ_MOD_STR,
@@ -433,105 +749,250 @@ fn count_modifiers(artifact: &Artifact, counts: &mut [i32; ARTIFACT_ABILITY_COUN
     .count() as i32;
     match artifact.tval {
         TV_HELM | TV_CROWN => {
-            let wisdom = i32::from(bonus(OBJ_MOD_WIS));
-            let intelligence = i32::from(bonus(OBJ_MOD_INT));
-            counts[ART_IDX_HELM_WIS as usize] += wisdom;
-            counts[ART_IDX_HELM_INT as usize] += intelligence;
-            stats -= wisdom + intelligence;
+            for (modifier, index, message) in [
+                (
+                    OBJ_MOD_WIS,
+                    ART_IDX_HELM_WIS,
+                    c"Adding 1 for WIS bonus on headgear.\n",
+                ),
+                (
+                    OBJ_MOD_INT,
+                    ART_IDX_HELM_INT,
+                    c"Adding 1 for INT bonus on headgear.\n",
+                ),
+            ] {
+                let present = bonus(modifier);
+                count_ability_if(counts, log, present, index, message);
+                stats -= i32::from(present);
+            }
         }
         TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR if bonus(OBJ_MOD_CON) => {
+            file_put(
+                log.as_deref_mut(),
+                c"Adding 1 for CON bonus on body armor.\n",
+            );
             counts[ART_IDX_ARMOR_CON as usize] += 1;
             stats -= 1;
         }
         TV_GLOVES if bonus(OBJ_MOD_DEX) => {
+            file_put(log.as_deref_mut(), c"Adding 1 for DEX bonus on gloves.\n");
             counts[ART_IDX_GLOVE_DEX as usize] += 1;
             stats -= 1;
         }
         _ => {}
     }
-    counts[ART_IDX_GEN_STAT as usize] += stats;
+    if stats > 0 {
+        log_frequency_count(log, c"Adding %d for stat bonuses - general.\n", stats);
+        counts[ART_IDX_GEN_STAT as usize] += stats;
+    }
 
-    let stealth = match artifact.tval {
-        TV_BOOTS => ART_IDX_BOOT_STEALTH,
-        TV_CLOAK => ART_IDX_CLOAK_STEALTH,
-        TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR => ART_IDX_ARMOR_STEALTH,
-        _ => ART_IDX_GEN_STEALTH,
+    let (stealth, stealth_message) = match artifact.tval {
+        TV_BOOTS => (
+            ART_IDX_BOOT_STEALTH,
+            c"Adding 1 for stealth bonus on boots.\n",
+        ),
+        TV_CLOAK => (
+            ART_IDX_CLOAK_STEALTH,
+            c"Adding 1 for stealth bonus on cloak.\n",
+        ),
+        TV_SOFT_ARMOR | TV_HARD_ARMOR | TV_DRAG_ARMOR => (
+            ART_IDX_ARMOR_STEALTH,
+            c"Adding 1 for stealth bonus on armor.\n",
+        ),
+        _ => (
+            ART_IDX_GEN_STEALTH,
+            c"Adding 1 for stealth bonus - general.\n",
+        ),
     };
-    counts[stealth as usize] += i32::from(bonus(OBJ_MOD_STEALTH));
-    counts[ART_IDX_GEN_SEARCH as usize] += i32::from(bonus(OBJ_MOD_SEARCH));
-    counts[ART_IDX_GEN_INFRA as usize] += i32::from(bonus(OBJ_MOD_INFRA));
-    counts[ART_IDX_GEN_DAM_RED as usize] += i32::from(bonus(OBJ_MOD_DAM_RED));
-    let moves = if artifact.tval == TV_BOOTS {
-        ART_IDX_BOOT_MOVES
+    let (moves, moves_message) = if artifact.tval == TV_BOOTS {
+        (ART_IDX_BOOT_MOVES, c"Adding 1 for moves bonus on boots.\n")
     } else {
-        ART_IDX_GEN_MOVES
+        (ART_IDX_GEN_MOVES, c"Adding 1 for moves bonus - general.\n")
     };
-    counts[moves as usize] += i32::from(bonus(OBJ_MOD_MOVES));
+    for (modifier, index, message) in [
+        (OBJ_MOD_STEALTH, stealth, stealth_message),
+        (
+            OBJ_MOD_SEARCH,
+            ART_IDX_GEN_SEARCH,
+            c"Adding 1 for search bonus - general.\n",
+        ),
+        (
+            OBJ_MOD_INFRA,
+            ART_IDX_GEN_INFRA,
+            c"Adding 1 for infravision bonus - general.\n",
+        ),
+        (
+            OBJ_MOD_DAM_RED,
+            ART_IDX_GEN_DAM_RED,
+            c"Adding 1 for damage reduction bonus - general.\n",
+        ),
+        (OBJ_MOD_MOVES, moves, moves_message),
+    ] {
+        count_ability_if(counts, log, bonus(modifier), index, message);
+    }
 
     let speed = artifact.modifiers[OBJ_MOD_SPEED as usize];
     if speed > 0 {
-        let index = if speed > 7 {
-            ART_IDX_GEN_SPEED_SUPER
+        let (index, message) = if speed > 7 {
+            (
+                ART_IDX_GEN_SPEED_SUPER,
+                c"Adding 1 for supercharged speed bonus!\n",
+            )
         } else if artifact.tval == TV_BOOTS {
-            ART_IDX_BOOT_SPEED
+            (
+                ART_IDX_BOOT_SPEED,
+                c"Adding 1 for normal speed bonus on boots.\n",
+            )
         } else {
-            ART_IDX_GEN_SPEED
+            (
+                ART_IDX_GEN_SPEED,
+                c"Adding 1 for normal speed bonus - general.\n",
+            )
         };
+        file_put(log.as_deref_mut(), message);
         counts[index as usize] += 1;
     }
-    counts[ART_IDX_GEN_LIGHT as usize] += i32::from(bonus(OBJ_MOD_LIGHT));
+    count_ability_if(
+        counts,
+        log,
+        bonus(OBJ_MOD_LIGHT),
+        ART_IDX_GEN_LIGHT,
+        c"Adding 1 for light radius - general.\n",
+    );
 }
 
 // src/obj-randart.c:count_low_resists:764-811 (static).
-fn count_low_resists(artifact: &Artifact, counts: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+fn count_low_resists(
+    artifact: &Artifact,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
+) {
     let levels = [ELEM_ACID, ELEM_ELEC, ELEM_FIRE, ELEM_COLD]
         .map(|element| artifact.el_info[element as usize].res_level);
-    counts[ART_IDX_GEN_IMMUNE as usize] +=
-        levels.iter().filter(|&&level| level == 3).count() as i32;
+    let immunities = levels.iter().filter(|&&level| level == 3).count() as i32;
+    log_frequency_count(log, c"Adding %d for immunities.\n", immunities);
+    counts[ART_IDX_GEN_IMMUNE as usize] += immunities;
     let resists = levels.iter().filter(|&&level| level == 1).count() as i32;
-    if artifact.tval == TV_SHIELD {
-        counts[ART_IDX_SHIELD_LRES as usize] += resists;
-    } else if artifact_is_body_armor(artifact) {
-        if resists == 4 {
-            counts[ART_IDX_ARMOR_ALLRES as usize] += 1;
-        } else {
-            counts[ART_IDX_ARMOR_LRES as usize] += resists;
-        }
-    } else {
-        counts[ART_IDX_GEN_LRES as usize] += resists;
+    if resists == 0 {
+        return;
     }
+    if artifact_is_body_armor(artifact) && resists == 4 {
+        file_put(
+            log.as_deref_mut(),
+            c"Adding 1 for ALL LOW RESISTS on body armor.\n",
+        );
+        counts[ART_IDX_ARMOR_ALLRES as usize] += 1;
+        return;
+    }
+    let (index, message) = if artifact.tval == TV_SHIELD {
+        (
+            ART_IDX_SHIELD_LRES,
+            c"Adding %d for low resists on shield.\n",
+        )
+    } else if artifact_is_body_armor(artifact) {
+        (
+            ART_IDX_ARMOR_LRES,
+            c"Adding %d for low resists on body armor.\n",
+        )
+    } else {
+        (ART_IDX_GEN_LRES, c"Adding %d for low resists - general.\n")
+    };
+    log_frequency_count(log, message, resists);
+    counts[index as usize] += resists;
 }
 
 // src/obj-randart.c:count_high_resists:816-931 (static).
-fn count_high_resists(artifact: &Artifact, counts: &mut [i32; ARTIFACT_ABILITY_COUNT]) {
+fn count_high_resists(
+    artifact: &Artifact,
+    counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
+) {
     let resist = |element: i32| artifact.el_info[element as usize].res_level == 1;
     let protects = |flag| flag_has(&artifact.flags, OF_SIZE, flag);
-    let blindness = if matches!(artifact.tval, TV_HELM | TV_CROWN) {
-        ART_IDX_HELM_RBLIND
+    let (blindness, blindness_message) = if matches!(artifact.tval, TV_HELM | TV_CROWN) {
+        (
+            ART_IDX_HELM_RBLIND,
+            c"Adding 1 for resist blindness - headgear.\n",
+        )
     } else {
-        ART_IDX_GEN_RBLIND
+        (
+            ART_IDX_GEN_RBLIND,
+            c"Adding 1 for resist blindness - general.\n",
+        )
     };
     let protections = [
-        (resist(ELEM_POIS), ART_IDX_GEN_RPOIS),
-        (protects(OF_PROT_FEAR), ART_IDX_GEN_RFEAR),
-        (resist(ELEM_LIGHT), ART_IDX_GEN_RLIGHT),
-        (resist(ELEM_DARK), ART_IDX_GEN_RDARK),
-        (protects(OF_PROT_BLIND), blindness),
-        (protects(OF_PROT_CONF), ART_IDX_GEN_RCONF),
-        (resist(ELEM_SOUND), ART_IDX_GEN_RSOUND),
-        (resist(ELEM_SHARD), ART_IDX_GEN_RSHARD),
-        (resist(ELEM_NEXUS), ART_IDX_GEN_RNEXUS),
-        (resist(ELEM_NETHER), ART_IDX_GEN_RNETHER),
-        (resist(ELEM_CHAOS), ART_IDX_GEN_RCHAOS),
-        (resist(ELEM_DISEN), ART_IDX_GEN_RDISEN),
-        (protects(OF_PROT_STUN), ART_IDX_GEN_PSTUN),
+        (
+            resist(ELEM_POIS),
+            ART_IDX_GEN_RPOIS,
+            c"Adding 1 for resist poison - general.\n",
+        ),
+        (
+            protects(OF_PROT_FEAR),
+            ART_IDX_GEN_RFEAR,
+            c"Adding 1 for resist fear - general.\n",
+        ),
+        (
+            resist(ELEM_LIGHT),
+            ART_IDX_GEN_RLIGHT,
+            c"Adding 1 for resist light - general.\n",
+        ),
+        (
+            resist(ELEM_DARK),
+            ART_IDX_GEN_RDARK,
+            c"Adding 1 for resist dark - general.\n",
+        ),
+        (protects(OF_PROT_BLIND), blindness, blindness_message),
+        (
+            protects(OF_PROT_CONF),
+            ART_IDX_GEN_RCONF,
+            c"Adding 1 for resist confusion - general.\n",
+        ),
+        (
+            resist(ELEM_SOUND),
+            ART_IDX_GEN_RSOUND,
+            c"Adding 1 for resist sound - general.\n",
+        ),
+        (
+            resist(ELEM_SHARD),
+            ART_IDX_GEN_RSHARD,
+            c"Adding 1 for resist shards - general.\n",
+        ),
+        (
+            resist(ELEM_NEXUS),
+            ART_IDX_GEN_RNEXUS,
+            c"Adding 1 for resist nexus - general.\n",
+        ),
+        (
+            resist(ELEM_NETHER),
+            ART_IDX_GEN_RNETHER,
+            c"Adding 1 for resist nether - general.\n",
+        ),
+        (
+            resist(ELEM_CHAOS),
+            ART_IDX_GEN_RCHAOS,
+            c"Adding 1 for resist chaos - general.\n",
+        ),
+        (
+            resist(ELEM_DISEN),
+            ART_IDX_GEN_RDISEN,
+            c"Adding 1 for resist disenchantment - general.\n",
+        ),
+        (
+            protects(OF_PROT_STUN),
+            ART_IDX_GEN_PSTUN,
+            c"Adding 1 for res_stun - general.\n",
+        ),
     ];
     if artifact_is_body_armor(artifact) {
-        counts[ART_IDX_ARMOR_HRES as usize] +=
-            protections.iter().filter(|&&(present, _)| present).count() as i32;
+        let amount = protections
+            .iter()
+            .filter(|(present, _, _)| *present)
+            .count() as i32;
+        log_frequency_count(log, c"Adding %d for high resists on body armor.\n", amount);
+        counts[ART_IDX_ARMOR_HRES as usize] += amount;
     }
-    for (present, index) in protections {
-        counts[index as usize] += i32::from(present);
+    for (present, index, message) in protections {
+        count_ability_if(counts, log, present, index, message);
     }
 }
 
@@ -540,9 +1001,10 @@ fn count_abilities(
     artifact: &Artifact,
     kind: &ObjectKind,
     counts: &mut [i32; ARTIFACT_ABILITY_COUNT],
+    log: &mut Option<&mut AngFile>,
 ) {
     let has_flag = |flag| flag_has(&artifact.flags, OF_SIZE, flag);
-    counts[ART_IDX_GEN_SUST as usize] += [
+    let sustains = [
         OF_SUST_STR,
         OF_SUST_INT,
         OF_SUST_WIS,
@@ -552,6 +1014,10 @@ fn count_abilities(
     .into_iter()
     .filter(|&flag| has_flag(flag))
     .count() as i32;
+    if sustains > 0 {
+        log_frequency_count(log, c"Adding %d for stat sustains.\n", sustains);
+        counts[ART_IDX_GEN_SUST as usize] += sustains;
+    }
 
     let headgear = matches!(artifact.tval, TV_HELM | TV_CROWN);
     let boots = artifact.tval == TV_BOOTS;
@@ -563,59 +1029,85 @@ fn count_abilities(
         (
             has_flag(OF_FREE_ACT),
             if artifact.tval == TV_GLOVES {
-                ART_IDX_GLOVE_FA
+                (ART_IDX_GLOVE_FA, c"Adding 1 for free action on gloves.\n")
             } else {
-                ART_IDX_GEN_FA
+                (ART_IDX_GEN_FA, c"Adding 1 for free action - general.\n")
             },
         ),
         (
             has_flag(OF_HOLD_LIFE),
             if artifact_is_body_armor(artifact) {
-                ART_IDX_ARMOR_HLIFE
+                (ART_IDX_ARMOR_HLIFE, c"Adding 1 for hold life on armor.\n")
             } else {
-                ART_IDX_GEN_HLIFE
+                (ART_IDX_GEN_HLIFE, c"Adding 1 for hold life - general.\n")
             },
         ),
         (
             has_flag(OF_FEATHER),
             if boots {
-                ART_IDX_BOOT_FEATHER
+                (
+                    ART_IDX_BOOT_FEATHER,
+                    c"Adding 1 for feather fall on boots.\n",
+                )
             } else {
-                ART_IDX_GEN_FEATHER
+                (
+                    ART_IDX_GEN_FEATHER,
+                    c"Adding 1 for feather fall - general.\n",
+                )
             },
         ),
         (
             !melee && has_flag(OF_SEE_INVIS),
             if headgear {
-                ART_IDX_HELM_SINV
+                (
+                    ART_IDX_HELM_SINV,
+                    c"Adding 1 for see invisible - headgear.\n",
+                )
             } else {
-                ART_IDX_GEN_SINV
+                (ART_IDX_GEN_SINV, c"Adding 1 for see invisible - general.\n")
             },
         ),
         (
             has_flag(OF_TELEPATHY),
             if headgear {
-                ART_IDX_HELM_ESP
+                (ART_IDX_HELM_ESP, c"Adding 1 for ESP on headgear.\n")
             } else {
-                ART_IDX_GEN_ESP
+                (ART_IDX_GEN_ESP, c"Adding 1 for ESP - general.\n")
             },
         ),
-        (has_flag(OF_SLOW_DIGEST), ART_IDX_GEN_SDIG),
-        (has_flag(OF_REGEN), ART_IDX_GEN_REGEN),
+        (
+            has_flag(OF_SLOW_DIGEST),
+            (
+                ART_IDX_GEN_SDIG,
+                c"Adding 1 for slow digestion - general.\n",
+            ),
+        ),
+        (
+            has_flag(OF_REGEN),
+            (ART_IDX_GEN_REGEN, c"Adding 1 for regeneration - general.\n"),
+        ),
         (
             has_flag(OF_TRAP_IMMUNE),
             if boots {
-                ART_IDX_BOOT_TRAP_IMM
+                (
+                    ART_IDX_BOOT_TRAP_IMM,
+                    c"Adding 1 for trap immunity on boots.\n",
+                )
             } else {
-                ART_IDX_GEN_TRAP_IMM
+                (
+                    ART_IDX_GEN_TRAP_IMM,
+                    c"Adding 1 for trap immunity - general.\n",
+                )
             },
         ),
+        (
+            artifact.activation.is_some() || kind.activation.is_some(),
+            (ART_IDX_GEN_ACTIV, c"Adding 1 for activation.\n"),
+        ),
     ];
-    for (present, index) in abilities {
-        counts[index as usize] += i32::from(present);
+    for (present, (index, message)) in abilities {
+        count_ability_if(counts, log, present, index, message);
     }
-    counts[ART_IDX_GEN_ACTIV as usize] +=
-        i32::from(artifact.activation.is_some() || kind.activation.is_some());
 }
 
 struct ArtifactObservations {
@@ -638,6 +1130,7 @@ fn collect_artifact_data(
     baseline: &ArtifactPowerBaseline,
     messages: &mut Messages,
     event_bus: &mut EventBus,
+    log: &mut Option<&mut AngFile>,
 ) -> ArtifactObservations {
     let artifacts = &game_data.artifacts.records;
     assert_eq!(artifacts.len(), baseline.entries.len());
@@ -646,7 +1139,12 @@ fn collect_artifact_data(
         type_counts: [0; TV_MAX],
     };
 
-    for (artifact, baseline_entry) in artifacts.iter().zip(&baseline.entries) {
+    for (index, (artifact, baseline_entry)) in artifacts.iter().zip(&baseline.entries).enumerate() {
+        file_putf(
+            log.as_deref_mut(),
+            c"Current artifact index is %lu\n",
+            &[Unsigned(index as u64)],
+        );
         if baseline_entry.power < 0 || artifact.tval == TV_NULL {
             continue;
         }
@@ -664,12 +1162,17 @@ fn collect_artifact_data(
         }
 
         observations.type_counts[kind.tval as usize] += 1;
+        file_putf(
+            log.as_deref_mut(),
+            c"Base item is %lu\n",
+            &[Unsigned(u64::from(kind.kidx))],
+        );
         let counts = &mut observations.ability_counts;
-        count_combat_abilities(game_data, artifact, kind, counts);
-        count_modifiers(artifact, counts);
-        count_low_resists(artifact, counts);
-        count_high_resists(artifact, counts);
-        count_abilities(artifact, kind, counts);
+        count_combat_abilities(game_data, artifact, kind, counts, log);
+        count_modifiers(artifact, counts, log);
+        count_low_resists(artifact, counts, log);
+        count_high_resists(artifact, counts, log);
+        count_abilities(artifact, kind, counts, log);
     }
     observations
 }
@@ -814,19 +1317,61 @@ fn normalize_artifact_frequencies(
     baseline: &ArtifactPowerBaseline,
     mut ability_weights: [i32; ARTIFACT_ABILITY_COUNT],
     mut type_weights: [i32; TV_MAX],
+    mut log: Option<&mut AngFile>,
 ) -> ArtifactFrequencies {
     for tval in [TV_POLEARM, TV_SWORD] {
         let weight = &mut type_weights[tval as usize];
         *weight = *weight * 2 / 3;
     }
+    if let Some(log) = log.as_deref_mut() {
+        for (index, &weight) in ability_weights.iter().enumerate() {
+            file_putf(
+                Some(log),
+                c"Frequency of ability %lu: %d\n",
+                &[Unsigned(index as u64), Signed(i64::from(weight))],
+            );
+        }
+        for (index, &weight) in type_weights.iter().enumerate() {
+            file_putf(
+                Some(log),
+                c"Frequency of %s: %d\n",
+                &[
+                    Text(tval_find_name(index as i32).unwrap_or_default().to_owned()),
+                    Signed(i64::from(weight)),
+                ],
+            );
+        }
+    }
     rescale_freqs(baseline, &mut ability_weights);
     adjust_freqs(&mut ability_weights);
+
+    if let Some(log) = log.as_deref_mut() {
+        for (index, &weight) in ability_weights.iter().enumerate() {
+            file_putf(
+                Some(log),
+                c"Rescaled frequency of ability %lu: %d\n",
+                &[Unsigned(index as u64), Signed(i64::from(weight))],
+            );
+        }
+    }
 
     let mut total = 0;
     let cumulative_types = type_weights.map(|weight| {
         total += weight;
         total
     });
+    if let Some(log) = log {
+        for (index, &weight) in cumulative_types.iter().enumerate() {
+            file_putf(
+                Some(log),
+                c"Cumulative frequency of %s is: %d\n",
+                &[
+                    Text(tval_find_name(index as i32).unwrap_or_default().to_owned()),
+                    Signed(i64::from(weight)),
+                ],
+            );
+        }
+    }
     ArtifactFrequencies {
         ability_weights,
         type_weights,
@@ -840,12 +1385,18 @@ fn parse_frequencies(
     baseline: &ArtifactPowerBaseline,
     messages: &mut Messages,
     event_bus: &mut EventBus,
+    mut log: Option<&mut AngFile>,
 ) -> ArtifactFrequencies {
-    let observations = collect_artifact_data(game_data, baseline, messages, event_bus);
+    file_put(
+        log.as_deref_mut(),
+        c"\n****** BEGINNING GENERATION OF FREQUENCIES\n\n",
+    );
+    let observations = collect_artifact_data(game_data, baseline, messages, event_bus, &mut log);
     normalize_artifact_frequencies(
         baseline,
         observations.ability_counts,
         observations.type_counts,
+        log,
     )
 }
 
@@ -1815,30 +2366,62 @@ pub fn generate_random_artifacts(
     event_bus: &mut EventBus,
     seed: u32,
 ) -> Option<()> {
+    generate_random_artifacts_with_log(game_data, player, rng, messages, event_bus, seed, None)
+}
+
+fn has_frequency_categories(categories: &ArtifactCategories) -> bool {
+    ![
+        categories.bow,
+        categories.melee,
+        categories.boots,
+        categories.gloves,
+        categories.headgear,
+        categories.shield,
+        categories.cloak,
+        categories.armor,
+    ]
+    .contains(&0)
+}
+
+/// Generate artifacts and optionally log the original power and both frequency analyses.
+/// Port of the analysis passes in `src/obj-randart.c:do_randart:3173-3184`.
+pub fn generate_random_artifacts_with_log(
+    game_data: &mut GameData,
+    player: &Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    seed: u32,
+    log: Option<(&GameState, &mut AngFile)>,
+) -> Option<()> {
     if game_data.names[RandnameType::Tolkien as usize].is_empty() {
         return None;
     }
     rng.rand_value = seed;
     rng.rand_quick = true;
+    let (state, mut file) = match log {
+        Some((state, file)) => (Some(state), Some(file)),
+        None => (None, None),
+    };
     let result = (|| {
-        let baseline = store_base_power(game_data, player, rng, messages, event_bus);
-        let counts = &baseline.categories;
-        if baseline.overall.max <= 0
-            || [
-                counts.bow,
-                counts.melee,
-                counts.boots,
-                counts.gloves,
-                counts.headgear,
-                counts.shield,
-                counts.cloak,
-                counts.armor,
-            ]
-            .contains(&0)
-        {
+        let baseline = store_base_power(
+            game_data,
+            player,
+            rng,
+            messages,
+            event_bus,
+            state.zip(file.as_deref_mut()),
+        );
+        if baseline.overall.max <= 0 || !has_frequency_categories(&baseline.categories) {
             return None;
         }
-        let frequencies = parse_frequencies(game_data, &baseline, messages, event_bus);
+        let frequencies = parse_frequencies(
+            game_data,
+            &baseline,
+            messages,
+            event_bus,
+            file.as_deref_mut(),
+        );
         let mut designer = ArtifactDesigner {
             data: game_data,
             player,
@@ -1852,9 +2435,21 @@ pub fn generate_random_artifacts(
         for (index, artifact) in designer.create_set()? {
             game_data.artifacts.records[index] = artifact;
         }
-        // The post-generation power pass still materializes curse timeouts.
+        // The post-generation power pass evaluates the installed records and
+        // still materializes curse timeouts, in both logged and quiet modes.
         // Its frequency-only pass adds no draws and is only used for logging.
-        store_base_power(game_data, player, rng, messages, event_bus);
+        let generated = store_base_power(
+            game_data,
+            player,
+            rng,
+            messages,
+            event_bus,
+            state.zip(file.as_deref_mut()),
+        );
+        // Frequency scaling needs each equipment category as a divisor.
+        if file.is_some() && has_frequency_categories(&generated.categories) {
+            parse_frequencies(game_data, &generated, messages, event_bus, file);
+        }
         Some(())
     })();
     rng.rand_quick = false;
@@ -2172,7 +2767,7 @@ mod baseline_tests {
         }
         let state_after_materialization = rng.rand_value;
         rng.rand_value = SEED;
-        let baseline = store_base_power(data, &player, &mut rng, &mut messages, &mut bus);
+        let baseline = store_base_power(data, &player, &mut rng, &mut messages, &mut bus, None);
         assert_eq!(rng.rand_value, state_after_materialization);
         assert!(baseline.entries.iter().map(|entry| entry.power).eq(powers));
         let overall = &baseline.overall;
@@ -2371,12 +2966,12 @@ mod frequency_tests {
         let mut adjusted = scaled;
         adjust_freqs(&mut adjusted);
         print_abilities(label, "adjusted", &adjusted);
-        let normalized = normalize_artifact_frequencies(&baseline, raw_abilities, raw_types);
+        let normalized = normalize_artifact_frequencies(&baseline, raw_abilities, raw_types, None);
         assert_eq!(normalized.ability_weights, adjusted);
 
         // The C fixture runs parse_frequencies with no additional observations.
         let empty_collection =
-            normalize_artifact_frequencies(&baseline, [0; ARTIFACT_ABILITY_COUNT], raw_types);
+            normalize_artifact_frequencies(&baseline, [0; ARTIFACT_ABILITY_COUNT], raw_types, None);
         print_abilities(label, "parsed", &empty_collection.ability_weights);
         assert_eq!(normalized.type_weights, empty_collection.type_weights);
         assert_eq!(
@@ -2446,7 +3041,7 @@ mod frequency_tests {
     fn synthetic_selection_matches_the_pinned_fixture() {
         let mut raw = std::array::from_fn(|index| (index as i32 * 11 + 3) % 19 - 4);
         raw[ART_IDX_WEAPON_HIT as usize] = -12;
-        let normalized = normalize_artifact_frequencies(&baseline(), raw, [0; TV_MAX]);
+        let normalized = normalize_artifact_frequencies(&baseline(), raw, [0; TV_MAX], None);
         let mut rng = Rng::default();
         rng.rand_quick = false;
         rng.rand_value = 17;
@@ -2765,7 +3360,7 @@ mod combat_ability_tests {
             }
 
             let before = counts;
-            count_combat_abilities(&data, &artifact, &kind, &mut counts);
+            count_combat_abilities(&data, &artifact, &kind, &mut counts, &mut None);
             for (index, (&count, old)) in counts.iter().zip(before).enumerate() {
                 println!("artifact-combat {label} {index} {}", count - old);
             }
@@ -2986,13 +3581,13 @@ mod defensive_ability_tests {
                 }
                 previous = *counts;
             };
-            count_modifiers(&artifact, &mut counts);
+            count_modifiers(&artifact, &mut counts, &mut None);
             emit("modifiers", &counts);
-            count_low_resists(&artifact, &mut counts);
+            count_low_resists(&artifact, &mut counts, &mut None);
             emit("low", &counts);
-            count_high_resists(&artifact, &mut counts);
+            count_high_resists(&artifact, &mut counts, &mut None);
             emit("high", &counts);
-            count_abilities(&artifact, &kind, &mut counts);
+            count_abilities(&artifact, &kind, &mut counts, &mut None);
             emit("flags", &counts);
 
             let added = |index: i32| counts[index as usize] - before[index as usize];
@@ -3210,7 +3805,7 @@ mod calibration_tests {
 
     #[test]
     fn loaded_calibration_population_and_weights_match_the_pinned_fixture() {
-        let data = fixture();
+        let mut data = fixture();
         let player = Player {
             body: PlayerBody {
                 count: 1,
@@ -3222,7 +3817,8 @@ mod calibration_tests {
         let mut rng = Rng::default();
         let mut messages = Messages::default();
         let mut bus = EventBus::default();
-        let baseline = store_base_power(&data, &player, &mut rng, &mut messages, &mut bus);
+        let baseline =
+            store_base_power(&mut data, &player, &mut rng, &mut messages, &mut bus, None);
         for (index, entry) in baseline.entries.iter().enumerate() {
             println!("artifact-calibration baseline {index} {}", entry.power);
         }
@@ -3230,7 +3826,7 @@ mod calibration_tests {
         assert!(baseline.entries[8].power < 0);
         assert!(baseline.entries[13].power > INHIBIT_POWER);
 
-        let raw = collect_artifact_data(&data, &baseline, &mut messages, &mut bus);
+        let raw = collect_artifact_data(&data, &baseline, &mut messages, &mut bus, &mut None);
         for (index, count) in raw.ability_counts.iter().enumerate() {
             println!("artifact-calibration raw-ability {index} {count}");
         }
@@ -3254,7 +3850,7 @@ mod calibration_tests {
             assert_eq!(raw.ability_counts[index as usize], count);
         }
 
-        let normalized = parse_frequencies(&data, &baseline, &mut messages, &mut bus);
+        let normalized = parse_frequencies(&data, &baseline, &mut messages, &mut bus, None);
         for (index, weight) in normalized.ability_weights.iter().enumerate() {
             println!("artifact-calibration weight-ability {index} {weight}");
         }
