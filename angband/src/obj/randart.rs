@@ -2202,6 +2202,11 @@ impl<'a> ArtifactDesigner<'a> {
         weights: &[i32; ARTIFACT_ABILITY_COUNT],
     ) -> Option<()> {
         let ability = choose_ability(self.rng, weights)?;
+        file_putf(
+            self.log.as_deref_mut(),
+            c"Ability chosen was number: %d\n",
+            &[Signed(ability as i64)],
+        );
         add_ability_property(
             self.data,
             self.rng,
@@ -2304,6 +2309,15 @@ impl<'a> ArtifactDesigner<'a> {
         }
         let kind = kind.expect("the base selection loop ran");
         let weights = build_freq_table(tval, self.frequencies)?;
+        if let Some(log) = self.log.as_deref_mut() {
+            for (index, &weight) in weights.iter().enumerate() {
+                file_putf(
+                    Some(log),
+                    c"Cumulative frequency of ability %d is: %d\n",
+                    &[Signed(index as i64), Signed(i64::from(weight))],
+                );
+            }
+        }
         let backup = rollback_snapshot(&artifact);
         try_supercharge(
             self.rng,
