@@ -2231,11 +2231,9 @@ pub fn term_mark(
 /// corner, if needed, though I doubt such placement is ever a problem.
 /// Currently, the use of "Term->icky_corner" and "Term->soft_cursor"
 /// together may result in undefined behavior.
+/// Rust ownership signature.
 /// Port of `src/ui-term.c:Term_fresh:1770-2046`.
-pub fn term_fresh(
-    game_state: &crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
-) -> crate::types::misc::Errr {
+pub fn term_fresh(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
     todo!()
 }
 /// At a given location, place an attr/char

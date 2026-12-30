@@ -2330,6 +2330,139 @@ fn live_damage_fear_matches_pinned_c() {
     }
 }
 
+/// Drop a defeated monster's property and record the lore and quest effects.
+/// Port of `src/mon-util.c:monster_death:951-1008`.
+pub fn monster_death(
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn Log,
+    stats: bool,
+) {
+    use crate::cave::square::square_delete_object;
+    use crate::list::origins::{
+        ORIGIN_DROP, ORIGIN_DROP_BREED, ORIGIN_DROP_PIT, ORIGIN_DROP_POLY, ORIGIN_DROP_SPECIAL,
+        ORIGIN_DROP_SUMMON, ORIGIN_DROP_UNKNOWN, ORIGIN_DROP_VAULT, ORIGIN_DROP_WIZARD,
+        ORIGIN_STOLEN,
+    };
+    use crate::mon::lore::lore_treasure;
+    use crate::mon::predicate::monster_is_unique;
+    use crate::obj::pile::{drop_listed_near, pile_excise};
+    use crate::obj::tval::tval_is_money;
+    use crate::player::quest::check_defeated_monster;
+
+    let Some(monster) = transition.monster() else {
+        return;
+    };
+    let grid = monster.grid;
+    let race = monster.race.expect("live monster race");
+    let mimic = monster.mimicked_obj;
+    let visible = monster_is_visible(Some(monster))
+        || monster_is_unique(&transition.data.monsters.records, Some(monster));
+    if let Some(mimic) = mimic {
+        square_delete_object(
+            transition.data,
+            transition.state,
+            transition.player,
+            transition.rng,
+            messages,
+            transition.events,
+            transition.chunk,
+            grid,
+            mimic,
+            true,
+            true,
+        );
+        transition.monster_mut().expect("live monster").mimicked_obj = None;
+    }
+
+    let mut dump_item = 0;
+    let mut dump_gold = 0;
+    loop {
+        let chunk = transition
+            .state
+            .chunk_mut(transition.chunk)
+            .expect("monster chunk");
+        let monster = slots::get_mut(&mut chunk.monsters, transition.monster.0 as usize)
+            .expect("live monster");
+        let Some(id) = monster.held_obj else {
+            break;
+        };
+        slots::get_mut(&mut chunk.objects, usize::from(id.0))
+            .expect("carried item")
+            .held_m_idx = 0;
+        pile_excise(&mut chunk.objects, &mut monster.held_obj, id);
+        let object =
+            slots::get_mut(&mut chunk.objects, usize::from(id.0)).expect("unlinked carried item");
+        if !stats {
+            match (tval_is_money(Some(object)), i32::from(object.origin)) {
+                (true, ORIGIN_STOLEN) => {}
+                (true, _) => dump_gold += 1,
+                (
+                    false,
+                    ORIGIN_DROP | ORIGIN_DROP_PIT | ORIGIN_DROP_VAULT | ORIGIN_DROP_SUMMON
+                    | ORIGIN_DROP_SPECIAL | ORIGIN_DROP_BREED | ORIGIN_DROP_POLY
+                    | ORIGIN_DROP_WIZARD,
+                ) => {
+                    dump_item += 1;
+                }
+                _ => {}
+            }
+            if !visible {
+                object.origin = ORIGIN_DROP_UNKNOWN as u8;
+            }
+        }
+        drop_listed_near(
+            transition.data,
+            transition.state,
+            transition.player,
+            transition.rng,
+            messages,
+            transition.events,
+            transition.chunk,
+            id,
+            0,
+            grid,
+            true,
+            false,
+        );
+    }
+
+    if visible && (dump_item != 0 || dump_gold != 0) {
+        let state = &mut *transition.state;
+        let monster = slots::get(&state.chunks, transition.chunk.0)
+            .and_then(|chunk| cave_monster(chunk, i32::from(transition.monster.0)));
+        lore_treasure(
+            transition.data,
+            &mut state.lore,
+            transition.rng,
+            Some(transition.player),
+            monster,
+            dump_item,
+            dump_gold,
+        );
+    }
+    transition.player.upkeep.redraw |= PR_MONLIST;
+    check_defeated_monster(
+        paths,
+        transition.data,
+        transition.rng,
+        messages,
+        command_queue,
+        transition.events,
+        target,
+        transition.state,
+        ui,
+        log,
+        transition.player,
+        race,
+        grid,
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Swap the players/monsters (if any) at two locations.
@@ -2370,32 +2503,6 @@ pub fn become_aware(
     log: &mut dyn Log,
     chunk: ChunkId,
     monster: MonsterId,
-) {
-    todo!()
-}
-/// Handles the "death" of a monster.
-///
-/// Disperses treasures carried by the monster centered at the monster location.
-/// Note that objects dropped may disappear in crowded rooms.
-///
-/// Checks for "Quest" completion when a quest monster is killed.
-///
-/// Note that only the player can induce "monster_death()" on Uniques.
-/// Thus (for now) all Quest monsters should be Uniques.
-///
-/// If `stats` is true, then we skip updating the monster memory. This is
-/// used by stats-generation code, for efficiency.
-/// Rust ownership signature.
-/// Port of `src/mon-util.c:monster_death:951-1008`.
-pub fn monster_death(
-    transition: &mut MonsterTransition<'_>,
-    paths: &Paths,
-    messages: &mut Messages,
-    command_queue: &mut CommandQueue,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn Log,
-    stats: bool,
 ) {
     todo!()
 }
