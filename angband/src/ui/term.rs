@@ -205,12 +205,174 @@ pub fn term_erase(terminals: &mut crate::types::state::Terminals, x: i32, y: i32
         dirty = Some((first, column));
     }
     if let Some((first, last)) = dirty {
-        terminal.x1[row] = terminal.x1[row].min(first);
-        terminal.x2[row] = terminal.x2[row].max(last);
-        terminal.y1 = terminal.y1.min(y);
-        terminal.y2 = terminal.y2.max(y);
+        mark_requested_range(terminal, row, first, last);
     }
     0
+}
+
+fn mark_requested_range(terminal: &mut Term, row: usize, first: i32, last: i32) {
+    terminal.x1[row] = terminal.x1[row].min(first);
+    terminal.x2[row] = terminal.x2[row].max(last);
+    terminal.y1 = terminal.y1.min(row as i32);
+    terminal.y2 = terminal.y2.max(row as i32);
+}
+
+/// Queue text and affected row bounds on the active requested screen.
+/// Port of `src/ui-term.c:Term_queue_chars:751-794`.
+pub fn term_queue_chars(
+    terminals: &mut crate::types::state::Terminals,
+    x: i32,
+    y: i32,
+    n: i32,
+    attr: i32,
+    text: &[Wchar],
+) {
+    let (Ok(start), Ok(row), Ok(count)) =
+        (usize::try_from(x), usize::try_from(y), usize::try_from(n))
+    else {
+        return;
+    };
+    let (Some(text), Some(right)) = (text.get(..count), x.checked_add(n)) else {
+        return;
+    };
+    let Some(terminal) = active_terminal_mut(terminals) else {
+        return;
+    };
+    if y >= terminal.hgt
+        || right > terminal.wid
+        || row >= terminal.x1.len()
+        || row >= terminal.x2.len()
+    {
+        return;
+    }
+    let Some(screen) = terminal.scr.as_mut() else {
+        return;
+    };
+    let end = right as usize;
+    let layers = [&mut screen.a, &mut screen.c, &mut screen.ta, &mut screen.tc];
+    if layers
+        .iter()
+        .any(|rows| rows.get(row).is_none_or(|row| row.len() < end))
+    {
+        return;
+    }
+    let [attributes, characters, terrain_attributes, terrain_characters] =
+        layers.map(|rows| &mut rows[row][start..end]);
+
+    let mut dirty: Option<(i32, i32)> = None;
+    for (offset, &character) in text.iter().enumerate() {
+        if attributes[offset] == attr
+            && characters[offset] == character
+            && terrain_attributes[offset] == 0
+            && terrain_characters[offset] == 0
+        {
+            continue;
+        }
+        attributes[offset] = attr;
+        characters[offset] = character;
+        terrain_attributes[offset] = 0;
+        terrain_characters[offset] = 0;
+        let column = x + offset as i32;
+        let first = dirty.map_or(column, |(first, _)| first);
+        dirty = Some((first, column));
+    }
+    if let Some((first, last)) = dirty {
+        mark_requested_range(terminal, row, first, last);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn queued_terminal_text_matches_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use std::fmt::Write as _;
+
+    const WIDTH: usize = 5;
+    const HEIGHT: usize = 3;
+    let cases = [
+        (0, 0, 2, "ABCD"),
+        (0, 0, 2, "AZCD"),
+        (1, 1, 2, "BCD"),
+        (1, 1, 6, "BCDE"),
+        (4, 2, 2, "Ω"),
+        (0, 2, 3, ""),
+        (0, 0, 2, "AXCYE"),
+    ];
+    let mut actual = String::from("case\ty1\ty2\tcx\tcy\tcu\tcv\trow0\trow1\trow2\n");
+    let game = GameState::default();
+    for (scenario, (x, y, attr, text)) in cases.into_iter().enumerate() {
+        let mut term = Box::new(Term::default());
+        assert_eq!(
+            term_init(&game, Some(&mut term), WIDTH as i32, HEIGHT as i32, 3),
+            0
+        );
+        let screen = term.scr.as_mut().unwrap();
+        screen.cx = 1;
+        screen.cy = 2;
+        screen.cu = true;
+        screen.cv = false;
+        (term.y1, term.y2) = (HEIGHT as i32, -1);
+        term.x1.fill(WIDTH as i32);
+        term.x2.fill(-1);
+        for row in 0..HEIGHT {
+            for column in 0..WIDTH {
+                screen.a[row][column] = 2;
+                screen.c[row][column] = i32::from(b'A') + column as i32;
+                screen.ta[row][column] = 0;
+                screen.tc[row][column] = 0;
+            }
+        }
+        if scenario == 2 {
+            screen.ta[1][2] = 8;
+            screen.tc[1][2] = i32::from(b't');
+        }
+        if scenario == 3 {
+            (term.y1, term.y2) = (2, 2);
+            (term.x1[2], term.x2[2]) = (4, 4);
+        }
+        let mut terminals = Terminals {
+            active: Some(TerminalId(3)),
+            ..Terminals::default()
+        };
+        terminals.windows[3] = Some(term);
+        let text: Vec<Wchar> = text.chars().map(|glyph| glyph as Wchar).collect();
+
+        term_queue_chars(&mut terminals, x, y, text.len() as i32, attr, &text);
+
+        let term = terminals.windows[3].as_ref().unwrap();
+        let screen = term.scr.as_ref().unwrap();
+        write!(
+            actual,
+            "{scenario}\t{}\t{}\t{}\t{}\t{}\t{}",
+            term.y1,
+            term.y2,
+            screen.cx,
+            screen.cy,
+            u8::from(screen.cu),
+            u8::from(screen.cv),
+        )
+        .unwrap();
+        for row in 0..HEIGHT {
+            write!(actual, "\t{},{}", term.x1[row], term.x2[row]).unwrap();
+            for column in 0..WIDTH {
+                write!(
+                    actual,
+                    ";{},{},{},{}",
+                    screen.a[row][column],
+                    screen.c[row][column],
+                    screen.ta[row][column],
+                    screen.tc[row][column],
+                )
+                .unwrap();
+            }
+        }
+        actual.push('\n');
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/terminal-queue-text.tsv")
+    );
 }
 
 /// Set the cursor visibility
@@ -654,23 +816,6 @@ pub fn term_big_queue_char(
     c: crate::types::misc::Wchar,
     a1: i32,
     c1: crate::types::misc::Wchar,
-) {
-    todo!()
-}
-/// Mentally draw some attr/chars at a given location
-///
-/// Assumes that (x,y) is a valid location, that the first "n" characters
-/// of the string "s" are all valid (non-zero), and that (x+n-1,y) is also
-/// a valid location, so the first "n" characters of "s" can all be added
-/// starting at (x,y) without causing any illegal operations.
-/// Port of `src/ui-term.c:Term_queue_chars:751-794`.
-pub fn term_queue_chars(
-    terminals: &mut crate::types::state::Terminals,
-    x: i32,
-    y: i32,
-    n: i32,
-    a: i32,
-    s: &[crate::types::misc::Wchar],
 ) {
     todo!()
 }
