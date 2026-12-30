@@ -2096,6 +2096,7 @@ struct ArtifactDesigner<'a> {
     baseline: &'a ArtifactPowerBaseline,
     frequencies: &'a ArtifactFrequencies,
     names: RandnameGenerator,
+    log: Option<&'a mut AngFile>,
 }
 
 impl<'a> ArtifactDesigner<'a> {
@@ -2238,11 +2239,21 @@ impl<'a> ArtifactDesigner<'a> {
             cost: template.cost,
             ..Artifact::default()
         };
+        file_put(
+            self.log.as_deref_mut(),
+            c">>>>>>>>>>>>>>>>>>>>>>>>>> CREATING NEW ARTIFACT\n",
+        );
+        file_putf(
+            self.log.as_deref_mut(),
+            c"Artifact %d: power = %d\n",
+            &[Signed(*index as i64), Signed(i64::from(sampled))],
+        );
         let target = sampled.abs();
         let mut hurt = sampled < 0;
 
         let mut kind = None;
-        for _ in 0..MAX_TRIES {
+        let mut tries = 0;
+        while tries < MAX_TRIES {
             let chosen = self.choose_kind(tval)?;
             artifact_prep(self.data, self.rng, &mut artifact, chosen);
             kind = Some(chosen);
@@ -2250,6 +2261,14 @@ impl<'a> ArtifactDesigner<'a> {
             if base_power <= target * 6 / 10 + 1 || target - base_power >= 20 {
                 break;
             }
+            file_put(self.log.as_deref_mut(), c"Power too high!\n");
+            tries += 1;
+        }
+        if tries == MAX_TRIES {
+            file_put(
+                self.log.as_deref_mut(),
+                c"Warning! Couldn't get appropriate power level on base item.\n",
+            );
         }
         let kind = kind.expect("the base selection loop ran");
         let weights = build_freq_table(tval, self.frequencies)?;
@@ -2264,6 +2283,10 @@ impl<'a> ArtifactDesigner<'a> {
         let limit = target * 23 / 20 + 1;
         if self.power(&artifact) > limit {
             artifact = backup;
+            file_put(
+                self.log.as_deref_mut(),
+                c"--- Supercharge is too powerful! Rolling back.\n",
+            );
         }
         if self
             .rng
@@ -2273,7 +2296,8 @@ impl<'a> ArtifactDesigner<'a> {
         }
 
         let mut power = 0;
-        for _ in 0..MAX_TRIES {
+        tries = 0;
+        while tries < MAX_TRIES {
             let backup = rollback_snapshot(&artifact);
             self.add_ability(&mut artifact, kind, target, &weights)?;
             remove_contradictory(self.data, self.rng, &mut artifact);
@@ -2290,9 +2314,20 @@ impl<'a> ArtifactDesigner<'a> {
             }
             if power > limit {
                 artifact = backup;
+                file_put(
+                    self.log.as_deref_mut(),
+                    c"--- Too powerful!  Rolling back.\n",
+                );
             } else if power >= target * 19 / 20 {
                 break;
             }
+            tries += 1;
+        }
+        if tries == MAX_TRIES {
+            file_put(
+                self.log.as_deref_mut(),
+                c"Warning!  Couldn't get appropriate power level on artifact.\n",
+            );
         }
 
         let kind_rarity = if kind.alloc_prob == 0 {
@@ -2313,6 +2348,30 @@ impl<'a> ArtifactDesigner<'a> {
         artifact.alloc_max = artifact.alloc_max.max((artifact.alloc_min * 2).min(127));
         if artifact.activation.is_none() && kind.activation.is_none() && kind.effect.is_none() {
             artifact.level = artifact.alloc_min;
+        }
+        if let Some(log) = self.log.as_deref_mut() {
+            file_putf(
+                Some(log),
+                c"New depths are min %d, max %d\n",
+                &[
+                    Signed(i64::from(artifact.alloc_min)),
+                    Signed(i64::from(artifact.alloc_max)),
+                ],
+            );
+            file_putf(
+                Some(log),
+                c"Power-based alloc_prob is %d\n",
+                &[Signed(i64::from(artifact.alloc_prob))],
+            );
+            file_put(
+                Some(log),
+                c"<<<<<<<<<<<<<<<<<<<<<<<<<< ARTIFACT COMPLETED\n",
+            );
+            file_putf(
+                Some(log),
+                c"Number of tries for artifact %d was: %d\n",
+                &[Signed(*index as i64), Signed(tries as i64)],
+            );
         }
         // src/obj-randart.c:describe_artifact:2731-2739.
         let category = tval_find_name(artifact.tval)
@@ -2431,6 +2490,7 @@ pub fn generate_random_artifacts_with_log(
             baseline: &baseline,
             frequencies: &frequencies,
             names: RandnameGenerator::default(),
+            log: file.as_deref_mut(),
         };
         for (index, artifact) in designer.create_set()? {
             game_data.artifacts.records[index] = artifact;
