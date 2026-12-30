@@ -223,6 +223,141 @@ fn dungeon_generation_cleanup_matches_pinned_c() {
     assert_eq!(output, pinned);
 }
 
+/// Store a live level or a terrain-only copy under its world name.
+/// Port of `src/generate.c:cave_store:1018-1035`.
+fn cave_store(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    chunk_list: &mut ChunkList,
+    source: ChunkId,
+    known: bool,
+    keep_all: bool,
+) -> Option<ChunkId> {
+    use crate::game::world::level_by_depth;
+    use crate::gen::chunk::{chunk_list_add, chunk_write};
+
+    let depth = game_state.chunk(source)?.depth;
+    let level = level_by_depth(game_data, depth)?;
+    let mut name = level.name.to_str().ok()?.to_owned();
+    if known {
+        name.push_str(" known");
+    }
+    chunk_list.ids.try_reserve(1).ok()?;
+    let stored = if keep_all {
+        source
+    } else {
+        chunk_write(game_data, game_state, source)?
+    };
+    let turn = game_state.turn;
+    let chunk = game_state
+        .chunk_mut(stored)
+        .expect("the stored level exists");
+    chunk.name = Some(name);
+    chunk.turn = turn;
+    chunk_list_add(chunk_list, stored);
+    Some(stored)
+}
+
+#[test]
+fn saved_level_registration_matches_pinned_c() {
+    use crate::base::bitflag::{flag_has, flag_on};
+    use crate::data::world::WorldLevel;
+    use crate::gen::chunk::{chunk_find_name, chunk_list_add};
+    use crate::list::square_flags::SQUARE_GLOW;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_PERM};
+    use std::fmt::Write;
+
+    fn write_chunk(output: &mut String, tag: &str, chunk: &Chunk<Object, Monster>) {
+        writeln!(
+            output,
+            "{tag}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            chunk.name.as_deref().unwrap(),
+            chunk.height,
+            chunk.width,
+            chunk.depth,
+            chunk.turn,
+            chunk.mon_cnt,
+            chunk.obj_rating,
+        )
+        .unwrap();
+        for (y, row) in chunk.squares.iter().enumerate() {
+            for (x, sq) in row.iter().enumerate() {
+                let glow = flag_has(&sq.info, SQUARE_SIZE, SQUARE_GLOW);
+                writeln!(
+                    output,
+                    "S\t{x}\t{y}\t{}\t{}\t{}",
+                    sq.feat,
+                    sq.mon,
+                    u8::from(glow)
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    let mut actual = String::new();
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 8;
+    data.world.push(WorldLevel {
+        depth: 8,
+        name: c"lower hall".to_owned(),
+        up: None,
+        down: None,
+    });
+    for (known, keep_all) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut game = GameState {
+            turn: 100,
+            ..GameState::default()
+        };
+        let mut list = ChunkList::default();
+        let first = cave_new(&data, &mut game, 1, 1).unwrap();
+        game.chunk_mut(first).unwrap().name = Some("staging".to_owned());
+        chunk_list_add(&mut list, first);
+        let source = cave_new(&data, &mut game, 3, 4).unwrap();
+        let original = game.chunk_mut(source).unwrap();
+        original.name = Some("old name".to_owned());
+        original.depth = 8;
+        original.mon_cnt = 1;
+        original.obj_rating = 900;
+        for (y, row) in original.squares.iter_mut().enumerate() {
+            for (x, sq) in row.iter_mut().enumerate() {
+                sq.feat = if (x + y) % 2 == 0 {
+                    FEAT_PERM
+                } else {
+                    FEAT_FLOOR
+                } as u8;
+                if x == y {
+                    flag_on(&mut sq.info, SQUARE_SIZE, SQUARE_GLOW);
+                }
+            }
+        }
+        original.squares[1][2].mon = 3;
+        game.turn = 682;
+        let stored = cave_store(&data, &mut game, &mut list, source, known, keep_all).unwrap();
+        let name = if known {
+            c"lower hall known"
+        } else {
+            c"lower hall"
+        };
+        assert_eq!(chunk_find_name(&list, &game, Some(name)), Some(stored));
+        writeln!(
+            actual,
+            "C\t{}\t{}\t{}\t{}\t{}\t{}",
+            u8::from(known),
+            u8::from(keep_all),
+            list.ids.len(),
+            u8::from(stored == source),
+            u8::from(list.ids[0] == first),
+            u8::from(list.ids[1] == stored),
+        )
+        .unwrap();
+        write_chunk(&mut actual, "stored", game.chunk(stored).unwrap());
+        write_chunk(&mut actual, "source", game.chunk(source).unwrap());
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/saved-level-registration.tsv");
+    assert_eq!(actual, expected);
+}
+
 /// Prepare the first town on the ordinary level-entry route.
 /// Port of the initial town path in `src/generate.c:prepare_next_level:1390-1639`.
 pub fn prepare_next_level(
