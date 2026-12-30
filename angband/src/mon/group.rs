@@ -14,10 +14,9 @@ use crate::mon::types::{
     MFLAG_SIZE,
 };
 use crate::obj::types::Object;
-use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{MonsterGroupId, MonsterId, MonsterRaceId};
-use crate::types::state::{EventBus, GameData, GameState, Log, Messages, Rng, Ui};
+use crate::types::state::{GameData, GameState, Log, Rng};
 
 use MonsterGroupRole::{MON_GROUP_LEADER, MON_GROUP_MEMBER, MON_GROUP_SUMMON};
 use MonsterGroupType::{PRIMARY_GROUP, SUMMON_GROUP};
