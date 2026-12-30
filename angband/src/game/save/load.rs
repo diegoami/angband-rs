@@ -25,12 +25,13 @@ pub fn rd_item<'a>(
 /// There were originally 64 bytes of randomizer saved. Now we only need
 /// 32 + 5 bytes saved, so we'll read an extra 27 bytes at the end which won't
 /// be used.
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_randomizer:388-418`.
 pub fn rd_randomizer(
     rng: &mut crate::types::state::Rng,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Read options.
@@ -44,12 +45,13 @@ pub fn rd_options(
     todo!()
 }
 /// Read the saved messages
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_messages:471-495`.
 pub fn rd_messages(
     messages: &mut crate::types::state::Messages,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Read monster memory.

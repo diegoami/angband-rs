@@ -5,6 +5,156 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::rand::{damroll, Rng};
+use crate::game::message::{msg, Messages};
+use crate::player::types::Player;
+use crate::types::misc::RandomValue;
+use crate::types::state::EventBus;
+
+const PR_HP: u32 = 0x0000_0040;
+
+/// Heal a percentage of the player's wounds, subject to a rolled minimum.
+/// Port of `src/effect-handler-attack.c:effect_handler_HEAL_HP:201-249`.
+pub fn effect_handler_heal_hp(
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    value: RandomValue,
+    ident: &mut bool,
+) -> bool {
+    *ident = true;
+    if player.chp >= player.mhp {
+        return true;
+    }
+
+    let wounds = i32::from(player.mhp) - i32::from(player.chp);
+    let percentage = wounds * value.m_bonus / 100;
+    let minimum = value.base + damroll(rng, value.dice, value.sides);
+    let amount = percentage.max(minimum);
+    if amount <= 0 {
+        return true;
+    }
+
+    player.chp = (i32::from(player.chp) + amount) as i16;
+    if player.chp >= player.mhp {
+        player.chp = player.mhp;
+        player.chp_frac = 0;
+    }
+    player.upkeep.redraw |= PR_HP;
+
+    let message = match amount {
+        1..=4 => c"You feel a little better.",
+        5..=14 => c"You feel better.",
+        15..=34 => c"You feel much better.",
+        _ => c"You feel very good.",
+    };
+    msg(messages, event_bus, Some(message), &[]);
+    true
+}
+
+#[test]
+fn player_healing_effect_matches_pinned_c() {
+    use crate::base::rand::rand_state_init;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::HostDataId;
+    use std::cell::Cell;
+
+    thread_local! {
+        static MESSAGE_EVENTS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    fn observe_message(_: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        MESSAGE_EVENTS.set(MESSAGE_EVENTS.get() + 1);
+    }
+
+    let mut cases =
+        include_str!("../../../parity/tests/fixtures/player-healing-effect.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some(concat!(
+            "case\tseed\thp\tmax\tfraction\tredraw\tident\tbase\tdice\tsides\tbonus\treturned\t",
+            "out_hp\tout_fraction\tout_redraw\tout_ident\tmessages\tevents\tnext\tmessage",
+        )),
+    );
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [name, seed, hp, maximum, fraction, redraw, ident, base, dice, sides, bonus, returned, out_hp, out_fraction, out_redraw, out_ident, message_count, event_count, next, message] =
+            fields.as_slice()
+        else {
+            panic!("invalid healing fixture row {row}");
+        };
+        let mut player = Player {
+            chp: hp.parse().unwrap(),
+            mhp: maximum.parse().unwrap(),
+            chp_frac: fraction.parse().unwrap(),
+            ..Player::default()
+        };
+        player.upkeep.redraw = redraw.parse().unwrap();
+        let mut rng = Rng::default();
+        rand_state_init(&mut rng, seed.parse().unwrap());
+        rng.rand_quick = false;
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut events = EventBus::default();
+        MESSAGE_EVENTS.set(0);
+        event_add_handler(
+            &mut events,
+            GameEventType::EVENT_MESSAGE,
+            observe_message,
+            None,
+        );
+        let value = RandomValue {
+            base: base.parse().unwrap(),
+            dice: dice.parse().unwrap(),
+            sides: sides.parse().unwrap(),
+            m_bonus: bonus.parse().unwrap(),
+        };
+        let mut identified = *ident == "1";
+        let result = effect_handler_heal_hp(
+            &mut player,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            value,
+            &mut identified,
+        );
+        assert_eq!(result, *returned == "1", "{name}");
+        assert_eq!(player.chp, out_hp.parse::<i16>().unwrap(), "{name}");
+        assert_eq!(
+            player.chp_frac,
+            out_fraction.parse::<u16>().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            player.upkeep.redraw,
+            out_redraw.parse::<u32>().unwrap(),
+            "{name}"
+        );
+        assert_eq!(identified, *out_ident == "1", "{name}");
+        let count = messages_num(&messages);
+        assert_eq!(count, message_count.parse::<u16>().unwrap(), "{name}");
+        assert_eq!(
+            MESSAGE_EVENTS.get(),
+            event_count.parse::<u32>().unwrap(),
+            "{name}"
+        );
+        let output = if count == 0 {
+            "-"
+        } else {
+            message_str(&messages, 0).to_str().unwrap()
+        };
+        assert_eq!(output, *message, "{name}");
+        assert_eq!(
+            rng.randint0(100_000),
+            next.parse::<i32>().unwrap(),
+            "{name}"
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Cast a bolt spell
@@ -122,23 +272,6 @@ pub fn effect_handler_alter(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Heal the player by a given percentage of their wounds, or a minimum
-/// amount, whichever is larger.
-///
-/// context->value.base, context->value.dice, and context->value.sides set
-/// the minimum.  context->value.m_bonus sets the percentage.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-attack.c:effect_handler_HEAL_HP:201-249`.
-pub fn effect_handler_heal_hp(
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    value: crate::types::misc::RandomValue,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
