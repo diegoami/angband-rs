@@ -969,14 +969,16 @@ pub fn effect_handler_detect_stairs(
 }
 /// Detect buried gold around the player.  The height to detect above and below
 /// the player is context->y, the width either side of the player context->x.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_DETECT_ORE:1523-1575`.
 pub fn effect_handler_detect_ore(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    origin: &EffectSource<'_>,
+    aware: bool,
+    horizontal_extent: i32,
+    vertical_extent: i32,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
