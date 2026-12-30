@@ -90,6 +90,95 @@ pub fn shape_name_to_idx(
     lookup_player_shape(shapes, messages, event_bus, name).map_or(-1, |shape| shape.sidx)
 }
 
+/// Find the first catalogue entry with the given shape index.
+/// Port of `src/player-util.c:player_shape_by_idx:1000-1011`.
+pub fn player_shape_by_idx<'a>(
+    shapes: &'a [crate::player::types::PlayerShape],
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    index: i32,
+) -> Option<&'a crate::player::types::PlayerShape> {
+    if let Some(shape) = shapes.iter().find(|shape| shape.sidx == index) {
+        return Some(shape);
+    }
+    crate::game::message::msg(
+        messages,
+        event_bus,
+        Some(c"Could not find shape %d!"),
+        &[crate::types::state::VariadicArg::Signed(i64::from(index))],
+    );
+    None
+}
+
+/// Check the name of the player's assigned shape against the normal shape.
+/// Port of `src/player-util.c:player_is_shapechanged:1065-1068`.
+pub fn player_is_shapechanged(
+    shapes: &[crate::player::types::PlayerShape],
+    p: Option<&Player>,
+) -> bool {
+    p.and_then(|player| player.shape)
+        .and_then(|id| usize::try_from(id.0).ok())
+        .and_then(|index| shapes.get(index))
+        .and_then(|shape| shape.name.as_deref())
+        .is_some_and(|name| name != c"normal")
+}
+
+#[cfg(test)]
+#[test]
+fn player_shape_queries_match_pinned_c() {
+    use crate::game::message::{message_str, messages_init};
+    use crate::player::types::{PlayerShape, PlayerShapeId};
+    use crate::types::state::{EventBus, Messages};
+
+    let catalogue = [
+        (c"normal", 7),
+        (c"Normal", 9),
+        (c"Mirage", 9),
+        (c"Quartz", -4),
+    ]
+    .map(|(name, sidx)| PlayerShape {
+        name: Some(name.to_owned()),
+        sidx,
+        ..PlayerShape::default()
+    });
+    let mut cases = include_str!("../../../parity/tests/fixtures/player-shape-lookup.tsv").lines();
+    assert_eq!(cases.next(), Some("kind\tinput\tresult\tmessage"));
+    let mut events = EventBus::default();
+    let mut player = Player::default();
+    assert!(!player_is_shapechanged(&catalogue, Some(&player)));
+
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [kind, input, result, message] = fields.as_slice() else {
+            panic!("invalid player shape row {row}");
+        };
+        let index = input.parse().unwrap();
+        if *kind == "lookup" {
+            let mut messages = Messages::default();
+            messages_init(&mut messages);
+            let shape = player_shape_by_idx(&catalogue, &mut messages, &mut events, index);
+            let actual = shape
+                .and_then(|shape| shape.name.as_ref())
+                .map_or("-", |name| name.to_str().unwrap());
+            assert_eq!(actual, *result, "{row}");
+            let actual_message = message_str(&messages, 0).to_str().unwrap();
+            assert_eq!(
+                actual_message,
+                if *message == "-" { "" } else { message },
+                "{row}"
+            );
+        } else {
+            assert_eq!(*kind, "changed", "{row}");
+            player.shape = Some(PlayerShapeId(index));
+            assert_eq!(
+                player_is_shapechanged(&catalogue, Some(&player)),
+                *result == "1",
+                "{row}"
+            );
+        }
+    }
+}
+
 /// Apply the player's movement-rate adjustment to the configured energy cost.
 /// Port of `src/player-util.c:energy_per_move:323-328`.
 pub fn energy_per_move(game_data: &GameData, p: Option<&mut Player>) -> i32 {
@@ -755,6 +844,75 @@ pub fn player_is_immune(p: Option<&Player>, element: i32) -> bool {
         .is_some_and(|info| info.res_level == 3)
 }
 
+/// Confirm access to the gameplay debug commands and mark the save for scoring.
+/// Port of `src/player-util.c:player_can_debug_prereq:1296-1307`.
+pub fn player_can_debug_prereq(
+    player: &mut Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    ui: &mut dyn crate::types::state::Ui,
+) -> bool {
+    use crate::game::input::confirm_debug;
+    use crate::game::score::NOSCORE_DEBUG;
+
+    if player.noscore & NOSCORE_DEBUG != 0 {
+        return true;
+    }
+    if !confirm_debug(messages, event_bus, ui) {
+        return false;
+    }
+    player.noscore |= NOSCORE_DEBUG;
+    true
+}
+
+#[cfg(test)]
+#[test]
+fn gameplay_debug_prerequisite_matches_pinned_c() {
+    use crate::game::message::{messages_init, messages_num};
+    use crate::types::state::Ui;
+
+    struct TestUi {
+        consent: bool,
+        calls: u8,
+    }
+    impl Ui for TestUi {
+        fn confirm_debug(&mut self) -> Option<bool> {
+            self.calls += 1;
+            Some(self.consent)
+        }
+    }
+
+    let mut cases = include_str!("../../../parity/tests/fixtures/player-debug-prereq.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("previous\tconsent\tallowed\tflags\tprompts")
+    );
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [previous, consent, allowed, flags, prompts] = fields.as_slice() else {
+            panic!("invalid gameplay debug row {row}");
+        };
+        let mut player = Player {
+            noscore: previous.parse().unwrap(),
+            ..Player::default()
+        };
+        let mut ui = TestUi {
+            consent: *consent == "1",
+            calls: 0,
+        };
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut events = EventBus::default();
+
+        let result = player_can_debug_prereq(&mut player, &mut messages, &mut events, &mut ui);
+
+        assert_eq!(result, *allowed == "1", "{row}");
+        assert_eq!(player.noscore, flags.parse::<u16>().unwrap(), "{row}");
+        assert_eq!(ui.calls, prompts.parse::<u8>().unwrap(), "{row}");
+        assert_eq!(messages_num(&messages), 0);
+    }
+}
+
 /// Check active trap protection and the player's trap immunity flag.
 /// Port of `src/player-util.c:player_is_trapsafe:1073-1078`.
 pub fn player_is_trapsafe(p: Option<&Player>) -> bool {
@@ -1316,21 +1474,242 @@ pub fn player_set_recall_depth(
     player.recall_depth = player.recall_depth.max(1);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Check whether the player can read and optionally explain the first obstacle.
+/// Port of `src/player-util.c:player_can_read:1166-1197`.
+pub fn player_can_read(
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: Option<&Player>,
+    show_msg: bool,
+) -> bool {
+    use crate::cave::square::square_isseen;
+    use crate::list::player_timed::{TMD_AMNESIA, TMD_BLIND, TMD_CONFUSED};
 
-/// Give the player the choice of persistent level to recall to.  Note that if
-/// a level greater than the player's maximum depth is chosen, we silently go
-/// to the maximum depth.
+    let Some(player) = player else {
+        return false;
+    };
+    let timed = |effect| {
+        player
+            .timed
+            .get(effect as usize)
+            .is_some_and(|&value| value != 0)
+    };
+    let failure = if timed(TMD_BLIND) {
+        c"You can't see anything."
+    } else if !square_isseen(chunk, player.grid) {
+        c"You have no light to read by."
+    } else if timed(TMD_CONFUSED) {
+        c"You are too confused to read!"
+    } else if timed(TMD_AMNESIA) {
+        c"You can't remember how to read!"
+    } else {
+        return true;
+    };
+    if show_msg {
+        crate::game::message::msg(messages, event_bus, Some(failure), &[]);
+    }
+    false
+}
+
+/// Check the read command, which can also release a commanded monster.
+/// Port of `src/player-util.c:player_can_read_prereq:1264-1272`.
+pub fn player_can_read_prereq(
+    player: &Player,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> bool {
+    use crate::list::player_timed::TMD_COMMAND;
+
+    player
+        .timed
+        .get(TMD_COMMAND as usize)
+        .is_some_and(|&value| value != 0)
+        || player_can_read(chunk, messages, event_bus, Some(player), true)
+}
+
+#[cfg(test)]
+#[test]
+fn reading_prerequisites_match_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::cave::cave_new;
+    use crate::game::message::{message_str, messages_init};
+    use crate::list::player_timed::{TMD_AMNESIA, TMD_BLIND, TMD_COMMAND, TMD_CONFUSED, TMD_MAX};
+    use crate::list::square_flags::SQUARE_SEEN;
+    use crate::types::cave::SQUARE_SIZE;
+
+    let mut state = GameState::default();
+    let chunk = cave_new(&GameData::default(), &mut state, 1, 1).unwrap();
+    let chunk = state.chunk_mut(chunk).unwrap();
+    let mut player = Player {
+        timed: vec![0; TMD_MAX as usize],
+        ..Player::default()
+    };
+    let mut events = EventBus::default();
+    let mut cases =
+        include_str!("../../../parity/tests/fixtures/player-reading-prereq.tsv").lines();
+    assert_eq!(cases.next(), Some("conditions\tmode\tallowed\tmessage"));
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [conditions, mode, allowed, message] = fields.as_slice() else {
+            panic!("invalid player reading row {row}");
+        };
+        let conditions: u8 = conditions.parse().unwrap();
+        let mode: u8 = mode.parse().unwrap();
+        player.timed[TMD_BLIND as usize] = i16::from(conditions & 1 != 0);
+        player.timed[TMD_CONFUSED as usize] = i16::from(conditions & 4 != 0);
+        player.timed[TMD_AMNESIA as usize] = i16::from(conditions & 8 != 0);
+        player.timed[TMD_COMMAND as usize] = i16::from(mode == 3);
+        chunk.squares[0][0].info.fill(0);
+        if conditions & 2 == 0 {
+            flag_on(&mut chunk.squares[0][0].info, SQUARE_SIZE, SQUARE_SEEN);
+        }
+
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let actual = if mode < 2 {
+            player_can_read(chunk, &mut messages, &mut events, Some(&player), mode == 1)
+        } else {
+            player_can_read_prereq(&player, chunk, &mut messages, &mut events)
+        };
+        assert_eq!(actual, *allowed == "1", "{row}");
+        let actual_message = message_str(&messages, 0).to_str().unwrap();
+        assert_eq!(
+            actual_message,
+            if *message == "-" { "" } else { message },
+            "{row}"
+        );
+    }
+}
+
+/// Ask which visited level to recall to when persistent levels offer a choice.
 /// Port of `src/player-util.c:player_get_recall_depth:100-136`.
 pub fn player_get_recall_depth(
-    chunk_list: &mut crate::types::state::ChunkList,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    chunk_list: &crate::types::state::ChunkList,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    p: Option<&mut Player>,
 ) -> bool {
-    todo!()
+    use crate::game::input::get_quantity;
+    use crate::list::options::OPT_BIRTH_FORCE_DESCEND;
+
+    let Some(player) = p else {
+        return false;
+    };
+    if player.max_depth <= 0 || player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize] {
+        return true;
+    }
+    let prompt = c"Which level do you wish to return to (0 to cancel)? ";
+    loop {
+        let depth = get_quantity(ui, Some(prompt), i32::from(player.max_depth));
+        if depth == 0 {
+            return false;
+        }
+        if chunk_list.ids.iter().any(|&id| {
+            game_state
+                .chunk(id)
+                .is_some_and(|chunk| chunk.depth == depth)
+        }) {
+            player.recall_depth = depth as i16;
+            return true;
+        }
+        msg(
+            messages,
+            event_bus,
+            Some(c"You must choose a level you have previously visited."),
+            &[],
+        );
+    }
 }
+
+#[test]
+fn persistent_recall_prompt_matches_pinned_c() {
+    use crate::cave::cave_new;
+    use crate::game::message::{message_count, message_str, messages_init};
+    use crate::gen::chunk::chunk_list_add;
+    use crate::list::options::OPT_BIRTH_FORCE_DESCEND;
+    use crate::types::state::{ChunkList, Ui};
+    use std::ffi::CStr;
+    use std::fmt::Write;
+
+    struct PromptUi<'a> {
+        answers: &'a [i32],
+        trace: &'a mut String,
+    }
+
+    impl Ui for PromptUi<'_> {
+        fn get_quantity(&mut self, prompt: Option<&CStr>, maximum: i32) -> i32 {
+            let answer = match self.answers.split_first() {
+                Some((&answer, rest)) => {
+                    self.answers = rest;
+                    answer.min(maximum)
+                }
+                None => 0,
+            };
+            let prompt = prompt.unwrap().to_str().unwrap();
+            writeln!(self.trace, "Q\t{maximum}\t{prompt}\t{answer}").unwrap();
+            answer
+        }
+    }
+
+    let mut actual = String::new();
+    let mut state = GameState::default();
+    let mut list = ChunkList::default();
+    for depth in [2, 5, 14, 2] {
+        let chunk = cave_new(&GameData::default(), &mut state, 1, 1).unwrap();
+        state.chunk_mut(chunk).unwrap().depth = depth;
+        chunk_list_add(&mut list, chunk);
+    }
+    let cases: [(i16, bool, &[i32]); 8] = [
+        (0, false, &[5]),
+        (14, true, &[5]),
+        (14, false, &[0]),
+        (14, false, &[5]),
+        (14, false, &[8, 3, 0]),
+        (14, false, &[8, 2]),
+        (14, false, &[999]),
+        (-1, false, &[5]),
+    ];
+    for (scenario, (max_depth, force, answers)) in cases.into_iter().enumerate() {
+        let mut player = Player {
+            max_depth,
+            recall_depth: 8,
+            ..Player::default()
+        };
+        player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize] = force;
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        writeln!(actual, "C\t{scenario}").unwrap();
+        let accepted = player_get_recall_depth(
+            &list,
+            &mut messages,
+            &mut EventBus::default(),
+            &state,
+            &mut PromptUi {
+                answers,
+                trace: &mut actual,
+            },
+            Some(&mut player),
+        );
+        let count = message_count(&messages, 0);
+        let last = message_str(&messages, 0).to_str().unwrap();
+        writeln!(
+            actual,
+            "R\t{}\t{}\t{count}\t{last}\tend",
+            u8::from(accepted),
+            player.recall_depth
+        )
+        .unwrap();
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/persistent-recall-prompt.tsv");
+    assert_eq!(actual, expected);
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Change dungeon level - e.g. by going up stairs or with WoR.
 /// Port of `src/player-util.c:dungeon_change_level:141-156`.
 pub fn dungeon_change_level(
@@ -1479,17 +1858,6 @@ pub fn player_take_terrain_damage(
 ) {
     todo!()
 }
-/// Find a player shape from the index
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_shape_by_idx:1000-1011`.
-pub fn player_shape_by_idx<'a>(
-    shapes: &'a [crate::player::types::PlayerShape],
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    index: i32,
-) -> Option<&'a crate::player::types::PlayerShape> {
-    todo!()
-}
 /// Give shapechanged players a choice of returning to normal shape and
 /// performing a command, just returning to normal shape without acting, or
 /// canceling.
@@ -1537,15 +1905,6 @@ pub fn player_resume_normal_shape(
 ) {
     todo!()
 }
-/// Check if the player is shapechanged
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_is_shapechanged:1065-1068`.
-pub fn player_is_shapechanged(
-    shapes: &[crate::player::types::PlayerShape],
-    p: Option<&Player>,
-) -> bool {
-    todo!()
-}
 /// Return true if the player can cast a spell.
 ///
 /// \param p is the player
@@ -1568,21 +1927,6 @@ pub fn player_can_cast(
 /// displayed.
 /// Port of `src/player-util.c:player_can_study:1120-1157`.
 pub fn player_can_study(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&crate::player::types::Player>,
-    show_msg: bool,
-) -> bool {
-    todo!()
-}
-/// Return true if the player can read scrolls or books.
-///
-/// \param p is the player
-/// \param show_msg should be set to true if a failure message should be
-/// displayed.
-/// Port of `src/player-util.c:player_can_read:1166-1197`.
-pub fn player_can_read(
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
@@ -1643,17 +1987,6 @@ pub fn player_can_study_prereq(
 }
 /// Prerequisite function for command. See struct cmd_info in ui-input.h and
 /// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_read_prereq:1264-1272`.
-pub fn player_can_read_prereq(
-    player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
 /// Port of `src/player-util.c:player_can_fire_prereq:1278-1281`.
 pub fn player_can_fire_prereq(
     player: &crate::player::types::Player,
@@ -1669,17 +2002,6 @@ pub fn player_can_refuel_prereq(
     player: &crate::player::types::Player,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_debug_prereq:1296-1307`.
-pub fn player_can_debug_prereq(
-    player: &mut crate::player::types::Player,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    ui: &mut dyn crate::types::state::Ui,
 ) -> bool {
     todo!()
 }
