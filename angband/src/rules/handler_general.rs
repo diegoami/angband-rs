@@ -7,6 +7,10 @@
 
 use crate::base::rand::damroll;
 use crate::base::util::Log;
+use crate::cave::map::square_light_spot;
+use crate::cave::square::{
+    square_forget, square_hasgoldvein, square_in_bounds_fully, square_memorize,
+};
 use crate::cave::view::distance;
 use crate::cave::{cave_monster, cave_monster_max};
 use crate::game::message::msg;
@@ -116,6 +120,83 @@ pub fn effect_handler_set_value(
 /// Port of `src/effect-handler-general.c:effect_handler_CLEAR_VALUE:3636-3640`.
 pub fn effect_handler_clear_value(game_state: &mut GameState) -> bool {
     game_state.effect_value_override = 0;
+    true
+}
+
+/// Detect buried gold around the player.  The height to detect above and below
+/// the player is context->y, the width either side of the player context->x.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_DETECT_ORE:1523-1575`.
+pub fn effect_handler_detect_ore(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    origin: &EffectSource<'_>,
+    aware: bool,
+    horizontal_extent: i32,
+    vertical_extent: i32,
+    ident: &mut bool,
+) -> bool {
+    let Some((cave_id, cave)) = context
+        .state
+        .cave
+        .and_then(|id| context.state.chunk(id).map(|cave| (id, cave)))
+    else {
+        *ident = true;
+        return true;
+    };
+    let center = context.player.grid;
+    let left = center.x.saturating_sub(horizontal_extent).max(0);
+    let right = center
+        .x
+        .saturating_add(horizontal_extent)
+        .min(cave.width - 1);
+    let top = center.y.saturating_sub(vertical_extent).max(0);
+    let bottom = center
+        .y
+        .saturating_add(vertical_extent)
+        .min(cave.height - 1);
+
+    let mut found = false;
+    for y in top..bottom {
+        for x in left..right {
+            let grid = Loc { x, y };
+            let cave = context.state.chunk(cave_id).expect("the live cave");
+            if !square_in_bounds_fully(cave, grid) {
+                continue;
+            }
+            if square_hasgoldvein(context.data, cave, grid) {
+                square_memorize(context.state, context.player, cave_id, grid);
+                square_light_spot(context.state, context.player, context.events, cave_id, grid);
+                found = true;
+            } else if context
+                .player
+                .cave
+                .and_then(|id| context.state.chunk(id))
+                .is_some_and(|memory| square_hasgoldvein(context.data, memory, grid))
+            {
+                square_forget(context.state, context.player, cave_id, grid);
+            }
+        }
+    }
+
+    if !matches!(origin, EffectSource::None) {
+        if found {
+            msg(
+                messages,
+                context.events,
+                Some(c"You sense the presence of buried treasure!"),
+                &[],
+            );
+        } else if aware {
+            msg(
+                messages,
+                context.events,
+                Some(c"You sense no buried treasure."),
+                &[],
+            );
+        }
+    }
+    *ident = true;
     true
 }
 
@@ -964,21 +1045,6 @@ pub fn effect_handler_detect_stairs(
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Detect buried gold around the player.  The height to detect above and below
-/// the player is context->y, the width either side of the player context->x.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_DETECT_ORE:1523-1575`.
-pub fn effect_handler_detect_ore(
-    context: &mut PlayerTimedContext<'_>,
-    messages: &mut Messages,
-    origin: &EffectSource<'_>,
-    aware: bool,
-    horizontal_extent: i32,
-    vertical_extent: i32,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
