@@ -284,7 +284,7 @@ fn known_effect_and_store(f: &mut Fixture, _: &RunOptions) -> TestResult {
     require!(stock.contains("When drunk, it "));
     require!(stock.contains("12"));
     require!(stock.contains("Takes 5 turns to recharge."));
-    require!(!stock.contains("Chance of success"));
+    require!(!stock.contains("Your chance of success is"));
     f.game.stores[0].feat = FEAT_HOME;
     let home = call(f);
     require!(home.contains("Can be drunk."));
@@ -341,10 +341,10 @@ fn curse_and_device_sections(f: &mut Fixture, _: &RunOptions) -> TestResult {
         known: Some(known),
     });
     let text = render(f, &mut pair, OINFO_NONE);
-    let expected = "Curse: repeats a tone; permanent.\n\n";
+    let expected = "It repeats a tone; this curse cannot be removed.\n\n";
     assert_eq!(string(&text), expected);
     let attrs = &textblock_attrs(&text)[..expected.len()];
-    let (heading, rest) = attrs.split_at("Curse: ".len());
+    let (heading, rest) = attrs.split_at("It ".len());
     let (description, suffix) = rest.split_at("repeats a tone".len());
     require!(heading
         .iter()
@@ -567,8 +567,8 @@ fn written_modes(f: &mut Fixture, _: &RunOptions) -> TestResult {
     require!(file_close(file));
     let spoiler = std::fs::read_to_string(&path).unwrap();
     std::fs::remove_file(path).unwrap();
-    assert_eq!(dump, "  Found lying on the floor at 150 feet (level 3)\n  \n  Light radius: 2.  No fuel required.\n  \n");
-    assert_eq!(spoiler, "Synthetic lamp description.\n\nLight radius: 2.  No fuel required.  Refuels compatible\nlights up to 800 turns.\n\n");
+    assert_eq!(dump, "  Found lying on the floor at 150 feet (level 3)\n  \n  Intensity 2 light.  No fuel required.\n  \n");
+    assert_eq!(spoiler, "Synthetic lamp description.\n\nIntensity 2 light.  No fuel required.  Refuels compatible\nlights up to 800 turns.\n\n");
     ok!()
 }
 
