@@ -5,9 +5,213 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::color::COLOUR_WHITE;
 use crate::types::misc::{Errr, Wchar};
 use crate::types::state::GameState;
 use crate::ui::types::{Term, TermWin, UiEvent};
+
+const BLANK_ATTRIBUTE: i32 = COLOUR_WHITE as i32;
+const BLANK_CHARACTER: Wchar = b' ' as Wchar;
+
+fn active_terminal_mut(terminals: &mut crate::types::state::Terminals) -> Option<&mut Term> {
+    terminals
+        .windows
+        .get_mut(terminals.active?.0)?
+        .as_deref_mut()
+}
+
+#[test]
+fn terminal_clearing_operations_match_pinned_c() {
+    use crate::types::state::Terminals;
+    use crate::ui::terminals::TerminalId;
+    use crate::ui::types::TermWin;
+
+    const WIDTH: usize = 4;
+    const HEIGHT: usize = 2;
+    let fixture = include_str!("../../../parity/tests/fixtures/terminal-clearing.tsv");
+    let mut cases = 0;
+    for row in fixture.lines().skip(1) {
+        let fields: Vec<i32> = row
+            .split('\t')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [clear, x, y, count, expected @ ..] = fields.as_slice() else {
+            panic!("invalid fixture row {row}");
+        };
+        let mut screen = TermWin {
+            cu: true,
+            cv: true,
+            cx: 2,
+            cy: 1,
+            cnx: 3,
+            cny: 4,
+            a: vec![vec![0; WIDTH]; HEIGHT],
+            c: vec![vec![0; WIDTH]; HEIGHT],
+            ta: vec![vec![0; WIDTH]; HEIGHT],
+            tc: vec![vec![0; WIDTH]; HEIGHT],
+            ..TermWin::default()
+        };
+        for row in 0..HEIGHT {
+            for col in 0..WIDTH {
+                let offset = (row * WIDTH + col) as i32;
+                let coordinate_sum = (row + col) as i32;
+                (screen.a[row][col], screen.c[row][col]) = if col == 1 {
+                    (BLANK_ATTRIBUTE, BLANK_CHARACTER)
+                } else {
+                    (4 + coordinate_sum, i32::from(b'A') + offset)
+                };
+                screen.ta[row][col] = 10 + coordinate_sum;
+                screen.tc[row][col] = i32::from(b'a') + offset;
+            }
+        }
+        let terminal = Term {
+            wid: WIDTH as i32,
+            hgt: HEIGHT as i32,
+            old: Some(Box::new(TermWin {
+                a: vec![vec![42; WIDTH]; HEIGHT],
+                ..TermWin::default()
+            })),
+            scr: Some(Box::new(screen)),
+            x1: vec![WIDTH as i32; HEIGHT],
+            x2: vec![-1; HEIGHT],
+            y1: HEIGHT as i32,
+            y2: -1,
+            ..Term::default()
+        };
+        let mut terminals = Terminals {
+            active: Some(TerminalId(0)),
+            ..Terminals::default()
+        };
+        terminals.windows[0] = Some(Box::new(terminal));
+        let result = if *clear == 1 {
+            term_clear(&mut terminals)
+        } else {
+            term_erase(&mut terminals, *x, *y, *count)
+        };
+        let terminal = terminals.windows[0].as_deref().unwrap();
+        let screen = terminal.scr.as_deref().unwrap();
+        let mut actual = vec![
+            result,
+            screen.cx,
+            screen.cy,
+            i32::from(screen.cu),
+            i32::from(screen.cv),
+            screen.cnx,
+            screen.cny,
+            terminal.y1,
+            terminal.y2,
+            i32::from(terminal.total_erase),
+            terminal.old.as_deref().unwrap().a[0][0],
+        ];
+        for row in 0..HEIGHT {
+            actual.extend([terminal.x1[row], terminal.x2[row]]);
+            for col in 0..WIDTH {
+                actual.extend([
+                    screen.a[row][col],
+                    screen.c[row][col],
+                    screen.ta[row][col],
+                    screen.tc[row][col],
+                ]);
+            }
+        }
+        assert_eq!(actual, expected, "{row}");
+        cases += 1;
+    }
+    assert_eq!(cases, 10);
+}
+
+/// Clear the active terminal's requested screen and mark its rows dirty.
+/// Port of `src/ui-term.c:Term_clear:2390-2430`.
+pub fn term_clear(terminals: &mut crate::types::state::Terminals) -> Errr {
+    let Some(terminal) = active_terminal_mut(terminals) else {
+        return -1;
+    };
+    let (Ok(width), Ok(height), Some(screen)) = (
+        usize::try_from(terminal.wid),
+        usize::try_from(terminal.hgt),
+        terminal.scr.as_mut(),
+    ) else {
+        return -1;
+    };
+    let layers = [
+        (&mut screen.a, BLANK_ATTRIBUTE),
+        (&mut screen.c, BLANK_CHARACTER),
+        (&mut screen.ta, 0),
+        (&mut screen.tc, 0),
+    ];
+    if terminal.x1.len() < height
+        || terminal.x2.len() < height
+        || layers.iter().any(|(rows, _)| {
+            rows.len() < height || rows[..height].iter().any(|row| row.len() < width)
+        })
+    {
+        return -1;
+    }
+    for (rows, blank) in layers {
+        for row in &mut rows[..height] {
+            row[..width].fill(blank);
+        }
+    }
+    screen.cu = false;
+    (screen.cx, screen.cy) = (0, 0);
+    terminal.x1[..height].fill(0);
+    terminal.x2[..height].fill(terminal.wid - 1);
+    (terminal.y1, terminal.y2) = (0, terminal.hgt - 1);
+    0
+}
+
+/// Erase changed foreground cells in a row of the requested screen.
+/// Port of `src/ui-term.c:Term_erase:2320-2384`.
+pub fn term_erase(terminals: &mut crate::types::state::Terminals, x: i32, y: i32, n: i32) -> Errr {
+    let Some(terminal) = active_terminal_mut(terminals) else {
+        return -1;
+    };
+    if term_gotoxy(terminal, x, y) != 0 {
+        return -1;
+    }
+    let count = n.clamp(0, terminal.wid - x);
+    if count == 0 {
+        return 0;
+    }
+    let row = y as usize;
+    let start = x as usize;
+    let end = start + count as usize;
+    let screen = terminal
+        .scr
+        .as_mut()
+        .expect("cursor moved on the requested screen");
+    let layers = [&mut screen.a, &mut screen.c, &mut screen.ta, &mut screen.tc];
+    if row >= terminal.x1.len()
+        || row >= terminal.x2.len()
+        || layers
+            .iter()
+            .any(|rows| rows.get(row).is_none_or(|row| row.len() < end))
+    {
+        return -1;
+    }
+    let [attributes, characters, terrain_attributes, terrain_characters] =
+        layers.map(|rows| &mut rows[row][start..end]);
+    let mut dirty: Option<(i32, i32)> = None;
+    for (offset, attribute) in attributes.iter_mut().enumerate() {
+        if *attribute == BLANK_ATTRIBUTE && characters[offset] == BLANK_CHARACTER {
+            continue;
+        }
+        *attribute = BLANK_ATTRIBUTE;
+        characters[offset] = BLANK_CHARACTER;
+        terrain_attributes[offset] = 0;
+        terrain_characters[offset] = 0;
+        let column = x + offset as i32;
+        let first = dirty.map_or(column, |(first, _)| first);
+        dirty = Some((first, column));
+    }
+    if let Some((first, last)) = dirty {
+        terminal.x1[row] = terminal.x1[row].min(first);
+        terminal.x2[row] = terminal.x2[row].max(last);
+        terminal.y1 = terminal.y1.min(y);
+        terminal.y2 = terminal.y2.max(y);
+    }
+    0
+}
 
 /// Set the cursor visibility
 /// Port of `src/ui-term.c:Term_set_cursor:2059-2069`.
@@ -687,21 +891,6 @@ pub fn term_putstr(
     a: i32,
     s: Option<&std::ffi::CStr>,
 ) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Place cursor at (x,y), and clear the next "n" chars
-/// Port of `src/ui-term.c:Term_erase:2320-2384`.
-pub fn term_erase(
-    terminals: &mut crate::types::state::Terminals,
-    x: i32,
-    y: i32,
-    n: i32,
-) -> crate::types::misc::Errr {
-    todo!()
-}
-/// Clear the terminal's contents, and move to the top left corner
-/// Port of `src/ui-term.c:Term_clear:2390-2430`.
-pub fn term_clear(terminals: &mut crate::types::state::Terminals) -> crate::types::misc::Errr {
     todo!()
 }
 /// Redraw (and refresh) the whole window.
