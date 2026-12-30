@@ -33,6 +33,7 @@ use crate::ui::keymap::{keymap_add, Keymaps, KEYMAP_MODE_COUNT};
 use crate::ui::types::{Keypress, UiEventType};
 use std::ffi::CString;
 
+use crate::base::quark::Quarks;
 use crate::base::util::{Log, Quit, TextHooks};
 use crate::data::parser::ParserError;
 use crate::list::projections::PROJ_MAX;
@@ -93,6 +94,7 @@ pub struct PreferenceVariables<'a> {
 pub struct VisualPreferenceContext<'a> {
     pub paths: &'a Paths,
     pub data: &'a mut GameData,
+    pub quarks: &'a mut Quarks,
     pub visuals: &'a mut VisualPreferences,
     pub messages: &'a mut Messages,
     pub events: &'a mut EventBus,
@@ -581,6 +583,7 @@ fn message_preference_commands_match_pinned_c_colors() {
     let mut context = VisualPreferenceContext {
         paths: &Paths::default(),
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut messages,
         events: &mut EventBus::default(),
@@ -630,6 +633,7 @@ fn headless_sound_preference_syntax_matches_pinned_c() {
     let mut context = VisualPreferenceContext {
         paths: &Paths::default(),
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut Messages::default(),
         events: &mut EventBus::default(),
@@ -669,6 +673,7 @@ fn rgb_preferences_match_pinned_c_palette() {
     let mut context = VisualPreferenceContext {
         paths: &Paths::default(),
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut Messages::default(),
         events: &mut EventBus::default(),
@@ -764,6 +769,7 @@ fn keymap_preference_files_match_pinned_c_mappings() {
     let mut context = VisualPreferenceContext {
         paths: &paths,
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut Messages::default(),
         events: &mut EventBus::default(),
