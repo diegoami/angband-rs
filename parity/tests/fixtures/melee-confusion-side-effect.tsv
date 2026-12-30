@@ -1,0 +1,21 @@
+scenario	seed	player	monster	rng	redraw	lore	messages...
+0	0	0	0	0	0	0
+0	17	0	0	17	0	0
+0	103	0	0	103	0	0
+0	9876	0	0	9876	0	0
+1	0	0	10	12345	8396800	0	The glow fades from your hands.
+1	17	0	10	1579902326	8396800	0	The glow fades from your hands.
+1	103	0	10	1992932884	8396800	0	The glow fades from your hands.
+1	9876	0	10	1984542013	8396800	0	The glow fades from your hands.
+2	0	0	10	12345	8397312	0	The Lumen looks confused.	The glow fades from your hands.
+2	17	0	10	1579902326	8397312	0	The Lumen looks confused.	The glow fades from your hands.
+2	103	0	10	1992932884	8397312	0	The Lumen looks confused.	The glow fades from your hands.
+2	9876	0	10	1984542013	8397312	0	The Lumen looks confused.	The glow fades from your hands.
+3	0	0	0	12345	8192	1	The Lumen is unaffected!	The glow fades from your hands.
+3	17	0	0	1579902326	8192	1	The Lumen is unaffected!	The glow fades from your hands.
+3	103	0	0	1992932884	8192	1	The Lumen is unaffected!	The glow fades from your hands.
+3	9876	0	0	1984542013	8192	1	The Lumen is unaffected!	The glow fades from your hands.
+4	0	0	10	12345	8397312	0	Lumen looks more confused.	The glow fades from your hands.
+4	17	0	11	1579902326	8397312	0	Lumen looks more confused.	The glow fades from your hands.
+4	103	0	11	1992932884	8397312	0	Lumen looks more confused.	The glow fades from your hands.
+4	9876	0	11	1984542013	8397312	0	Lumen looks more confused.	The glow fades from your hands.
