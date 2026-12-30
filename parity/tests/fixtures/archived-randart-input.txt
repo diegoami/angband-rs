@@ -1,0 +1,10 @@
+name:Archive North
+level:4
+desc:Etched north.
+
+name:Archive South
+level:37
+desc:Etched south.
+
+name:Archive North
+level:50
