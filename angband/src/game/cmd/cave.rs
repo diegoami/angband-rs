@@ -5,12 +5,100 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::game::message::msg;
+use crate::cave::map::square_light_spot;
+use crate::cave::square::{
+    square_forget, square_iscloseddoor, square_isdiggable, square_isknown, square_isperm,
+    square_memorize, square_tunnel_wall,
+};
+use crate::game::message::{msg, sound};
+use crate::list::message::MSG_DIG;
 use crate::list::options::OPT_BIRTH_FEELINGS;
 use crate::player::types::{ChunkId, Player};
 use crate::player::util::disturb;
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, VariadicArg};
+use crate::types::misc::Loc;
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
+};
 use std::ffi::CStr;
+
+const PU_UPDATE_VIEW: u32 = 0x0000_0020; // src/player-calcs.h
+const PU_MONSTERS: u32 = 0x0000_0040; // src/player-calcs.h
+
+/// Check the tunnel destination and correct stale terrain memory on rejection.
+/// Port of `src/cmd-cave.c:do_cmd_tunnel_test:452-484`.
+fn do_cmd_tunnel_test(
+    data: &GameData,
+    state: &mut GameState,
+    player: &mut Player,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    chunk: ChunkId,
+    grid: Loc,
+) -> bool {
+    if !square_isknown(state, player, chunk, grid) {
+        msg(messages, events, Some(c"You see nothing there."), &[]);
+        return false;
+    }
+
+    let live = state.chunk(chunk).expect("the live cave");
+    let remembered = state
+        .chunk(player.cave.expect("the player's known cave"))
+        .expect("the remembered cave");
+    if square_isperm(data, live, grid) {
+        msg(
+            messages,
+            events,
+            Some(c"This seems to be permanent rock."),
+            &[],
+        );
+        if !square_isperm(data, remembered, grid) {
+            square_memorize(state, player, chunk, grid);
+            square_light_spot(state, player, events, chunk, grid);
+        }
+        return false;
+    }
+
+    if !(square_isdiggable(data, live, grid) || square_iscloseddoor(data, live, grid)) {
+        msg(
+            messages,
+            events,
+            Some(c"You see nothing there to tunnel."),
+            &[],
+        );
+        if square_isdiggable(data, remembered, grid) || square_iscloseddoor(data, remembered, grid)
+        {
+            square_forget(state, player, chunk, grid);
+            square_light_spot(state, player, events, chunk, grid);
+        }
+        return false;
+    }
+
+    true
+}
+
+/// Remove a tunnelable feature, signal its sound and schedule visual updates.
+/// Port of `src/cmd-cave.c:twall:497-517`.
+fn twall(
+    data: &mut GameData,
+    state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    chunk: ChunkId,
+    grid: Loc,
+) -> bool {
+    let live = state.chunk(chunk).expect("the live cave");
+    if !(square_isdiggable(data, live, grid) || square_iscloseddoor(data, live, grid)) {
+        return false;
+    }
+
+    sound(player, events, MSG_DIG);
+    square_forget(state, player, chunk, grid);
+    square_tunnel_wall(data, player, rng, messages, events, state, chunk, grid);
+    player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+    true
+}
 
 // Pinned obj_feeling_text (src/cmd-cave.c:1695-1708).
 const OBJ_FEELING_TEXT: [&CStr; 11] = [
@@ -196,6 +284,152 @@ fn level_feelings_match_pinned_c_messages_and_disturbance() {
             fields[3].parse::<u32>().unwrap(),
             "{row}"
         );
+    }
+}
+
+#[test]
+fn tunnel_terrain_matches_pinned_c_memory_features_and_events() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::types::loc;
+    use crate::cave::cave_new;
+    use crate::data::gamedata::GameSeeds;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::message::MSG_GENERIC;
+    use crate::list::options::OPT_USE_SOUND;
+    use crate::list::square_flags::SQUARE_SEEN;
+    use crate::list::terrain::FEAT_FLOOR;
+    use crate::types::cave::SQUARE_SIZE;
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::HostDataId;
+    use crate::types::state::Paths;
+    use std::cell::RefCell;
+    use std::ffi::CString;
+    use std::path::Path;
+
+    thread_local! {
+        static EVENTS: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    fn observe(kind: GameEventType, data: Option<&mut GameEventData>, _user: Option<HostDataId>) {
+        let event = match (kind, data) {
+            (GameEventType::EVENT_MAP, Some(GameEventData::Point(grid))) => {
+                assert_eq!(*grid, loc(2, 1));
+                'r'
+            }
+            (GameEventType::EVENT_SOUND, Some(GameEventData::Message(message))) => {
+                assert_eq!(message.r#type, MSG_DIG);
+                assert!(message.msg.is_none());
+                's'
+            }
+            (GameEventType::EVENT_MESSAGE, Some(GameEventData::Message(message))) => {
+                assert_eq!(message.r#type, MSG_GENERIC);
+                assert!(message.msg.is_some());
+                'm'
+            }
+            _ => panic!("unexpected tunneling event {kind:?}"),
+        };
+        EVENTS.with(|trace| trace.borrow_mut().push(event));
+    }
+
+    let gamedata = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/angband/lib/gamedata");
+    let user = std::env::temp_dir().join(format!("angband-tunnel-terrain-{}", std::process::id()));
+    std::fs::create_dir_all(&user).unwrap();
+    let paths = Paths {
+        gamedata: CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap(),
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (mut data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    std::fs::remove_dir_all(user).unwrap();
+    let live_id = cave_new(&data, &mut state, 4, 5).unwrap();
+    let known_id = cave_new(&data, &mut state, 4, 5).unwrap();
+    state.cave = Some(live_id);
+    state.character_dungeon = true;
+    let grid = loc(2, 1);
+    let mut events = EventBus::default();
+    for kind in [
+        GameEventType::EVENT_MAP,
+        GameEventType::EVENT_SOUND,
+        GameEventType::EVENT_MESSAGE,
+    ] {
+        event_add_handler(&mut events, kind, observe, None);
+    }
+
+    let vectors = include_str!("../../../../parity/tests/fixtures/live-tunnel-terrain.tsv");
+    assert_eq!(vectors.lines().count(), 29);
+    for row in vectors.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [name, operation, live, known, seen, use_sound, expected @ ..] = fields.as_slice()
+        else {
+            panic!("invalid tunneling vector: {row}");
+        };
+        let live: u8 = live.parse().unwrap();
+        let known: i32 = known.parse().unwrap();
+        let mut player = Player {
+            cave: (known >= 0).then_some(known_id),
+            ..Player::default()
+        };
+        player.upkeep.update = 1; // PU_BONUS
+        player.upkeep.redraw = 2; // PR_TITLE
+        player.opts.opt[OPT_USE_SOUND as usize] = *use_sound == "1";
+        let chunk = state.chunk_mut(live_id).unwrap();
+        chunk.feat_count.fill(0);
+        chunk.feat_count[usize::from(live)] = 1;
+        let tile = &mut chunk.squares[1][2];
+        tile.feat = live;
+        tile.info = [0; SQUARE_SIZE];
+        if *seen == "1" {
+            flag_on(&mut tile.info, SQUARE_SIZE, SQUARE_SEEN);
+        }
+        if player.cave.is_some() {
+            state.chunk_mut(known_id).unwrap().squares[1][2].feat = u8::try_from(known).unwrap();
+        }
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut rng = Rng::default();
+        let result = match *operation {
+            "test" => do_cmd_tunnel_test(
+                &data,
+                &mut state,
+                &mut player,
+                &mut messages,
+                &mut events,
+                live_id,
+                grid,
+            ),
+            "remove" => twall(
+                &mut data,
+                &mut state,
+                &mut player,
+                &mut rng,
+                &mut messages,
+                &mut events,
+                live_id,
+                grid,
+            ),
+            _ => panic!("invalid tunneling operation: {operation}"),
+        };
+        let trace = EVENTS.with(|trace| trace.take());
+        let chunk = state.chunk(live_id).unwrap();
+        let remembered = player.cave.map_or(-1, |id| {
+            i32::from(state.chunk(id).unwrap().squares[1][2].feat)
+        });
+        let message = message_str(&messages, 0).to_str().unwrap();
+        let actual = format!(
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            i32::from(result),
+            chunk.squares[1][2].feat,
+            remembered,
+            chunk.feat_count[usize::from(live)],
+            chunk.feat_count[FEAT_FLOOR as usize],
+            player.upkeep.update,
+            player.upkeep.redraw,
+            if trace.is_empty() { "-" } else { &trace },
+            messages_num(&messages),
+            if message.is_empty() { "-" } else { message },
+        );
+        assert_eq!(actual, expected.join("\t"), "{name}");
     }
 }
 
