@@ -10,7 +10,8 @@ use angband::base::file::StdHost;
 use angband::base::util::Log;
 use angband::data::gamedata::GameSeeds;
 use angband::game::message::{message_str, messages_init};
-use angband::game::wiz::spoil::spoil_obj_desc;
+use angband::game::wiz::spoil::{spoil_artifact, spoil_obj_desc};
+use angband::list::options::OPT_BIRTH_RANDARTS;
 use angband::list::tvals::TV_FOOD;
 use angband::obj::curse::lookup_curse;
 use angband::obj::util::{flavor_init, flavor_set_all_aware};
@@ -177,4 +178,117 @@ fn basic_item_catalogue_matches_c_ordering_and_utf8_columns() {
         format!("control-next-rng\t{}\n{food}", rng.randint0(1_000_000)),
         expected
     );
+}
+
+#[test]
+fn artifact_catalogues_match_pinned_c_bytes_and_rng() {
+    let reference =
+        VectorFile::load(&repository_root().join("parity/reference/spoilers/vec-spoilers.json"))
+            .unwrap();
+    assert_eq!(
+        build_engine_pin(&reference.value).unwrap(),
+        angband::ENGINE_PIN
+    );
+    let stock = &reference.value.get("cases").unwrap().as_array().unwrap()[1];
+    assert_eq!(
+        stock.get("output").and_then(JsonValue::as_str),
+        Some("artifacts.txt")
+    );
+
+    let mut rows = include_str!("fixtures/artifact-spoiler.tsv").lines();
+    assert_eq!(rows.next(), Some("case\tseed\tbytes\tsha256\tnext_rng"));
+    for (case, seed) in [
+        ("stock", 0),
+        ("randart-metadata", 54723),
+        ("randart-null-text", 54723),
+    ] {
+        let fields: Vec<_> = rows
+            .next()
+            .expect("pinned artifact case")
+            .split('\t')
+            .collect();
+        let [name, expected_seed, bytes, digest, next_rng] = fields.as_slice() else {
+            panic!("invalid artifact fixture row for {case}");
+        };
+        assert_eq!(*name, case);
+        assert_eq!(expected_seed.parse::<u32>().unwrap(), seed);
+
+        let user = TempDir::new(case);
+        let (paths, mut data, mut state, mut rng) = catalogue_fixture(&user);
+        write_catalogue(&user, &paths, &mut data, &state, &mut rng);
+        state.seed_randart = seed;
+        let mut player = fixture_player(&data, "Warrior");
+        player.opts.opt[OPT_BIRTH_RANDARTS as usize] = seed != 0;
+        if case == "randart-null-text" {
+            data.artifacts.records[4].text = None; // Angrist, first in Edged Weapons.
+        }
+        let original_artifacts = data.artifacts.records.clone();
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        spoil_artifact(
+            &paths,
+            &mut data,
+            &mut player,
+            &mut rng,
+            &mut messages,
+            &mut EventBus::default(),
+            &state,
+            &mut StdHost,
+            c"Angband 4.2.6",
+            Some(c"artifacts.txt"),
+        );
+        assert_eq!(
+            message_str(&messages, 0),
+            c"Successfully created a spoiler file."
+        );
+        assert_eq!(data.artifacts.records, original_artifacts);
+        assert_eq!(player.opts.opt[OPT_BIRTH_RANDARTS as usize], seed != 0);
+
+        let actual = fs::read(user.path().join("artifacts.txt")).unwrap();
+        let actual_digest = sha256_hex(&actual);
+        assert_eq!(
+            actual.len(),
+            bytes.parse::<usize>().unwrap(),
+            "size for {case}"
+        );
+        assert_eq!(actual_digest, *digest, "digest for {case}");
+        assert_eq!(
+            rng.randint0(1_000_000),
+            next_rng.parse::<i32>().unwrap(),
+            "RNG for {case}"
+        );
+        if case == "stock" {
+            assert_eq!(stock.get("bytes"), Some(&number(actual.len() as i64)));
+            assert_eq!(
+                stock.get("sha256").and_then(JsonValue::as_str),
+                Some(actual_digest.as_str())
+            );
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
+#[test]
+fn artifact_catalogue_reports_open_failure_before_preparing_items() {
+    let user = TempDir::new("artifact-spoiler-open-error");
+    let (paths, mut data, state, mut rng) = catalogue_fixture(&user);
+    let before = rng.clone();
+    let mut player = fixture_player(&data, "Warrior");
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    spoil_artifact(
+        &paths,
+        &mut data,
+        &mut player,
+        &mut rng,
+        &mut messages,
+        &mut EventBus::default(),
+        &state,
+        &mut StdHost,
+        c"Angband 4.2.6",
+        Some(c"missing/artifacts.txt"),
+    );
+    assert_eq!(message_str(&messages, 0), c"Cannot create spoiler file.");
+    assert!(!user.path().join("missing/artifacts.txt").exists());
+    assert_eq!(rng, before);
 }
