@@ -2898,21 +2898,16 @@ pub fn player_book_has_unlearned_spells(
 /// player) of the traps in the grid.
 /// \param is_involuntary will, if true, do appropriate actions (flush the
 /// command queue) for a move not expected by the player.
+/// Rust ownership signature.
 /// Port of `src/player-util.c:player_handle_post_move:1594-1631`.
 pub fn player_handle_post_move(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
     eval_trap: bool,
     is_involuntary: bool,
 ) {
