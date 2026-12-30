@@ -5,12 +5,11 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::rand::damroll;
 use crate::types::misc::RandomValue;
 use crate::types::state::{GameState, Rng};
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Rust ownership signature.
+/// Calculate an effect's rolled value or use the current fixed value.
 /// Port of `src/effect-handler-general.c:effect_calculate_value:58-79`.
 pub fn effect_calculate_value(
     rng: &mut Rng,
@@ -19,8 +18,89 @@ pub fn effect_calculate_value(
     boost: i32,
     use_boost: bool,
 ) -> i32 {
-    todo!()
+    if game_state.effect_value_override != 0 {
+        return game_state.effect_value_override;
+    }
+    let rolled = if value.base > 0 || (value.dice > 0 && value.sides > 0) {
+        value.base + damroll(rng, value.dice, value.sides)
+    } else {
+        0
+    };
+    if use_boost {
+        rolled * (100 + boost) / 100
+    } else {
+        rolled
+    }
 }
+
+/// Set the fixed value for subsequent effects in a chain.
+/// Port of `src/effect-handler-general.c:effect_handler_SET_VALUE:3626-3630`.
+pub fn effect_handler_set_value(
+    rng: &mut Rng,
+    game_state: &mut GameState,
+    value: RandomValue,
+) -> bool {
+    game_state.effect_value_override = effect_calculate_value(rng, game_state, value, 0, false);
+    true
+}
+
+/// Clear the fixed value so subsequent effects roll again.
+/// Port of `src/effect-handler-general.c:effect_handler_CLEAR_VALUE:3636-3640`.
+pub fn effect_handler_clear_value(game_state: &mut GameState) -> bool {
+    game_state.effect_value_override = 0;
+    true
+}
+
+#[test]
+fn effect_values_match_pinned_c() {
+    let mut state = GameState::default();
+    let mut rng = Rng::default();
+    let mut rows = include_str!("../../../parity/tests/fixtures/effect-values.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("case\top\tbase\tdice\tsides\tboost\tuse_boost\tseed\tresult\thold\trng\tnext")
+    );
+    for row in rows {
+        let (scenario, numbers) = row.split_once('\t').unwrap();
+        let numbers: Vec<i64> = numbers
+            .split('\t')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [operation, base, dice, sides, boost, use_boost, seed, expected, held, checkpoint, next] =
+            numbers.as_slice()
+        else {
+            panic!("Invalid vector {row}");
+        };
+        rng.rand_value = *seed as u32;
+        let value = RandomValue {
+            base: *base as i32,
+            dice: *dice as i32,
+            sides: *sides as i32,
+            m_bonus: 0,
+        };
+        let result = match *operation {
+            0 => effect_calculate_value(&mut rng, &state, value, *boost as i32, *use_boost != 0),
+            1 => i32::from(effect_handler_set_value(&mut rng, &mut state, value)),
+            2 => i32::from(effect_handler_clear_value(&mut state)),
+            _ => panic!("Invalid operation in {row}"),
+        };
+        let state_after = rng.rand_value;
+        let next_draw = rng.randint0(100_000);
+        assert_eq!(
+            (
+                i64::from(result),
+                i64::from(state.effect_value_override),
+                i64::from(state_after),
+                i64::from(next_draw),
+            ),
+            (*expected, *held, *checkpoint, *next),
+            "{scenario}"
+        );
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Check for monster targeting another monster
 /// Port of `src/effect-handler-general.c:monster_target_monster:96-108`.
 pub fn monster_target_monster<'a>(
@@ -1309,27 +1389,6 @@ pub fn effect_handler_bizarre(
 pub fn effect_handler_select(
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
 ) -> bool {
-    todo!()
-}
-/// Dummy effect, to tell the effect code to set a value for a string of
-/// following effects to use, rather than setting their own value.
-/// The value will not use the device boost, which should not be a problem
-/// as it is unlikely to be used for damage (the main use case is to
-/// synchronise the end of timed effects).
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_SET_VALUE:3626-3630`.
-pub fn effect_handler_set_value(
-    rng: &mut Rng,
-    game_state: &mut GameState,
-    value: RandomValue,
-) -> bool {
-    todo!()
-}
-/// Dummy effect, to tell the effect code to clear a value set by the
-/// SET_VALUE effect.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_CLEAR_VALUE:3636-3640`.
-pub fn effect_handler_clear_value(game_state: &mut GameState) -> bool {
     todo!()
 }
 /// Scramble the player's stats.  This is only intended for use by the
