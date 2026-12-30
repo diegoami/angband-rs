@@ -143,6 +143,8 @@ pub struct GameState {
     pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,
     pub seed_randart: u32,
+    /// Per-game filename prefix for archived data (`src/datafile.c:archive_user_pfx`).
+    pub archive_user_prefix: Option<std::ffi::CString>,
 }
 
 impl GameState {

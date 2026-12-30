@@ -6,6 +6,7 @@
 )]
 
 use crate::base::file::{file_open, file_read, file_skip, AngFile, FileMode, FileType, StdHost};
+use crate::base::util::Quit;
 use crate::game::event::event_signal_message;
 use crate::list::message::MSG_BIRTH;
 use crate::types::event::GameEventType;
@@ -311,12 +312,13 @@ pub fn wr_string(
     todo!()
 }
 /// Reading bits
+/// Rust ownership signature.
 /// Port of `src/savefile.c:rd_byte:264-267`.
 pub fn rd_byte(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
     ip: Option<&mut u8>,
-) {
+) -> Result<(), Quit> {
     todo!()
 }
 /// Port of `src/savefile.c:rd_u16b:269-273`.
@@ -351,13 +353,14 @@ pub fn rd_s32b(
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/savefile.c:rd_string:293-306`.
 pub fn rd_string(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
     str: &mut [u8],
     max: i32,
-) {
+) -> Result<(), Quit> {
     todo!()
 }
 /// Port of `src/savefile.c:strip_bytes:308-312`.
