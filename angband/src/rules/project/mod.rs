@@ -249,11 +249,12 @@ pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
 /// Given an origin, find its coordinates and return them
 ///
 /// If there is no origin, return (-1, -1)
+/// Rust ownership signature.
 /// Port of `src/project.c:origin_get_loc:406-429`.
 pub fn origin_get_loc(
     player: &crate::player::types::Player,
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    origin: crate::types::state::OpaqueSource,
+    origin: &crate::obj::source::EffectSource<'_>,
 ) -> crate::types::misc::Loc {
     todo!()
 }

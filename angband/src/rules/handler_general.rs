@@ -838,19 +838,16 @@ pub fn effect_handler_acquire(
     todo!()
 }
 /// Wake up all monsters in line of sight
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_WAKE:2218-2249`.
 pub fn effect_handler_wake(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
     messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    panel_contains: &dyn Fn(crate::types::misc::Loc) -> bool,
+    relocate: &mut crate::mon::util::ShapeRelocation<'_>,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
