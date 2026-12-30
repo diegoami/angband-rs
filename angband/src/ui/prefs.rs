@@ -1185,18 +1185,21 @@ pub fn dump_autoinscriptions(
     todo!()
 }
 /// Dump features
+/// Rust ownership signature.
 /// Port of `src/ui-prefs.c:dump_features:239-274`.
 pub fn dump_features(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &crate::types::state::GameState,
+    game_data: &GameData,
+    visuals: &VisualPreferences,
     fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
 /// Dump flavors
+/// Rust ownership signature.
 /// Port of `src/ui-prefs.c:dump_flavors:279-290`.
 pub fn dump_flavors(
-    game_state: &crate::types::state::GameState,
+    game_data: &GameData,
+    visuals: &VisualPreferences,
     fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
