@@ -1,6 +1,9 @@
 //! Frontend-owned virtual terminal state.
 
-use crate::ui::types::{Term, ANGBAND_TERM_MAX};
+use std::collections::VecDeque;
+
+use crate::types::misc::Errr;
+use crate::ui::types::{Keypress, Term, ANGBAND_TERM_MAX};
 
 /// A slot in the interface's virtual terminal storage.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -11,4 +14,10 @@ pub struct TerminalId(pub usize);
 pub struct Terminals {
     pub windows: [Option<Box<Term>>; ANGBAND_TERM_MAX],
     pub active: Option<TerminalId>,
+    /// A frontend event pump can enqueue events and signal a disconnect.
+    pub input_hook: Option<fn(&mut Terminals, i32, i32) -> Errr>,
+    /// Drain pending input without asking the frontend for further events.
+    pub disconnecting: bool,
+    /// Recent in-game keypresses, ordered oldest to newest.
+    pub recent_keys: VecDeque<Keypress>,
 }
