@@ -132,6 +132,217 @@ fn player_damage_bonus(state: &crate::player::types::PlayerState) -> i32 {
     state.to_d
 }
 
+/// Consume a pending confusion attack and apply it to the struck monster.
+/// Port of `src/player-attack.c:blow_side_effects:669-678`.
+fn blow_side_effects(
+    transition: &mut crate::mon::util::MonsterTransition<'_>,
+    commands: &mut crate::types::state::CommandQueue,
+    hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    log: &mut dyn crate::base::util::Log,
+) {
+    use crate::list::mon_timed::MON_TMD_CONF;
+    use crate::list::player_timed::TMD_ATT_CONF;
+    use crate::mon::timed::{mon_inc_timed, MON_TMD_FLG_NOTIFY};
+    use crate::player::timed::{player_clear_timed, PlayerTimedContext};
+
+    if transition.player.timed[TMD_ATT_CONF as usize] == 0 {
+        return;
+    }
+    player_clear_timed(
+        &mut PlayerTimedContext {
+            data: transition.data,
+            state: transition.state,
+            player: transition.player,
+            rng: transition.rng,
+            commands,
+            events: transition.events,
+        },
+        hooks,
+        TMD_ATT_CONF,
+        true,
+        false,
+    );
+    let duration = 10 + transition.rng.randint0(i32::from(transition.player.lev)) / 10;
+    mon_inc_timed(
+        transition,
+        log,
+        MON_TMD_CONF,
+        duration,
+        MON_TMD_FLG_NOTIFY,
+        false,
+    );
+}
+
+#[test]
+fn melee_confusion_side_effect_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::util::Log;
+    use crate::cave::cave_new;
+    use crate::data::gamedata::GameSeeds;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::mon_race_flags::{RF_NO_CONF, RF_UNIQUE};
+    use crate::list::mon_temp_flags::MFLAG_VISIBLE;
+    use crate::list::mon_timed::MON_TMD_CONF;
+    use crate::list::player_timed::TMD_ATT_CONF;
+    use crate::mon::msg::show_monster_messages;
+    use crate::mon::types::{MonsterLore, MonsterRace, MFLAG_SIZE, RF_SIZE};
+    use crate::mon::util::MonsterTransition;
+    use crate::player::birth::{make_simple_player, player_init, BirthContext};
+    use crate::player::calcs::PlayerDisplay;
+    use crate::player::timed::LivePlayerTimedHooks;
+    use crate::types::misc::{MonsterId, MonsterRaceId};
+    use crate::types::state::{CommandQueue, EventBus, Paths};
+    use std::ffi::CString;
+    use std::fmt::Write;
+    use std::path::Path;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let gamedata = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/angband/lib/gamedata");
+    let paths = Paths {
+        gamedata: CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (mut data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    let mut player = Player::default();
+    let mut rng = Rng::default();
+    let mut messages = std::mem::take(&mut state.messages);
+    let mut commands = CommandQueue::default();
+    let mut events = EventBus::default();
+    player_init(&mut data, &mut state, &mut events, &mut player);
+    make_simple_player(
+        &mut BirthContext {
+            data: &mut data,
+            state: &mut state,
+            player: &mut player,
+            rng: &mut rng,
+            messages: &mut messages,
+            commands: &mut commands,
+            events: &mut events,
+        },
+        &paths,
+        &mut TestLog,
+        None,
+        None,
+        Some(c"Confusion"),
+        |_| {},
+    )
+    .unwrap();
+    let mut hooks = LivePlayerTimedHooks::for_timed_table(PlayerDisplay {
+        character_generated: false,
+        map_is_visible: &|| false,
+    });
+    let id = MonsterId(1);
+    let race_id = data.monsters.records.len();
+    data.monsters.records.push(MonsterRace::default());
+    state
+        .lore
+        .records
+        .resize_with(race_id + 1, MonsterLore::default);
+    let chunk = cave_new(&data, &mut state, 1, 1).unwrap();
+    state.cave = Some(chunk);
+    let pinned = include_str!("../../../parity/tests/fixtures/melee-confusion-side-effect.tsv");
+    let mut rows = pinned.lines();
+    assert_eq!(
+        rows.next(),
+        Some("scenario\tseed\tplayer\tmonster\trng\tredraw\tlore\tmessages...")
+    );
+    // Status, tracked health, and monster list updates from these transitions.
+    const SIDE_EFFECT_REDRAWS: u32 = 0x0080_2200;
+    for scenario in 0i16..5 {
+        for seed in [0, 17, 103, 9876] {
+            let mut race = MonsterRace {
+                name: Some(c"Lumen".to_owned()),
+                level: 7 + i32::from(scenario) * 3,
+                ridx: race_id as u32,
+                ..MonsterRace::default()
+            };
+            if scenario == 3 {
+                flag_on(&mut race.flags, RF_SIZE, RF_NO_CONF);
+            }
+            if scenario == 4 {
+                flag_on(&mut race.flags, RF_SIZE, RF_UNIQUE);
+            }
+            data.monsters.records[race_id] = race;
+            state.lore.records[race_id] = MonsterLore::default();
+            let mut monster = Monster {
+                race: Some(MonsterRaceId(race_id as u32)),
+                midx: 1,
+                ..Monster::default()
+            };
+            if scenario >= 2 {
+                flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+            }
+            if scenario == 4 {
+                monster.m_timed[MON_TMD_CONF as usize] = 8;
+            }
+            let arena = state.chunk_mut(chunk).unwrap();
+            arena.mon_max = 2;
+            arena.monsters[1] = Some(monster);
+            arena.squares[0][0].mon = id.0;
+            player.lev = 1 + scenario * 10;
+            player.timed.fill(0);
+            if scenario != 0 {
+                player.timed[TMD_ATT_CONF as usize] = 5;
+            }
+            player.upkeep.update = 0;
+            player.upkeep.redraw = 0;
+            player.upkeep.health_who = (scenario >= 2).then_some(id);
+            messages_init(&mut state.messages);
+            rng.rand_quick = true;
+            rng.rand_value = seed;
+            blow_side_effects(
+                &mut MonsterTransition {
+                    data: &mut data,
+                    state: &mut state,
+                    player: &mut player,
+                    rng: &mut rng,
+                    events: &mut events,
+                    chunk,
+                    monster: id,
+                    panel_contains: &|_| true,
+                    relocate: &mut |_, _, _, _, _, _, _, _| {
+                        panic!("confusion relocated the monster")
+                    },
+                },
+                &mut commands,
+                &mut hooks,
+                &mut TestLog,
+            );
+            show_monster_messages(
+                &data,
+                &player,
+                &mut state.messages,
+                &mut events,
+                &mut state.monster_messages,
+            );
+            let pending = player.timed[TMD_ATT_CONF as usize];
+            let monster = state.chunk(chunk).unwrap().monsters[1].as_ref().unwrap();
+            let timer = monster.m_timed[MON_TMD_CONF as usize];
+            let random = rng.rand_value;
+            let redraw = player.upkeep.redraw & SIDE_EFFECT_REDRAWS;
+            let learned = u8::from(flag_has(
+                &state.lore.records[race_id].flags,
+                RF_SIZE,
+                RF_NO_CONF,
+            ));
+            let mut result =
+                format!("{scenario}\t{seed}\t{pending}\t{timer}\t{random}\t{redraw}\t{learned}");
+            for i in 0..messages_num(&state.messages) {
+                write!(
+                    result,
+                    "\t{}",
+                    message_str(&state.messages, i).to_string_lossy()
+                )
+                .unwrap();
+            }
+            assert_eq!(Some(result.as_str()), rows.next());
+        }
+    }
+    assert_eq!(rows.next(), None);
+}
+
 fn critical_damage(mut level: &CriticalLevel, power: i32, damage: i32) -> (i32, u32) {
     while power >= level.cutoff {
         let Some(next) = level.next.as_deref() else {
