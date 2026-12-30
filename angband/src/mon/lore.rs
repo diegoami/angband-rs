@@ -389,6 +389,148 @@ pub fn get_lore(lore: &mut LoreTable, race: MonsterRaceId) -> Option<&mut Monste
     lore.records.get_mut(race.0 as usize)
 }
 
+/// Record observed treasure and make newly observed flags visible in tracked recall.
+/// Port of `src/mon-lore.c:lore_treasure:853-894`.
+pub fn lore_treasure(
+    data: &GameData,
+    table: &mut LoreTable,
+    rng: &mut Rng,
+    player: Option<&mut Player>,
+    monster: Option<&crate::mon::types::Monster>,
+    num_item: i32,
+    num_gold: i32,
+) {
+    let Some(race_id) = monster.and_then(|monster| monster.race) else {
+        return;
+    };
+    let Some(lore) = get_lore(table, race_id) else {
+        return;
+    };
+
+    assert!(num_item >= 0);
+    assert!(num_gold >= 0);
+    if num_item > i32::from(lore.drop_item) {
+        lore.drop_item = num_item as u8;
+    }
+    if num_gold > i32::from(lore.drop_gold) {
+        lore.drop_gold = num_gold as u8;
+    }
+
+    let mut learned = flag_on(&mut lore.flags, RF_SIZE, RF_DROP_GOOD);
+    learned |= flag_on(&mut lore.flags, RF_SIZE, RF_DROP_GREAT);
+    if num_item != 0 && lore.drop_gold == 0 && rng.one_in_(4) {
+        learned |= flag_on(&mut lore.flags, RF_SIZE, RF_ONLY_ITEM);
+    }
+    if num_gold != 0 && lore.drop_item == 0 && rng.one_in_(4) {
+        learned |= flag_on(&mut lore.flags, RF_SIZE, RF_ONLY_GOLD);
+    }
+
+    if let Some(race) = data
+        .monsters
+        .records
+        .get(race_id.0 as usize)
+        .filter(|_| learned)
+    {
+        mark_lore_redraw(player, race);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn lore_treasure_matches_pinned_c() {
+    use crate::mon::types::Monster;
+
+    let mut data = GameData::default();
+    data.monsters.records = vec![
+        MonsterRace::default(),
+        MonsterRace {
+            ridx: 1,
+            ..MonsterRace::default()
+        },
+    ];
+    let monster = Monster {
+        race: Some(MonsterRaceId(1)),
+        original_race: Some(MonsterRaceId(0)),
+        ..Monster::default()
+    };
+    let flags = [
+        RF_DROP_GOOD,
+        RF_DROP_GREAT,
+        RF_ONLY_ITEM,
+        RF_ONLY_GOLD,
+        RF_UNIQUE,
+    ];
+    let mut cases = include_str!("../../../parity/tests/fixtures/lore-treasure.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("tracking\tseed\titem\tgold\told_item\told_gold\tknown\tnew_item\tnew_gold\tflags\tredraw\trng\tother_sights"),
+    );
+    for row in cases {
+        let values: Vec<u32> = row
+            .split('\t')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [tracking, seed, item, gold, old_item, old_gold, known, new_item, new_gold, expected, redraw, random, other_sights] =
+            values.as_slice()
+        else {
+            panic!("invalid lore treasure row {row}");
+        };
+        let mut table = LoreTable {
+            records: vec![
+                MonsterLore {
+                    sights: 99,
+                    ..MonsterLore::default()
+                },
+                MonsterLore {
+                    drop_item: *old_item as u8,
+                    drop_gold: *old_gold as u8,
+                    ..MonsterLore::default()
+                },
+            ],
+            ..LoreTable::default()
+        };
+        for (index, flag) in flags.into_iter().enumerate() {
+            if known & (1 << index) != 0 {
+                flag_on(&mut table.records[1].flags, RF_SIZE, flag);
+            }
+        }
+        let mut rng = Rng::default();
+        rng.rand_quick = true;
+        rng.rand_value = *seed;
+        let mut player = Player::default();
+        player.upkeep.redraw = 0x80;
+        player.upkeep.monster_race = match tracking {
+            1 => Some(MonsterRaceId(1)),
+            2 => Some(MonsterRaceId(0)),
+            _ => None,
+        };
+
+        lore_treasure(
+            &data,
+            &mut table,
+            &mut rng,
+            Some(&mut player),
+            Some(&monster),
+            *item as i32,
+            *gold as i32,
+        );
+
+        let observed = &table.records[1];
+        let learned = flags
+            .into_iter()
+            .enumerate()
+            .fold(0, |mask, (index, flag)| {
+                mask | (u32::from(flag_has(&observed.flags, RF_SIZE, flag)) << index)
+            });
+        assert_eq!(u32::from(observed.drop_item), *new_item, "{row}");
+        assert_eq!(u32::from(observed.drop_gold), *new_gold, "{row}");
+        assert_eq!(learned, *expected, "{row}");
+        assert_eq!(player.upkeep.redraw, *redraw, "{row}");
+        assert_eq!(rng.rand_value, *random, "{row}");
+        assert_eq!(u32::from(table.records[0].sights), *other_sights, "{row}");
+    }
+}
+
 fn update_after_flag_learned(
     constants: &AngbandConstants,
     lore: &mut MonsterLore,
@@ -2245,29 +2387,6 @@ pub fn lore_do_probe(
     game_state: &mut GameState,
     p: Option<&mut crate::player::types::Player>,
     mon: Option<&crate::mon::types::Monster>,
-) {
-    todo!()
-}
-/// Take note that the given monster just dropped some treasure
-///
-/// Note that learning the "GOOD"/"GREAT" flags gives information
-/// about the treasure (even when the monster is killed for the first
-/// time, such as uniques, and the treasure has not been examined yet).
-///
-/// This "indirect" method was used to prevent the player from learning
-/// exactly how much treasure a monster can drop from observing only
-/// a single example of a drop.  This method actually observes how much
-/// gold and items are dropped, and remembers that information to be
-/// described later by the monster recall code.  It gives the player a chance
-/// to learn if a monster drops only objects or only gold.
-/// Port of `src/mon-lore.c:lore_treasure:853-894`.
-pub fn lore_treasure(
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-    mon: Option<&crate::mon::types::Monster>,
-    num_item: i32,
-    num_gold: i32,
 ) {
     todo!()
 }
