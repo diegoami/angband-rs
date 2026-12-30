@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::savefile::{rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b};
+use super::savefile::{rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b, strip_bytes};
 use crate::base::rand::{Rng, RAND_DEG};
 use crate::base::util::{Log, Quit};
 use crate::data::option::option_set;
@@ -56,16 +56,17 @@ pub fn rd_options(
     rd_byte(save_reader, log, Some(&mut player.opts.hitpoint_warn))?;
     rd_byte(save_reader, log, Some(&mut player.opts.lazymove_delay))?;
 
-    // The pinned strip_bytes(1) branch consumes the same byte.
     let mut value = 0;
-    rd_byte(save_reader, log, Some(&mut value))?;
     if let Some(primary) = terminals.windows[0].as_deref_mut() {
+        rd_byte(save_reader, log, Some(&mut value))?;
         let mode = if value < SIDEBAR_MAX {
             value
         } else {
             SIDEBAR_LEFT
         };
         primary.sidebar_mode = i32::from(mode);
+    } else {
+        strip_bytes(save_reader, log, 1)?;
     }
 
     let mut name = [0; 40];
@@ -256,15 +257,15 @@ pub fn rd_object_memory(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_quests:623-645`.
 pub fn rd_quests(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player information
@@ -318,25 +319,26 @@ pub fn rd_artifacts(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_player_hp:1082-1099`.
 pub fn rd_player_hp(
     player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player spells
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_player_spells:1105-1132`.
 pub fn rd_player_spells(
+    game_data: &crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player gear - wrapper functions
@@ -456,15 +458,15 @@ pub fn rd_chunks(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_history:1731-1777`.
 pub fn rd_history(
     game_data: &mut crate::types::state::GameData,
-    player: &crate::player::types::Player,
+    player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// For blocks that don't need loading anymore.
