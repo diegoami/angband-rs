@@ -8,7 +8,7 @@ use angband::list::message::MSG_BIRTH;
 use angband::player::types::{Player, Quest};
 use angband::types::event::{GameEventData, GameEventType};
 use angband::types::misc::{AngbandConstants, HostDataId, MonsterRaceId};
-use angband::types::savefile::{SaveCodecState, SaveReader};
+use angband::types::savefile::SaveReader;
 use angband::types::state::{EventBus, GameData};
 
 static LOADING_NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -98,13 +98,9 @@ fn saved_quests_match_pinned_c_on_complete_and_short_blocks() {
             .step_by(2)
             .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
             .collect();
-        let mut reader = SaveReader {
-            codec: SaveCodecState {
-                buffer: buffer.clone(),
-                buffer_pos: 0,
-                buffer_check: u32::MAX - 100,
-            },
-        };
+        let mut reader = SaveReader::default();
+        reader.codec.buffer.clone_from(&buffer);
+        reader.codec.buffer_check = u32::MAX - 100;
         let mut player = Player {
             quests: previous.to_vec(),
             ..Player::default()
