@@ -2824,6 +2824,8 @@ pub fn object_learn_on_use(
     rng: &mut Rng,
     messages: &mut Messages,
     event_bus: &mut EventBus,
+    commands: &mut crate::types::state::CommandQueue,
+    display: &crate::player::calcs::PlayerDisplay<'_>,
     p: &mut Player,
     obj: ObjectLocation<'_>,
 ) {
