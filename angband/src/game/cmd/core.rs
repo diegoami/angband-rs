@@ -66,6 +66,13 @@ pub struct CommandQueue {
     repeat_prev_allowed: bool,
 }
 
+impl CommandQueue {
+    /// Borrow the original ring entry selected for dispatch.
+    pub fn command_in_slot_mut(&mut self, slot: CommandSlot) -> &mut QueuedCommand {
+        &mut self.slots[slot.0]
+    }
+}
+
 /// Do not allow the current command to be repeated by the user using the
 /// "repeat last command" command.
 /// Port of `src/cmd-core.c:cmd_disable_repeat:539-542`.
@@ -1253,29 +1260,180 @@ fn command_repeat_counts_match_the_pinned_c_ring() {
     assert_eq!(output, expected);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Get the next game command from the queue and process it.
-/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_pop:399-422`.
 pub fn cmdq_pop(
     queue: &mut CommandQueue,
     context: CmdContext,
     process: &mut dyn FnMut(&mut CommandQueue, CmdContext, CommandSlot),
 ) -> bool {
-    todo!()
+    let index = if queue.repeating {
+        previous_slot(queue.tail)
+    } else if queue.head != queue.tail {
+        let index = queue.tail;
+        queue.tail = (queue.tail + 1) % CMD_QUEUE_SIZE;
+        index
+    } else {
+        return false;
+    };
+
+    if queue.slots[index].background_command == 0 {
+        queue.last_command_idx = Some(index);
+    }
+    process(queue, context, CommandSlot(index));
+    true
 }
 /// Shorthand to execute all commands in the queue right now, no waiting
 /// for input.
-/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_execute:460-463`.
 pub fn cmdq_execute(
     queue: &mut CommandQueue,
     context: CmdContext,
     process: &mut dyn FnMut(&mut CommandQueue, CmdContext, CommandSlot),
 ) {
-    todo!()
+    while cmdq_pop(queue, context, process) {}
 }
+
+#[test]
+fn command_queue_consumption_matches_the_pinned_c_ring() {
+    use crate::player::types::Player;
+    use crate::types::state::GameState;
+    use std::fmt::Write;
+
+    fn insert(queue: &mut CommandQueue, code: CmdCode, background: i32, marker: i32) {
+        let mut command = QueuedCommand {
+            code,
+            background_command: background,
+            ..QueuedCommand::default()
+        };
+        cmd_set_arg_number(&mut command, c"marker", marker);
+        assert_eq!(cmdq_push_copy(queue, command), 0);
+    }
+
+    fn record(
+        output: &mut String,
+        step: &str,
+        queue: &CommandQueue,
+        selected: Option<CommandSlot>,
+    ) {
+        let previous = queue.last_command_idx.map_or(-1, |index| index as i32);
+        write!(
+            output,
+            "{step}\t{}\t{previous}",
+            u8::from(selected.is_some())
+        )
+        .unwrap();
+        if let Some(CommandSlot(index)) = selected {
+            let command = &queue.slots[index];
+            let CommandArgumentValue::Number(marker) = command.args[0].as_ref().unwrap().value
+            else {
+                panic!("expected the original numeric marker");
+            };
+            write!(
+                output,
+                "\t{index}\t{}\t{}\t{marker}",
+                command.context as i32, command.code as i32,
+            )
+            .unwrap();
+        }
+        output.push('\n');
+    }
+
+    fn dispatch(queue: &mut CommandQueue, context: CmdContext, slot: CommandSlot) {
+        // The probe uses C commands with null handlers and no automatic repeat.
+        let command = queue.command_in_slot_mut(slot);
+        command.context = context;
+        command.nrepeats = 0;
+        queue.repeating = false;
+    }
+
+    fn pop(output: &mut String, step: &str, queue: &mut CommandQueue, context: CmdContext) {
+        let mut selected = None;
+        let popped = cmdq_pop(queue, context, &mut |queue, context, slot| {
+            assert!(selected.replace(slot).is_none());
+            dispatch(queue, context, slot);
+        });
+        assert_eq!(popped, selected.is_some());
+        record(output, step, queue, selected);
+    }
+
+    let mut queue = CommandQueue::default();
+    let mut output = String::from("step\tpopped\tprevious\tslot\tcontext\tcode\tmarker\n");
+    pop(&mut output, "empty", &mut queue, CmdContext::CTX_GAME);
+
+    insert(&mut queue, CmdCode::CMD_LOADFILE, 0, 10);
+    insert(&mut queue, CmdCode::CMD_HELP, 1, 20);
+    insert(&mut queue, CmdCode::CMD_NEWGAME, 2, 30);
+
+    pop(&mut output, "foreground", &mut queue, CmdContext::CTX_BIRTH);
+    pop(&mut output, "background", &mut queue, CmdContext::CTX_STORE);
+    cmd_set_repeat(
+        &mut Player::default(),
+        &mut queue,
+        &mut GameState::default(),
+        2,
+    );
+    pop(&mut output, "repeat", &mut queue, CmdContext::CTX_GAME);
+    pop(
+        &mut output,
+        "next-after-repeat",
+        &mut queue,
+        CmdContext::CTX_DEATH,
+    );
+    pop(
+        &mut output,
+        "empty-after-repeat",
+        &mut queue,
+        CmdContext::CTX_GAME,
+    );
+
+    for index in 0..19 {
+        let code = if index % 2 == 0 {
+            CmdCode::CMD_NEWGAME
+        } else {
+            CmdCode::CMD_HELP
+        };
+        insert(&mut queue, code, index % 3, 100 + index);
+    }
+    for index in 0..6 {
+        pop(
+            &mut output,
+            &format!("pop-{index:02}"),
+            &mut queue,
+            CmdContext::CTX_BIRTH,
+        );
+    }
+    let mut drained = Vec::new();
+    cmdq_execute(
+        &mut queue,
+        CmdContext::CTX_STORE,
+        &mut |queue, context, slot| {
+            dispatch(queue, context, slot);
+            drained.push(slot);
+        },
+    );
+    for (index, slot) in drained.into_iter().enumerate() {
+        record(
+            &mut output,
+            &format!("drain-{:02}", index + 6),
+            &queue,
+            Some(slot),
+        );
+    }
+    pop(
+        &mut output,
+        "empty-after-drain",
+        &mut queue,
+        CmdContext::CTX_GAME,
+    );
+    assert_eq!(
+        output,
+        include_str!("../../../../parity/tests/fixtures/command-queue-consumption.tsv"),
+    );
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Remove all commands from the queue and release any allocated resources.
 /// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmdq_release:476-487`.
