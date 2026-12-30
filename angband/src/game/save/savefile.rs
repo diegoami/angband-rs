@@ -210,6 +210,19 @@ pub fn rd_byte(
     Ok(())
 }
 
+/// Discard bytes from the active block through the checked reader.
+/// Port of `src/savefile.c:strip_bytes:308-312`.
+pub fn strip_bytes(save_reader: &mut SaveReader, log: &mut dyn Log, n: i32) -> Result<(), Quit> {
+    // A negative counter continues until the finite block reports a short read.
+    // Widen it so decrementing cannot overflow the signed input type.
+    let mut remaining = i64::from(n);
+    while remaining != 0 {
+        rd_byte(save_reader, log, None)?;
+        remaining -= 1;
+    }
+    Ok(())
+}
+
 fn read_little_endian(
     reader: &mut SaveReader,
     log: &mut dyn Log,
@@ -564,6 +577,90 @@ fn save_decoder_matches_c_reads() {
 }
 
 #[test]
+fn discarded_save_bytes_match_pinned_c() {
+    use crate::types::savefile::SaveCodecState;
+
+    #[derive(Default)]
+    struct TestLog(Option<CString>);
+    impl Log for TestLog {
+        fn quit_aux(&mut self, message: Option<&CStr>) {
+            self.0 = message.map(CStr::to_owned);
+        }
+
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    let mut rows = include_str!("../../../../parity/tests/fixtures/save-byte-discard.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("scenario\tpayload\tstart\tinitial_checksum\tcount\tstatus\tposition\tchecksum")
+    );
+    assert_eq!(rows.clone().count(), 10);
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [case, payload, start, initial_checksum, count, status, position, checksum] =
+            fields.as_slice()
+        else {
+            panic!("invalid discard fixture row {row}");
+        };
+        let hex = if *payload == "-" { "" } else { payload };
+        let buffer = (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+            .collect();
+        let initial = SaveReader {
+            codec: SaveCodecState {
+                buffer,
+                buffer_pos: start.parse().unwrap(),
+                buffer_check: initial_checksum.parse().unwrap(),
+            },
+        };
+        let message = c"Broken savefile - probably from a development version";
+        let expected = match *status {
+            "ok" => Ok(()),
+            "broken" => Err(Quit::Fatal(message.to_owned())),
+            _ => panic!("unknown discard status {status}"),
+        };
+        let count: i32 = count.parse().unwrap();
+        let mut reader = initial.clone();
+        let mut log = TestLog::default();
+        assert_eq!(
+            strip_bytes(&mut reader, &mut log, count),
+            expected,
+            "{case}"
+        );
+        assert_eq!(
+            log.0.as_deref(),
+            expected.is_err().then_some(message),
+            "{case}"
+        );
+        assert_eq!(
+            reader.codec.buffer_pos,
+            position.parse::<u32>().unwrap(),
+            "{case}"
+        );
+        assert_eq!(
+            reader.codec.buffer_check,
+            checksum.parse::<u32>().unwrap(),
+            "{case}"
+        );
+        assert_eq!(reader.codec.buffer, initial.codec.buffer, "{case}");
+
+        if count < 0 {
+            // Use the finite negative-count outcome as the Rust boundary check.
+            let mut minimum = initial;
+            assert_eq!(
+                strip_bytes(&mut minimum, &mut TestLog::default(), i32::MIN),
+                expected
+            );
+            assert_eq!(minimum, reader);
+        }
+    }
+}
+
+#[test]
 fn save_block_integers_match_pinned_c() {
     use crate::types::savefile::SaveCodecState;
 
@@ -837,14 +934,6 @@ pub fn wr_s32b(save_writer: &mut crate::types::savefile::SaveWriter, v: i32) {
 pub fn wr_string(
     save_writer: &mut crate::types::savefile::SaveWriter,
     str: Option<&std::ffi::CStr>,
-) {
-    todo!()
-}
-/// Port of `src/savefile.c:strip_bytes:308-312`.
-pub fn strip_bytes(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    n: i32,
 ) {
     todo!()
 }
