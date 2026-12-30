@@ -99,8 +99,22 @@ const FREQUENCY_HEADER: &str = "\n****** BEGINNING GENERATION OF FREQUENCIES\n\n
 const POWER_HEADER: &str = "********** Evaluating for original power ********\n";
 const DESIGN_HEADER: &str = ">>>>>>>>>>>>>>>>>>>>>>>>>> CREATING NEW ARTIFACT\n";
 
+fn is_supercharge_diagnostic(line: &str) -> bool {
+    line.starts_with("Supercharging ") || line == "Adding aggravation\n"
+}
+
 fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32) {
     let [lines, bytes, digest] = expected;
+    let earlier_design;
+    let section = if phase.starts_with("design diagnostics") {
+        earlier_design = section
+            .split_inclusive('\n')
+            .filter(|line| !is_supercharge_diagnostic(line))
+            .collect::<String>();
+        &earlier_design
+    } else {
+        section
+    };
     assert_eq!(
         section.lines().count(),
         lines.parse::<usize>().unwrap(),
@@ -138,11 +152,16 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         Some("seed\tlines\tbytes\tsha256\tquick_checkpoint")
     );
 
+    let mut ability_rows = include_str!("fixtures/randart-ability-log.tsv").lines();
+    assert_eq!(ability_rows.next(), Some("seed\tlines\tbytes\tsha256"));
+
     let mut frequency_rows = include_str!("fixtures/randart-frequency-log.tsv").lines();
     assert_eq!(
         frequency_rows.next(),
         Some("seed\tphase\tlines\tbytes\tsha256")
     );
+    let mut supercharge_rows = include_str!("fixtures/randart-supercharge-log.tsv").lines();
+    assert_eq!(supercharge_rows.next(), Some("seed\tlines\tbytes\tsha256"));
     let mut generated_power_rows = include_str!("fixtures/randart-generated-power-log.tsv").lines();
     assert_eq!(
         generated_power_rows.next(),
@@ -181,7 +200,30 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         )
         .expect("generate artifacts with a baseline log");
         assert!(file_close(file), "close baseline log for seed {seed}");
-        let contents = fs::read_to_string(path).expect("read randart log");
+        let logged_text = fs::read_to_string(path).expect("read randart log");
+        let (ability_lines, other_lines): (Vec<_>, Vec<_>) =
+            logged_text.split_inclusive('\n').partition(|line| {
+                line.starts_with("Cumulative frequency of ability ")
+                    || line.starts_with("Ability chosen was number: ")
+            });
+        let ability_log = ability_lines.concat();
+        let contents = other_lines.concat();
+        let ability_row = ability_rows
+            .next()
+            .expect("pinned ability diagnostics case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [ability_seed, ability_lines, ability_bytes, ability_digest] = ability_row.as_slice()
+        else {
+            panic!("invalid ability diagnostics row for seed {seed}");
+        };
+        assert_eq!(ability_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            &ability_log,
+            [ability_lines, ability_bytes, ability_digest],
+            "cumulative ability tables and selections",
+            seed,
+        );
         let starts = contents
             .match_indices(FREQUENCY_HEADER)
             .map(|(index, _)| index)
@@ -216,6 +258,27 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             &contents[generated_power..*generated_frequency],
             [power_lines, power_bytes, power_digest],
             "generated power",
+            seed,
+        );
+
+        let supercharge = contents[design_start..generated_power]
+            .split_inclusive('\n')
+            .filter(|line| is_supercharge_diagnostic(line))
+            .collect::<String>();
+        let supercharge_row = supercharge_rows
+            .next()
+            .expect("pinned supercharge case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [super_seed, super_lines, super_bytes, super_digest] = supercharge_row.as_slice()
+        else {
+            panic!("invalid supercharge row for seed {seed}");
+        };
+        assert_eq!(super_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            &supercharge,
+            [super_lines, super_bytes, super_digest],
+            "supercharge diagnostics",
             seed,
         );
 
@@ -322,9 +385,11 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
         assert_eq!(data.artifacts.records, logged, "artifacts for seed {seed}");
         assert_eq!(rng, quiet_rng, "RNG state for seed {seed}");
     }
+    assert_eq!(ability_rows.next(), None);
     assert_eq!(rows.next(), None);
     assert_eq!(frequency_rows.next(), None);
     assert_eq!(generated_power_rows.next(), None);
+    assert_eq!(supercharge_rows.next(), None);
     assert_eq!(design_rows.next(), None);
     assert_eq!(base_prep_rows.next(), None);
     assert_eq!(intermediate_rows.next(), None);
