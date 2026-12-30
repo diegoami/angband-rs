@@ -58,6 +58,7 @@ pub struct VisualGlyph {
 pub struct VisualPreferences {
     pub colors: Colors,
     pub keymaps: Keymaps,
+    pub renderers: Vec<crate::ui::types::RendererAppearance>,
     pub monsters: Vec<VisualGlyph>,
     pub objects: Vec<VisualGlyph>,
     pub features: [Vec<VisualGlyph>; LIGHTING_COUNT],
@@ -71,6 +72,7 @@ impl Default for VisualPreferences {
         Self {
             colors: Colors::default(),
             keymaps: Keymaps::default(),
+            renderers: Vec::new(),
             monsters: Vec::new(),
             objects: Vec::new(),
             features: Default::default(),

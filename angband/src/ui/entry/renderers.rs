@@ -39,9 +39,10 @@ pub fn ui_entry_renderer_get_name(
 ///
 /// \return zero if the name is not one of those configured in
 /// ui_entry_renderers.txt.  Otherwise, return the index for the renderer.
+/// Rust ownership signature.
 /// Port of `src/ui-entry-renderers.c:ui_entry_renderer_lookup:224-235`.
 pub fn ui_entry_renderer_lookup(
-    game_state: &crate::types::state::GameState,
+    renderers: &[crate::ui::types::RendererAppearance],
     name: Option<&std::ffi::CStr>,
 ) -> i32 {
     todo!()
@@ -119,9 +120,12 @@ pub fn ui_entry_renderer_apply(
 ///
 /// Any of colors, label_colors, or symbols may be a null pointer which leaves
 /// the renderer's current setting for that category unchanged.
+/// Rust ownership signature.
 /// Port of `src/ui-entry-renderers.c:ui_entry_renderer_customize:331-369`.
 pub fn ui_entry_renderer_customize(
-    game_state: &mut crate::types::state::GameState,
+    renderers: &mut [crate::ui::types::RendererAppearance],
+    palette: &crate::base::color::Colors,
+    text: &crate::base::util::TextHooks,
     ind: i32,
     colors: Option<&std::ffi::CStr>,
     label_colors: Option<&std::ffi::CStr>,
