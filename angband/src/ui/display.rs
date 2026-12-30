@@ -10,10 +10,23 @@ use std::ffi::{CStr, CString};
 use crate::base::bitflag::flag_has;
 use crate::base::util::{my_strcap, my_strcat, my_strcpy};
 use crate::cave::square::{square_feat, square_trap};
+use crate::game::event::EventHandler;
 use crate::list::trap_flags::{TRF_GLYPH, TRF_TRAP, TRF_WEB};
 use crate::player::types::Player;
 use crate::types::misc::TRF_SIZE;
 use crate::types::state::{GameData, GameState};
+use crate::ui::birth::BirthStateHandlers;
+
+/// Frontend transitions for the display and character birth.
+pub struct DisplayLifecycleHandlers {
+    pub enter_init: EventHandler,
+    pub leave_init: EventHandler,
+    pub enter_game: EventHandler,
+    pub leave_game: EventHandler,
+    pub enter_world: EventHandler,
+    pub leave_world: EventHandler,
+    pub birth: BirthStateHandlers,
+}
 
 /// Text and colour for the remembered terrain or active trap at the player.
 /// Selection and formatting from `src/ui-display.c:prt_terrain:1184-1216`.
@@ -116,8 +129,13 @@ pub fn subwindows_set_flags(
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/ui-display.c:init_display:2910-2922`.
-pub fn init_display(event_bus: &mut crate::types::state::EventBus) {
+pub fn init_display(
+    event_bus: &mut crate::types::state::EventBus,
+    handlers: &DisplayLifecycleHandlers,
+    user: Option<crate::types::misc::HostDataId>,
+) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

@@ -5,6 +5,14 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::game::event::EventHandler;
+
+/// Frontend transitions into and out of character birth.
+pub struct BirthStateHandlers {
+    pub enter: EventHandler,
+    pub leave: EventHandler,
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// This is called when we receive a request for a command in the birth
@@ -37,8 +45,13 @@ pub fn textui_do_birth(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/ui-birth.c:ui_init_birthstate_handlers:1785-1789`.
-pub fn ui_init_birthstate_handlers(event_bus: &mut crate::types::state::EventBus) {
+pub fn ui_init_birthstate_handlers(
+    event_bus: &mut crate::types::state::EventBus,
+    handlers: &BirthStateHandlers,
+    user: Option<crate::types::misc::HostDataId>,
+) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
