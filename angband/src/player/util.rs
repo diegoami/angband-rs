@@ -1756,21 +1756,21 @@ pub fn take_hit(
     todo!()
 }
 /// Win or not, know inventory, home items and history upon death, enter score
+/// Rust ownership signature.
 /// Port of `src/player-util.c:death_knowledge:281-318`.
 pub fn death_knowledge(
     paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
     rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    display: &crate::player::calcs::PlayerDisplay<'_>,
+    p: &mut Player,
+    build_id: &std::ffi::CStr,
+    player_uid: u32,
+    death_time: Option<crate::game::score::ScoreDate>,
 ) {
     todo!()
 }
