@@ -840,12 +840,13 @@ pub fn wr_string(
 ) {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/savefile.c:strip_bytes:308-312`.
 pub fn strip_bytes(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
     n: i32,
-) {
+) -> Result<(), Quit> {
     todo!()
 }
 /// Port of `src/savefile.c:pad_bytes:314-317`.
