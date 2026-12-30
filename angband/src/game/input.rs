@@ -434,10 +434,13 @@ pub fn get_curse(
 /// \return the index of the selected item in the list, -2 if the user selected
 /// the random option enabled by allow_random, or -1 to indicate a canceled or
 /// invalid selection
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_effect_from_list:263-276`.
 pub fn get_effect_from_list(
+    ui: &mut dyn crate::types::state::Ui,
     prompt: Option<&std::ffi::CStr>,
-    effect: Option<&mut crate::obj::types::Effect>,
+    effects: &crate::rules::effects::EffectStore,
+    first: Option<crate::types::misc::EffectId>,
     count: i32,
     allow_random: bool,
 ) -> i32 {
