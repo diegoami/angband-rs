@@ -540,17 +540,8 @@ pub mod timed;
 pub mod types;
 pub mod util;
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Construct a random player name appropriate for the setting.
-///
-/// \param buf is the buffer to contain the name.  Must have space for at
-/// least buflen characters.
-/// \param buflen is the maximum number of character that can be written to
-/// buf.
-/// \return the number of characters, excluding the terminating null, written
-/// to the buffer
-/// Rust ownership signature.
+/// Generate a Tolkien name and return its length before the terminating NUL.
+/// The buffer must have at least `buflen` bytes, and `buflen` must be at least nine.
 /// Port of `src/player.c:player_random_name:388-395`.
 pub fn player_random_name(
     rng: &mut crate::types::state::Rng,
@@ -559,6 +550,19 @@ pub fn player_random_name(
     buf: &mut [u8],
     buflen: usize,
 ) -> usize {
-    todo!()
+    use crate::base::util::my_strcap;
+    use crate::data::randname::{randname_make, RandnameType};
+
+    let length = randname_make(
+        rng,
+        generator,
+        RandnameType::Tolkien,
+        4,
+        8,
+        buf,
+        buflen,
+        sections,
+    );
+    my_strcap(Some(buf));
+    length
 }
-// END GENERATED SIGNATURE STUBS
