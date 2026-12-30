@@ -6,12 +6,18 @@
 )]
 
 use crate::base::types::{loc, loc_diff};
-use crate::cave::square::{square_in_bounds_fully, square_isempty};
+use crate::cave::square::{
+    square_canputitem, square_in_bounds, square_in_bounds_fully, square_isempty,
+};
 use crate::mon::types::Monster;
-use crate::obj::types::Object;
+use crate::obj::make::make_gold;
+use crate::obj::pile::floor_carry;
+use crate::obj::types::{DetachedObject, Object};
+use crate::obj::util::convert_depth_to_origin;
+use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
-use crate::types::state::{GameData, Rng};
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 
 /// Convert a location into a row-major index for the given width.
 /// Port of `src/gen-util.c:grid_to_i:115-118`.
@@ -347,6 +353,58 @@ pub fn uncreate_artifacts(
     }
 }
 
+/// Place a random amount of gold at a given location.
+/// Rust ownership signature.
+/// Port of `src/gen-util.c:place_gold:541-558`.
+pub fn place_gold(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    level: i32,
+    origin: u8,
+) {
+    let Some(chunk) = game_state.chunk(c) else {
+        return;
+    };
+    if !square_in_bounds(chunk, grid) || !square_canputitem(game_data, chunk, grid) {
+        return;
+    }
+
+    let mut money = make_gold(
+        game_data,
+        player,
+        rng,
+        messages,
+        event_bus,
+        level,
+        Some(c"any"),
+    );
+    money.origin = origin;
+    money.origin_depth = convert_depth_to_origin(level);
+    let mut drop = Some(DetachedObject {
+        real: money,
+        known: None,
+    });
+    let mut note = true;
+    floor_carry(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        grid,
+        &mut drop,
+        Some(&mut note),
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Shuffle an array using Knuth's shuffle.
@@ -433,52 +491,22 @@ pub fn place_random_stairs(
 /// \param great is it a great object?
 /// \param origin item origin
 /// \param tval specified tval, if any
+/// Rust ownership signature.
 /// Port of `src/gen-util.c:place_object:488-531`.
 pub fn place_object(
-    paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
+    game_state: &mut crate::types::state::GameState,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
+    c: crate::player::types::ChunkId,
     grid: crate::types::misc::Loc,
     level: i32,
     good: bool,
     great: bool,
     origin: u8,
     tval: i32,
-) {
-    todo!()
-}
-/// Place a random amount of gold at a given location.
-/// \param c current chunk
-/// \param grid location
-/// \param level generation depth
-/// \param origin item origin
-/// Port of `src/gen-util.c:place_gold:541-558`.
-pub fn place_gold(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    c: Option<
-        &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    >,
-    grid: crate::types::misc::Loc,
-    level: i32,
-    origin: u8,
 ) {
     todo!()
 }
