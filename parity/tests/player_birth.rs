@@ -6,9 +6,10 @@ use angband::base::file::StdHost;
 use angband::base::rand::{rand_div, rand_state_init};
 use angband::base::util::{quit, Log, Quit, TextHooks};
 use angband::cave::cave_new;
-use angband::data::datafile::FileParserContext;
+use angband::data::datafile::{set_archive_user_prefix, FileParserContext};
 use angband::data::gamedata::GameSeeds;
 use angband::data::option::options_init_defaults;
+use angband::game::cmd::core::QueuedCommand;
 use angband::game::event::event_add_handler;
 use angband::game::message::messages_init;
 use angband::list::options::{
@@ -16,9 +17,11 @@ use angband::list::options::{
 };
 use angband::list::{player_timed::TMD_FOOD, stats::STAT_STR};
 use angband::player::birth::{
-    make_simple_player, player_init, try_make_simple_player, BirthContext, BirthError, PlayerBirth,
+    do_cmd_accept_character, make_simple_player, player_init, try_make_simple_player, BirthContext,
+    BirthError, PlayerBirth,
 };
 use angband::player::types::Player;
+use angband::types::cmd::{CmdCode, CmdContext};
 use angband::types::event::GameEventType::EVENT_LEAVE_BIRTH;
 use angband::types::state::{CommandQueue, EventBus, GameData, Paths, Rng};
 use angband_parity::reference::read_text;
@@ -437,12 +440,24 @@ fn store_reset_quit_stops_birth_at_the_original_callback_boundary() {
     let mut log = RecordingLog::default();
     let mut rng_at_reset = None;
     let reason = c"store reset failed";
-    let result = birth.try_accept(&mut ctx, &paths, &mut log, |ctx, log| {
-        assert_eq!(ctx.player.au, i32::from(ctx.data.constants.start_gold));
-        ctx.rng.randint0(13);
-        rng_at_reset = Some(ctx.rng.clone());
-        Err(quit(log, Some(reason)))
-    });
+    let command = QueuedCommand {
+        code: CmdCode::CMD_ACCEPT_CHARACTER,
+        context: CmdContext::CTX_BIRTH,
+        ..QueuedCommand::default()
+    };
+    let result = do_cmd_accept_character(
+        &mut birth,
+        &mut ctx,
+        &paths,
+        &mut log,
+        &command,
+        |ctx, log| {
+            assert_eq!(ctx.player.au, i32::from(ctx.data.constants.start_gold));
+            ctx.rng.randint0(13);
+            rng_at_reset = Some(ctx.rng.clone());
+            Err(quit(log, Some(reason)))
+        },
+    );
 
     assert!(matches!(
         result,
@@ -458,4 +473,73 @@ fn store_reset_quit_stops_birth_at_the_original_callback_boundary() {
     assert!(ctx.player.gear.is_none());
     assert!(ctx.player.is_dead);
     assert!(!ctx.player.upkeep.playing);
+}
+
+#[test]
+fn birth_acceptance_archives_the_active_randart_file_after_store_reset() {
+    use std::fs;
+
+    let data_dir = repository_root().join("engine/angband/lib/gamedata");
+    let user = TempDir::new("m6-birth-randart-archive");
+    let archive_dir = user.path().join("archive");
+    fs::create_dir(&archive_dir).unwrap();
+    let paths = Paths {
+        gamedata: CString::new(data_dir.as_os_str().as_encoded_bytes()).unwrap(),
+        user: CString::new(user.path().as_os_str().as_encoded_bytes()).unwrap(),
+        archive: CString::new(archive_dir.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let (mut data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+    let mut player = Player::default();
+    let mut events = EventBus::default();
+    let mut messages = std::mem::take(&mut state.messages);
+    messages_init(&mut messages);
+    player_init(&mut data, &mut state, &mut events, &mut player);
+    let mut rng = Rng::default();
+    rand_state_init(&mut rng, 17);
+    rng.rand_quick = false;
+    let mut commands = CommandQueue::default();
+    let mut ctx = BirthContext {
+        data: &mut data,
+        state: &mut state,
+        player: &mut player,
+        rng: &mut rng,
+        messages: &mut messages,
+        commands: &mut commands,
+        events: &mut events,
+    };
+    let mut birth = PlayerBirth::default();
+    birth.begin(&mut ctx).unwrap();
+    birth.reset(&mut ctx);
+    ctx.player.opts.opt[OPT_BIRTH_RANDARTS as usize] = false;
+    ctx.state.seed_randart = 0x0123_abcd;
+    set_archive_user_prefix(ctx.state, Some(c"M6-"));
+    let active = user.path().join("randart.txt");
+    let archive = archive_dir.join("M6-randart_0123abcd.txt");
+    fs::write(&active, b"active artifact archive\n").unwrap();
+    fs::write(&archive, b"older archive\n").unwrap();
+
+    let command = QueuedCommand {
+        code: CmdCode::CMD_ACCEPT_CHARACTER,
+        context: CmdContext::CTX_BIRTH,
+        ..QueuedCommand::default()
+    };
+    do_cmd_accept_character(
+        &mut birth,
+        &mut ctx,
+        &paths,
+        &mut TestLog,
+        &command,
+        |_, _| {
+            assert_eq!(fs::read(&active).unwrap(), b"active artifact archive\n");
+            assert_eq!(fs::read(&archive).unwrap(), b"older archive\n");
+            Ok(())
+        },
+    )
+    .unwrap();
+
+    assert!(!active.exists());
+    assert_eq!(fs::read(archive).unwrap(), b"active artifact archive\n");
+    assert_eq!(ctx.state.seed_randart, 0x0123_abcd);
+    assert!(ctx.player.upkeep.playing);
 }
