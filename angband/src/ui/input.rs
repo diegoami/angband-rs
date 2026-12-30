@@ -5,6 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::util::TextHooks;
 use crate::types::state::Terminals;
 use crate::ui::term::{term_inkey, term_xtra};
 use crate::ui::types::UiEvent;
@@ -578,18 +579,19 @@ pub fn get_character_name(
 ///
 /// Example: get_char("Study? ", "yns", 3, 'n')
 /// This prompts "Study? [yns]" and defaults to 'n'.
+/// Rust ownership signature.
 /// Port of `src/ui-input.c:get_char:1300-1329`.
 pub fn get_char(
     game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    player: &crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
     target: &mut crate::types::target::Target,
     game_state: &mut crate::types::state::GameState,
-    terminals: &mut crate::types::state::Terminals,
+    terminals: &mut Terminals,
     ui: &mut dyn crate::types::state::Ui,
-    prompt: Option<&std::ffi::CStr>,
-    options: Option<&std::ffi::CStr>,
+    text_hooks: &TextHooks,
+    prompt: &std::ffi::CStr,
+    options: &std::ffi::CStr,
     len: usize,
     fallback: i8,
 ) -> i8 {
