@@ -1,0 +1,23 @@
+case	tval	seed	target	dice	armor	blows	shots	might	speed	aggravate	quick	next
+quiet-no-ability	21	1	200	1	3	0	0	0	0	0	662824084	50283
+dice-before-blows	9	1	200	6	3	0	0	0	0	0	4182499122	38395
+log	Supercharging damage dice!  (Now 6 dice)
+blows-after-failed-dice	7	1	200	1	3	2	0	0	0	0	4182499122	38395
+log	Supercharging melee blows! (+2 blows)
+shots-before-might	5	123	200	1	3	0	20	0	0	0	1668141782	13188
+log	Supercharging shots! (+20 extra shots)
+might-after-failed-shots	5	123	200	1	3	0	0	3	0	0	864299351	17448
+log	Supercharging might! (+3 extra might)
+general-speed-before-boot-speed	10	7	200	1	3	0	0	0	7	0	2099423262	31790
+log	Supercharging speed for this item!  (New speed bonus is 7)
+boot-speed-after-failed-general	10	7	200	1	3	0	0	0	7	0	2083449087	7985
+log	Supercharging speed for this item!  (New speed bonus is 7)
+ordinary-armor-and-speed	17	991	200	1	29	0	0	0	7	0	1510391522	26580
+log	Supercharging speed for this item!  (New speed bonus is 7)
+log	Supercharging AC! New AC bonus is 29
+melee-armor-and-aggravation	8	26	301	1	34	0	0	0	0	1	1321219267	27068
+log	Supercharging AC! New AC bonus is 34
+log	Adding aggravation
+nonweapon-aggravation	11	19	301	1	3	0	0	0	0	1	811149646	32992
+log	Adding aggravation
+aggravation-target-boundary	11	19	300	1	3	0	0	0	0	0	811149646	32992

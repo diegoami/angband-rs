@@ -1532,6 +1532,7 @@ fn try_supercharge(
     target: i32,
     data: &ArtifactFrequencies,
     count: i32,
+    mut log: Option<&mut AngFile>,
 ) {
     let melee = artifact_is_melee(artifact.tval);
     let bow = artifact.tval == TV_BOW;
@@ -1540,15 +1541,35 @@ fn try_supercharge(
     if melee {
         if trial(ART_IDX_MELEE_DICE_SUPER, rng) {
             artifact.dd += 3 + rng.randint0(4);
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging damage dice!  (Now %d dice)\n",
+                &[Signed(i64::from(artifact.dd))],
+            );
         } else if trial(ART_IDX_MELEE_BLOWS_SUPER, rng) {
             artifact.modifiers[OBJ_MOD_BLOWS as usize] = INHIBIT_BLOWS - 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging melee blows! (%+d blows)\n",
+                &[Signed(i64::from(INHIBIT_BLOWS - 1))],
+            );
         }
     }
     if bow {
         if trial(ART_IDX_BOW_SHOTS_SUPER, rng) {
             artifact.modifiers[OBJ_MOD_SHOTS as usize] = INHIBIT_SHOTS - 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging shots! (%+d extra shots)\n",
+                &[Signed(i64::from(INHIBIT_SHOTS - 1))],
+            );
         } else if trial(ART_IDX_BOW_MIGHT_SUPER, rng) {
             artifact.modifiers[OBJ_MOD_MIGHT as usize] = INHIBIT_MIGHT - 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging might! (%+d extra might)\n",
+                &[Signed(i64::from(INHIBIT_MIGHT - 1))],
+            );
         }
     }
     if trial(ART_IDX_GEN_SPEED_SUPER, rng)
@@ -1562,6 +1583,11 @@ fn try_supercharge(
         if rng.one_in_(6) {
             *speed += 1 + rng.randint1(6);
         }
+        file_putf(
+            log.as_deref_mut(),
+            c"Supercharging speed for this item!  (New speed bonus is %d)\n",
+            &[Signed(i64::from(*speed))],
+        );
     }
     if !bow
         && trial(
@@ -1580,6 +1606,11 @@ fn try_supercharge(
         if rng.one_in_(6) {
             artifact.to_a += rng.randint1(20);
         }
+        file_putf(
+            log.as_deref_mut(),
+            c"Supercharging AC! New AC bonus is %d\n",
+            &[Signed(i64::from(artifact.to_a))],
+        );
     }
     let aggravation = if melee || bow {
         ART_IDX_WEAPON_AGGR
@@ -1588,7 +1619,122 @@ fn try_supercharge(
     };
     if trial(aggravation, rng) && target > AGGR_POWER {
         flag_on(&mut artifact.flags, OF_SIZE, OF_AGGRAVATE);
+        file_put(log, c"Adding aggravation\n");
     }
+}
+
+#[test]
+fn supercharge_diagnostics_match_pinned_c_decisions_and_rng() {
+    use crate::base::file::{file_close, file_open, FileMode, FileType, StdHost};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    const COUNT: i32 = 16;
+    let mut rows = include_str!("../../../parity/tests/fixtures/randart-supercharge-direct.tsv")
+        .lines()
+        .peekable();
+    assert_eq!(
+        rows.next(),
+        Some("case\ttval\tseed\ttarget\tdice\tarmor\tblows\tshots\tmight\tspeed\taggravate\tquick\tnext")
+    );
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("angband-randart-supercharge-{nonce}"));
+    let filename = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let mut cases = 0;
+    while let Some(row) = rows.next() {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [case, tval, seed, target, dice, armor, blows, shots, might, speed, aggravate, quick, next] =
+            fields.as_slice()
+        else {
+            panic!("invalid supercharge fixture row: {row}");
+        };
+        let mut expected_log = String::new();
+        while let Some(line) = rows.next_if(|line| line.starts_with("log\t")) {
+            expected_log.push_str(line.strip_prefix("log\t").unwrap());
+            expected_log.push('\n');
+        }
+        let enabled: &[i32] = match *case {
+            "quiet-no-ability" => &[],
+            "dice-before-blows" => &[ART_IDX_MELEE_DICE_SUPER, ART_IDX_MELEE_BLOWS_SUPER],
+            "blows-after-failed-dice" => &[ART_IDX_MELEE_BLOWS_SUPER],
+            "shots-before-might" => &[
+                ART_IDX_BOW_SHOTS_SUPER,
+                ART_IDX_BOW_MIGHT_SUPER,
+                ART_IDX_GEN_AC_SUPER,
+            ],
+            "might-after-failed-shots" => &[ART_IDX_BOW_MIGHT_SUPER],
+            "general-speed-before-boot-speed" => &[ART_IDX_GEN_SPEED_SUPER, ART_IDX_BOOT_SPEED],
+            "boot-speed-after-failed-general" => &[ART_IDX_BOOT_SPEED],
+            "ordinary-armor-and-speed" => &[ART_IDX_GEN_AC_SUPER, ART_IDX_GEN_SPEED_SUPER],
+            "melee-armor-and-aggravation" => &[ART_IDX_MELEE_AC_SUPER, ART_IDX_WEAPON_AGGR],
+            "nonweapon-aggravation" | "aggravation-target-boundary" => &[ART_IDX_NONWEAPON_AGGR],
+            _ => panic!("unknown supercharge fixture case: {case}"),
+        };
+        let mut data = ArtifactFrequencies {
+            ability_weights: [0; ARTIFACT_ABILITY_COUNT],
+            type_weights: [0; TV_MAX],
+            cumulative_types: [0; TV_MAX],
+        };
+        for &ability in enabled {
+            data.ability_weights[ability as usize] = COUNT;
+        }
+        let mut artifact = Artifact {
+            tval: tval.parse().unwrap(),
+            dd: 1,
+            to_a: 3,
+            ..Artifact::default()
+        };
+        let mut rng = Rng::default();
+        rng.rand_value = seed.parse().unwrap();
+        let mut quiet_artifact = artifact.clone();
+        let mut quiet_rng = rng.clone();
+        let target = target.parse().unwrap();
+
+        let mut file = file_open(&mut StdHost, &filename, FileMode::Write, FileType::Text).unwrap();
+        try_supercharge(
+            &mut rng,
+            &mut artifact,
+            target,
+            &data,
+            COUNT,
+            Some(&mut file),
+        );
+        assert!(file_close(file), "{case}");
+        let observed_log = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(observed_log, expected_log, "{case}");
+        try_supercharge(
+            &mut quiet_rng,
+            &mut quiet_artifact,
+            target,
+            &data,
+            COUNT,
+            None,
+        );
+        assert_eq!(artifact, quiet_artifact, "{case}");
+        assert_eq!(rng, quiet_rng, "{case}");
+        for (observed, expected) in [
+            (artifact.dd, dice),
+            (artifact.to_a, armor),
+            (artifact.modifiers[OBJ_MOD_BLOWS as usize], blows),
+            (artifact.modifiers[OBJ_MOD_SHOTS as usize], shots),
+            (artifact.modifiers[OBJ_MOD_MIGHT as usize], might),
+            (artifact.modifiers[OBJ_MOD_SPEED as usize], speed),
+        ] {
+            assert_eq!(observed, expected.parse::<i32>().unwrap(), "{case}");
+        }
+        assert_eq!(
+            flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE),
+            *aggravate == "1",
+            "{case}"
+        );
+        assert_eq!(rng.rand_value, quick.parse::<u32>().unwrap(), "{case}");
+        assert_eq!(rng.randint0(65536), next.parse::<i32>().unwrap(), "{case}");
+        cases += 1;
+    }
+    assert_eq!(cases, 11);
 }
 
 // src/obj-randart.c:add_flag:1721-1731 (static).
@@ -2279,6 +2425,7 @@ impl<'a> ArtifactDesigner<'a> {
             target,
             self.frequencies,
             self.baseline.total,
+            self.log.as_deref_mut(),
         );
         let limit = target * 23 / 20 + 1;
         if self.power(&artifact) > limit {
