@@ -1,0 +1,5 @@
+case	blow_count	stable_blows	stable_known	cleared_lore	cleared_blows	cleared_known	peer_unchanged
+populated	3	1	1	1	1	1	1
+repeated	3	1	1	1	1	1	1
+empty	2	1	1	1	1	1	1
+no-blows	0	1	1	1	1	1	1

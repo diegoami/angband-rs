@@ -7,6 +7,7 @@
 
 use crate::base::bitflag::flag_has;
 use crate::base::rand::Rng;
+use crate::base::util::{Log, Quit};
 use crate::cave::square::{square_monster, square_set_mon};
 use crate::cave::{cave_monster, cave_monster_max, DDD};
 use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
@@ -29,6 +30,7 @@ use crate::obj::util::obj_can_takeoff;
 use crate::player::calcs::calc_bonuses;
 use crate::player::timed::player_timed_continues_rest;
 use crate::player::types::{Player, PlayerState, SKILL_DIGGING, STAT_MAX};
+use crate::rules::store::store_update;
 use crate::types::cave::Chunk;
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
 use crate::types::misc::{Loc, ObjectId, OF_SIZE, PF_SIZE};
@@ -39,7 +41,19 @@ pub const REST_COMPLETE: i16 = -2;
 pub const REST_ALL_POINTS: i16 = -1;
 pub const REST_SOME_POINTS: i16 = -3;
 
+// Over-exertion flags (`src/player-util.h:36-43`).
+pub const PY_EXERT_CON: i32 = 0x01;
+pub const PY_EXERT_FAINT: i32 = 0x02;
+pub const PY_EXERT_SCRAMBLE: i32 = 0x04;
+pub const PY_EXERT_CUT: i32 = 0x08;
+pub const PY_EXERT_CONF: i32 = 0x10;
+pub const PY_EXERT_HALLU: i32 = 0x20;
+pub const PY_EXERT_SLOW: i32 = 0x40;
+pub const PY_EXERT_HP: i32 = 0x80;
+
 const PU_BONUS: u32 = 0x0000_0001;
+const PU_TORCH: u32 = 0x0000_0002;
+const PR_EQUIP: u32 = 0x0008_0000;
 const PR_HP: u32 = 0x0000_0040;
 const PR_MANA: u32 = 0x0000_0080;
 const PR_STATE: u32 = 0x0000_8000;
@@ -504,8 +518,6 @@ pub fn disturb(
     game_state: &mut GameState,
     p: Option<&mut Player>,
 ) {
-    const PU_TORCH: u32 = 0x0000_0002;
-
     let Some(player) = p else {
         return;
     };
@@ -526,6 +538,239 @@ pub fn disturb(
     }
 
     event_signal(event_bus, EVENT_INPUT_FLUSH);
+}
+
+/// Update the player's light fuel
+/// Port of `src/player-util.c:player_update_light:682-738`.
+pub fn player_update_light(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    use crate::game::world::is_daytime;
+    use crate::list::object_flags::{OF_BURNS_OUT, OF_NO_FUEL};
+    use crate::list::player_timed::TMD_BLIND;
+    use crate::obj::gear::gear_object_for_use;
+    use crate::obj::tval::tval_is_light;
+    use crate::types::slots;
+
+    let Some(player) = p else {
+        return;
+    };
+    let in_daylight = player.depth == 0 && is_daytime(game_data, game_state);
+    let blind = player.timed.get(TMD_BLIND as usize).copied().unwrap_or(0) != 0;
+    let equipped = equipped_item_by_slot_name(&game_data.bodies.slots, player, c"light");
+    let burning_light = equipped
+        .and_then(|id| {
+            slots::get_mut(&mut player.gear_slots, usize::from(id.0)).map(|light| (id, light))
+        })
+        .filter(|(_, light)| {
+            !in_daylight
+                && tval_is_light(Some(light))
+                && light.timeout > 0
+                && !flag_has(&light.flags, OF_SIZE, OF_NO_FUEL)
+        });
+    if let Some((id, light)) = burning_light {
+        light.timeout -= 1;
+        if light.timeout < 100 || light.timeout % 100 == 0 {
+            player.upkeep.redraw |= PR_EQUIP;
+        }
+        if blind {
+            light.timeout = light.timeout.max(1);
+        } else if light.timeout == 0 {
+            let burns_out = flag_has(&light.flags, OF_SIZE, OF_BURNS_OUT);
+            disturb(command_queue, event_bus, game_state, Some(player));
+            msg(messages, event_bus, Some(c"Your light has gone out!"), &[]);
+            if burns_out {
+                let mut none_left = false;
+                gear_object_for_use(
+                    game_data,
+                    game_state,
+                    command_queue,
+                    messages,
+                    event_bus,
+                    player,
+                    id,
+                    1,
+                    false,
+                    &mut none_left,
+                );
+            }
+        } else if light.timeout < 50 && light.timeout % 20 == 0 {
+            disturb(command_queue, event_bus, game_state, Some(player));
+            msg(
+                messages,
+                event_bus,
+                Some(c"Your light is growing faint."),
+                &[],
+            );
+        }
+    }
+    player.upkeep.update |= PU_TORCH;
+}
+
+#[test]
+fn equipped_light_fuel_matches_pinned_c() {
+    use std::cell::Cell;
+
+    use crate::base::bitflag::flag_on;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::equip_slots::EQUIP_LIGHT;
+    use crate::list::object_flags::{OF_BURNS_OUT, OF_NO_FUEL};
+    use crate::list::player_timed::{TMD_BLIND, TMD_MAX};
+    use crate::list::tvals::{TV_FOOD, TV_LIGHT};
+    use crate::obj::types::ObjectKind;
+    use crate::player::types::{EquipSlot, EquipSlotId, PlayerBody};
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::{HostDataId, ObjectKindId};
+    use crate::types::state::{Log, Paths};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    thread_local! {
+        static FLUSHES: Cell<i32> = const { Cell::new(0) };
+    }
+
+    fn record_flush(_: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        FLUSHES.set(FLUSHES.get() + 1);
+    }
+
+    let cases = include_str!("../../../parity/tests/fixtures/player-light-fuel.tsv");
+    for row in cases.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let name = fields[0];
+        let values: Vec<i32> = fields[1..19]
+            .iter()
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [depth, turn, equipped, is_light, fuel, blind, no_fuel, burns_out, expected @ ..] =
+            values.as_slice()
+        else {
+            panic!("Invalid case {name}")
+        };
+        let tval = if *is_light != 0 { TV_LIGHT } else { TV_FOOD };
+        let id = ObjectId(0);
+        let mut data = GameData::default();
+        data.constants.day_length = 20;
+        data.constants.pack_size = 2;
+        data.constants.quiver_size = 1;
+        data.constants.quiver_slot_size = 8;
+        data.constants.thrown_quiver_mult = 2;
+        data.bodies.slots.push(EquipSlot {
+            name: Some(c"light".to_owned()),
+            r#type: EQUIP_LIGHT as u16,
+            obj: (*equipped != 0).then_some(id),
+            ..EquipSlot::default()
+        });
+        data.object_kinds.records.push(ObjectKind {
+            name: Some(c"& Test light~".to_owned()),
+            tval,
+            sval: 1,
+            aware: true,
+            ..ObjectKind::default()
+        });
+        let new_light = || Object {
+            kind: Some(ObjectKindId(0)),
+            number: 1,
+            weight: 3,
+            tval: tval as u8,
+            sval: 1,
+            ..Object::default()
+        };
+        let mut real = Object {
+            known: Some(id),
+            timeout: *fuel as i16,
+            ..new_light()
+        };
+        if *no_fuel != 0 {
+            flag_on(&mut real.flags, OF_SIZE, OF_NO_FUEL);
+        }
+        if *burns_out != 0 {
+            flag_on(&mut real.flags, OF_SIZE, OF_BURNS_OUT);
+        }
+        let mut player = Player {
+            depth: *depth as i16,
+            body: PlayerBody {
+                count: 1,
+                slots: Some(EquipSlotId(0)),
+                ..PlayerBody::default()
+            },
+            gear: Some(id),
+            gear_k: Some(id),
+            gear_slots: vec![Some(real)],
+            known_gear_slots: vec![Some(new_light())],
+            timed: vec![0; TMD_MAX as usize],
+            unignoring: 1,
+            ..Player::default()
+        };
+        player.timed[TMD_BLIND as usize] = *blind as i16;
+        player.upkeep.equip_cnt = *equipped;
+        player.upkeep.total_weight = 3;
+        player.upkeep.notice = 0x80;
+        player.upkeep.update = 0x80;
+        player.upkeep.redraw = 0x80;
+        let mut state = GameState {
+            turn: *turn,
+            character_dungeon: true,
+            ..GameState::default()
+        };
+        let mut messages = Messages::default();
+        let mut events = EventBus::default();
+        messages_init(&mut messages);
+        FLUSHES.set(0);
+        event_add_handler(&mut events, EVENT_INPUT_FLUSH, record_flush, None);
+
+        let mut world = GameState::default();
+        let chunk = crate::cave::cave_new(&data, &mut world, 1, 1).unwrap();
+        player_update_light(
+            &Paths::default(),
+            &mut data,
+            world.chunk(chunk).unwrap(),
+            &mut Rng::default(),
+            &mut messages,
+            &mut CommandQueue::default(),
+            &mut events,
+            &mut state,
+            &mut TestLog,
+            Some(&mut player),
+        );
+
+        assert_eq!(player.gear, player.gear_object(id).map(|_| id), "{name}");
+        assert_eq!(
+            player.gear_k.is_some(),
+            player.known_gear_slots[0].is_some(),
+            "{name}"
+        );
+        let actual = [
+            player
+                .gear_object(id)
+                .map_or(-1, |obj| i32::from(obj.timeout)),
+            i32::from(data.bodies.slots[0].obj.is_some()),
+            i32::from(player.gear_k.is_some()),
+            player.upkeep.equip_cnt,
+            player.upkeep.total_weight,
+            player.upkeep.notice as i32,
+            player.upkeep.update as i32,
+            player.upkeep.redraw as i32,
+            FLUSHES.get(),
+            i32::from(messages_num(&messages)),
+        ];
+        assert_eq!(actual, expected, "{name}");
+        assert_eq!(
+            message_str(&messages, 0).to_bytes(),
+            fields[19].as_bytes(),
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -677,6 +922,262 @@ fn gameplay_debug_prerequisite_matches_pinned_c() {
         assert_eq!(player.noscore, flags.parse::<u16>().unwrap(), "{row}");
         assert_eq!(ui.calls, prompts.parse::<u8>().unwrap(), "{row}");
         assert_eq!(messages_num(&messages), 0);
+    }
+}
+
+/// See how much damage the player will take from terrain.
+///
+/// \param grid is the location of the terrain
+/// \param actual will, if true, cause the player to learn the appropriate
+/// runes if equipment or effects mitigate the damage.
+/// Port of `src/player-util.c:player_check_terrain_damage:913-935`.
+pub fn player_check_terrain_damage(
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    grid: Loc,
+    actual: bool,
+) -> i32 {
+    use crate::cave::square::square_isfiery;
+    use crate::list::elements::ELEM_FIRE;
+    use crate::list::object_flags::OF_FEATHER;
+    use crate::rules::project::player::adjust_dam_live;
+    use crate::types::misc::Aspect;
+
+    let Some(cave) = context.state.cave.and_then(|id| context.state.chunk(id)) else {
+        return 0;
+    };
+    if !square_isfiery(context.data, cave, grid) {
+        return 0;
+    }
+
+    let player = &mut *context.player;
+    let base_damage = 100 + context.rng.randint1(100);
+    let resistance = i32::from(player.state.el_info[ELEM_FIRE as usize].res_level);
+    let damage = adjust_dam_live(
+        context.data,
+        context.rng,
+        messages,
+        context.events,
+        context.state,
+        Some(player),
+        ELEM_FIRE,
+        base_damage,
+        Aspect::RANDOMISE,
+        resistance,
+        actual,
+    );
+    if player_of_has(Some(player), OF_FEATHER) {
+        if actual {
+            equip_learn_flag(
+                context.data,
+                context.state,
+                messages,
+                context.events,
+                player,
+                OF_FEATHER,
+            );
+        }
+        damage / 2
+    } else {
+        damage
+    }
+}
+
+/// Apply damage from a square to the player's inventory and hit points.
+/// Port of `src/player-util.c:player_take_terrain_damage:940-966`.
+pub fn player_take_terrain_damage(
+    paths: &crate::types::state::Paths,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    grid: Loc,
+) {
+    use crate::cave::square::{feat_is_fiery, square};
+    use crate::list::options::OPT_SHOW_DAMAGE;
+    use crate::list::projections::PROJ_FIRE;
+    use crate::rules::project::obj::inven_damage;
+    use crate::types::state::VariadicArg::{Signed, Text};
+
+    let damage = player_check_terrain_damage(context, messages, grid, true);
+    if damage == 0 {
+        return;
+    }
+    let reduced = player_apply_damage_reduction(Some(context.player), damage);
+    let cave = context.state.cave.and_then(|id| context.state.chunk(id));
+    let Some(terrain) = cave.and_then(|cave| square(cave, grid)) else {
+        return;
+    };
+    let feat = terrain.feat;
+    if feat_is_fiery(context.data, i32::from(feat)) {
+        let text = context.data.features[usize::from(feat)]
+            .hurt_msg
+            .as_deref()
+            .unwrap_or(c"");
+        if reduced > 0 && context.player.opts.opt[OPT_SHOW_DAMAGE as usize] {
+            msg(
+                messages,
+                context.events,
+                Some(c"%s (%d)"),
+                &[Text(text.to_owned()), Signed(i64::from(reduced))],
+            );
+        } else {
+            msg(
+                messages,
+                context.events,
+                Some(c"%s"),
+                &[Text(text.to_owned())],
+            );
+        }
+        inven_damage(
+            paths,
+            context.data,
+            context.rng,
+            messages,
+            context.commands,
+            context.events,
+            context.state,
+            log,
+            Some(context.player),
+            PROJ_FIRE,
+            damage,
+        );
+    }
+    let cause = context.data.features[usize::from(feat)]
+        .die_msg
+        .as_deref()
+        .unwrap_or(c"");
+    take_hit(
+        context.rng,
+        messages,
+        context.commands,
+        context.events,
+        context.state,
+        ui,
+        context.player,
+        reduced,
+        cause,
+    );
+}
+
+#[test]
+fn player_terrain_damage_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::rand::rand_state_init;
+    use crate::list::elements::ELEM_FIRE;
+    use crate::list::equip_slots::EQUIP_BOOTS;
+    use crate::list::object_flags::OF_FEATHER;
+    use crate::list::terrain_flags::TF_FIERY;
+    use crate::list::tvals::TV_BOOTS;
+    use crate::obj::types::ObjectKind;
+    use crate::player::timed::PlayerTimedContext;
+    use crate::player::types::{EquipSlot, EquipSlotId, PlayerBody, PlayerRaceId};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::misc::{ObjectKindId, RandomValue};
+    use crate::types::projection::Projection;
+
+    let mut data = GameData {
+        features: vec![Feature::default(), Feature::default()],
+        ..GameData::default()
+    };
+    flag_on(&mut data.features[1].flags, TF_SIZE, TF_FIERY);
+    data.projections
+        .resize(ELEM_FIRE as usize + 1, Projection::default());
+    data.projections[ELEM_FIRE as usize] = Projection {
+        numerator: 2,
+        denominator: RandomValue {
+            base: 4,
+            dice: 1,
+            sides: 3,
+            m_bonus: 0,
+        },
+        ..Projection::default()
+    };
+    let boots = ObjectId(0);
+    data.bodies.slots.push(EquipSlot {
+        r#type: EQUIP_BOOTS as u16,
+        name: Some(c"feet".to_owned()),
+        obj: Some(boots),
+        ..EquipSlot::default()
+    });
+    data.object_kinds.records.push(ObjectKind {
+        name: Some(c"& Test boot~".to_owned()),
+        tval: TV_BOOTS,
+        sval: 1,
+        ..ObjectKind::default()
+    });
+    let make_boots = || Object {
+        kind: Some(ObjectKindId(0)),
+        number: 1,
+        tval: TV_BOOTS as u8,
+        sval: 1,
+        ..Object::default()
+    };
+    let cases = include_str!("../../../parity/tests/fixtures/player-terrain-damage.tsv");
+    assert_eq!(cases.lines().count(), 41);
+    for row in cases.lines().skip(1) {
+        let fields: Vec<i32> = row
+            .split('\t')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [fiery, resistance, feather, actual, expected @ ..] = fields.as_slice() else {
+            panic!("Invalid vector {row}")
+        };
+        let mut player = Player {
+            race: Some(PlayerRaceId(0)),
+            body: PlayerBody {
+                count: 1,
+                slots: Some(EquipSlotId(0)),
+                ..PlayerBody::default()
+            },
+            gear: Some(boots),
+            gear_k: Some(boots),
+            gear_slots: vec![Some(Object {
+                known: Some(boots),
+                to_h: 2,
+                ..make_boots()
+            })],
+            known_gear_slots: vec![Some(make_boots())],
+            obj_k: Some(Box::default()),
+            ..Player::default()
+        };
+        player.state.el_info[ELEM_FIRE as usize].res_level = *resistance as i16;
+        if *feather != 0 {
+            flag_on(&mut player.state.flags, OF_SIZE, OF_FEATHER);
+        }
+        let mut world = GameState::default();
+        let chunk = crate::cave::cave_new(&data, &mut world, 1, 1).unwrap();
+        world.cave = Some(chunk);
+        world.chunk_mut(chunk).unwrap().squares[0][0].feat = *fiery as u8;
+        let mut rng = Rng::default();
+        rand_state_init(&mut rng, 117);
+        rng.rand_quick = false;
+
+        let mut context = PlayerTimedContext {
+            data: &mut data,
+            state: &mut world,
+            player: &mut player,
+            rng: &mut rng,
+            commands: &mut CommandQueue::default(),
+            events: &mut EventBus::default(),
+        };
+        let damage = player_check_terrain_damage(
+            &mut context,
+            &mut Messages::default(),
+            Loc { x: 0, y: 0 },
+            *actual != 0,
+        );
+        let known = player.known_gear_slots[0].as_ref().unwrap();
+        assert_eq!(
+            [
+                damage,
+                rng.randint0(100000),
+                i32::from(known.el_info[ELEM_FIRE as usize].res_level),
+                i32::from(flag_has(&known.flags, OF_SIZE, OF_FEATHER))
+            ],
+            expected,
+            "{row}"
+        );
     }
 }
 
@@ -1241,6 +1742,30 @@ pub fn player_set_recall_depth(
     player.recall_depth = player.recall_depth.max(1);
 }
 
+/// Change depth and schedule generation and autosave on arrival.
+/// Port of `src/player-util.c:dungeon_change_level:141-156`.
+pub fn dungeon_change_level(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    log: &mut dyn Log,
+    daycount: &mut u16,
+    dlev: i32,
+) -> Result<(), Quit> {
+    player.depth = dlev as i16;
+    if dlev == 0 && *daycount != 0 {
+        store_update(
+            game_data, game_state, player, rng, messages, event_bus, log, daycount,
+        )?;
+    }
+    player.upkeep.generate_level = true;
+    player.upkeep.autosave = true;
+    Ok(())
+}
+
 /// Check whether the player can read and optionally explain the first obstacle.
 /// Port of `src/player-util.c:player_can_read:1166-1197`.
 pub fn player_can_read(
@@ -1350,68 +1875,851 @@ fn reading_prerequisites_match_pinned_c() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Give the player the choice of persistent level to recall to.  Note that if
-/// a level greater than the player's maximum depth is chosen, we silently go
-/// to the maximum depth.
-/// Rust ownership signature.
+/// Ask which visited level to recall to when persistent levels offer a choice.
 /// Port of `src/player-util.c:player_get_recall_depth:100-136`.
 pub fn player_get_recall_depth(
     chunk_list: &crate::types::state::ChunkList,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &GameState,
     ui: &mut dyn crate::types::state::Ui,
-    p: Option<&mut crate::player::types::Player>,
+    p: Option<&mut Player>,
 ) -> bool {
-    todo!()
+    use crate::game::input::get_quantity;
+    use crate::list::options::OPT_BIRTH_FORCE_DESCEND;
+
+    let Some(player) = p else {
+        return false;
+    };
+    if player.max_depth <= 0 || player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize] {
+        return true;
+    }
+    let prompt = c"Which level do you wish to return to (0 to cancel)? ";
+    loop {
+        let depth = get_quantity(ui, Some(prompt), i32::from(player.max_depth));
+        if depth == 0 {
+            return false;
+        }
+        if chunk_list.ids.iter().any(|&id| {
+            game_state
+                .chunk(id)
+                .is_some_and(|chunk| chunk.depth == depth)
+        }) {
+            player.recall_depth = depth as i16;
+            return true;
+        }
+        msg(
+            messages,
+            event_bus,
+            Some(c"You must choose a level you have previously visited."),
+            &[],
+        );
+    }
 }
-/// Change dungeon level - e.g. by going up stairs or with WoR.
-/// Port of `src/player-util.c:dungeon_change_level:141-156`.
-pub fn dungeon_change_level(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    dlev: i32,
-) {
-    todo!()
+
+#[test]
+fn persistent_recall_prompt_matches_pinned_c() {
+    use crate::cave::cave_new;
+    use crate::game::message::{message_count, message_str, messages_init};
+    use crate::gen::chunk::chunk_list_add;
+    use crate::list::options::OPT_BIRTH_FORCE_DESCEND;
+    use crate::types::state::{ChunkList, Ui};
+    use std::ffi::CStr;
+    use std::fmt::Write;
+
+    struct PromptUi<'a> {
+        answers: &'a [i32],
+        trace: &'a mut String,
+    }
+
+    impl Ui for PromptUi<'_> {
+        fn get_quantity(&mut self, prompt: Option<&CStr>, maximum: i32) -> i32 {
+            let answer = match self.answers.split_first() {
+                Some((&answer, rest)) => {
+                    self.answers = rest;
+                    answer.min(maximum)
+                }
+                None => 0,
+            };
+            let prompt = prompt.unwrap().to_str().unwrap();
+            writeln!(self.trace, "Q\t{maximum}\t{prompt}\t{answer}").unwrap();
+            answer
+        }
+    }
+
+    let mut actual = String::new();
+    let mut state = GameState::default();
+    let mut list = ChunkList::default();
+    for depth in [2, 5, 14, 2] {
+        let chunk = cave_new(&GameData::default(), &mut state, 1, 1).unwrap();
+        state.chunk_mut(chunk).unwrap().depth = depth;
+        chunk_list_add(&mut list, chunk);
+    }
+    let cases: [(i16, bool, &[i32]); 8] = [
+        (0, false, &[5]),
+        (14, true, &[5]),
+        (14, false, &[0]),
+        (14, false, &[5]),
+        (14, false, &[8, 3, 0]),
+        (14, false, &[8, 2]),
+        (14, false, &[999]),
+        (-1, false, &[5]),
+    ];
+    for (scenario, (max_depth, force, answers)) in cases.into_iter().enumerate() {
+        let mut player = Player {
+            max_depth,
+            recall_depth: 8,
+            ..Player::default()
+        };
+        player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize] = force;
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        writeln!(actual, "C\t{scenario}").unwrap();
+        let accepted = player_get_recall_depth(
+            &list,
+            &mut messages,
+            &mut EventBus::default(),
+            &state,
+            &mut PromptUi {
+                answers,
+                trace: &mut actual,
+            },
+            Some(&mut player),
+        );
+        let count = message_count(&messages, 0);
+        let last = message_str(&messages, 0).to_str().unwrap();
+        writeln!(
+            actual,
+            "R\t{}\t{}\t{count}\t{last}\tend",
+            u8::from(accepted),
+            player.recall_depth
+        )
+        .unwrap();
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/persistent-recall-prompt.tsv");
+    assert_eq!(actual, expected);
 }
-/// Decreases players hit points and sets death flag if necessary
-///
-/// \param p is the player of interest.
-/// \param dam is the amount of damage to apply.  If dam is less than
-/// or equal to zero, nothing will be done.  The amount of damage should have
-/// been processed with player_apply_damage_reduction(); that is not done
-/// internally here so the caller can display messages that include the amount of
-/// damage.
-/// \param kb_str is the null-terminated string describing the cause of the
-/// damage.
-///
-/// This function allows the user to save (or quit) the game
-/// when he dies, since the "You die." message is shown before setting
-/// the player to "dead".
+
+/// Apply hitpoint damage and handle the player's warnings and death.
 /// Port of `src/player-util.c:take_hit:197-276`.
 pub fn take_hit(
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    p: &mut Player,
     dam: i32,
-    kb_str: Option<&std::ffi::CStr>,
+    kb_str: &std::ffi::CStr,
 ) {
-    todo!()
+    use crate::base::util::my_strcpy;
+    use crate::game::input::get_check;
+    use crate::game::message::{bell, msgt};
+    use crate::list::message::{MSG_DEATH, MSG_HITPOINT_WARN};
+    use crate::list::options::OPT_CHEAT_LIVE;
+    use crate::list::player_timed::TMD_BLOODLUST;
+    use crate::types::event::GameEventType::{EVENT_CHEAT_DEATH, EVENT_MESSAGE_FLUSH};
+
+    let old_hp = i32::from(p.chp);
+    let warning = i32::from(p.mhp) * i32::from(p.opts.hitpoint_warn) / 10;
+    if p.is_dead || dam <= 0 {
+        return;
+    }
+
+    disturb(command_queue, event_bus, game_state, Some(p));
+    p.chp = p.chp.wrapping_sub(dam as i16);
+    if flag_has(&p.state.pflags, PF_SIZE, PF_COMBAT_REGEN)
+        && !matches!(
+            kb_str.to_bytes(),
+            b"poison" | b"a fatal wound" | b"starvation"
+        )
+        && p.mhp != 0
+    {
+        let mana_per_hp = (i32::from(p.msp.max(10)) * RESOURCE_UNIT) / i32::from(p.mhp);
+        player_adjust_mana_precise(Some(p), mana_per_hp.wrapping_mul(dam));
+    }
+    p.upkeep.redraw |= PR_HP;
+
+    if p.chp < 0 {
+        let bloodlust = p.timed.get(TMD_BLOODLUST as usize).copied().unwrap_or(0);
+        if bloodlust != 0 && i32::from(p.chp) + i32::from(bloodlust) + i32::from(p.lev) >= 0 {
+            if rng.randint0(10) != 0 {
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"Your lust for blood keeps you alive!"),
+                    &[],
+                );
+            } else {
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"So great was his prowess and skill in warfare, the Elves said: "),
+                    &[],
+                );
+                msg(
+                    messages,
+                    event_bus,
+                    Some(c"'The Mormegil cannot be slain, save by mischance.'"),
+                    &[],
+                );
+            }
+        } else {
+            let capacity = p.died_from.0.len();
+            my_strcpy(&mut p.died_from.0, kb_str, capacity);
+            if (p.wizard || p.opts.opt[OPT_CHEAT_LIVE as usize]) && !get_check(ui, Some(c"Die? ")) {
+                event_signal(event_bus, EVENT_CHEAT_DEATH);
+            } else {
+                msgt(
+                    p,
+                    messages,
+                    event_bus,
+                    MSG_DEATH as u32,
+                    Some(c"You die."),
+                    &[],
+                );
+                event_signal(event_bus, EVENT_MESSAGE_FLUSH);
+                p.total_winner = 0;
+                p.is_dead = true;
+                return;
+            }
+        }
+    }
+
+    if i32::from(p.chp) < warning {
+        if old_hp > warning {
+            bell(event_bus);
+        }
+        msgt(
+            p,
+            messages,
+            event_bus,
+            MSG_HITPOINT_WARN as u32,
+            Some(c"*** LOW HITPOINT WARNING! ***"),
+            &[],
+        );
+        event_signal(event_bus, EVENT_MESSAGE_FLUSH);
+    }
 }
+
+#[test]
+fn player_damage_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::util::my_strcpy;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, message_type, messages_init, messages_num};
+    use crate::list::options::{OPT_CHEAT_LIVE, OPT_USE_SOUND};
+    use crate::list::player_timed::{TMD_BLOODLUST, TMD_COUNT};
+    use crate::types::event::GameEventType::{
+        EVENT_BELL, EVENT_CHEAT_DEATH, EVENT_MESSAGE, EVENT_MESSAGE_FLUSH, EVENT_SOUND,
+    };
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::HostDataId;
+    use crate::types::state::Ui;
+    use std::cell::RefCell;
+    use std::ffi::{CStr, CString};
+    use std::fmt::Write as _;
+
+    const DEAD: u8 = 1;
+    const REGEN: u8 = 2;
+    const WIZARD: u8 = 4;
+    const CHEAT: u8 = 8;
+    const ACCEPT: u8 = 16;
+    const RUNNING: u8 = 32;
+    const SOUND: u8 = 64;
+
+    thread_local! {
+        static TRACE: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    struct Frontend(bool);
+
+    impl Ui for Frontend {
+        fn get_check(&mut self, prompt: Option<&CStr>) -> bool {
+            let prompt = prompt.unwrap().to_str().unwrap();
+            TRACE.with_borrow_mut(|trace| writeln!(trace, "P\t{prompt}\t!").unwrap());
+            self.0
+        }
+    }
+
+    fn record_event(
+        event: GameEventType,
+        _data: Option<&mut GameEventData>,
+        _user: Option<HostDataId>,
+    ) {
+        TRACE.with_borrow_mut(|trace| writeln!(trace, "E\t{}", event as i32).unwrap());
+    }
+
+    let long_cause = CString::new("x".repeat(95)).unwrap();
+    let ordinary_cause = c"blunt damage";
+    let lava = c"lava";
+    let cases = [
+        ("zero", 20, 12, 0, 0, RUNNING, 17, ordinary_cause),
+        ("negative", 20, 12, -5, 0, REGEN, 17, ordinary_cause),
+        (
+            "already-dead",
+            20,
+            12,
+            10,
+            0,
+            DEAD | RUNNING,
+            17,
+            ordinary_cause,
+        ),
+        ("exact-zero", 15, 12, 15, 0, 0, 17, ordinary_cause),
+        ("equal-warning", 51, 12, 1, 0, 0, 17, ordinary_cause),
+        ("new-warning", 51, 12, 2, 0, SOUND, 17, ordinary_cause),
+        ("below-warning", 49, 12, 1, 0, 0, 17, ordinary_cause),
+        ("old-equals-warning", 50, 12, 1, 0, 0, 17, ordinary_cause),
+        ("regen", 85, 12, 6, 0, REGEN, 17, ordinary_cause),
+        ("regen-minimum", 85, 5, 6, 0, REGEN, 17, ordinary_cause),
+        ("regen-clamp", 85, 2, 20, 0, REGEN, 17, ordinary_cause),
+        ("poison", 85, 12, 9, 0, REGEN, 17, c"poison"),
+        ("wound", 85, 12, 9, 0, REGEN, 17, c"a fatal wound"),
+        ("starvation", 85, 12, 9, 0, REGEN, 17, c"starvation"),
+        ("ordinary-death", 4, 12, 5, 0, SOUND, 17, lava),
+        ("wizard-accept", 4, 12, 5, 0, WIZARD | ACCEPT, 17, lava),
+        ("wizard-decline", 4, 12, 5, 0, WIZARD, 17, lava),
+        ("cheat-decline", 4, 12, 5, 0, CHEAT, 17, lava),
+        ("bloodlust", 4, 12, 6, 3, 0, 17, lava),
+        ("bloodlust-quoted", 4, 12, 6, 3, 0, 0, lava),
+        ("bloodlust-overkill", 4, 12, 16, 3, 0, 17, lava),
+        ("long-cause", 4, 12, 5, 0, 0, 17, long_cause.as_c_str()),
+        (
+            "interrupt-running",
+            80,
+            12,
+            5,
+            0,
+            RUNNING,
+            17,
+            ordinary_cause,
+        ),
+    ];
+    let mut actual = String::new();
+    for (scenario, hp, mana, damage, bloodlust, flags, seed, cause) in cases {
+        let mut player = Player {
+            lev: 7,
+            mhp: 100,
+            chp: hp,
+            chp_frac: 13,
+            msp: mana,
+            csp: 1,
+            csp_frac: 59,
+            total_winner: 1,
+            timed: vec![0; TMD_COUNT],
+            is_dead: flags & DEAD != 0,
+            wizard: flags & WIZARD != 0,
+            ..Player::default()
+        };
+        player.opts.hitpoint_warn = 5;
+        player.opts.opt[OPT_CHEAT_LIVE as usize] = flags & CHEAT != 0;
+        player.opts.opt[OPT_USE_SOUND as usize] = flags & SOUND != 0;
+        if flags & REGEN != 0 {
+            flag_on(&mut player.state.pflags, PF_SIZE, PF_COMBAT_REGEN);
+        }
+        if flags & RUNNING != 0 {
+            player.upkeep.running = 4;
+            player.upkeep.resting = 3;
+        }
+        player.timed[TMD_BLOODLUST as usize] = bloodlust;
+        let capacity = player.died_from.0.len();
+        my_strcpy(&mut player.died_from.0, c"old cause", capacity);
+        let mut events = EventBus::default();
+        for kind in [
+            EVENT_INPUT_FLUSH,
+            EVENT_PLAYERMOVED,
+            EVENT_MAP,
+            EVENT_MESSAGE,
+            EVENT_SOUND,
+            EVENT_BELL,
+            EVENT_MESSAGE_FLUSH,
+            EVENT_CHEAT_DEATH,
+        ] {
+            event_add_handler(&mut events, kind, record_event, None);
+        }
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut rng = Rng::default();
+        rng.rand_value = seed;
+        writeln!(actual, "C\t{scenario}").unwrap();
+        take_hit(
+            &mut rng,
+            &mut messages,
+            &mut CommandQueue::default(),
+            &mut events,
+            &mut GameState::default(),
+            &mut Frontend(flags & ACCEPT != 0),
+            &mut player,
+            damage,
+            cause,
+        );
+        actual.push_str(&TRACE.with_borrow_mut(std::mem::take));
+        let died_from = CStr::from_bytes_until_nul(&player.died_from.0)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        writeln!(
+            actual,
+            "R\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{died_from}",
+            player.chp,
+            player.chp_frac,
+            player.csp,
+            player.csp_frac,
+            u8::from(player.is_dead),
+            player.total_winner,
+            player.upkeep.redraw,
+            player.upkeep.update,
+            player.upkeep.running,
+            player.upkeep.resting,
+            rng.rand_value,
+        )
+        .unwrap();
+        for age in (0..messages_num(&messages)).rev() {
+            let description = message_str(&messages, age).to_str().unwrap();
+            writeln!(
+                actual,
+                "M\t{}\t{description}\t!",
+                message_type(&messages, age)
+            )
+            .unwrap();
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/player-damage.tsv");
+    for (index, (got, want)) in actual.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "trace line {}", index + 1);
+    }
+    assert_eq!(actual, expected);
+}
+
+/// Dispatch an attack against the first eligible adjacent monster from a random start.
+/// Port of `src/player-util.c:player_attack_random_monster:794-813`.
+pub fn player_attack_random_monster(
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    attack_grid: &mut dyn FnMut(&mut crate::player::timed::PlayerTimedContext<'_>, Loc),
+) -> bool {
+    use crate::base::types::loc_sum;
+    use crate::cave::DDGRID_DDD;
+    use crate::mon::predicate::monster_is_camouflaged;
+
+    let start = context.rng.randint0(8) as usize;
+    if context.player.timed[TMD_CONFUSED as usize] != 0 {
+        return false;
+    }
+    let Some(cave) = context.state.cave.and_then(|id| context.state.chunk(id)) else {
+        return false;
+    };
+
+    for offset in 0..8 {
+        let grid = loc_sum(context.player.grid, DDGRID_DDD[(start + offset) % 8]);
+        if square_monster(cave, grid).is_some_and(|mon| !monster_is_camouflaged(Some(mon))) {
+            context.player.upkeep.energy_use = i32::from(context.data.constants.move_energy);
+            msg(
+                &mut context.state.messages,
+                context.events,
+                Some(c"You angrily lash out at a nearby foe!"),
+                &[],
+            );
+            attack_grid(context, grid);
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn random_adjacent_attack_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::types::{loc, loc_sum};
+    use crate::cave::square::square_in_bounds;
+    use crate::cave::{cave_new, DDGRID_DDD};
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::list::mon_temp_flags::MFLAG_CAMOUFLAGE;
+    use crate::list::player_timed::TMD_MAX;
+    use crate::mon::types::MFLAG_SIZE;
+    use crate::player::timed::PlayerTimedContext;
+    use crate::player::types::PlayerUpkeep;
+    use crate::types::misc::{AngbandConstants, MonsterRaceId};
+    use std::fmt::Write;
+
+    let expected = include_str!("../../../parity/tests/fixtures/random-adjacent-attack.tsv");
+    let mut actual = String::new();
+    let mut data = GameData {
+        constants: AngbandConstants {
+            level_monster_max: 12,
+            move_energy: 83,
+            ..AngbandConstants::default()
+        },
+        ..GameData::default()
+    };
+    let mut rng = Rng::default();
+    for row in expected.lines() {
+        let mut fields = row.split('\t');
+        let seed: u32 = fields.next().unwrap().parse().unwrap();
+        let mode: usize = fields.next().unwrap().parse().unwrap();
+        let confused: i16 = fields.next().unwrap().parse().unwrap();
+        let origin = if mode == 5 { loc(0, 0) } else { loc(2, 2) };
+        let mut player = Player {
+            grid: origin,
+            timed: vec![0; TMD_MAX as usize],
+            upkeep: Box::new(PlayerUpkeep {
+                energy_use: 37,
+                ..PlayerUpkeep::default()
+            }),
+            ..Player::default()
+        };
+        player.timed[TMD_CONFUSED as usize] = confused;
+        let mut state = GameState::default();
+        messages_init(&mut state.messages);
+        let cave_id = cave_new(&data, &mut state, 5, 5).unwrap();
+        state.cave = Some(cave_id);
+        let cave = state.chunk_mut(cave_id).unwrap();
+        let mut slot = 1;
+        for (index, step) in DDGRID_DDD.iter().take(8).enumerate() {
+            let grid = loc_sum(origin, *step);
+            if !square_in_bounds(cave, grid) || mode == 0 || (mode == 1 && index != 4) {
+                continue;
+            }
+            let mut monster = Monster {
+                race: (mode != 4 || index == 6).then_some(MonsterRaceId(0)),
+                grid,
+                midx: slot,
+                ..Monster::default()
+            };
+            if mode == 3 || (mode == 2 && index % 2 == 0) {
+                flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_CAMOUFLAGE);
+            }
+            cave.monsters[slot as usize] = Some(monster);
+            square_set_mon(cave, grid, slot);
+            slot += 1;
+        }
+
+        let mut commands = CommandQueue::default();
+        let mut events = EventBus::default();
+        rng.rand_value = seed;
+        let mut context = PlayerTimedContext {
+            data: &mut data,
+            state: &mut state,
+            player: &mut player,
+            rng: &mut rng,
+            commands: &mut commands,
+            events: &mut events,
+        };
+        let mut selected = loc(-1, -1);
+        let mut calls = 0;
+        let mut energy_at_attack = -1;
+        let mut messages_at_attack = 0;
+        let result = player_attack_random_monster(&mut context, &mut |context, grid| {
+            selected = grid;
+            calls += 1;
+            energy_at_attack = context.player.upkeep.energy_use;
+            messages_at_attack = messages_num(&context.state.messages);
+        });
+        let count = messages_num(&state.messages);
+        let message = if count > 0 {
+            message_str(&state.messages, 0).to_str().unwrap()
+        } else {
+            "-"
+        };
+        writeln!(
+            actual,
+            "{seed}\t{mode}\t{confused}\t{}\t{calls}\t{}\t{}\t{energy_at_attack}\t{messages_at_attack}\t{}\t{count}\t{message}\t{}",
+            u8::from(result), selected.x, selected.y, player.upkeep.energy_use, rng.randint0(100_000),
+        )
+        .unwrap();
+    }
+    assert_eq!(actual, expected);
+}
+
+/// Apply the selected over-exertion effects in their roll order.
+/// Port of `src/player-util.c:player_over_exert:820-902`.
+pub fn player_over_exert(
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    ui: &mut dyn crate::types::state::Ui,
+    flag: i32,
+    chance: i32,
+    amount: i32,
+) {
+    use crate::list::options::OPT_SHOW_DAMAGE;
+    use crate::list::player_timed::{TMD_IMAGE, TMD_SCRAMBLE, TMD_SLOW};
+    use crate::list::stats::STAT_CON;
+    use crate::player::player_stat_dec;
+    use crate::player::timed::{player_inc_timed, with_game_messages};
+    use crate::types::state::VariadicArg::Signed;
+
+    if chance <= 0 {
+        return;
+    }
+    if flag & PY_EXERT_CON != 0 && context.rng.randint0(100) < chance {
+        let permanent = context.rng.randint0(100) < chance / 2 && chance >= 50;
+        msg(
+            &mut context.state.messages,
+            context.events,
+            Some(c"You have damaged your health!"),
+            &[],
+        );
+        player_stat_dec(Some(context.player), STAT_CON, permanent);
+    }
+
+    for (effect, timer, check_resistance, message) in [
+        (
+            PY_EXERT_FAINT,
+            TMD_PARALYZED,
+            false,
+            Some(c"You faint from the effort!"),
+        ),
+        (PY_EXERT_SCRAMBLE, TMD_SCRAMBLE, true, None),
+        (
+            PY_EXERT_CUT,
+            TMD_CUT,
+            false,
+            Some(c"Wounds appear on your body!"),
+        ),
+        (PY_EXERT_CONF, TMD_CONFUSED, true, None),
+        (PY_EXERT_HALLU, TMD_IMAGE, true, None),
+        (
+            PY_EXERT_SLOW,
+            TMD_SLOW,
+            false,
+            Some(c"You feel suddenly lethargic."),
+        ),
+    ] {
+        if flag & effect == 0 || context.rng.randint0(100) >= chance {
+            continue;
+        }
+        if let Some(message) = message {
+            msg(
+                &mut context.state.messages,
+                context.events,
+                Some(message),
+                &[],
+            );
+        }
+        let duration = context.rng.randint1(amount);
+        player_inc_timed(
+            context,
+            hooks,
+            timer,
+            duration,
+            true,
+            true,
+            check_resistance,
+        );
+    }
+
+    if flag & PY_EXERT_HP != 0 && context.rng.randint0(100) < chance {
+        let damage =
+            player_apply_damage_reduction(Some(context.player), context.rng.randint1(amount));
+        let show_damage = damage > 0 && context.player.opts.opt[OPT_SHOW_DAMAGE as usize];
+        with_game_messages(context, |context, messages| {
+            if show_damage {
+                msg(
+                    messages,
+                    context.events,
+                    Some(c"You cry out in sudden pain! (%d)"),
+                    &[Signed(i64::from(damage))],
+                );
+            } else {
+                msg(
+                    messages,
+                    context.events,
+                    Some(c"You cry out in sudden pain!"),
+                    &[],
+                );
+            }
+            take_hit(
+                context.rng,
+                messages,
+                context.commands,
+                context.events,
+                context.state,
+                ui,
+                context.player,
+                damage,
+                c"over-exertion",
+            );
+        });
+    }
+}
+
+#[test]
+fn player_over_exertion_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::data::gamedata::GameSeeds;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, message_type, messages_init, messages_num};
+    use crate::list::object_flags::{OF_FREE_ACT, OF_PROT_CONF};
+    use crate::list::options::OPT_SHOW_DAMAGE;
+    use crate::list::player_timed::{TMD_COUNT, TMD_IMAGE, TMD_SCRAMBLE, TMD_SLOW};
+    use crate::player::calcs::PlayerDisplay;
+    use crate::player::timed::{LivePlayerTimedHooks, PlayerTimedContext};
+    use crate::player::types::{PlayerClassId, PlayerRaceId, PlayerShapeId};
+    use crate::types::event::GameEventType::{EVENT_BELL, EVENT_MESSAGE};
+    use crate::types::event::{GameEventData, GameEventType};
+    use crate::types::misc::HostDataId;
+    use crate::types::state::{Paths, Ui};
+    use std::cell::RefCell;
+    use std::ffi::{CStr, CString};
+    use std::fmt::Write as _;
+    use std::path::Path;
+
+    thread_local! {
+        static TRACE: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+    fn record_event(kind: GameEventType, _: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        TRACE.with_borrow_mut(|text| writeln!(text, "E\t{}", kind as i32).unwrap());
+    }
+    struct Frontend;
+    impl Ui for Frontend {}
+
+    let gamedata = Path::new(env!("CARGO_MANIFEST_DIR")).join("../engine/angband/lib/gamedata");
+    let paths = Paths {
+        gamedata: CString::new(gamedata.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let mut data = GameData::load(&paths, GameSeeds::default()).unwrap().0;
+    let race = data
+        .player_races
+        .iter()
+        .position(|race| race.ridx == 0)
+        .unwrap();
+    let class = data
+        .classes
+        .records
+        .iter()
+        .position(|class| class.cidx == 0)
+        .unwrap();
+    let shape = data
+        .shapes
+        .records
+        .iter()
+        .position(|shape| shape.name.as_deref() == Some(c"normal"))
+        .unwrap();
+    let pinned = include_str!("../../../parity/tests/fixtures/player-over-exertion.tsv");
+    let mut actual = String::new();
+    for row in pinned.lines().filter(|row| row.starts_with("C\t")) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let ["C", _, flag, chance, amount, seed, hp, modifiers] = fields.as_slice() else {
+            panic!("Invalid case {row}");
+        };
+        let parse = |text: &str| text.parse::<i32>().unwrap();
+        let modifiers = parse(modifiers);
+        let mut player = Player {
+            race: Some(PlayerRaceId(race as u32)),
+            r#class: Some(PlayerClassId(class as u32)),
+            shape: Some(PlayerShapeId(shape as i32)),
+            timed: vec![0; TMD_COUNT],
+            obj_k: Some(Box::default()),
+            grid: Loc { x: 1, y: 1 },
+            lev: 1,
+            mhp: 100,
+            chp: parse(hp) as i16,
+            chp_frac: 13,
+            total_winner: 1,
+            stat_cur: std::array::from_fn(|index| 11 + index as i16),
+            stat_max: std::array::from_fn(|index| 16 + index as i16),
+            stat_map: std::array::from_fn(|index| index as i16),
+            ..Player::default()
+        };
+        player.player_hp[0] = 100;
+        player.opts.opt[OPT_SHOW_DAMAGE as usize] = modifiers & 1 != 0;
+        for (mask, flag) in [(2, OF_FREE_ACT), (4, OF_PROT_CONF)] {
+            if modifiers & mask != 0 {
+                flag_on(&mut player.state.flags, OF_SIZE, flag);
+            }
+        }
+        if modifiers & 8 != 0 {
+            player.state.dam_red = 50;
+        }
+        if modifiers & 16 != 0 {
+            player.state.perc_dam_red = 35;
+        }
+        if modifiers & 32 != 0 {
+            player.timed[TMD_INVULN as usize] = 10;
+        }
+        let mut state = GameState::default();
+        state.cave = crate::cave::cave_new(&data, &mut state, 3, 3);
+        player.cave = crate::cave::cave_new(&data, &mut state, 3, 3);
+        messages_init(&mut state.messages);
+        let mut rng = Rng::default();
+        rng.rand_value = seed.parse().unwrap();
+        let mut events = EventBus::default();
+        for kind in [EVENT_INPUT_FLUSH, EVENT_MESSAGE, EVENT_BELL] {
+            event_add_handler(&mut events, kind, record_event, None);
+        }
+        let mut hooks = LivePlayerTimedHooks::for_timed_table(PlayerDisplay {
+            character_generated: false,
+            map_is_visible: &|| false,
+        });
+        writeln!(actual, "{row}").unwrap();
+        player_over_exert(
+            &mut PlayerTimedContext {
+                data: &mut data,
+                state: &mut state,
+                player: &mut player,
+                rng: &mut rng,
+                commands: &mut CommandQueue::default(),
+                events: &mut events,
+            },
+            &mut hooks,
+            &mut Frontend,
+            parse(flag),
+            parse(chance),
+            parse(amount),
+        );
+        actual.push_str(&TRACE.with_borrow_mut(std::mem::take));
+        let died_from = CStr::from_bytes_until_nul(&player.died_from.0)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        writeln!(
+            actual,
+            "R\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{died_from}\t!",
+            player.chp,
+            player.chp_frac,
+            u8::from(player.is_dead),
+            player.total_winner,
+            player.upkeep.update,
+            player.upkeep.redraw,
+            rng.rand_value
+        )
+        .unwrap();
+        actual.push('T');
+        for timer in [
+            TMD_PARALYZED,
+            TMD_SCRAMBLE,
+            TMD_CUT,
+            TMD_CONFUSED,
+            TMD_IMAGE,
+            TMD_SLOW,
+        ] {
+            write!(actual, "\t{}", player.timed[timer as usize]).unwrap();
+        }
+        actual.push('\n');
+        for index in 0..STAT_MAX {
+            writeln!(
+                actual,
+                "S\t{index}\t{}\t{}\t{}",
+                player.stat_cur[index], player.stat_max[index], player.stat_map[index]
+            )
+            .unwrap();
+        }
+        for index in (0..messages_num(&state.messages)).rev() {
+            let kind = message_type(&state.messages, index);
+            let message = message_str(&state.messages, index).to_str().unwrap();
+            writeln!(actual, "M\t{kind}\t{message}\t!").unwrap();
+        }
+    }
+    for (index, (got, expected)) in actual.lines().zip(pinned.lines()).enumerate() {
+        assert_eq!(got, expected, "record {}", index + 1);
+    }
+    assert_eq!(actual.lines().count(), pinned.lines().count());
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Win or not, know inventory, home items and history upon death, enter score
 /// Port of `src/player-util.c:death_knowledge:281-318`.
 pub fn death_knowledge(
@@ -1428,106 +2736,6 @@ pub fn death_knowledge(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Update the player's light fuel
-/// Port of `src/player-util.c:player_update_light:682-738`.
-pub fn player_update_light(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Melee a random adjacent monster
-/// Port of `src/player-util.c:player_attack_random_monster:794-813`.
-pub fn player_attack_random_monster(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-) -> bool {
-    todo!()
-}
-/// Have random bad stuff happen to the player from over-exertion
-///
-/// This function uses the PY_EXERT_* flags
-/// Port of `src/player-util.c:player_over_exert:820-902`.
-pub fn player_over_exert(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    flag: i32,
-    chance: i32,
-    amount: i32,
-) {
-    todo!()
-}
-/// See how much damage the player will take from terrain.
-///
-/// \param p is the player to check
-/// \param grid is the location of the terrain
-/// \param actual will, if true, cause the player to learn the appropriate
-/// runes if equipment or effects mitigate the damage.
-/// Port of `src/player-util.c:player_check_terrain_damage:913-935`.
-pub fn player_check_terrain_damage(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    grid: crate::types::misc::Loc,
-    actual: bool,
-) -> i32 {
-    todo!()
-}
-/// Terrain damages the player
-/// Port of `src/player-util.c:player_take_terrain_damage:940-966`.
-pub fn player_take_terrain_damage(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    grid: crate::types::misc::Loc,
 ) {
     todo!()
 }

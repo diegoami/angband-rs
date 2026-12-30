@@ -441,34 +441,245 @@ fn brief_monster_spoiler_matches_c() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Prepare a known kind with all bonuses cleared and return its cost and level.
+/// Port of `src/wiz-spoil.c:kind_info:141-200` (description and display formatting are in the writer).
+fn prepare_spoiler_kind(
+    game_data: &crate::types::state::GameData,
+    player: &crate::player::types::Player,
+    rng: &mut crate::types::state::Rng,
+    index: usize,
+) -> (crate::obj::types::Object, (i32, i32)) {
+    use crate::obj::make::object_prep;
+    use crate::obj::power::object_value;
+    use crate::obj::types::Object;
+    use crate::types::misc::Aspect;
+
+    let kind = &game_data.object_kinds.records[index];
+    let mut item = Object::default();
+    object_prep(game_data, rng, &mut item, kind, 0, Aspect::MAXIMISE);
+    item.modifiers.fill(0);
+    item.to_a = 0;
+    item.to_h = 0;
+    item.to_d = 0;
+    let cost = object_value(game_data, player, &item, Some(&item), 1);
+    (item, (cost, kind.level))
+}
 
 /// Create a spoiler file for items
 /// Port of `src/wiz-spoil.c:spoil_obj_desc:205-336`.
 pub fn spoil_obj_desc(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
+    player: &crate::player::types::Player,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    fname: Option<&std::ffi::CStr>,
+    game_state: &crate::types::state::GameState,
+    host: &mut dyn crate::base::file::Host,
+    build_id: &CStr,
+    fname: Option<&CStr>,
 ) {
-    todo!()
+    use crate::base::file::{file_close, file_open, file_putf, path_build, FileMode, FileType};
+    use crate::base::form::strnfmt;
+    use crate::base::util::{utf8_clipto, utf8_strlen};
+    use crate::game::message::msg;
+    use crate::list::kind_flags::KF_INSTA_ART;
+    use crate::list::tvals::*;
+    use crate::obj::desc::{object_desc, ODESC_BASE, ODESC_SPOIL};
+    use crate::obj::tval::{tval_is_ammo, tval_is_armor, tval_is_melee_weapon};
+    use crate::obj::types::KF_SIZE;
+    use crate::obj::util::object_weight_one;
+
+    // src/wiz-spoil.c:group_item:84-132.
+    const GROUPS: &[(&CStr, &[i32])] = &[
+        (c"Ammo", &[TV_SHOT, TV_ARROW, TV_BOLT]),
+        (c"Bows", &[TV_BOW]),
+        (c"Weapons", &[TV_SWORD, TV_POLEARM, TV_HAFTED, TV_DIGGING]),
+        (
+            c"Armour (Body)",
+            &[TV_SOFT_ARMOR, TV_HARD_ARMOR, TV_DRAG_ARMOR],
+        ),
+        (
+            c"Armour (Misc)",
+            &[TV_CLOAK, TV_SHIELD, TV_HELM, TV_CROWN, TV_GLOVES, TV_BOOTS],
+        ),
+        (c"Amulets", &[TV_AMULET]),
+        (c"Rings", &[TV_RING]),
+        (c"Scrolls", &[TV_SCROLL]),
+        (c"Potions", &[TV_POTION]),
+        (c"Food", &[TV_FOOD]),
+        (c"Mushrooms", &[TV_MUSHROOM]),
+        (c"Rods", &[TV_ROD]),
+        (c"Wands", &[TV_WAND]),
+        (c"Staffs", &[TV_STAFF]),
+        (c"Magic Books", &[TV_MAGIC_BOOK]),
+        (c"Holy Books", &[TV_PRAYER_BOOK]),
+        (c"Nature Books", &[TV_NATURE_BOOK]),
+        (c"Shadow Books", &[TV_SHADOW_BOOK]),
+        (c"Mystery Books", &[TV_OTHER_BOOK]),
+        (c"Chests", &[TV_CHEST]),
+        (c"Lights and fuel", &[TV_LIGHT, TV_FLASK]),
+    ];
+
+    let mut filename = [0; 1024];
+    path_build(host, &mut filename, 1024, Some(&paths.user), fname);
+    let path = CStr::from_bytes_until_nul(&filename).expect("a terminated spoiler path");
+    let Some(mut file) = file_open(host, path, FileMode::Write, FileType::Text) else {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Cannot create spoiler file."),
+            &[],
+        );
+        return;
+    };
+
+    file_putf(
+        Some(&mut file),
+        c"Spoiler File -- Basic Items (%s)\n\n\n",
+        &[Text(build_id.to_owned())],
+    );
+    for columns in [
+        [c"Description", c"Dam/AC", c"Wgt", c"Lev", c"Cost"],
+        [
+            c"----------------------------------------",
+            c"------",
+            c"---",
+            c"---",
+            c"----",
+        ],
+    ] {
+        file_putf(
+            Some(&mut file),
+            c"%-51s  %7s%6s%4s%9s\n",
+            &columns.map(|column| Text(column.to_owned())),
+        );
+    }
+
+    for &(heading, tvals) in GROUPS {
+        file_putf(Some(&mut file), c"\n\n%s\n\n", &[Text(heading.to_owned())]);
+        let mut kinds = Vec::new();
+        let records = &game_data.object_kinds.records[..usize::from(game_data.constants.k_max)];
+        for tval in tvals {
+            for (index, kind) in records.iter().enumerate().skip(1) {
+                if kind.tval == *tval && !flag_has(&kind.kind_flags, KF_SIZE, KF_INSTA_ART) {
+                    kinds.push(index);
+                }
+            }
+        }
+        // Preparing a kind can draw curse timeouts. Repeat both preparations
+        // in each comparison and keep the original bubble-sort passes.
+        let comparisons = kinds.len().saturating_sub(1);
+        for _ in 0..comparisons {
+            for left in 0..comparisons {
+                let (_, left_key) = prepare_spoiler_kind(game_data, player, rng, kinds[left]);
+                let (_, right_key) = prepare_spoiler_kind(game_data, player, rng, kinds[left + 1]);
+                if left_key > right_key {
+                    kinds.swap(left, left + 1);
+                }
+            }
+        }
+
+        for index in kinds {
+            let (item, (cost, level)) = prepare_spoiler_kind(game_data, player, rng, index);
+            let mut description = [0; 1024];
+            object_desc(
+                game_data,
+                game_state,
+                &mut description,
+                1024,
+                Some(&item),
+                Some(&item),
+                ODESC_BASE | ODESC_SPOIL,
+                None,
+            );
+            let width = utf8_strlen(
+                CStr::from_bytes_until_nul(&description).expect("a terminated description"),
+            );
+            if width > 51 {
+                utf8_clipto(&mut description, 51);
+            }
+            let description =
+                CStr::from_bytes_until_nul(&description).expect("a terminated description");
+            file_putf(
+                Some(&mut file),
+                c"  %s%*s",
+                &[
+                    Text(description.to_owned()),
+                    Signed(51usize.saturating_sub(width) as i64),
+                    Text(c"".to_owned()),
+                ],
+            );
+
+            let weight = i64::from(object_weight_one(game_data, Some(&item)));
+            let mut weight_text = [0; 80];
+            strnfmt(
+                &mut weight_text,
+                80,
+                Some(c"%3d.%d"),
+                &[Signed(weight / 10), Signed(weight % 10)],
+            );
+            let mut damage_text = [0; 80];
+            if tval_is_ammo(Some(&item)) || tval_is_melee_weapon(Some(&item)) {
+                strnfmt(
+                    &mut damage_text,
+                    80,
+                    Some(c"%dd%d"),
+                    &[Signed(i64::from(item.dd)), Signed(i64::from(item.ds))],
+                );
+            } else if tval_is_armor(Some(&item)) {
+                strnfmt(
+                    &mut damage_text,
+                    80,
+                    Some(c"%d"),
+                    &[Signed(i64::from(item.ac))],
+                );
+            }
+            file_putf(
+                Some(&mut file),
+                c"%7s%6s%4d%9ld\n",
+                &[
+                    Text(
+                        CStr::from_bytes_until_nul(&damage_text)
+                            .expect("terminated damage")
+                            .to_owned(),
+                    ),
+                    Text(
+                        CStr::from_bytes_until_nul(&weight_text)
+                            .expect("terminated weight")
+                            .to_owned(),
+                    ),
+                    Signed(i64::from(level)),
+                    Signed(i64::from(cost)),
+                ],
+            );
+        }
+    }
+
+    let result = if file_close(file) {
+        c"Successfully created a spoiler file."
+    } else {
+        c"Cannot close spoiler file."
+    };
+    msg(messages, event_bus, Some(result), &[]);
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Create a spoiler file for artifacts
+/// Rust ownership signature.
 /// Port of `src/wiz-spoil.c:spoil_artifact:381-484`.
 pub fn spoil_artifact(
     paths: &crate::types::state::Paths,
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
-    stores: &mut crate::types::state::Stores,
     rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    fname: Option<&std::ffi::CStr>,
+    game_state: &crate::types::state::GameState,
+    host: &mut dyn crate::base::file::Host,
+    build_id: &CStr,
+    fname: Option<&CStr>,
 ) {
     todo!()
 }
