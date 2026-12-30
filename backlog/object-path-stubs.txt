@@ -27,6 +27,4 @@ src/obj-slays.c:learn_brand_slay_from_launch P8.6
 src/obj-slays.c:learn_brand_slay_from_melee  P8.6
 src/obj-slays.c:learn_brand_slay_from_throw  P8.6
 src/obj-util.h:item_test                     P10.5
-src/ui-prefs.c:dump_features                 T5.20         M5
-src/ui-prefs.c:dump_flavors                  T5.20         M5
 src/wiz-spoil.c:spoil_artifact               T5.20         M5
