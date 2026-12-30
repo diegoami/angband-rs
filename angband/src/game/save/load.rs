@@ -58,9 +58,8 @@ pub fn rd_messages(
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[test]
+fn saved_rng_and_message_blocks_match_the_pinned_c_decoders() {
     use crate::game::message::{
         message_count, message_str, message_type, messages_init, messages_num,
     };
@@ -124,56 +123,53 @@ mod tests {
         (result, state)
     }
 
-    #[test]
-    fn saved_rng_and_message_blocks_match_the_pinned_c_decoders() {
-        let mut rows =
-            include_str!("../../../../parity/tests/fixtures/saved-rng-and-messages.tsv").lines();
-        assert_eq!(
-            rows.next(),
-            Some("block\tcase\tinput\tresult\tposition\tchecksum\tstate")
-        );
+    let mut rows =
+        include_str!("../../../../parity/tests/fixtures/saved-rng-and-messages.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("block\tcase\tinput\tresult\tposition\tchecksum\tstate")
+    );
 
-        for row in rows {
-            let fields: Vec<_> = row.split('\t').collect();
-            let [block, case, input, result, position, checksum, state] = fields.as_slice() else {
-                panic!("invalid save-block fixture row: {row}");
-            };
-            let buffer = (0..input.len())
-                .step_by(2)
-                .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
-                .collect();
-            let mut reader = SaveReader {
-                codec: SaveCodecState {
-                    buffer,
-                    buffer_pos: 0,
-                    buffer_check: u32::MAX - 100,
-                },
-            };
-            let (actual_result, actual_state) = match *block {
-                "rng" => restore_rng(&mut reader),
-                "messages" => restore_messages(&mut reader),
-                _ => panic!("unknown save-block fixture kind {block}"),
-            };
-            let expected_result = match *result {
-                "ok" => Ok(()),
-                "broken" => Err(Quit::Fatal(
-                    c"Broken savefile - probably from a development version".to_owned(),
-                )),
-                _ => panic!("unknown save-block fixture result {result}"),
-            };
-            assert_eq!(actual_result, expected_result, "{block}/{case}");
-            assert_eq!(
-                reader.codec.buffer_pos,
-                position.parse::<u32>().unwrap(),
-                "{block}/{case}"
-            );
-            assert_eq!(
-                reader.codec.buffer_check,
-                checksum.parse::<u32>().unwrap(),
-                "{block}/{case}"
-            );
-            assert_eq!(actual_state, *state, "{block}/{case}");
-        }
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [block, case, input, result, position, checksum, state] = fields.as_slice() else {
+            panic!("invalid save-block fixture row: {row}");
+        };
+        let buffer = (0..input.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+            .collect();
+        let mut reader = SaveReader {
+            codec: SaveCodecState {
+                buffer,
+                buffer_pos: 0,
+                buffer_check: u32::MAX - 100,
+            },
+        };
+        let (actual_result, actual_state) = match *block {
+            "rng" => restore_rng(&mut reader),
+            "messages" => restore_messages(&mut reader),
+            _ => panic!("unknown save-block fixture kind {block}"),
+        };
+        let expected_result = match *result {
+            "ok" => Ok(()),
+            "broken" => Err(Quit::Fatal(
+                c"Broken savefile - probably from a development version".to_owned(),
+            )),
+            _ => panic!("unknown save-block fixture result {result}"),
+        };
+        assert_eq!(actual_result, expected_result, "{block}/{case}");
+        assert_eq!(
+            reader.codec.buffer_pos,
+            position.parse::<u32>().unwrap(),
+            "{block}/{case}"
+        );
+        assert_eq!(
+            reader.codec.buffer_check,
+            checksum.parse::<u32>().unwrap(),
+            "{block}/{case}"
+        );
+        assert_eq!(actual_state, *state, "{block}/{case}");
     }
 }
 
