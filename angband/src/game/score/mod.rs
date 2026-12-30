@@ -30,7 +30,7 @@ use crate::types::state::{EventBus, Messages, VariadicArg};
 const SCORE_RECORD_LEN: usize = 126;
 // Score disqualification flags in `src/player.h:95-96`.
 const NOSCORE_WIZARD: u16 = 0x0002;
-const NOSCORE_DEBUG: u16 = 0x0008;
+pub(crate) const NOSCORE_DEBUG: u16 = 0x0008;
 
 /// The host's local calendar date at death (`src/score.c:236-240`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
