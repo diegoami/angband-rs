@@ -13,7 +13,7 @@ use crate::base::file::StdHost;
 use crate::base::rand::{rand_normal, rand_range};
 use crate::base::util::{my_strcpy, string_append, Log, Quit, TextHooks};
 use crate::data::artifact::{load_artifacts, ArtifactLookups};
-use crate::data::datafile::{FileParseError, FileParserContext};
+use crate::data::datafile::{deactivate_randart_file, FileParseError, FileParserContext};
 use crate::data::history::HistoryTable;
 use crate::data::option::options_init_cheat;
 use crate::data::parser::get_parser_error_limit;
@@ -60,6 +60,7 @@ use crate::player::types::{
     STAT_MAX,
 };
 use crate::player::util::{lookup_player_shape, modify_stat_value};
+use crate::types::cmd::{CmdCode, CmdContext};
 use crate::types::event::GameEventType::{
     EVENT_AC, EVENT_ENTER_BIRTH, EVENT_GOLD, EVENT_HP, EVENT_LEAVE_BIRTH, EVENT_STATS,
 };
@@ -1127,15 +1128,28 @@ pub fn make_simple_player(
     name: Option<&CStr>,
     reset_stores: impl FnOnce(&mut BirthContext<'_>),
 ) -> Result<(), BirthError> {
-    try_make_simple_player(ctx, paths, log, race, class, name, |ctx, _| {
+    player_make_simple(ctx, paths, log, race, class, name, |ctx, _| {
         reset_stores(ctx);
         Ok(())
     })
 }
 
-/// Set up a character by catalogue names, propagating any store reset failure.
-/// Port of `src/player-birth.c:player_make_simple:522-576` for direct callers.
+/// Set up a character with a fallible store reset.
 pub fn try_make_simple_player(
+    ctx: &mut BirthContext<'_>,
+    paths: &Paths,
+    log: &mut dyn Log,
+    race: Option<&CStr>,
+    class: Option<&CStr>,
+    name: Option<&CStr>,
+    reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
+) -> Result<(), BirthError> {
+    player_make_simple(ctx, paths, log, race, class, name, reset_stores)
+}
+
+/// Set up a character by catalogue names and accept the birth.
+/// Port of `src/player-birth.c:player_make_simple:522-576`.
+pub fn player_make_simple(
     ctx: &mut BirthContext<'_>,
     paths: &Paths,
     log: &mut dyn Log,
@@ -1172,6 +1186,24 @@ pub fn try_make_simple_player(
     birth.choose_race(ctx, race);
     birth.choose_class(ctx, class);
     PlayerBirth::choose_name(ctx.player, name.unwrap_or(c"Simple"));
+    let command = crate::game::cmd::core::QueuedCommand {
+        code: CmdCode::CMD_ACCEPT_CHARACTER,
+        context: CmdContext::CTX_BIRTH,
+        ..Default::default()
+    };
+    do_cmd_accept_character(&mut birth, ctx, paths, log, &command, reset_stores)
+}
+
+/// Complete birth from the queued acceptance command.
+/// Port of `src/player-birth.c:do_cmd_accept_character:1232-1319`.
+pub fn do_cmd_accept_character(
+    birth: &mut PlayerBirth,
+    ctx: &mut BirthContext<'_>,
+    paths: &Paths,
+    log: &mut dyn Log,
+    _cmd: &crate::game::cmd::core::QueuedCommand,
+    reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
+) -> Result<(), BirthError> {
     birth.try_accept(ctx, paths, log, reset_stores)
 }
 
@@ -1276,6 +1308,7 @@ fn restore_artifacts(
     paths: &Paths,
     log: &mut dyn Log,
 ) -> Result<(), FileParseError> {
+    deactivate_randart_file(paths, ctx.state);
     let error_limit = std::env::var_os("PARSE_ERROR_LIMIT")
         .and_then(|value| std::ffi::CString::new(value.as_encoded_bytes()).ok());
     let mut parser = FileParserContext {
@@ -1387,29 +1420,6 @@ fn advance_roman_suffix(player: &mut Player, messages: &mut Messages, events: &m
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Initialize the global player as if the full birth process happened.
-/// \param nrace Is the name of the race to use.  It may be NULL to use *races.
-/// \param nclass Is the name of the class to use.  It may be NULL to use
-/// *classes.
-/// \param nplayer Is the name to use for the player.  It may be NULL.
-/// \return The return value will be true if the full birth process will be
-/// successful.  It will be false if the process failed.  One reason for that
-/// would be that the requested race or class could not be found.
-/// Requires a prior call to init_angband().  Intended for use by test cases
-/// or stub front ends that need a fully initialized player.
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:player_make_simple:522-576`.
-pub fn player_make_simple(
-    ctx: &mut BirthContext<'_>,
-    paths: &Paths,
-    log: &mut dyn Log,
-    nrace: Option<&CStr>,
-    nclass: Option<&CStr>,
-    nplayer: Option<&CStr>,
-    reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
-) -> Result<(), BirthError> {
-    todo!()
-}
 /// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_birth_init:1049-1084`.
 pub fn do_cmd_birth_init(
@@ -1481,18 +1491,6 @@ pub fn do_cmd_roll_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
 /// Rust ownership signature.
 /// Port of `src/player-birth.c:do_cmd_prev_stats:1195-1208`.
 pub fn do_cmd_prev_stats(birth: &mut PlayerBirth, ctx: &mut BirthContext<'_>) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/player-birth.c:do_cmd_accept_character:1232-1319`.
-pub fn do_cmd_accept_character(
-    birth: &mut PlayerBirth,
-    ctx: &mut BirthContext<'_>,
-    paths: &Paths,
-    log: &mut dyn Log,
-    cmd: &crate::game::cmd::core::QueuedCommand,
-    reset_stores: impl FnOnce(&mut BirthContext<'_>, &mut dyn Log) -> Result<(), Quit>,
-) -> Result<(), BirthError> {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
