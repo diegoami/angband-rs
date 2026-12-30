@@ -825,15 +825,9 @@ pub type ConfirmDrop<'a> = dyn FnMut(&GameData, &GameState, &Player, ObjectId, &
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Put a rune autoinscription on all available objects
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:rune_autoinscribe:193-212`.
-pub fn rune_autoinscribe(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    i: i32,
-) {
+pub fn rune_autoinscribe(game_data: &GameData, game_state: &mut GameState, p: &mut Player, i: i32) {
     todo!()
 }
 /// Ignore the flavor of an object
