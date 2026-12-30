@@ -125,15 +125,30 @@ fn action_penalty(chance: i32, denominator: i32) -> i32 {
     }
 }
 
+pub(crate) enum DiggingTool {
+    Hands,
+    Weapon,
+    SwapDigger,
+}
+
 /// Evaluate the single best digger without replacing the equipped object.
 /// `src/player-path.c:compute_rubble_penalty:219-289`.
-fn rubble_chance(data: &GameData, state: &GameState, p: &mut Player) -> i32 {
+pub(crate) fn digging_preview(
+    data: &GameData,
+    state: &GameState,
+    p: &mut Player,
+) -> ([i32; 5], DiggingTool) {
     let equipped = equipped_item_by_slot_name(&data.bodies.slots, p, c"weapon");
     let best = player_best_digger(data, state, Some(p), false);
-    const DIGGING_RUBBLE: usize = 0;
     let mut chances = [0; 5];
     if best == equipped || equipped.is_some_and(|id| !obj_can_takeoff(data, p.gear_object(id))) {
         calc_digging_chances(&p.state, &mut chances);
+        let tool = if equipped.is_some() {
+            DiggingTool::Weapon
+        } else {
+            DiggingTool::Hands
+        };
+        (chances, tool)
     } else {
         // A zero-value replacement contributes nothing when C removes the weapon slot.
         let mut weapon = Object::default();
@@ -162,8 +177,8 @@ fn rubble_chance(data: &GameData, state: &GameState, p: &mut Player) -> i32 {
             false,
         );
         calc_digging_chances(&preview, &mut chances);
+        (chances, DiggingTool::SwapDigger)
     }
-    chances[DIGGING_RUBBLE]
 }
 
 struct TerrainPenalties {
@@ -180,7 +195,8 @@ impl TerrainPenalties {
         let moving = energy_per_move(data, Some(p));
         let dark = p.state.cur_light < 1 && !flag_has(&p.state.pflags, PF_SIZE, PF_UNLIGHT);
         let lock_chance = calc_unlocking_chance(Some(p), 7, dark);
-        let rubble_chance = rubble_chance(data, state, p);
+        let (chances, _) = digging_preview(data, state, p);
+        let rubble_chance = chances[0];
         Self {
             unlocked: movement_penalty(standard, moving, PF_SCL),
             locked: movement_penalty(standard, moving, action_penalty(lock_chance, 100)),
