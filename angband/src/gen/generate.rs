@@ -8,8 +8,8 @@
 use crate::base::bitflag::{flag_off, flag_on};
 use crate::base::types::loc;
 use crate::base::util::{quit, Log, Quit};
-use crate::cave::map::{cave_illuminate, cave_known};
-use crate::cave::square::{square_allowsfeel, square_isfeel, square_isstairs};
+use crate::cave::map::{cave_illuminate, cave_known, wiz_light};
+use crate::cave::square::{square_allowsfeel, square_isfeel, square_isstairs, square_set_mon};
 use crate::cave::{cave_free, cave_monster_max, cave_new};
 use crate::data::datafile::{
     run_parser, run_parser_with_contextual_finish, FileParseError, FileParser, FileParserContext,
@@ -26,24 +26,27 @@ use crate::game::input::{check_break, get_string};
 use crate::game::message::msg;
 use crate::game::score::NOSCORE_JUMPING;
 use crate::game::world::{is_daytime, level_by_depth};
-use crate::gen::cave::town_gen;
+use crate::gen::cave::{arena_gen, town_gen};
 use crate::gen::chunk::{chunk_find_name, chunk_validate_objects};
-use crate::list::options::{OPT_BIRTH_LEVELS_PERSIST, OPT_BIRTH_LOSE_ARTS, OPT_CHEAT_ROOM};
+use crate::gen::util::uncreate_artifacts;
+use crate::list::options::{
+    OPT_BIRTH_FORCE_DESCEND, OPT_BIRTH_LEVELS_PERSIST, OPT_BIRTH_LOSE_ARTS, OPT_CHEAT_ROOM,
+};
 use crate::list::square_flags::{
     SQUARE_FEEL, SQUARE_MON_RESTRICT, SQUARE_WALL_INNER, SQUARE_WALL_OUTER, SQUARE_WALL_SOLID,
 };
 use crate::list::terrain::{FEAT_LESS, FEAT_MORE};
-use crate::mon::make::wipe_mon_list;
+use crate::mon::make::{compact_monsters, wipe_mon_list};
 use crate::mon::types::Monster;
 use crate::obj::types::Object;
 use crate::player::quest::is_quest;
 use crate::player::types::{ChunkId, Player};
 use crate::types::cave::{Chunk, Connector, SQUARE_SIZE};
 use crate::types::event::GameEventType;
-use crate::types::misc::{AngbandConstants, ConnectorId, DunData, Loc};
+use crate::types::misc::{AngbandConstants, CaveBuilder, ConnectorId, DunData, Loc};
 use crate::types::slots;
 use crate::types::state::{
-    ChunkList, CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng, Ui,
+    ChunkList, CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng, Ui, VariadicArg,
 };
 use crate::types::target::Target;
 use std::ffi::CStr;
@@ -358,8 +361,8 @@ fn saved_level_registration_matches_pinned_c() {
     assert_eq!(actual, expected);
 }
 
-/// Prepare the first town on the ordinary level-entry route.
-/// Port of the initial town path in `src/generate.c:prepare_next_level:1390-1639`.
+/// Prepare the next town or a new arena on the ordinary level-entry route.
+/// Port of the town and new arena paths in `src/generate.c:prepare_next_level:1390-1639`.
 pub fn prepare_next_level(
     paths: &Paths,
     game_data: &mut GameData,
@@ -375,106 +378,312 @@ pub fn prepare_next_level(
     log: &mut dyn Log,
     seasonal_allowed: bool,
 ) -> Result<(), Quit> {
-    if game_state.character_dungeon || player.depth != 0 || player.upkeep.arena_level {
+    let arena = player.upkeep.arena_level;
+    let persist = arena || player.opts.opt[OPT_BIRTH_LEVELS_PERSIST as usize];
+    let active = game_state
+        .character_dungeon
+        .then(|| game_state.cave.expect("the active level"));
+    if active
+        .and_then(|id| game_state.chunk(id))
+        .and_then(|level| level.name.as_deref())
+        == Some("arena")
+    {
         return Err(quit(
             log,
-            Some(c"Only initial town preparation is available."),
+            Some(c"Returning from an arena requires saved-level relocation."),
         ));
     }
-    for _ in 0..100 {
-        check_break(ui, false, 0);
-        let index = choose_profile(game_data, player, rng, ui, log)?;
-        let profile = &game_data.cave_profiles[index];
+    if !arena && player.depth != 0 {
+        return Err(quit(
+            log,
+            Some(c"Only town and new arena preparation is available."),
+        ));
+    }
+    let depth = i32::from(player.depth);
+    if persist {
+        let saved = level_by_depth(game_data, depth)
+            .and_then(|level| chunk_find_name(chunk_list, game_state, Some(&level.name)));
+        if saved.is_some() && saved != game_state.cave {
+            return Err(quit(
+                log,
+                Some(c"Restoring a persistent level requires player relocation."),
+            ));
+        }
+    }
+    if let Some(old) = active {
+        let known = player.cave.expect("the remembered level");
+        let previous = game_state.chunk(old).expect("the active level");
+        if persist {
+            chunk_list
+                .ids
+                .try_reserve(2)
+                .map_err(|_| quit(log, Some(c"Out of memory!")))?;
+            compact_monsters(
+                paths,
+                game_data,
+                player,
+                rng,
+                messages,
+                command_queue,
+                event_bus,
+                target,
+                game_state,
+                ui,
+                log,
+                old,
+                0,
+            );
+            if !arena {
+                let old = game_state.chunk_mut(old).expect("the active level");
+                square_set_mon(old, player.grid, 0);
+            }
+            cave_store(game_data, game_state, chunk_list, old, false, true)
+                .and_then(|_| cave_store(game_data, game_state, chunk_list, known, true, true))
+                .ok_or_else(|| quit(log, Some(c"Could not store the previous level.")))?;
+        } else {
+            if previous.depth == 0
+                && chunk_find_name(chunk_list, game_state, Some(c"Town")).is_none()
+            {
+                cave_store(game_data, game_state, chunk_list, old, false, false)
+                    .ok_or_else(|| quit(log, Some(c"Could not store the town.")))?;
+            }
+            forget_cave(
+                game_data, game_state, player, rng, messages, event_bus, target,
+            );
+        }
+    }
+
+    let (mut height, mut width) = if arena { (6, 6) } else { (0, 0) };
+    if persist && !arena {
+        for (offset, above) in [(-1, true), (1, false)] {
+            if let Some(neighbor) = level_by_depth(game_data, depth + offset)
+                .and_then(|level| chunk_find_name(chunk_list, game_state, Some(&level.name)))
+                .and_then(|id| game_state.chunk(id))
+            {
+                get_min_level_size(
+                    &game_state.connectors,
+                    neighbor,
+                    &mut height,
+                    &mut width,
+                    above,
+                );
+            }
+        }
+    }
+    let generated = cave_generate(
+        paths,
+        game_data,
+        game_state,
+        player,
+        chunk_list,
+        target,
+        rng,
+        messages,
+        command_queue,
+        event_bus,
+        ui,
+        log,
+        height,
+        width,
+        seasonal_allowed,
+    )?;
+    game_state.cave = Some(generated);
+    event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, true);
+    if player.depth == 0 {
+        cave_known(game_data, game_state, player);
+        if persist {
+            let daytime = is_daytime(game_data, game_state);
+            cave_illuminate(game_data, game_state, player, generated, daytime);
+        }
+    }
+    player.noise_grid = Loc::default();
+    game_state.character_dungeon = true;
+    Ok(())
+}
+
+/// Allocate an empty remembered level with room for its actual level's objects.
+fn allocate_known_cave(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    actual: ChunkId,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    let chunk = game_state.chunk(actual).expect("the generated level");
+    let (height, width, depth, obj_max) = (chunk.height, chunk.width, chunk.depth, chunk.obj_max);
+    let known = cave_new(game_data, game_state, height, width)
+        .ok_or_else(|| quit(log, Some(c"Out of memory!")))?;
+    let memory = game_state
+        .chunk_mut(known)
+        .expect("the new remembered level");
+    let slots = usize::from(obj_max) + 1;
+    if memory
+        .objects
+        .try_reserve(slots.saturating_sub(memory.objects.len()))
+        .is_err()
+    {
+        cave_free(game_state, Some(player), known);
+        return Err(quit(log, Some(c"Out of memory!")));
+    }
+    memory.depth = depth;
+    memory.obj_max = obj_max;
+    memory.objects.resize_with(slots, || None);
+    player.cave = Some(known);
+    Ok(())
+}
+
+/// Run generation for the M6 builders and return the new actual level.
+/// Port of the town and arena paths in `src/generate.c:cave_generate:1088-1265`.
+fn cave_generate(
+    paths: &Paths,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    chunk_list: &mut ChunkList,
+    target: &mut Target,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    height: i32,
+    width: i32,
+    seasonal_allowed: bool,
+) -> Result<ChunkId, Quit> {
+    if player.upkeep.arena_level {
         event_signal_string(
             event_bus,
             GameEventType::EVENT_GEN_LEVEL_START,
-            profile.name.as_deref().and_then(|name| name.to_str().ok()),
+            Some("arena"),
         );
-        if profile.builder != Some(crate::types::misc::CaveBuilder::Town) {
-            return Err(quit(
-                log,
-                Some(c"Only the town generation builder is available."),
-            ));
-        }
-        let streamers = profile.str.clone();
-        let mut reason = None;
-        let Some(town) = town_gen(
-            paths,
+        let arena = arena_gen(
             game_data,
             game_state,
             player,
-            &streamers,
-            chunk_list,
             rng,
             messages,
             command_queue,
             event_bus,
-            log,
-            0,
-            0,
-            Some(&mut reason),
-            seasonal_allowed,
-        )?
-        else {
-            event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, false);
-            continue;
-        };
-        if let Err(request) = finish_town_terrain(game_data, game_state, town, log) {
-            cave_clear(game_data, game_state, target, player, town);
+            height,
+            width,
+        )
+        .ok_or_else(|| quit(log, Some(c"Could not generate the arena.")))?;
+        if let Err(request) = allocate_known_cave(game_data, game_state, player, arena, log) {
+            cave_free(game_state, Some(player), arena);
             return Err(request);
         }
-        if cave_monster_max(game_state.chunk(town).expect("the generated town"))
-            >= i32::from(game_data.constants.level_monster_max)
-        {
-            if player.opts.opt[OPT_CHEAT_ROOM as usize] {
-                msg(
-                    messages,
-                    event_bus,
-                    Some(c"Generation restarted: too many monsters."),
-                    &[],
-                );
+        // The old level stays active until the caller installs the arena.
+        wiz_light(
+            game_data, game_state, rng, messages, event_bus, arena, player, false,
+        );
+        game_state.chunk_mut(arena).expect("the new arena").turn = game_state.turn;
+        return Ok(arena);
+    }
+
+    for _ in 0..100 {
+        check_break(ui, false, 0);
+        game_state.character_dungeon = false;
+        let depth = i32::from(player.depth);
+        let mut workspace = DunData {
+            quest: is_quest(game_data, Some(player), depth),
+            persist: player.opts.opt[OPT_BIRTH_LEVELS_PERSIST as usize],
+            forced_descent: player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize],
+            ..DunData::default()
+        };
+        let attempt = (|| {
+            if workspace.persist {
+                get_join_info(
+                    game_data,
+                    game_state,
+                    chunk_list,
+                    log,
+                    depth,
+                    &mut workspace,
+                )?;
             }
-            cave_clear(game_data, game_state, target, player, town);
-            event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, false);
-            continue;
-        }
+            let index = choose_profile(game_data, player, rng, ui, log)?;
+            let profile = &game_data.cave_profiles[index];
+            event_signal_string(
+                event_bus,
+                GameEventType::EVENT_GEN_LEVEL_START,
+                profile.name.as_deref().and_then(|name| name.to_str().ok()),
+            );
+            if profile.builder != Some(CaveBuilder::Town) {
+                return Err(quit(
+                    log,
+                    Some(c"Only the town generation builder is available."),
+                ));
+            }
+            let streamers = profile.str.clone();
+            let mut reason = None;
+            let town = town_gen(
+                paths,
+                game_data,
+                game_state,
+                player,
+                &streamers,
+                chunk_list,
+                rng,
+                messages,
+                command_queue,
+                event_bus,
+                log,
+                height,
+                width,
+                Some(&mut reason),
+                seasonal_allowed,
+            )?;
+            let failure = if let Some(town) = town {
+                if let Err(request) = finish_town_terrain(game_data, game_state, town, log) {
+                    cave_clear(game_data, game_state, target, player, town);
+                    return Err(request);
+                }
+                let actual = game_state.chunk(town).expect("the generated town");
+                (cave_monster_max(actual) >= i32::from(game_data.constants.level_monster_max))
+                    .then_some(c"too many monsters")
+            } else {
+                Some(reason.unwrap_or(c"unspecified level builder failure"))
+            };
+            if let Some(reason) = failure {
+                if player.opts.opt[OPT_CHEAT_ROOM as usize] {
+                    msg(
+                        messages,
+                        event_bus,
+                        Some(c"Generation restarted: %s."),
+                        &[VariadicArg::Text(reason.to_owned())],
+                    );
+                }
+                if let Some(town) = town {
+                    let chunk = game_state.chunks[town.0]
+                        .as_ref()
+                        .expect("the generated town");
+                    uncreate_artifacts(game_data, &mut game_state.artifact_upkeep, chunk);
+                    cave_clear(game_data, game_state, target, player, town);
+                }
+                event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, false);
+                return Ok(None);
+            }
+            Ok(town)
+        })();
+        cleanup_dun_data(workspace, &mut game_state.connectors);
+        let Some(town) = attempt? else { continue };
 
         let actual = game_state.chunk_mut(town).expect("the generated town");
         actual.feeling = calc_obj_feeling(actual, player) + calc_mon_feeling(actual);
         chunk_validate_objects(actual);
-        let (height, width, depth, obj_max) =
-            (actual.height, actual.width, actual.depth, actual.obj_max);
-        let Some(known) = cave_new(game_data, game_state, height, width) else {
+        if let Err(request) = allocate_known_cave(game_data, game_state, player, town, log) {
             cave_clear(game_data, game_state, target, player, town);
-            return Err(quit(log, Some(c"Out of memory!")));
-        };
-        let memory = game_state
-            .chunk_mut(known)
-            .expect("the new remembered town");
-        let slots = usize::from(obj_max) + 1;
-        if memory
-            .objects
-            .try_reserve(slots.saturating_sub(memory.objects.len()))
-            .is_err()
-        {
-            cave_free(game_state, Some(player), known);
-            cave_clear(game_data, game_state, target, player, town);
-            return Err(quit(log, Some(c"Out of memory!")));
+            return Err(request);
         }
-        memory.depth = depth;
-        memory.obj_max = obj_max;
-        memory.objects.resize_with(slots, || None);
-        game_state.cave = Some(town);
-        player.cave = Some(known);
-        event_signal_flag(event_bus, GameEventType::EVENT_GEN_LEVEL_END, true);
-        cave_known(game_data, game_state, player);
-        if player.opts.opt[OPT_BIRTH_LEVELS_PERSIST as usize] {
-            let daytime = is_daytime(game_data, game_state);
-            cave_illuminate(game_data, game_state, player, town, daytime);
+        if player.upkeep.light_level {
+            wiz_light(
+                game_data, game_state, rng, messages, event_bus, town, player, false,
+            );
+            player.upkeep.light_level = false;
         }
-        player.noise_grid = Loc::default();
-        game_state.character_dungeon = true;
-        return Ok(());
+        game_state.chunk_mut(town).expect("the generated town").turn = game_state.turn;
+        return Ok(town);
     }
     Err(quit(log, Some(c"cave_generate() failed 100 times!")))
 }
@@ -1382,6 +1591,280 @@ fn finish_town_terrain(
         }
     }
     Ok(())
+}
+
+#[test]
+fn normal_town_and_arena_generation_matches_pinned_c() {
+    use crate::base::rand::rand_state_init;
+    use crate::data::gamedata::GameSeeds;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_count, messages_init, messages_num};
+    use crate::list::mon_timed::MON_TMD_SLEEP;
+    use crate::list::terrain::FEAT_FLOOR;
+    use crate::mon::group::monster_group_start;
+    use crate::mon::types::MonsterGroupType::PRIMARY_GROUP;
+    use crate::types::event::GameEventData;
+    use crate::types::misc::{HostDataId, MonsterId, MonsterRaceId};
+    use std::cell::RefCell;
+    use std::ffi::CString;
+    use std::fmt::Write;
+    use std::path::Path;
+
+    thread_local! {
+        static TRACE: RefCell<String> = const { RefCell::new(String::new()) };
+    }
+
+    struct Probe;
+    impl Log for Probe {
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    impl Ui for Probe {
+        fn check_break(&mut self, user_event: bool, messaging: i32) -> bool {
+            assert!(!user_event && messaging == 0);
+            TRACE.with_borrow_mut(|trace| trace.push('b'));
+            false
+        }
+    }
+
+    fn record_event(event: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        let code = match (event, data) {
+            (GameEventType::EVENT_GEN_LEVEL_START, Some(GameEventData::String(Some(profile)))) => {
+                match profile.as_str() {
+                    "town" => 'T',
+                    "arena" => 'A',
+                    _ => panic!("unexpected profile {profile}"),
+                }
+            }
+            (GameEventType::EVENT_GEN_LEVEL_END, Some(GameEventData::Flag(success))) => {
+                if *success {
+                    '+'
+                } else {
+                    '-'
+                }
+            }
+            (GameEventType::EVENT_MESSAGE, Some(GameEventData::Message(message)))
+                if message.msg.as_deref() == Some("Generation restarted: too many monsters.") =>
+            {
+                'r'
+            }
+            (GameEventType::EVENT_MESSAGE, _) => return,
+            _ => panic!("unexpected generation event {event:?}"),
+        };
+        TRACE.with_borrow_mut(|trace| trace.push(code));
+    }
+
+    fn write_chunk(output: &mut String, state: &GameState, id: Option<ChunkId>, kind: &str) {
+        let Some(chunk) = id.and_then(|id| state.chunk(id)) else {
+            return;
+        };
+        writeln!(
+            output,
+            "chunk\t{kind}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            chunk.name.as_deref().unwrap_or("-"),
+            chunk.width,
+            chunk.height,
+            chunk.depth,
+            chunk.turn,
+            chunk.obj_max,
+            chunk
+                .objects
+                .iter()
+                .take(usize::from(chunk.obj_max))
+                .flatten()
+                .count(),
+            chunk.mon_max,
+            chunk.mon_cnt,
+            chunk.feeling,
+        )
+        .unwrap();
+        for join in stair_connectors(&state.connectors, chunk.join) {
+            write!(
+                output,
+                "join\t{kind}\t{}\t{}\t{}\t",
+                join.grid.x, join.grid.y, join.feat
+            )
+            .unwrap();
+            for byte in join.info {
+                write!(output, "{byte:02x}").unwrap();
+            }
+            output.push('\n');
+        }
+        write!(output, "tiles\t{kind}").unwrap();
+        let mut tiles = chunk.squares.iter().flatten().peekable();
+        while let Some(tile) = tiles.next() {
+            let mut count = 1;
+            while tiles
+                .next_if(|next| {
+                    (next.feat, next.mon, next.light, next.info)
+                        == (tile.feat, tile.mon, tile.light, tile.info)
+                })
+                .is_some()
+            {
+                count += 1;
+            }
+            write!(
+                output,
+                "\t{count}:{}:{}:{}:",
+                tile.feat, tile.mon, tile.light
+            )
+            .unwrap();
+            for byte in tile.info {
+                write!(output, "{byte:02x}").unwrap();
+            }
+        }
+        output.push('\n');
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let user = std::env::temp_dir().join(format!("angband-generation-m6-{}", std::process::id()));
+    let paths = Paths {
+        gamedata: CString::new(
+            root.join("engine/angband/lib/gamedata")
+                .as_os_str()
+                .as_encoded_bytes(),
+        )
+        .unwrap(),
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let mut output = String::new();
+    for case in [
+        "town-return",
+        "persistent-night",
+        "arena",
+        "exhausted-retries",
+    ] {
+        TRACE.with_borrow_mut(String::clear);
+        let (mut data, mut state) = GameData::load(&paths, GameSeeds::default()).unwrap();
+        let mut rng = Rng::default();
+        rand_state_init(&mut rng, 17);
+        rng.rand_quick = false;
+        let mut player = Player::default();
+        let mut list = ChunkList::default();
+        let mut target = Target::default();
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut commands = CommandQueue::default();
+        let mut events = EventBus::default();
+        for event in [
+            GameEventType::EVENT_GEN_LEVEL_START,
+            GameEventType::EVENT_GEN_LEVEL_END,
+            GameEventType::EVENT_MESSAGE,
+        ] {
+            event_add_handler(&mut events, event, record_event, None);
+        }
+        state.turn = 1;
+        if case == "arena" {
+            player.depth = 7;
+            player.grid = loc(2, 2);
+            let old = cave_new(&data, &mut state, 7, 8).unwrap();
+            let known = cave_new(&data, &mut state, 7, 8).unwrap();
+            state.chunk_mut(known).unwrap().depth = 7;
+            state.chunk_mut(known).unwrap().squares[2][2].feat = FEAT_FLOOR as u8;
+            let previous = state.chunk_mut(old).unwrap();
+            previous.depth = 7;
+            square_set_mon(previous, player.grid, -1);
+            let opponent = Monster {
+                race: Some(MonsterRaceId(1)),
+                midx: 5,
+                grid: loc(4, 3),
+                hp: 25,
+                maxhp: 33,
+                mspeed: 117,
+                energy: 19,
+                ..Monster::default()
+            };
+            square_set_mon(previous, opponent.grid, opponent.midx);
+            previous.mon_max = 6;
+            previous.mon_cnt = 1;
+            previous.monsters[5] = Some(opponent);
+            previous.monsters[5].as_mut().unwrap().m_timed[MON_TMD_SLEEP as usize] = 4;
+            monster_group_start(&data, previous, MonsterId(5), PRIMARY_GROUP);
+            state.cave = Some(old);
+            player.cave = Some(known);
+            player.upkeep.health_who = Some(MonsterId(5));
+            player.upkeep.arena_level = true;
+            player.upkeep.light_level = true;
+            state.character_dungeon = true;
+            state.turn = 348;
+        } else if case == "persistent-night" {
+            state.turn = i32::from(data.constants.day_length) * 5 + 1;
+            player.opts.opt[OPT_BIRTH_LEVELS_PERSIST as usize] = true;
+            player.upkeep.light_level = true;
+        } else if case == "exhausted-retries" {
+            data.constants.level_monster_max = 1;
+            data.constants.town_monsters_day = 0;
+            player.opts.opt[OPT_CHEAT_ROOM as usize] = true;
+        }
+        let mut result = Ok(());
+        for pass in 0..=usize::from(case == "town-return") {
+            if pass != 0 {
+                state.turn = 348;
+            }
+            player.noise_grid = loc(8, 9);
+            result = prepare_next_level(
+                &paths,
+                &mut data,
+                &mut state,
+                &mut player,
+                &mut list,
+                &mut target,
+                &mut rng,
+                &mut messages,
+                &mut commands,
+                &mut events,
+                &mut Probe,
+                &mut Probe,
+                false,
+            );
+            if result.is_err() {
+                break;
+            }
+        }
+        let failure = match result {
+            Ok(()) => "-".to_owned(),
+            Err(Quit::Fatal(message)) => message.into_string().unwrap(),
+            Err(Quit::Clean) => panic!("unexpected clean quit in {case}"),
+        };
+        let trace = TRACE.with_borrow(Clone::clone);
+        writeln!(output, "case\t{case}").unwrap();
+        writeln!(
+            output,
+            "flow\t{trace}\t{failure}\t{}\t{}",
+            messages_num(&messages),
+            message_count(&messages, 0)
+        )
+        .unwrap();
+        writeln!(
+            output,
+            "player\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            player.grid.x,
+            player.grid.y,
+            player.depth,
+            u8::from(state.character_dungeon),
+            player.noise_grid.x,
+            player.noise_grid.y,
+            u8::from(player.upkeep.light_level),
+            player.upkeep.update,
+            player.upkeep.redraw,
+            player.upkeep.health_who.map_or(0, |id| id.0),
+            rng.randint0(100_000),
+        )
+        .unwrap();
+        write_chunk(&mut output, &state, state.cave, "actual");
+        write_chunk(&mut output, &state, player.cave, "known");
+        for &id in &list.ids {
+            write_chunk(&mut output, &state, Some(id), "stored");
+        }
+    }
+    let expected = include_str!("../../../parity/tests/fixtures/generate-town-and-arena.tsv");
+    assert_eq!(output.lines().count(), expected.lines().count());
+    for (index, (actual, expected)) in output.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(actual, expected, "generation fixture row {}", index + 1);
+    }
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
