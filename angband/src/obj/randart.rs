@@ -46,7 +46,7 @@ use crate::list::tvals::{
     TV_SOFT_ARMOR, TV_SWORD,
 };
 use crate::obj::curse::{append_artifact_curse, artifact_curse_conflicts, check_artifact_curses};
-use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX, ODESC_SPOIL};
+use crate::obj::desc::describe_spoiled_object;
 use crate::obj::make::make_fake_artifact;
 use crate::obj::pile::object_copy;
 use crate::obj::power::object_power;
@@ -158,6 +158,13 @@ struct ArtifactPowerBaseline {
     categories: ArtifactCategories,
 }
 
+struct ArtifactPowerLog<'a> {
+    state: &'a GameState,
+    file: &'a mut AngFile,
+    index: usize,
+    reason: &'a CStr,
+}
+
 // src/obj-randart.c:artifact_power:186-213 (static).
 fn artifact_power(
     game_data: &GameData,
@@ -166,63 +173,41 @@ fn artifact_power(
     messages: &mut Messages,
     event_bus: &mut EventBus,
     artifact: &Artifact,
+    mut log: Option<ArtifactPowerLog<'_>>,
 ) -> i32 {
+    if let Some(log) = log.as_mut() {
+        file_putf(
+            Some(log.file),
+            c"********** Evaluating %s ********\n",
+            &[Text(log.reason.to_owned())],
+        );
+        file_putf(
+            Some(log.file),
+            c"Artifact index is %d\n",
+            &[Signed(log.index as i64)],
+        );
+    }
     let mut obj = Object::default();
     if !make_fake_artifact(game_data, rng, messages, event_bus, &mut obj, artifact) {
         return 0;
     }
-    object_power(game_data, player, &obj, false, None)
-}
-
-/// Log an artifact evaluation and return the same rating as the quiet power pass.
-/// Port of `src/obj-randart.c:artifact_power:186-213`.
-fn log_artifact_power(
-    game_data: &mut GameData,
-    game_state: &GameState,
-    player: &Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    index: usize,
-    file: &mut AngFile,
-) -> i32 {
-    file_put(
-        Some(file),
-        c"********** Evaluating for original power ********\n",
-    );
-    file_putf(
-        Some(file),
-        c"Artifact index is %d\n",
-        &[Signed(index as i64)],
-    );
-    let mut obj = Object::default();
-    if !make_fake_artifact(
-        game_data,
-        rng,
-        messages,
-        event_bus,
-        &mut obj,
-        &game_data.artifacts.records[index],
-    ) {
-        return 0;
-    }
+    let Some(log) = log else {
+        return object_power(game_data, player, &obj, false, None);
+    };
     let mut known = Object::default();
     object_copy(&mut known, &obj);
     let mut description = [0; 256];
-    let capacity = description.len();
-    let length = object_desc(
+    let length = describe_spoiled_object(
         game_data,
-        game_state,
+        log.state,
         &mut description,
-        capacity,
-        Some(&obj),
-        Some(&known),
-        ODESC_PREFIX | ODESC_FULL | ODESC_SPOIL,
-        None,
+        &obj,
+        &known,
+        artifact.name.as_deref(),
     );
-    file_write(Some(file), &description[..length], length);
-    file_put(Some(file), c"\n");
-    object_power(game_data, player, &obj, true, Some(file))
+    file_write(Some(log.file), &description[..length], length);
+    file_put(Some(log.file), c"\n");
+    object_power(game_data, player, &obj, true, Some(log.file))
 }
 
 /// Port of the summaries in `src/obj-randart.c:store_base_power:286-296`.
@@ -278,21 +263,16 @@ fn store_base_power(
     let mut negative = 0;
     let mut categories = ArtifactCategories::default();
     for index in 0..artifact_count {
-        let power = if let Some((game_state, file)) = log.as_mut() {
-            log_artifact_power(
-                game_data, game_state, player, rng, messages, event_bus, index, file,
-            )
-        } else {
-            artifact_power(
-                game_data,
-                player,
-                rng,
-                messages,
-                event_bus,
-                &game_data.artifacts.records[index],
-            )
-        };
         let artifact = &game_data.artifacts.records[index];
+        let power_log = log.as_mut().map(|(state, file)| ArtifactPowerLog {
+            state,
+            file,
+            index,
+            reason: c"for original power",
+        });
+        let power = artifact_power(
+            game_data, player, rng, messages, event_bus, artifact, power_log,
+        );
         if power > 0 {
             min = min.min(power);
             if power < INHIBIT_POWER {
@@ -2108,6 +2088,7 @@ fn rollback_snapshot(artifact: &Artifact) -> Artifact {
 
 struct ArtifactDesigner<'a> {
     data: &'a GameData,
+    log_state: Option<&'a GameState>,
     player: &'a Player,
     rng: &'a mut Rng,
     messages: &'a mut Messages,
@@ -2129,7 +2110,16 @@ impl<'a> ArtifactDesigner<'a> {
         )
     }
 
-    fn power(&mut self, artifact: &Artifact) -> i32 {
+    fn power(&mut self, artifact: &Artifact, index: usize, reason: &CStr) -> i32 {
+        let log = self
+            .log_state
+            .zip(self.log.as_deref_mut())
+            .map(|(state, file)| ArtifactPowerLog {
+                state,
+                file,
+                index,
+                reason,
+            });
         artifact_power(
             self.data,
             self.player,
@@ -2137,6 +2127,7 @@ impl<'a> ArtifactDesigner<'a> {
             self.messages,
             self.bus,
             artifact,
+            log,
         )
     }
 
@@ -2289,7 +2280,12 @@ impl<'a> ArtifactDesigner<'a> {
                 self.log.as_deref_mut(),
             );
             kind = Some(chosen);
-            let base_power = self.power(&artifact);
+            let base_power = self.power(&artifact, *index, c"for base item power");
+            file_putf(
+                self.log.as_deref_mut(),
+                c"Base item power %d\n",
+                &[Signed(i64::from(base_power))],
+            );
             if base_power <= target * 6 / 10 + 1 || target - base_power >= 20 {
                 break;
             }
@@ -2313,7 +2309,7 @@ impl<'a> ArtifactDesigner<'a> {
             self.baseline.total,
         );
         let limit = target * 23 / 20 + 1;
-        if self.power(&artifact) > limit {
+        if self.power(&artifact, *index, c"result of supercharge") > limit {
             artifact = backup;
             file_put(
                 self.log.as_deref_mut(),
@@ -2333,7 +2329,7 @@ impl<'a> ArtifactDesigner<'a> {
             let backup = rollback_snapshot(&artifact);
             self.add_ability(&mut artifact, kind, target, &weights)?;
             remove_contradictory(self.data, self.rng, &mut artifact);
-            power = self.power(&artifact);
+            power = self.power(&artifact, *index, c"artifact attempt");
             if power < 0 {
                 power = -power;
                 break;
@@ -2515,6 +2511,7 @@ pub fn generate_random_artifacts_with_log(
         );
         let mut designer = ArtifactDesigner {
             data: game_data,
+            log_state: state,
             player,
             rng,
             messages,
@@ -2850,7 +2847,15 @@ mod baseline_tests {
         rng.rand_value = SEED;
         let mut powers = Vec::new();
         for (index, artifact) in data.artifacts.records.iter().enumerate() {
-            let power = artifact_power(data, &player, &mut rng, &mut messages, &mut bus, artifact);
+            let power = artifact_power(
+                data,
+                &player,
+                &mut rng,
+                &mut messages,
+                &mut bus,
+                artifact,
+                None,
+            );
             powers.push(power);
             println!(
                 "artifact-baseline {label}-draw {index} {power} {}",

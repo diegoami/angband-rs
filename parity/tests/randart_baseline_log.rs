@@ -14,6 +14,87 @@ use m5_object_vectors::{fixture_player, fixture_rng, load_fixture, FIXTURE_SEED}
 use std::ffi::CString;
 use std::fs;
 
+const BASE_EVALUATION: &str = "********** Evaluating for base item power ********\n";
+const POWER_EVALUATIONS: [&str; 3] = [
+    BASE_EVALUATION,
+    "********** Evaluating result of supercharge ********\n",
+    "********** Evaluating artifact attempt ********\n",
+];
+
+fn is_earlier_design_diagnostic(line: &str) -> bool {
+    [
+        DESIGN_HEADER,
+        "Artifact ",
+        "--- Too powerful!  Rolling back.\n",
+        "Creating ",
+        "Assigned basic stats, ",
+        "Power too high!\n",
+        "Warning! Couldn't get appropriate power level on base item.\n",
+        "--- Supercharge is too powerful! Rolling back.\n",
+        "Warning!  Couldn't get appropriate power level on artifact.\n",
+        "New depths are min ",
+        "Power-based alloc_prob is ",
+        "<<<<<<<<<<<<<<<<<<<<<<<<<< ARTIFACT COMPLETED\n",
+        "Number of tries for artifact ",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
+}
+
+fn select_intermediate_power(section: &str) -> (String, String, usize) {
+    let headers: Vec<_> = section
+        .match_indices("********** Evaluating ")
+        .map(|(start, _)| start)
+        .filter(|&start| {
+            POWER_EVALUATIONS
+                .iter()
+                .any(|header| section[start..].starts_with(header))
+        })
+        .collect();
+    let mut earlier = String::new();
+    let mut selected = String::new();
+    let mut cursor = 0;
+    for (index, &start) in headers.iter().enumerate() {
+        let before = &section[cursor..start];
+        earlier.push_str(before);
+        selected.extend(
+            before
+                .split_inclusive('\n')
+                .filter(|line| is_earlier_design_diagnostic(line)),
+        );
+
+        let next = headers.get(index + 1).copied().unwrap_or(section.len());
+        let evaluation = &section[start..next];
+        // Curse subevaluations may report their own totals before the outer total.
+        let total = evaluation
+            .rfind("\nFINAL POWER IS ")
+            .expect("power evaluation total")
+            + 1;
+        let mut end = total
+            + evaluation[total..]
+                .find('\n')
+                .expect("terminated power total")
+            + 1;
+        if evaluation.starts_with(BASE_EVALUATION) {
+            let summary = evaluation[end..]
+                .strip_prefix("Base item power ")
+                .expect("the base score follows its evaluation");
+            end +=
+                "Base item power ".len() + summary.find('\n').expect("terminated base score") + 1;
+        }
+        selected.push_str(&evaluation[..end]);
+        cursor = start + end;
+    }
+    let after = &section[cursor..];
+    earlier.push_str(after);
+    selected.extend(
+        after
+            .split_inclusive('\n')
+            .filter(|line| is_earlier_design_diagnostic(line)),
+    );
+    (earlier, selected, headers.len())
+}
+
 const FREQUENCY_HEADER: &str = "\n****** BEGINNING GENERATION OF FREQUENCIES\n\n";
 const POWER_HEADER: &str = "********** Evaluating for original power ********\n";
 const DESIGN_HEADER: &str = ">>>>>>>>>>>>>>>>>>>>>>>>>> CREATING NEW ARTIFACT\n";
@@ -39,6 +120,11 @@ fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32
 
 #[test]
 fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
+    let mut intermediate_rows = include_str!("fixtures/randart-intermediate-power-log.tsv").lines();
+    assert_eq!(
+        intermediate_rows.next(),
+        Some("seed\tevaluations\tlines\tbytes\tsha256")
+    );
     let user = TempDir::new("randart-baseline-log");
     let (mut data, state) = load_fixture(&user);
     let templates = data.artifacts.records.clone();
@@ -142,7 +228,29 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             panic!("invalid design diagnostics row for seed {seed}");
         };
         assert_eq!(design_seed.parse::<u32>().unwrap(), seed);
-        let base_prep = &contents[design_start..generated_power];
+        let (base_prep, intermediate_power, evaluation_count) =
+            select_intermediate_power(&contents[design_start..generated_power]);
+        let intermediate_row = intermediate_rows
+            .next()
+            .expect("pinned intermediate power case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [power_seed, evaluations, lines, bytes, digest] = intermediate_row.as_slice() else {
+            panic!("invalid intermediate power row for seed {seed}");
+        };
+        assert_eq!(power_seed.parse::<u32>().unwrap(), seed);
+        assert_eq!(
+            evaluation_count,
+            evaluations.parse::<usize>().unwrap(),
+            "seed {seed}"
+        );
+        assert_log_section(
+            &intermediate_power,
+            [lines, bytes, digest],
+            "intermediate power diagnostics",
+            seed,
+        );
+        let base_prep = base_prep.as_str();
         let design = base_prep
             .split_inclusive('\n')
             .filter(|line| {
@@ -219,4 +327,5 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     assert_eq!(generated_power_rows.next(), None);
     assert_eq!(design_rows.next(), None);
     assert_eq!(base_prep_rows.next(), None);
+    assert_eq!(intermediate_rows.next(), None);
 }
