@@ -1464,7 +1464,13 @@ fn artifact_is_melee(tval: i32) -> bool {
 }
 
 // src/obj-randart.c:artifact_prep:1383-1489 (static).
-fn artifact_prep(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, kind: &ObjectKind) {
+fn artifact_prep(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    kind: &ObjectKind,
+    log: Option<&mut AngFile>,
+) {
     artifact.tval = kind.tval;
     artifact.sval = kind.sval;
     artifact.to_h = randcalc_min(kind.to_h);
@@ -1508,10 +1514,23 @@ fn artifact_prep(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, k
         TV_BOW | TV_DIGGING | TV_HAFTED | TV_SWORD | TV_POLEARM => {
             artifact.to_h += HIT_STARTVAL / 2 + rng.randint0(HIT_STARTVAL);
             artifact.to_d += DAM_STARTVAL / 2 + rng.randint0(DAM_STARTVAL);
+            file_putf(
+                log,
+                c"Assigned basic stats, to_hit: %d, to_dam: %d\n",
+                &[
+                    Signed(i64::from(artifact.to_h)),
+                    Signed(i64::from(artifact.to_d)),
+                ],
+            );
         }
         TV_BOOTS | TV_GLOVES | TV_HELM | TV_CROWN | TV_SHIELD | TV_CLOAK | TV_SOFT_ARMOR
         | TV_HARD_ARMOR | TV_DRAG_ARMOR => {
             artifact.to_a += AC_STARTVAL / 2 + rng.randint0(AC_STARTVAL);
+            file_putf(
+                log,
+                c"Assigned basic stats, AC bonus: %d\n",
+                &[Signed(i64::from(artifact.to_a))],
+            );
         }
         TV_LIGHT => {
             flag_off(&mut artifact.flags, OF_SIZE, OF_TAKES_FUEL);
@@ -2162,6 +2181,13 @@ impl<'a> ArtifactDesigner<'a> {
             let pick = start + self.rng.randint0(last - start + 1);
             let kind = self.lookup_kind(tval, pick)?;
             if eligible(kind) {
+                if let Some(log) = self.log.as_deref_mut() {
+                    let mut short_name = [0; 120];
+                    object_short_name(&mut short_name, 120, kind.name.as_deref());
+                    let short_name = CStr::from_bytes_until_nul(&short_name)
+                        .expect("object short name is terminated");
+                    file_putf(Some(log), c"Creating %s\n", &[Text(short_name.to_owned())]);
+                }
                 return Some(kind);
             }
         }
@@ -2260,7 +2286,13 @@ impl<'a> ArtifactDesigner<'a> {
         let mut tries = 0;
         while tries < MAX_TRIES {
             let chosen = self.choose_kind(tval)?;
-            artifact_prep(self.data, self.rng, &mut artifact, chosen);
+            artifact_prep(
+                self.data,
+                self.rng,
+                &mut artifact,
+                chosen,
+                self.log.as_deref_mut(),
+            );
             kind = Some(chosen);
             let base_power = self.power(&artifact);
             if base_power <= target * 6 / 10 + 1 || target - base_power >= 20 {

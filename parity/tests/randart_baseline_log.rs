@@ -67,6 +67,8 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     );
     let mut design_rows = include_str!("fixtures/randart-design-boundaries.tsv").lines();
     assert_eq!(design_rows.next(), Some("seed\tlines\tbytes\tsha256"));
+    let mut base_prep_rows = include_str!("fixtures/randart-base-prep-log.tsv").lines();
+    assert_eq!(base_prep_rows.next(), Some("seed\tlines\tbytes\tsha256"));
 
     for seed in [1, FIXTURE_SEED] {
         let row: Vec<_> = rows
@@ -166,10 +168,32 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
             panic!("invalid design diagnostics row for seed {seed}");
         };
         assert_eq!(design_seed.parse::<u32>().unwrap(), seed);
+        let base_prep = &contents[design_start..generated_power];
+        let design = base_prep
+            .split_inclusive('\n')
+            .filter(|line| {
+                !line.starts_with("Creating ") && !line.starts_with("Assigned basic stats, ")
+            })
+            .collect::<String>();
         assert_log_section(
-            &contents[design_start..generated_power],
+            &design,
             [design_lines, design_bytes, design_digest],
             "design diagnostics",
+            seed,
+        );
+        let base_prep_row = base_prep_rows
+            .next()
+            .expect("pinned base preparation case")
+            .split('\t')
+            .collect::<Vec<_>>();
+        let [base_seed, base_lines, base_bytes, base_digest] = base_prep_row.as_slice() else {
+            panic!("invalid base preparation row for seed {seed}");
+        };
+        assert_eq!(base_seed.parse::<u32>().unwrap(), seed);
+        assert_log_section(
+            base_prep,
+            [base_lines, base_bytes, base_digest],
+            "design diagnostics with base preparation",
             seed,
         );
 
@@ -221,4 +245,5 @@ fn power_and_frequency_logs_match_pinned_c_without_changing_generation() {
     assert_eq!(frequency_rows.next(), None);
     assert_eq!(generated_power_rows.next(), None);
     assert_eq!(design_rows.next(), None);
+    assert_eq!(base_prep_rows.next(), None);
 }
