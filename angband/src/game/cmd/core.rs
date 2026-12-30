@@ -1796,15 +1796,16 @@ pub fn cmd_get_string(
     todo!()
 }
 /// Get a direction, first from command or prompt otherwise
+/// Rust ownership signature.
 /// Port of `src/cmd-core.c:cmd_get_direction:897-914`.
 pub fn cmd_get_direction(
     player: &mut crate::player::types::Player,
     command_queue: &mut crate::types::state::CommandQueue,
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    dir: Option<&mut i32>,
+    cmd: &mut QueuedCommand,
+    arg: &CStr,
+    dir: &mut i32,
     allow_5: bool,
 ) -> i32 {
     todo!()
