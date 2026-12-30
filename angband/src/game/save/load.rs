@@ -249,6 +249,7 @@ fn saved_rng_and_message_blocks_match_the_pinned_c_decoders() {
                 buffer_pos: 0,
                 buffer_check: u32::MAX - 100,
             },
+            ..SaveReader::default()
         };
         let (actual_result, actual_state) = match *block {
             "rng" => restore_rng(&mut reader),
@@ -304,15 +305,15 @@ pub fn rd_monster_memory(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_object_memory:548-619`.
 pub fn rd_object_memory(
     game_data: &mut crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Rust ownership signature.

@@ -12,10 +12,22 @@ pub struct SaveCodecState {
     pub buffer_check: u32,
 }
 
+/// File-provided widths for later object records (`load.c:74-79`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjectMemoryWidths {
+    pub flag_bytes: u8,
+    pub modifiers: u8,
+    pub elements: u8,
+    pub brands: u8,
+    pub slays: u8,
+    pub curses: u8,
+}
+
 /// Reader-only compatibility state is kept here rather than in `load.c` statics.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SaveReader {
     pub codec: SaveCodecState,
+    pub object_memory: ObjectMemoryWidths,
 }
 
 /// Writer state is directional by construction (ARCHITECTURE §7).

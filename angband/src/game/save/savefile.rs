@@ -531,6 +531,7 @@ fn save_decoder_matches_c_reads() {
                 buffer_pos: start.parse().unwrap(),
                 buffer_check: initial_check.parse().unwrap(),
             },
+            ..SaveReader::default()
         };
         let mut log = CaptureLog::default();
         let mut output = [0xaa; 6];
@@ -616,6 +617,7 @@ fn discarded_save_bytes_match_pinned_c() {
                 buffer_pos: start.parse().unwrap(),
                 buffer_check: initial_checksum.parse().unwrap(),
             },
+            ..SaveReader::default()
         };
         let message = c"Broken savefile - probably from a development version";
         let expected = match *status {
@@ -698,6 +700,7 @@ fn save_block_integers_match_pinned_c() {
                 buffer_pos: start.parse().unwrap(),
                 buffer_check: initial_check.parse().unwrap(),
             },
+            ..SaveReader::default()
         };
         let mut discarded = reader.clone();
         let (result, output) = match *kind {

@@ -42,6 +42,7 @@ fn saved_options_match_pinned_c_on_complete_and_short_blocks() {
                 buffer_pos: 0,
                 buffer_check: u32::MAX - 100,
             },
+            ..SaveReader::default()
         };
         let mut player = Player {
             opts: PlayerOptions {
