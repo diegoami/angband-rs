@@ -181,6 +181,43 @@ static void rescue_artifact(void)
     teardown();
 }
 
+static void drop_listed(const char *scenario, bool floor, bool merge, int chance)
+{
+    setup();
+    if (floor) open_square(start);
+    struct object *first = merge ? item(WAND, 1, false) : object_new();
+    bool note = true;
+    if (merge) {
+        CHECK(floor_carry(cave, start, first, &note) && note);
+    } else {
+        list_object(cave, first);
+    }
+    struct object *incoming = item(merge ? WAND : CHEST, 2, false);
+    list_object(cave, incoming);
+    CHECK(incoming->oidx == 2);
+    incoming->known->oidx = incoming->oidx;
+    actor.cave->objects[incoming->oidx] = incoming->known;
+
+    if (!merge) {
+        delist_object(cave, first);
+        object_free(first);
+    }
+    /* The monster's caller has already excised the held object. */
+    incoming->held_m_idx = 0;
+    upkeep.object = incoming;
+    drop_near(cave, &incoming, chance, start, false, false);
+
+    struct object *head = square_object(cave, start);
+    struct object *remembered = actor.cave->objects[2];
+    printf("floor-placement listed-%s %d %d %d %d %d %d %d %d %d %u %" PRIu32 "\n",
+        scenario, head ? head->oidx : 0, head ? head->number : 0, head ? head->pval : 0,
+        cave->objects[2] != NULL, remembered ? remembered->oidx : 0,
+        remembered ? remembered->held_m_idx : 0, remembered ? remembered->grid.x : 0,
+        remembered ? remembered->grid.y : 0, upkeep.object ? upkeep.object->oidx : 0,
+        (unsigned)messages_num(), Rand_value);
+    teardown();
+}
+
 int main(void)
 {
     z_info = &bounds;
@@ -197,5 +234,9 @@ int main(void)
     break_tie();
     break_item();
     rescue_artifact();
+    drop_listed("retained", true, false, 0);
+    drop_listed("absorbed", true, true, 0);
+    drop_listed("broken", true, false, 100);
+    drop_listed("blocked", false, false, 0);
     return EXIT_SUCCESS;
 }
