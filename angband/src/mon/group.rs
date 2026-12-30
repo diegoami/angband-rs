@@ -6,18 +6,21 @@
 )]
 
 use crate::base::{bitflag::flag_has, util::quit};
-use crate::cave::cave_monster;
-use crate::list::mon_temp_flags::{MFLAG_ACTIVE, MFLAG_TRACKING};
+use crate::cave::{cave_monster, view::distance};
+use crate::list::mon_temp_flags::{MFLAG_ACTIVE, MFLAG_AWARE, MFLAG_TRACKING};
+use crate::list::mon_timed::MON_TMD_SLEEP;
 use crate::mon::predicate::monster_is_unique;
 use crate::mon::types::{
     Monster, MonsterGroup, MonsterGroupInfo, MonsterGroupRole, MonsterGroupType, GROUP_MAX,
     MFLAG_SIZE,
 };
+use crate::mon::util::{monster_can_see, monster_wake, MonsterTransition};
 use crate::obj::types::Object;
-use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::{MonsterGroupId, MonsterId, MonsterRaceId};
-use crate::types::state::{EventBus, GameData, GameState, Log, Messages, Rng, Ui};
+use crate::types::state::{GameData, Log};
+#[cfg(test)]
+use crate::types::state::{GameState, Rng};
 
 use MonsterGroupRole::{MON_GROUP_LEADER, MON_GROUP_MEMBER, MON_GROUP_SUMMON};
 use MonsterGroupType::{PRIMARY_GROUP, SUMMON_GROUP};
@@ -668,23 +671,53 @@ fn group_fear_checks_consume_the_role_and_member_draws_in_order() {
     assert_eq!(rng, expected);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Monster who is aware of the player tries to let its group know
-/// Rust ownership signature.
+/// An aware monster tries to wake sleeping members of its primary group.
 /// Port of `src/mon-group.c:monster_group_rouse:407-429`.
-pub fn monster_group_rouse(
-    game_data: &mut GameData,
-    player: &mut Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    game_state: &mut GameState,
-    ui: &mut dyn Ui,
-    log: &mut dyn Log,
-    chunk: ChunkId,
-    monster: MonsterId,
-) {
-    todo!()
+pub fn monster_group_rouse(transition: &mut MonsterTransition<'_>, log: &mut dyn Log) {
+    let Some(source) = transition.monster() else {
+        return;
+    };
+    if !flag_has(&source.mflag, MFLAG_SIZE, MFLAG_AWARE) {
+        return;
+    }
+
+    let source_grid = source.grid;
+    let group_index = source.group_info[PRIMARY_GROUP as usize].index;
+    let mut entry = 0;
+    while let Some(arena) = transition.state.chunk(transition.chunk) {
+        let Some(&member) =
+            group_at(arena, group_index).and_then(|group| group.member_list.get(entry))
+        else {
+            break;
+        };
+        entry += 1;
+        let Some(friend) = live_monster(arena, member) else {
+            continue;
+        };
+        if friend.m_timed[MON_TMD_SLEEP as usize] == 0
+            || !monster_can_see(transition.data, arena, transition.monster, friend.grid)
+        {
+            continue;
+        }
+
+        let dist = distance(source_grid, friend.grid);
+        if transition.rng.one_in_(dist * 20) {
+            monster_wake(
+                &mut MonsterTransition {
+                    data: transition.data,
+                    player: transition.player,
+                    rng: transition.rng,
+                    events: transition.events,
+                    state: transition.state,
+                    chunk: transition.chunk,
+                    monster: member,
+                    panel_contains: transition.panel_contains,
+                    relocate: transition.relocate,
+                },
+                log,
+                true,
+                50,
+            );
+        }
+    }
 }
-// END GENERATED SIGNATURE STUBS
