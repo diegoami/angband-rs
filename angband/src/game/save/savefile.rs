@@ -210,6 +210,77 @@ pub fn rd_byte(
     Ok(())
 }
 
+fn read_little_endian(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    width: usize,
+    mut write: impl FnMut(u32),
+) -> Result<(), Quit> {
+    let mut value = 0;
+    for offset in 0..width {
+        value |= u32::from(sf_get(reader, log)?) << (8 * offset);
+        // The C accessors update the destination after every successful byte.
+        write(value);
+    }
+    Ok(())
+}
+
+/// Read an unsigned 16-bit value from the active block.
+/// Port of `src/savefile.c:rd_u16b:269-273`.
+pub fn rd_u16b(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    mut output: Option<&mut u16>,
+) -> Result<(), Quit> {
+    read_little_endian(reader, log, 2, |value| {
+        if let Some(output) = output.as_deref_mut() {
+            *output = value as u16;
+        }
+    })
+}
+
+/// Read a signed 16-bit value from the active block.
+/// Port of `src/savefile.c:rd_s16b:275-278`.
+pub fn rd_s16b(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    mut output: Option<&mut i16>,
+) -> Result<(), Quit> {
+    read_little_endian(reader, log, 2, |value| {
+        if let Some(output) = output.as_deref_mut() {
+            *output = value as i16;
+        }
+    })
+}
+
+/// Read an unsigned 32-bit value from the active block.
+/// Port of `src/savefile.c:rd_u32b:280-286`.
+pub fn rd_u32b(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    mut output: Option<&mut u32>,
+) -> Result<(), Quit> {
+    read_little_endian(reader, log, 4, |value| {
+        if let Some(output) = output.as_deref_mut() {
+            *output = value;
+        }
+    })
+}
+
+/// Read a signed 32-bit value from the active block.
+/// Port of `src/savefile.c:rd_s32b:288-291`.
+pub fn rd_s32b(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    mut output: Option<&mut i32>,
+) -> Result<(), Quit> {
+    read_little_endian(reader, log, 4, |value| {
+        if let Some(output) = output.as_deref_mut() {
+            *output = value as i32;
+        }
+    })
+}
+
 /// Consume a delimited string and retain the prefix that fits the destination.
 /// Port of `src/savefile.c:rd_string:293-306`.
 pub fn rd_string(
@@ -493,6 +564,100 @@ fn save_decoder_matches_c_reads() {
 }
 
 #[test]
+fn save_block_integers_match_pinned_c() {
+    use crate::types::savefile::SaveCodecState;
+
+    struct TestLog;
+    impl Log for TestLog {
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    let mut cases =
+        include_str!("../../../../parity/tests/fixtures/save-block-integers.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("kind\tcase\tinput\tstart\tinitial_check\tstatus\toutput\tposition\tchecksum"),
+    );
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [kind, _, input, start, initial_check, status, expected, position, checksum] =
+            fields.as_slice()
+        else {
+            panic!("invalid integer fixture row {row}");
+        };
+        let hex = match *input {
+            "-" => "",
+            hex => hex,
+        };
+        let buffer = (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+            .collect();
+        let mut reader = SaveReader {
+            codec: SaveCodecState {
+                buffer,
+                buffer_pos: start.parse().unwrap(),
+                buffer_check: initial_check.parse().unwrap(),
+            },
+        };
+        let mut discarded = reader.clone();
+        let (result, output) = match *kind {
+            "u16" => {
+                let mut value = 0xa5a5;
+                let result = rd_u16b(&mut reader, &mut TestLog, Some(&mut value));
+                (result, i64::from(value))
+            }
+            "s16" => {
+                let mut value = 0xa5a5_u16 as i16;
+                let result = rd_s16b(&mut reader, &mut TestLog, Some(&mut value));
+                (result, i64::from(value))
+            }
+            "u32" => {
+                let mut value = 0xa5a5_a5a5;
+                let result = rd_u32b(&mut reader, &mut TestLog, Some(&mut value));
+                (result, i64::from(value))
+            }
+            "s32" => {
+                let mut value = 0xa5a5_a5a5_u32 as i32;
+                let result = rd_s32b(&mut reader, &mut TestLog, Some(&mut value));
+                (result, i64::from(value))
+            }
+            _ => panic!("unknown reader {kind}"),
+        };
+        let discard_result = match *kind {
+            "u16" => rd_u16b(&mut discarded, &mut TestLog, None),
+            "s16" => rd_s16b(&mut discarded, &mut TestLog, None),
+            "u32" => rd_u32b(&mut discarded, &mut TestLog, None),
+            "s32" => rd_s32b(&mut discarded, &mut TestLog, None),
+            _ => unreachable!("unknown reader {kind}"),
+        };
+        let expected_result = match *status {
+            "broken" => Err(Quit::Fatal(
+                c"Broken savefile - probably from a development version".to_owned(),
+            )),
+            "ok" => Ok(()),
+            _ => panic!("unknown status {status}"),
+        };
+        assert_eq!(result, expected_result, "{row}");
+        assert_eq!(discard_result, expected_result, "{row}");
+        assert_eq!(output, expected.parse::<i64>().unwrap(), "{row}");
+        assert_eq!(
+            reader.codec.buffer_pos,
+            position.parse::<u32>().unwrap(),
+            "{row}"
+        );
+        assert_eq!(
+            reader.codec.buffer_check,
+            checksum.parse::<u32>().unwrap(),
+            "{row}"
+        );
+        assert_eq!(discarded, reader, "{row}");
+    }
+}
+
+#[test]
 fn saved_game_descriptions_match_pinned_c() {
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -673,42 +838,6 @@ pub fn wr_string(
     save_writer: &mut crate::types::savefile::SaveWriter,
     str: Option<&std::ffi::CStr>,
 ) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_u16b:269-273`.
-pub fn rd_u16b(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    ip: Option<&mut u16>,
-) -> Result<(), crate::base::util::Quit> {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_s16b:275-278`.
-pub fn rd_s16b(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    ip: Option<&mut i16>,
-) -> Result<(), crate::base::util::Quit> {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_u32b:280-286`.
-pub fn rd_u32b(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    ip: Option<&mut u32>,
-) -> Result<(), crate::base::util::Quit> {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_s32b:288-291`.
-pub fn rd_s32b(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    ip: Option<&mut i32>,
-) -> Result<(), crate::base::util::Quit> {
     todo!()
 }
 /// Port of `src/savefile.c:strip_bytes:308-312`.
