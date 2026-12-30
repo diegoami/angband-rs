@@ -6,12 +6,18 @@
 )]
 
 use crate::base::types::{loc, loc_diff};
-use crate::cave::square::{square_in_bounds_fully, square_isempty};
+use crate::cave::square::{
+    square_canputitem, square_in_bounds, square_in_bounds_fully, square_isempty,
+};
 use crate::mon::types::Monster;
-use crate::obj::types::Object;
+use crate::obj::make::make_gold;
+use crate::obj::pile::floor_carry;
+use crate::obj::types::{DetachedObject, Object};
+use crate::obj::util::convert_depth_to_origin;
+use crate::player::types::{ChunkId, Player};
 use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
-use crate::types::state::{GameData, Rng};
+use crate::types::state::{EventBus, GameData, GameState, Messages, Rng};
 
 /// Convert a location into a row-major index for the given width.
 /// Port of `src/gen-util.c:grid_to_i:115-118`.
@@ -347,6 +353,58 @@ pub fn uncreate_artifacts(
     }
 }
 
+/// Place a random amount of gold at a given location.
+/// Rust ownership signature.
+/// Port of `src/gen-util.c:place_gold:541-558`.
+pub fn place_gold(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    c: ChunkId,
+    grid: Loc,
+    level: i32,
+    origin: u8,
+) {
+    let Some(chunk) = game_state.chunk(c) else {
+        return;
+    };
+    if !square_in_bounds(chunk, grid) || !square_canputitem(game_data, chunk, grid) {
+        return;
+    }
+
+    let mut money = make_gold(
+        game_data,
+        player,
+        rng,
+        messages,
+        event_bus,
+        level,
+        Some(c"any"),
+    );
+    money.origin = origin;
+    money.origin_depth = convert_depth_to_origin(level);
+    let mut drop = Some(DetachedObject {
+        real: money,
+        known: None,
+    });
+    let mut note = true;
+    floor_carry(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        c,
+        grid,
+        &mut drop,
+        Some(&mut note),
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Shuffle an array using Knuth's shuffle.
@@ -449,27 +507,6 @@ pub fn place_object(
     great: bool,
     origin: u8,
     tval: i32,
-) {
-    todo!()
-}
-/// Place a random amount of gold at a given location.
-/// \param c current chunk
-/// \param grid location
-/// \param level generation depth
-/// \param origin item origin
-/// Rust ownership signature.
-/// Port of `src/gen-util.c:place_gold:541-558`.
-pub fn place_gold(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &mut crate::types::state::GameState,
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    c: crate::player::types::ChunkId,
-    grid: crate::types::misc::Loc,
-    level: i32,
-    origin: u8,
 ) {
     todo!()
 }
