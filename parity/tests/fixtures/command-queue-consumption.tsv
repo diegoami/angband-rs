@@ -1,0 +1,27 @@
+step	popped	previous	slot	context	code	marker
+empty	0	-1
+foreground	1	0	0	1	1	10
+background	1	0	1	3	112	20
+repeat	1	0	1	2	112	20
+next-after-repeat	1	0	2	4	2	30
+empty-after-repeat	0	0
+pop-00	1	3	3	1	2	100
+pop-01	1	3	4	1	112	101
+pop-02	1	3	5	1	2	102
+pop-03	1	6	6	1	112	103
+pop-04	1	6	7	1	2	104
+pop-05	1	6	8	1	112	105
+drain-06	1	1	9	3	2	106
+drain-07	1	1	10	3	112	107
+drain-08	1	1	11	3	2	108
+drain-09	1	1	12	3	112	109
+drain-10	1	1	13	3	2	110
+drain-11	1	1	14	3	112	111
+drain-12	1	1	15	3	2	112
+drain-13	1	1	16	3	112	113
+drain-14	1	1	17	3	2	114
+drain-15	1	1	18	3	112	115
+drain-16	1	1	19	3	2	116
+drain-17	1	1	0	3	112	117
+drain-18	1	1	1	3	2	118
+empty-after-drain	0	1
