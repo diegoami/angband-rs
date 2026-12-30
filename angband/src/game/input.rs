@@ -295,18 +295,25 @@ fn frontend_prompts_and_debug_event_order_match_the_pinned_c() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Prompt for a string from the user.
 ///
 /// \param prompt is the prompt to the user, and should take the form "Prompt: "
 /// \param buf is the user string, and the value passed in is the default
 /// \param len is the length of buf
 /// \return whether the user accepted the entered value or escaped
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_string:59-66`.
-pub fn get_string(prompt: Option<&std::ffi::CStr>, buf: &mut [u8], len: usize) -> bool {
-    todo!()
+pub fn get_string(
+    ui: &mut dyn crate::types::state::Ui,
+    prompt: Option<&std::ffi::CStr>,
+    buf: &mut [u8],
+    len: usize,
+) -> bool {
+    ui.get_string(prompt, buf, len)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Prompts for a keypress
 ///
 /// \param prompt is the prompt to the user, and should take the form "Command: "
@@ -427,10 +434,13 @@ pub fn get_curse(
 /// \return the index of the selected item in the list, -2 if the user selected
 /// the random option enabled by allow_random, or -1 to indicate a canceled or
 /// invalid selection
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_effect_from_list:263-276`.
 pub fn get_effect_from_list(
+    ui: &mut dyn crate::types::state::Ui,
     prompt: Option<&std::ffi::CStr>,
-    effect: Option<&mut crate::obj::types::Effect>,
+    effects: &crate::rules::effects::EffectStore,
+    first: Option<crate::types::misc::EffectId>,
     count: i32,
     allow_random: bool,
 ) -> i32 {

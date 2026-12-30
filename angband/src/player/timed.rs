@@ -8,8 +8,6 @@
 use std::ffi::CStr;
 
 use crate::base::bitflag::{flag_has, flag_union};
-use crate::base::dice::dice_roll;
-use crate::base::rand::damroll;
 use crate::base::util::my_strcpy;
 use crate::cave::cave_monster;
 use crate::data::player_timed::{
@@ -17,7 +15,9 @@ use crate::data::player_timed::{
     TMD_FAIL_FLAG_TIMED_EFFECT, TMD_FAIL_FLAG_VULN, TMD_FLAG_COMPLETE_REST, TMD_FLAG_NONSTACKING,
 };
 use crate::game::message::{msg, msgt};
-use crate::list::effects::{EF_SCRAMBLE_STATS, EF_TIMED_INC_NO_RES, EF_UNSCRAMBLE_STATS};
+use crate::list::effects::{
+    EF_CLEAR_VALUE, EF_SCRAMBLE_STATS, EF_SET_VALUE, EF_TIMED_INC_NO_RES, EF_UNSCRAMBLE_STATS,
+};
 use crate::list::message::MSG_RECOVER;
 use crate::list::object_flags::OF_NONE;
 use crate::list::player_timed::TMD_MAX;
@@ -34,7 +34,10 @@ use crate::player::types::{TimedGrade, TimedGradeId};
 use crate::player::util::{
     disturb, player_fix_scramble, player_is_immune, player_of_has, player_scramble_stats,
 };
-use crate::types::misc::{EffectId, MonsterId, RandomValue};
+use crate::rules::handler_general::{
+    effect_calculate_value, effect_handler_clear_value, effect_handler_set_value,
+};
+use crate::types::misc::{EffectId, MonsterId};
 use crate::types::misc::{OF_SIZE, PF_SIZE};
 use crate::types::slots;
 use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
@@ -112,7 +115,7 @@ impl<'a> LivePlayerTimedHooks<'a, TimedEffectDispatch> {
 
 // Lend the timed transition's log to routines that take an explicit log
 // argument. They must use that argument while the log is out of the state.
-fn with_game_messages(
+pub(super) fn with_game_messages(
     context: &mut PlayerTimedContext<'_>,
     operation: impl FnOnce(&mut PlayerTimedContext<'_>, &mut Messages),
 ) {
@@ -215,42 +218,67 @@ fn run_timed_table_effects(
     first: EffectId,
     source: EffectSource<'static>,
 ) {
-    let mut next = Some(first);
-    let mut value = RandomValue::default();
-    let can_disturb = !matches!(source, EffectSource::Player);
-    while let Some(id) = next {
-        let store = &context.data.timed_effects.effects;
-        let effect = store.effect(id).expect("timed effect chain node");
-        next = effect.next;
-        if let Some(dice) = effect.dice {
-            dice_roll(
-                context.rng,
-                store.dice(dice).expect("timed effect dice"),
-                Some(&mut value),
-            );
-        }
-        match i32::from(effect.index) {
-            EF_TIMED_INC_NO_RES => {
-                // effect_calculate_value rolls again using the value from effect_do.
-                let amount = if value.base > 0 || (value.dice > 0 && value.sides > 0) {
-                    value.base + damroll(context.rng, value.dice, value.sides)
-                } else {
-                    0
-                };
-                let index = effect.subtype;
-                let increase = if context.player.timed[timed_index(index)] == 0 || effect.other == 0
-                {
-                    amount.max(0)
-                } else {
-                    effect.other
-                };
-                player_inc_timed(context, hooks, index, increase, true, can_disturb, false);
+    let mut identified = false;
+    execute_timed_effects(
+        context,
+        hooks,
+        first,
+        source,
+        &mut identified,
+        // A timed hook has no effect menu. The C input wrapper selects at random in this case.
+        |_, _, _| -2,
+    )
+    .expect("a valid timed effect chain");
+}
+
+fn execute_timed_effects(
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
+    first: EffectId,
+    source: EffectSource<'static>,
+    identified: &mut bool,
+    select: impl FnMut(&crate::rules::effects::EffectStore, Option<EffectId>, i32) -> i32,
+) -> Option<bool> {
+    use crate::list::effects::{EF_RANDOM, EF_SELECT};
+    use crate::rules::effects::{execute_effect_sequence, EffectChainSource};
+
+    let player_source = matches!(source, EffectSource::Player);
+    execute_effect_sequence(
+        context,
+        EffectChainSource::Loaded(|data| &data.timed_effects.effects),
+        Some(first),
+        player_source,
+        identified,
+        select,
+        |context, effect, value, identified| {
+            match i32::from(effect.index) {
+                EF_SET_VALUE => {
+                    effect_handler_set_value(context.rng, context.state, value);
+                }
+                EF_CLEAR_VALUE => {
+                    effect_handler_clear_value(context.state);
+                }
+                EF_TIMED_INC_NO_RES => {
+                    let amount =
+                        effect_calculate_value(context.rng, context.state, value, 0, false);
+                    let index = effect.subtype;
+                    let increase =
+                        if context.player.timed[timed_index(index)] == 0 || effect.other == 0 {
+                            amount.max(0)
+                        } else {
+                            effect.other
+                        };
+                    player_inc_timed(context, hooks, index, increase, true, !player_source, false);
+                    *identified = true;
+                }
+                EF_SCRAMBLE_STATS => player_scramble_stats(context.rng, Some(context.player)),
+                EF_UNSCRAMBLE_STATS => player_fix_scramble(Some(context.player)),
+                EF_RANDOM | EF_SELECT => (),
+                index => panic!("effect {index} requires an effect interpreter"),
             }
-            EF_SCRAMBLE_STATS => player_scramble_stats(context.rng, Some(context.player)),
-            EF_UNSCRAMBLE_STATS => player_fix_scramble(Some(context.player)),
-            index => panic!("effect {index} requires an effect interpreter"),
-        }
-    }
+            true
+        },
+    )
 }
 
 /// Port of `src/player-timed.c:timed_name_to_idx:69-78`.
@@ -794,6 +822,190 @@ mod tests {
                 events: &mut self.events,
             }
         }
+    }
+
+    #[test]
+    fn timed_effect_chain_holds_and_clears_the_shared_value() {
+        use crate::base::dice::{dice_new, dice_parse_string};
+        use crate::obj::types::Effect;
+
+        let mut fixture = Fixture::new();
+        fixture.data.timed_effects.records[TMD_STUN as usize].on_begin_effect = None;
+        let store = &mut fixture.data.timed_effects.effects;
+        let mut next = None;
+        for (index, expression) in [
+            (EF_SET_VALUE, Some(c"5")),
+            (EF_TIMED_INC_NO_RES, Some(c"2")),
+            (EF_CLEAR_VALUE, None),
+            (EF_TIMED_INC_NO_RES, Some(c"3")),
+        ]
+        .into_iter()
+        .rev()
+        {
+            let dice = expression.map(|expression| {
+                let mut dice = dice_new();
+                assert!(dice_parse_string(Some(&mut dice), Some(expression)));
+                store.insert_dice(dice)
+            });
+            next = store.insert_effect(Effect {
+                index: index as u16,
+                subtype: TMD_STUN,
+                next,
+                dice,
+                ..Effect::default()
+            });
+        }
+        run_timed_table_effects(
+            &mut fixture.context(),
+            &mut RecordingHooks::default(),
+            next.unwrap(),
+            EffectSource::None,
+        );
+        assert_eq!(fixture.player.timed[TMD_STUN as usize], 8);
+        assert_eq!(fixture.state.effect_value_override, 0);
+    }
+
+    #[test]
+    fn live_timed_effect_choices_match_pinned_c() {
+        use crate::base::dice::{dice_new, dice_parse_string};
+        use crate::list::effects::{EF_RANDOM, EF_SELECT};
+        use crate::obj::types::Effect;
+
+        let ordinary = [
+            (EF_SET_VALUE, Some(c"5")),
+            (EF_TIMED_INC_NO_RES, Some(c"2")),
+            (EF_CLEAR_VALUE, None),
+            (EF_TIMED_INC_NO_RES, Some(c"3")),
+        ];
+        let random = [
+            (EF_RANDOM, Some(c"2")),
+            (EF_TIMED_INC_NO_RES, Some(c"1+d3")),
+            (EF_TIMED_INC_NO_RES, Some(c"4")),
+            (EF_TIMED_INC_NO_RES, Some(c"2")),
+        ];
+        let mut select = random;
+        select[0].0 = EF_SELECT;
+        let zero = [
+            (EF_TIMED_INC_NO_RES, Some(c"2")),
+            (EF_RANDOM, None),
+            (EF_TIMED_INC_NO_RES, Some(c"4")),
+        ];
+        let short = [(EF_RANDOM, Some(c"3")), (EF_TIMED_INC_NO_RES, Some(c"4"))];
+        let inherited = [
+            (EF_RANDOM, Some(c"1+d2")),
+            (EF_TIMED_INC_NO_RES, None),
+            (EF_TIMED_INC_NO_RES, None),
+            (EF_TIMED_INC_NO_RES, None),
+        ];
+        let cancel_after = [
+            (EF_TIMED_INC_NO_RES, Some(c"3")),
+            (EF_SELECT, Some(c"2")),
+            (EF_TIMED_INC_NO_RES, Some(c"1")),
+            (EF_TIMED_INC_NO_RES, Some(c"2")),
+        ];
+        let nested = [
+            (EF_RANDOM, Some(c"2")),
+            (EF_RANDOM, Some(c"2")),
+            (EF_TIMED_INC_NO_RES, Some(c"4")),
+            (EF_TIMED_INC_NO_RES, Some(c"2")),
+        ];
+        let cases: &[&[(i32, Option<&CStr>)]] = &[
+            &ordinary,
+            &random,
+            &select,
+            &select,
+            &select,
+            &select,
+            &zero,
+            &short,
+            &inherited,
+            &select,
+            &cancel_after,
+            &nested,
+        ];
+        let mut rows =
+            include_str!("../../../parity/tests/fixtures/timed-effect-sequencing.tsv").lines();
+        assert_eq!(
+            rows.next(),
+            Some("mode\tseed\tcompleted\tidentified\tstun\tprompts\tnext_rng")
+        );
+        for (mode, &steps) in cases.iter().enumerate() {
+            for seed in [1, 2, 17, 47, 123, 837] {
+                let mut fixture = Fixture::new();
+                let data = &mut fixture.data.timed_effects;
+                data.records[TMD_STUN as usize].on_begin_effect = None;
+                data.records[TMD_STUN as usize].on_end_effect = None;
+                let mut next = None;
+                for &(index, expression) in steps.iter().rev() {
+                    let dice = expression.map(|expression| {
+                        let mut dice = dice_new();
+                        assert!(dice_parse_string(Some(&mut dice), Some(expression)));
+                        data.effects.insert_dice(dice)
+                    });
+                    next = data.effects.insert_effect(Effect {
+                        index: index as u16,
+                        subtype: TMD_STUN,
+                        next,
+                        dice,
+                        ..Effect::default()
+                    });
+                }
+                fixture.rng.rand_quick = true;
+                fixture.rng.rand_value = seed;
+                let source = if mode == 9 {
+                    EffectSource::None
+                } else {
+                    EffectSource::Player
+                };
+                let first = next.unwrap();
+                let mut identified = false;
+                let mut prompts = 0;
+                let completed = execute_timed_effects(
+                    &mut fixture.context(),
+                    &mut RecordingHooks::default(),
+                    first,
+                    source,
+                    &mut identified,
+                    |store, first, count| {
+                        assert!(first.and_then(|id| store.effect(id)).is_some());
+                        assert_eq!(count, 2);
+                        if matches!(mode, 3..=5 | 9 | 10) {
+                            prompts += 1;
+                            match mode {
+                                3 => 0,
+                                5 => -2,
+                                _ => -1,
+                            }
+                        } else {
+                            -2
+                        }
+                    },
+                )
+                .unwrap();
+                let stun = fixture.player.timed[TMD_STUN as usize];
+                let next_draw = fixture.rng.randint0(100_000);
+                let row = format!(
+                    "{mode}\t{seed}\t{}\t{}\t{stun}\t{prompts}\t{next_draw}",
+                    u8::from(completed),
+                    u8::from(identified),
+                );
+                assert_eq!(Some(row.as_str()), rows.next());
+
+                if mode == 2 {
+                    fixture.player.timed[TMD_STUN as usize] = 0;
+                    fixture.rng.rand_value = seed;
+                    run_timed_table_effects(
+                        &mut fixture.context(),
+                        &mut RecordingHooks::default(),
+                        first,
+                        EffectSource::Player,
+                    );
+                    assert_eq!(fixture.player.timed[TMD_STUN as usize], stun);
+                    assert_eq!(fixture.rng.randint0(100_000), next_draw);
+                }
+            }
+        }
+        assert_eq!(rows.next(), None);
     }
 
     #[test]
