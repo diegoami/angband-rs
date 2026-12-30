@@ -20,6 +20,16 @@ pub trait Ui {
         false
     }
 
+    /// Edit a buffer containing the frontend prompt's default value.
+    fn get_string(
+        &mut self,
+        _prompt: Option<&std::ffi::CStr>,
+        _buf: &mut [u8],
+        _len: usize,
+    ) -> bool {
+        false
+    }
+
     /// Ask for a quantity in the frontend.
     fn get_quantity(&mut self, _prompt: Option<&std::ffi::CStr>, _max: i32) -> i32 {
         0

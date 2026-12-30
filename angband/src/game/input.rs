@@ -295,18 +295,25 @@ fn frontend_prompts_and_debug_event_order_match_the_pinned_c() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Prompt for a string from the user.
 ///
 /// \param prompt is the prompt to the user, and should take the form "Prompt: "
 /// \param buf is the user string, and the value passed in is the default
 /// \param len is the length of buf
 /// \return whether the user accepted the entered value or escaped
+/// Rust ownership signature.
 /// Port of `src/game-input.c:get_string:59-66`.
-pub fn get_string(prompt: Option<&std::ffi::CStr>, buf: &mut [u8], len: usize) -> bool {
-    todo!()
+pub fn get_string(
+    ui: &mut dyn crate::types::state::Ui,
+    prompt: Option<&std::ffi::CStr>,
+    buf: &mut [u8],
+    len: usize,
+) -> bool {
+    ui.get_string(prompt, buf, len)
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Prompts for a keypress
 ///
 /// \param prompt is the prompt to the user, and should take the form "Command: "
