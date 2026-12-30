@@ -6,7 +6,7 @@
 )]
 
 use crate::base::file::{file_open, file_read, file_skip, AngFile, FileMode, FileType, StdHost};
-use crate::base::util::Quit;
+use crate::base::util::{quit, Log, Quit};
 use crate::game::event::event_signal_message;
 use crate::list::message::MSG_BIRTH;
 use crate::types::event::GameEventType;
@@ -93,13 +93,78 @@ fn skip_block(file: &mut AngFile, block: &BlockHeader) -> bool {
     i32::try_from(block.padded_size).is_ok_and(|size| file_skip(file, size))
 }
 
-/// Trim the owned payload to the preview's C string capacity.
+/// Read one byte and update the block's position and checksum.
+/// Port of `src/savefile.c:sf_get:208-216`.
+fn sf_get(reader: &mut SaveReader, log: &mut dyn Log) -> Result<u8, Quit> {
+    let codec = &mut reader.codec;
+    let Some(&byte) = codec.buffer.get(codec.buffer_pos as usize) else {
+        return Err(quit(
+            log,
+            Some(c"Broken savefile - probably from a development version"),
+        ));
+    };
+    codec.buffer_check = codec.buffer_check.wrapping_add(u32::from(byte));
+    codec.buffer_pos += 1;
+    Ok(byte)
+}
+
+/// Read and account for one byte from the current savefile block.
+/// Port of `src/savefile.c:rd_byte:264-267`.
+pub fn rd_byte(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    output: Option<&mut u8>,
+) -> Result<(), Quit> {
+    let byte = sf_get(reader, log)?;
+    if let Some(output) = output {
+        *output = byte;
+    }
+    Ok(())
+}
+
+/// Consume a delimited string and retain the prefix that fits the destination.
+/// Port of `src/savefile.c:rd_string:293-306`.
+pub fn rd_string(
+    reader: &mut SaveReader,
+    log: &mut dyn Log,
+    str: &mut [u8],
+    max: i32,
+) -> Result<(), Quit> {
+    let capacity = usize::try_from(max).unwrap_or_default().min(str.len());
+    let output = &mut str[..capacity];
+    let mut slots = output.iter_mut();
+    loop {
+        let mut byte = 0;
+        rd_byte(reader, log, Some(&mut byte))?;
+        if let Some(slot) = slots.next() {
+            *slot = byte;
+        }
+        if byte == 0 {
+            break;
+        }
+    }
+    if let Some(last) = output.last_mut() {
+        *last = 0;
+    }
+    Ok(())
+}
+
+/// Read a description into the preview's C string capacity.
 /// Port of `src/savefile.c:get_desc:590-593`.
 fn get_desc(reader: &mut SaveReader) -> Option<&CStr> {
+    struct PreviewLog;
+    impl Log for PreviewLog {
+        fn plog_aux(&mut self, _: &CStr) -> bool {
+            true
+        }
+    }
+
+    let mut text = [0; 120];
+    rd_string(reader, &mut PreviewLog, &mut text, 120).ok()?;
+    let description = CStr::from_bytes_until_nul(&text).ok()?;
     let buffer = &mut reader.codec.buffer;
-    let length = buffer.iter().position(|&byte| byte == 0)?;
-    buffer.truncate(length.min(119) + 1);
-    *buffer.last_mut()? = 0;
+    buffer.clear();
+    buffer.extend_from_slice(description.to_bytes_with_nul());
     CStr::from_bytes_with_nul(buffer).ok()
 }
 
@@ -126,6 +191,100 @@ pub fn savefile_get_description<'a>(
         }
     }
     Some(c"")
+}
+
+#[test]
+fn save_decoder_matches_c_reads() {
+    use crate::types::savefile::SaveCodecState;
+
+    #[derive(Default)]
+    struct CaptureLog {
+        events: Vec<CString>,
+    }
+    impl Log for CaptureLog {
+        fn quit_aux(&mut self, message: Option<&CStr>) {
+            self.events.push(message.unwrap().to_owned());
+        }
+
+        fn plog_aux(&mut self, message: &CStr) -> bool {
+            self.events.push(message.to_owned());
+            true
+        }
+    }
+
+    fn decode_hex(input: &str) -> Vec<u8> {
+        (0..input.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&input[index..index + 2], 16).unwrap())
+            .collect()
+    }
+
+    let mut cases = include_str!("../../../../parity/tests/fixtures/save-decoder.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("case\tinput\tmax\tstart\tinitial_check\tstatus\toutput\tposition\tchecksum"),
+    );
+    for row in cases {
+        let fields: Vec<&str> = row.split('\t').collect();
+        let [name, input, max, start, initial_check, status, expected, position, checksum] =
+            fields.as_slice()
+        else {
+            panic!("invalid decoder fixture row {row}");
+        };
+        let buffer = if *input == "-" {
+            Vec::new()
+        } else {
+            decode_hex(input)
+        };
+        let mut reader = SaveReader {
+            codec: SaveCodecState {
+                buffer,
+                buffer_pos: start.parse().unwrap(),
+                buffer_check: initial_check.parse().unwrap(),
+            },
+        };
+        let mut log = CaptureLog::default();
+        let mut output = [0xaa; 6];
+        let max: i32 = max.parse().unwrap();
+        let result = if max == 0 {
+            rd_byte(&mut reader, &mut log, Some(&mut output[0]))
+        } else {
+            rd_string(&mut reader, &mut log, &mut output, max)
+        };
+        if *status == "broken" {
+            let message = c"Broken savefile - probably from a development version";
+            assert_eq!(result, Err(Quit::Fatal(message.to_owned())), "{name}");
+            assert_eq!(
+                log.events,
+                [message.to_owned(), message.to_owned()],
+                "{name}"
+            );
+        } else {
+            assert_eq!(*status, "ok", "{name}");
+            assert_eq!(result, Ok(()), "{name}");
+            assert!(log.events.is_empty(), "{name}");
+        }
+        assert_eq!(output.as_slice(), decode_hex(expected), "{name}");
+        assert_eq!(
+            reader.codec.buffer_pos,
+            position.parse::<u32>().unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            reader.codec.buffer_check,
+            checksum.parse::<u32>().unwrap(),
+            "{name}"
+        );
+    }
+
+    let mut reader = SaveReader::default();
+    reader.codec.buffer = b"abc\0d\0".to_vec();
+    let mut log = CaptureLog::default();
+    let mut narrow = [0xff; 2];
+    rd_string(&mut reader, &mut log, &mut narrow, 5).unwrap();
+    assert_eq!(narrow, *b"a\0");
+    rd_string(&mut reader, &mut log, &mut [], 0).unwrap();
+    assert_eq!(reader.codec.buffer_pos, 6);
 }
 
 #[test]
@@ -311,16 +470,6 @@ pub fn wr_string(
 ) {
     todo!()
 }
-/// Reading bits
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_byte:264-267`.
-pub fn rd_byte(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    ip: Option<&mut u8>,
-) -> Result<(), Quit> {
-    todo!()
-}
 /// Port of `src/savefile.c:rd_u16b:269-273`.
 pub fn rd_u16b(
     save_reader: &mut crate::types::savefile::SaveReader,
@@ -351,16 +500,6 @@ pub fn rd_s32b(
     log: &mut dyn crate::types::state::Log,
     ip: Option<&mut i32>,
 ) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/savefile.c:rd_string:293-306`.
-pub fn rd_string(
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-    str: &mut [u8],
-    max: i32,
-) -> Result<(), Quit> {
     todo!()
 }
 /// Port of `src/savefile.c:strip_bytes:308-312`.
