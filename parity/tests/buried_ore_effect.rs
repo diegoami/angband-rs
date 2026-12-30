@@ -9,9 +9,9 @@ use angband::obj::source::{source_monster, source_none, source_player};
 use angband::player::timed::PlayerTimedContext;
 use angband::player::types::{ChunkId, Player};
 use angband::rules::handler_general::effect_handler_detect_ore;
-use angband::types::cave::Feature;
+use angband::types::cave::{Feature, TF_SIZE};
 use angband::types::event::{GameEventData, GameEventType};
-use angband::types::misc::{HostDataId, Loc, MonsterId, TF_SIZE};
+use angband::types::misc::{HostDataId, Loc, MonsterId};
 use angband::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, Rng};
 use std::cell::RefCell;
 
