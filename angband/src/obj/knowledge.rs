@@ -2992,16 +2992,14 @@ pub fn equip_learn_on_melee_attack(
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn a flag
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:player_learn_flag:1379-1383`.
 pub fn player_learn_flag(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
     flag: i32,
 ) {
     todo!()
@@ -3025,17 +3023,15 @@ pub fn player_learn_curse(
 ///
 /// \param p is the player
 /// \param name is the name of the assumed shape
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:shape_learn_on_assume:1891-1911`.
 pub fn shape_learn_on_assume(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    name: Option<&std::ffi::CStr>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    name: Option<&CStr>,
 ) {
     todo!()
 }
