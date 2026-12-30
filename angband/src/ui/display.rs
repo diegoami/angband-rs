@@ -10,10 +10,13 @@ use std::ffi::{CStr, CString};
 use crate::base::bitflag::flag_has;
 use crate::base::util::{my_strcap, my_strcat, my_strcpy};
 use crate::cave::square::{square_feat, square_trap};
+use crate::game::event::{event_add_handler_set, event_remove_handler_set, EventHandler};
 use crate::list::trap_flags::{TRF_GLYPH, TRF_TRAP, TRF_WEB};
 use crate::player::types::Player;
-use crate::types::misc::TRF_SIZE;
-use crate::types::state::{GameData, GameState};
+use crate::types::event::GameEventType;
+use crate::types::misc::{HostDataId, TRF_SIZE};
+use crate::types::state::{EventBus, GameData, GameState};
+use crate::ui::terminals::TerminalId;
 
 /// Text and colour for the remembered terrain or active trap at the player.
 /// Selection and formatting from `src/ui-display.c:prt_terrain:1184-1216`.
@@ -54,6 +57,207 @@ pub fn terrain_status(data: &GameData, state: &GameState, player: &Player) -> (C
             .to_owned(),
         attr,
     )
+}
+
+/// Frontend callback selected by a subwindow's display flags.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SubwindowRenderer {
+    Inventory,
+    Equipment,
+    BasicPlayer,
+    ExtraPlayer,
+    CompactPlayer,
+    Map,
+    Messages,
+    Overhead,
+    Flush,
+    MonsterRecall,
+    ObjectRecall,
+    MonsterList,
+    ItemList,
+    TopBar,
+}
+
+const PLAYER_EVENTS: &[GameEventType] = {
+    use GameEventType::*;
+    &[
+        EVENT_RACE_CLASS,
+        EVENT_PLAYERTITLE,
+        EVENT_EXPERIENCE,
+        EVENT_PLAYERLEVEL,
+        EVENT_GOLD,
+        EVENT_EQUIPMENT,
+        EVENT_STATS,
+        EVENT_HP,
+        EVENT_MANA,
+        EVENT_AC,
+        EVENT_MONSTERHEALTH,
+        EVENT_PLAYERSPEED,
+        EVENT_DUNGEONLEVEL,
+    ]
+};
+
+const STATUS_LINE_EVENTS: &[GameEventType] = {
+    use GameEventType::*;
+    &[
+        EVENT_STUDYSTATUS,
+        EVENT_STATUS,
+        EVENT_DETECTIONSTATUS,
+        EVENT_STATE,
+        EVENT_FEELING,
+        EVENT_LIGHT,
+    ]
+};
+
+/// Register or remove one subwindow flag's frontend event bindings.
+/// Port of `src/ui-display.c:subwindow_flag_changed:2189-2336`.
+fn subwindow_flag_changed(
+    event_bus: &mut EventBus,
+    window: TerminalId,
+    flag: u32,
+    enabled: bool,
+    mut resolve_binding: impl FnMut(TerminalId, SubwindowRenderer) -> (EventHandler, Option<HostDataId>),
+) {
+    use GameEventType::*;
+    use SubwindowRenderer::*;
+
+    let update = if enabled {
+        event_add_handler_set
+    } else {
+        event_remove_handler_set
+    };
+    let mut subscribe = |renderer, events: &[GameEventType]| {
+        let (handler, user) = resolve_binding(window, renderer);
+        update(event_bus, events, events.len(), handler, user);
+    };
+    match flag {
+        0x0001 => subscribe(Inventory, &[EVENT_INVENTORY]),
+        0x0002 => subscribe(Equipment, &[EVENT_EQUIPMENT]),
+        0x0004 => subscribe(BasicPlayer, PLAYER_EVENTS),
+        0x0008 => subscribe(ExtraPlayer, PLAYER_EVENTS),
+        0x0010 => subscribe(CompactPlayer, PLAYER_EVENTS),
+        0x0020 => subscribe(Map, &[EVENT_MAP, EVENT_DUNGEONLEVEL, EVENT_END]),
+        0x0040 => subscribe(Messages, &[EVENT_STATE]),
+        0x0080 => {
+            subscribe(Overhead, &[EVENT_MAP]);
+            subscribe(Flush, &[EVENT_END]);
+        }
+        0x0100 => subscribe(MonsterRecall, &[EVENT_MONSTERTARGET]),
+        0x0200 => subscribe(ObjectRecall, &[EVENT_OBJECTTARGET]),
+        0x0400 => subscribe(MonsterList, &[EVENT_MONSTERLIST]),
+        0x1000 => subscribe(ItemList, &[EVENT_ITEMLIST]),
+        0x2000 => {
+            subscribe(TopBar, PLAYER_EVENTS);
+            subscribe(TopBar, STATUS_LINE_EVENTS);
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn subwindow_subscriptions_match_pinned_c_event_delivery() {
+    use crate::game::event::event_signal;
+    use crate::types::event::GameEventData;
+    use std::fmt::Write;
+    use std::sync::Mutex;
+    use GameEventType::*;
+    use SubwindowRenderer::*;
+
+    static DELIVERIES: Mutex<Vec<(i32, u8, usize)>> = Mutex::new(Vec::new());
+
+    fn record<const OUTPUT: u8>(
+        event: GameEventType,
+        _data: Option<&mut GameEventData>,
+        user: Option<HostDataId>,
+    ) {
+        DELIVERIES
+            .lock()
+            .unwrap()
+            .push((event as i32, OUTPUT, user.expect("window binding").0));
+    }
+
+    fn binding(
+        window: TerminalId,
+        renderer: SubwindowRenderer,
+    ) -> (EventHandler, Option<HostDataId>) {
+        let handler: EventHandler = match renderer {
+            Inventory => record::<0>,
+            Equipment => record::<1>,
+            BasicPlayer => record::<2>,
+            ExtraPlayer => record::<3>,
+            CompactPlayer => record::<4>,
+            Map => record::<5>,
+            Messages => record::<6>,
+            Overhead => record::<7>,
+            Flush => record::<8>,
+            MonsterRecall => record::<9>,
+            ObjectRecall => record::<10>,
+            MonsterList => record::<11>,
+            ItemList => record::<12>,
+            TopBar => record::<13>,
+        };
+        let user = if renderer == Map {
+            window.0 + 100
+        } else {
+            window.0
+        };
+        (handler, Some(HostDataId(user)))
+    }
+
+    let events = [
+        EVENT_INVENTORY,
+        EVENT_EQUIPMENT,
+        EVENT_RACE_CLASS,
+        EVENT_PLAYERTITLE,
+        EVENT_EXPERIENCE,
+        EVENT_PLAYERLEVEL,
+        EVENT_GOLD,
+        EVENT_STATS,
+        EVENT_HP,
+        EVENT_MANA,
+        EVENT_AC,
+        EVENT_MONSTERHEALTH,
+        EVENT_PLAYERSPEED,
+        EVENT_DUNGEONLEVEL,
+        EVENT_STUDYSTATUS,
+        EVENT_STATUS,
+        EVENT_DETECTIONSTATUS,
+        EVENT_STATE,
+        EVENT_FEELING,
+        EVENT_LIGHT,
+        EVENT_MAP,
+        EVENT_END,
+        EVENT_MONSTERTARGET,
+        EVENT_OBJECTTARGET,
+        EVENT_MONSTERLIST,
+        EVENT_ITEMLIST,
+    ];
+    let mut actual = String::from("bit\tphase\tevent\trenderer\twindow\n");
+    for bit in 0..=15 {
+        let mut bus = EventBus::default();
+        let flag = 1u32 << bit;
+        subwindow_flag_changed(&mut bus, TerminalId(2), flag, true, binding);
+        subwindow_flag_changed(&mut bus, TerminalId(5), flag, true, binding);
+        for (phase, remove) in [
+            (0, None),
+            (1, Some(TerminalId(2))),
+            (2, Some(TerminalId(5))),
+        ] {
+            if let Some(window) = remove {
+                subwindow_flag_changed(&mut bus, window, flag, false, binding);
+            }
+            for event in events {
+                event_signal(&mut bus, event);
+            }
+            for (event, renderer, window) in std::mem::take(&mut *DELIVERIES.lock().unwrap()) {
+                writeln!(&mut actual, "{bit}\t{phase}\t{event}\t{renderer}\t{window}").unwrap();
+            }
+        }
+    }
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/subwindow-event-subscriptions.tsv")
+    );
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
