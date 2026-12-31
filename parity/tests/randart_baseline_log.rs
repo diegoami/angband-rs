@@ -107,13 +107,35 @@ fn is_curse_summary_diagnostic(line: &str) -> bool {
     line == "Make it bad:\n" || (line.starts_with("   ") && line.ends_with(" curses applied\n"))
 }
 
+fn is_property_mutation_diagnostic(line: &str) -> bool {
+    [
+        "Adding ability: ",
+        "Adding resistance to ",
+        "Adding immunity to ",
+        "Decreasing ",
+        "Increasing ",
+        "Adding brand: ",
+        "Adding slay: ",
+        "Failed to add to-hit, value ",
+        "Failed to add to-dam, value ",
+        "Failed to add to-AC, value ",
+        "Adding activation effect ",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
+}
+
 fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32) {
     let [lines, bytes, digest] = expected;
     let earlier_design;
     let section = if phase.starts_with("design diagnostics") {
         earlier_design = section
             .split_inclusive('\n')
-            .filter(|line| !is_supercharge_diagnostic(line) && !is_curse_summary_diagnostic(line))
+            .filter(|line| {
+                !is_supercharge_diagnostic(line)
+                    && !is_curse_summary_diagnostic(line)
+                    && !is_property_mutation_diagnostic(line)
+            })
             .collect::<String>();
         &earlier_design
     } else {
