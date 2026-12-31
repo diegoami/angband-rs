@@ -6,6 +6,9 @@
 )]
 
 use crate::base::color::{color_char_to_attr, Colors};
+use crate::base::util::{text_mbstowcs, TextHooks};
+use crate::ui::types::RendererAppearance;
+use std::ffi::CStr;
 
 /// Update the supplied palette attributes from character bytes.
 /// Port of `src/ui-entry-renderers.c:convert_chars_to_attrs:1354-1361`.
@@ -38,6 +41,144 @@ fn renderer_color_conversion_matches_pinned_c() {
     assert_eq!(output, pinned);
 }
 
+/// Look up a renderer by name.
+///
+/// Returns zero if no renderer has the name, and otherwise its index.
+/// Rust ownership signature.
+/// Port of `src/ui-entry-renderers.c:ui_entry_renderer_lookup:224-235`.
+pub fn ui_entry_renderer_lookup(renderers: &[RendererAppearance], name: Option<&CStr>) -> i32 {
+    renderers
+        .iter()
+        .position(|renderer| Some(renderer.name.as_c_str()) == name)
+        .map_or(0, |index| index as i32 + 1)
+}
+
+/// Change the colors, label colors, or symbols used by a renderer.
+///
+/// Returns nonzero if the index is invalid or the symbols cannot be converted.
+/// The C bounds the label colors by the number of colors and writes past a
+/// shorter label palette (docs/DEFECTS.md 11); this stops at its end.
+/// Rust ownership signature.
+/// Port of `src/ui-entry-renderers.c:ui_entry_renderer_customize:331-369`.
+pub fn ui_entry_renderer_customize(
+    renderers: &mut [RendererAppearance],
+    palette: &Colors,
+    text: &TextHooks,
+    ind: i32,
+    colors: Option<&CStr>,
+    label_colors: Option<&CStr>,
+    symbols: Option<&CStr>,
+) -> i32 {
+    let Some(renderer) = usize::try_from(ind)
+        .ok()
+        .and_then(|ind| ind.checked_sub(1))
+        .and_then(|index| renderers.get_mut(index))
+    else {
+        return 1;
+    };
+    let ncolors = renderer.colors.len();
+    if let Some(colors) = colors {
+        let bytes = colors.to_bytes();
+        let n = bytes.len().min(ncolors);
+        convert_chars_to_attrs(palette, &bytes[..n], &mut renderer.colors);
+    }
+    if let Some(label_colors) = label_colors {
+        let bytes = label_colors.to_bytes();
+        let n = bytes.len().min(ncolors);
+        convert_chars_to_attrs(palette, &bytes[..n], &mut renderer.label_colors);
+    }
+    if let Some(symbols) = symbols {
+        let nsym = renderer.symbols.len();
+        let mut converted = vec![0; nsym + 1];
+        let length = text_mbstowcs(text, Some(&mut converted), symbols, nsym as i32 + 1);
+        if length == usize::MAX {
+            return 1;
+        }
+        let n = length.min(nsym);
+        renderer.symbols[..n].copy_from_slice(&converted[..n]);
+    }
+    0
+}
+
+#[cfg(test)]
+#[test]
+fn renderer_customization_matches_pinned_c() {
+    use std::fmt::Write;
+
+    let palette = Colors::default();
+    let text = TextHooks::default();
+    let mut renderers: Vec<RendererAppearance> = [c"FIRST", c"Second"]
+        .map(|name| RendererAppearance {
+            name: name.to_owned(),
+            colors: vec![90, 91, 92, 93],
+            label_colors: vec![80, 81, 82, 83],
+            symbols: "abcd".chars().map(|c| c as _).collect(),
+        })
+        .into();
+    let mut output = String::new();
+    for name in [c"FIRST", c"Second", c"second", c"", c"FIRS"] {
+        let found = ui_entry_renderer_lookup(&renderers, Some(name));
+        writeln!(output, "lookup\t{}\t{found}", name.to_str().unwrap()).unwrap();
+    }
+
+    type Case<'a> = (
+        &'a str,
+        i32,
+        Option<&'a CStr>,
+        Option<&'a CStr>,
+        Option<&'a CStr>,
+    );
+    let (r, z) = (Some(c"rr"), Some(c"zz"));
+    let cases: [Case; 11] = [
+        ("zero", 0, r, r, z),
+        ("past", 3, r, r, z),
+        ("negative", -1, r, r, z),
+        ("none", 1, None, None, None),
+        ("colors", 1, Some(c"rg"), None, None),
+        ("labels", 1, None, Some(c"bGu"), None),
+        ("symbols", 2, None, None, Some(c"xy")),
+        (
+            "long",
+            2,
+            Some(c"wwwwwwww"),
+            Some(c"ddddddd"),
+            Some(c"123456"),
+        ),
+        ("empty", 1, Some(c""), Some(c""), Some(c"")),
+        ("multibyte", 1, None, None, Some(c"\xc3\xa9\xe2\x86\x92")),
+        ("invalid", 1, Some(c"sv"), Some(c"Do"), Some(c"q\xff")),
+    ];
+    for (label, ind, colors, label_colors, symbols) in cases {
+        let result = ui_entry_renderer_customize(
+            &mut renderers,
+            &palette,
+            &text,
+            ind,
+            colors,
+            label_colors,
+            symbols,
+        );
+        write!(output, "{label}\t{result}").unwrap();
+        for renderer in &renderers {
+            output.push('\t');
+            for attribute in &renderer.colors {
+                write!(output, "{attribute},").unwrap();
+            }
+            output.push('|');
+            for attribute in &renderer.label_colors {
+                write!(output, "{attribute},").unwrap();
+            }
+            output.push('|');
+            for symbol in &renderer.symbols {
+                write!(output, "{},", *symbol as i64).unwrap();
+            }
+        }
+        output.push('\n');
+    }
+    let pinned = include_str!("../../../../parity/tests/fixtures/renderer-customize.tsv");
+    assert_eq!(output, pinned);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return the first valid index accepted by ui_entry_renderer_apply()
@@ -66,18 +207,6 @@ pub fn ui_entry_renderer_get_name(
     game_state: &crate::types::state::GameState,
     ind: i32,
 ) -> Option<&std::ffi::CStr> {
-    todo!()
-}
-/// Look up a renderer by name.
-///
-/// \return zero if the name is not one of those configured in
-/// ui_entry_renderers.txt.  Otherwise, return the index for the renderer.
-/// Rust ownership signature.
-/// Port of `src/ui-entry-renderers.c:ui_entry_renderer_lookup:224-235`.
-pub fn ui_entry_renderer_lookup(
-    renderers: &[crate::ui::types::RendererAppearance],
-    name: Option<&std::ffi::CStr>,
-) -> i32 {
     todo!()
 }
 /// Query a renderer for the number of characters used to draw a value.
@@ -143,27 +272,6 @@ pub fn ui_entry_renderer_apply(
     n: i32,
     details: Option<&crate::ui::types::UiEntryDetails>,
 ) {
-    todo!()
-}
-/// Change the colors, label colors, or symbols used by a renderer.
-///
-/// \return zero if successful.  Return a nonzero value if the renderer index
-/// is invalid or it was not possible to convert one or more of the values to
-/// change.
-///
-/// Any of colors, label_colors, or symbols may be a null pointer which leaves
-/// the renderer's current setting for that category unchanged.
-/// Rust ownership signature.
-/// Port of `src/ui-entry-renderers.c:ui_entry_renderer_customize:331-369`.
-pub fn ui_entry_renderer_customize(
-    renderers: &mut [crate::ui::types::RendererAppearance],
-    palette: &crate::base::color::Colors,
-    text: &crate::base::util::TextHooks,
-    ind: i32,
-    colors: Option<&std::ffi::CStr>,
-    label_colors: Option<&std::ffi::CStr>,
-    symbols: Option<&std::ffi::CStr>,
-) -> i32 {
     todo!()
 }
 /// Return a dynamically allocated string with a renderer's palette of colors.
