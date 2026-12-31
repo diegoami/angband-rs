@@ -7,9 +7,11 @@
 
 use std::ffi::{CStr, CString};
 
+use crate::game::input::get_rep_dir;
 use crate::list::player_timed::{TMD_BLOODLUST, TMD_COMMAND};
 use crate::player::timed::PlayerTimedContext;
 use crate::player::util::player_attack_random_monster;
+use crate::types::cave::DIR_NONE;
 use crate::types::cmd::{CmdCode, CmdContext};
 use crate::types::misc::{Errr, Loc, ObjectContainer, ObjectRef};
 
@@ -21,6 +23,7 @@ const PR_STATE: u32 = 0x0000_8000;
 const CMD_OK: i32 = 0;
 const CMD_ARG_NOT_PRESENT: i32 = -1;
 const CMD_ARG_WRONG_TYPE: i32 = -2;
+const CMD_ARG_ABORTED: i32 = -3;
 
 /// A typed queued argument from `src/cmd-core.h:cmd_arg_data`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -606,6 +609,30 @@ pub fn cmd_get_arg_direction(cmd: &QueuedCommand, arg: &CStr, dir: &mut i32) -> 
         CommandArgumentValue::Direction(direction) => Some(*direction),
         _ => None,
     })
+}
+
+/// Get a direction, first from command or prompt otherwise.
+/// Port of `src/cmd-core.c:cmd_get_direction:897-914`.
+pub fn cmd_get_direction(
+    player: &mut crate::player::types::Player,
+    command_queue: &mut crate::types::state::CommandQueue,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    slot: CommandSlot,
+    arg: &CStr,
+    dir: &mut i32,
+    allow_5: bool,
+) -> i32 {
+    let command = command_queue.command_in_slot_mut(slot);
+    if cmd_get_arg_direction(command, arg, dir) == CMD_OK && *dir != DIR_NONE {
+        return CMD_OK;
+    }
+    if get_rep_dir(ui, Some(dir), allow_5) {
+        cmd_set_arg_direction(command, arg, *dir);
+        return CMD_OK;
+    }
+    cmd_cancel_repeat(player, command_queue, game_state);
+    CMD_ARG_ABORTED
 }
 
 /// Set the named item argument.
@@ -1708,6 +1735,72 @@ fn command_queue_consumption_matches_the_pinned_c_ring() {
     );
 }
 
+/// Choose an effect from a list, first try the command but then prompt
+/// \param cmd is the command to use.
+/// \param arg is the name of the argument to consult in the command
+/// \param choice When the return value is CMD_OK, *choice will be set to the
+/// index in the list for the selected effect or to -2 if the user selected the
+/// random option enabled by allow_random.
+/// \param prompt Is the text for the prompt displayed when querying the user.
+/// May be NULL to use a default prompt.
+/// \param effect points to the first effect in the linked list of effects.
+/// \param count is the number of effects from which to choose.  If count is -1,
+/// all the effects in the list will be used.
+/// \param allow_random when true, present the user an additional option which
+/// will choose one of the effects at random; when false, only present the
+/// options that correspond to the effects in the list.
+/// \return CMD_OK if *choice was updated with a valid selection; otherwise
+/// return CMD_ARG_ABORTED.
+/// Port of `src/cmd-core.c:cmd_get_effect_from_list:769-800`.
+pub fn cmd_get_effect_from_list(
+    cmd: &mut QueuedCommand,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    effects: &crate::rules::effects::EffectChainSource<'_>,
+    arg: &CStr,
+    choice: &mut i32,
+    prompt: Option<&CStr>,
+    effect: Option<crate::types::misc::EffectId>,
+    mut count: i32,
+    allow_random: bool,
+) -> i32 {
+    if count == -1 {
+        let mut cursor = effect;
+        count = 0;
+        while cursor.is_some() {
+            count += 1;
+            cursor = crate::rules::info::effect_next(runtime, effects, cursor);
+        }
+    }
+
+    let mut selection = 0;
+    if cmd_get_arg_choice(cmd, arg, &mut selection) != CMD_OK
+        || ((selection != -2 || !allow_random) && (selection < 0 || selection >= count))
+    {
+        // It isn't in the command or is invalid; prompt (`cmd-core.c:788-790`).
+        let store = match effects {
+            crate::rules::effects::EffectChainSource::Loaded(table) => table(runtime.context.data),
+            crate::rules::effects::EffectChainSource::Standalone(store) => store,
+        };
+        selection = crate::game::input::get_effect_from_list(
+            runtime.ui,
+            prompt,
+            store,
+            effect,
+            count,
+            allow_random,
+        );
+    }
+
+    if (selection == -2 && allow_random) || (selection >= 0 && selection < count) {
+        // Record the selection in the command (`cmd-core.c:794-797`).
+        cmd_set_arg_choice(cmd, arg, selection);
+        *choice = selection;
+        return CMD_OK;
+    }
+
+    CMD_ARG_ABORTED
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Remove all commands from the queue and release any allocated resources.
@@ -1749,35 +1842,6 @@ pub fn cmd_get_spell(
 ) -> i32 {
     todo!()
 }
-/// Choose an effect from a list, first try the command but then prompt
-/// \param cmd is the command to use.
-/// \param arg is the name of the argument to consult in the command
-/// \param choice When the return value is CMD_OK, *choice will be set to the
-/// index in the list for the selected effect or to -2 if the user selected the
-/// random option enabled by allow_random.
-/// \param prompt Is the text for the prompt displayed when querying the user.
-/// May be NULL to use a default prompt.
-/// \param effect points to the first effect in the linked list of effects.
-/// \param count is the number of effects from which to choose.  If count is -1,
-/// all the effects in the list will be used.
-/// \param allow_random when true, present the user an additional option which
-/// will choose one of the effects at random; when false, only present the
-/// options that correspond to the effects in the list.
-/// \return CMD_OK if *choice was updated with a valid selection; otherwise
-/// return CMD_ARG_ABORTED.
-/// Port of `src/cmd-core.c:cmd_get_effect_from_list:769-800`.
-pub fn cmd_get_effect_from_list(
-    rng: &mut crate::types::state::Rng,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    choice: Option<&mut i32>,
-    prompt: Option<&std::ffi::CStr>,
-    effect: Option<&mut crate::obj::types::Effect>,
-    count: i32,
-    allow_random: bool,
-) -> i32 {
-    todo!()
-}
 /// Get a string, first from the command or failing that prompt the user
 ///
 /// Note that the command itself retains ownership of the pointer returned in
@@ -1792,20 +1856,6 @@ pub fn cmd_get_string(
     initial: Option<&std::ffi::CStr>,
     title: Option<&std::ffi::CStr>,
     prompt: Option<&std::ffi::CStr>,
-) -> i32 {
-    todo!()
-}
-/// Get a direction, first from command or prompt otherwise
-/// Port of `src/cmd-core.c:cmd_get_direction:897-914`.
-pub fn cmd_get_direction(
-    player: &mut crate::player::types::Player,
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    cmd: Option<&mut crate::types::state::OpaqueCommand>,
-    arg: Option<&std::ffi::CStr>,
-    dir: Option<&mut i32>,
-    allow_5: bool,
 ) -> i32 {
     todo!()
 }

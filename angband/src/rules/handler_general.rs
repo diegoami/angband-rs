@@ -7,6 +7,10 @@
 
 use crate::base::rand::damroll;
 use crate::base::util::Log;
+use crate::cave::map::square_light_spot;
+use crate::cave::square::{
+    square_forget, square_hasgoldvein, square_in_bounds_fully, square_memorize,
+};
 use crate::cave::square::{
     square_is_monster_walkable, square_isdamaging, square_isoccupied, square_ispassable,
     square_isplayertrap, square_isshop, square_iswarded, square_iswebbed,
@@ -23,6 +27,7 @@ use crate::obj::source::EffectSource;
 use crate::obj::types::{Object, OBJ_PROPERTY_STAT};
 use crate::player::calcs::{update_stuff, PlayerDisplay};
 use crate::player::timed::PlayerTimedContext;
+use crate::rules::effects::EffectRuntime;
 use crate::rules::project::origin_get_loc;
 use crate::types::cave::Chunk;
 use crate::types::misc::{Loc, MonsterId, RandomValue};
@@ -39,6 +44,21 @@ fn desc_stat(data: &GameData, stat: i32, positive: bool) -> Option<&CString> {
     } else {
         property.neg_adj.as_ref()
     }
+}
+
+/// Resolve the effect's monster target from the acting monster's current slot.
+/// A target may be an allocated slot whose monster has no race.
+/// Port of `src/effect-handler-general.c:monster_target_monster:96-108`.
+pub fn monster_target_monster(
+    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    origin: &EffectSource<'_>,
+) -> Option<MonsterId> {
+    let EffectSource::Monster(source) = origin else {
+        return None;
+    };
+    let target = cave_monster(chunk, i32::from(source.0))?.target.midx;
+    cave_monster(chunk, target)?;
+    i16::try_from(target).ok().map(MonsterId)
 }
 
 /// Check whether a square can receive the player or a monster during teleportation.
@@ -233,6 +253,83 @@ pub fn effect_handler_set_value(
 /// Port of `src/effect-handler-general.c:effect_handler_CLEAR_VALUE:3636-3640`.
 pub fn effect_handler_clear_value(game_state: &mut GameState) -> bool {
     game_state.effect_value_override = 0;
+    true
+}
+
+/// Detect buried gold around the player.  The height to detect above and below
+/// the player is context->y, the width either side of the player context->x.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_DETECT_ORE:1523-1575`.
+pub fn effect_handler_detect_ore(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    origin: &EffectSource<'_>,
+    aware: bool,
+    horizontal_extent: i32,
+    vertical_extent: i32,
+    ident: &mut bool,
+) -> bool {
+    let Some((cave_id, cave)) = context
+        .state
+        .cave
+        .and_then(|id| context.state.chunk(id).map(|cave| (id, cave)))
+    else {
+        *ident = true;
+        return true;
+    };
+    let center = context.player.grid;
+    let left = center.x.saturating_sub(horizontal_extent).max(0);
+    let right = center
+        .x
+        .saturating_add(horizontal_extent)
+        .min(cave.width - 1);
+    let top = center.y.saturating_sub(vertical_extent).max(0);
+    let bottom = center
+        .y
+        .saturating_add(vertical_extent)
+        .min(cave.height - 1);
+
+    let mut found = false;
+    for y in top..bottom {
+        for x in left..right {
+            let grid = Loc { x, y };
+            let cave = context.state.chunk(cave_id).expect("the live cave");
+            if !square_in_bounds_fully(cave, grid) {
+                continue;
+            }
+            if square_hasgoldvein(context.data, cave, grid) {
+                square_memorize(context.state, context.player, cave_id, grid);
+                square_light_spot(context.state, context.player, context.events, cave_id, grid);
+                found = true;
+            } else if context
+                .player
+                .cave
+                .and_then(|id| context.state.chunk(id))
+                .is_some_and(|memory| square_hasgoldvein(context.data, memory, grid))
+            {
+                square_forget(context.state, context.player, cave_id, grid);
+            }
+        }
+    }
+
+    if !matches!(origin, EffectSource::None) {
+        if found {
+            msg(
+                messages,
+                context.events,
+                Some(c"You sense the presence of buried treasure!"),
+                &[],
+            );
+        } else if aware {
+            msg(
+                messages,
+                context.events,
+                Some(c"You sense no buried treasure."),
+                &[],
+            );
+        }
+    }
+    *ident = true;
     true
 }
 
@@ -579,16 +676,69 @@ fn effect_values_match_pinned_c() {
     }
 }
 
+#[test]
+fn effect_monster_target_matches_pinned_c_slots_and_rng() {
+    use crate::cave::cave_new;
+    use crate::obj::source::{
+        source_chest_trap, source_monster, source_none, source_object, source_player, source_trap,
+    };
+    use crate::types::misc::MonsterRaceId;
+
+    let mut data = GameData::default();
+    data.constants.level_monster_max = 5;
+    let mut state = GameState::default();
+    let level = cave_new(&data, &mut state, 1, 1).unwrap();
+    state.cave = Some(level);
+    let arena = state.chunk_mut(level).unwrap();
+    arena.mon_max = 5;
+    for index in [1, 2, 4] {
+        let monster = arena.monsters[index].as_mut().unwrap();
+        monster.midx = index as i32;
+        monster.race = Some(MonsterRaceId(0));
+    }
+
+    let vectors = include_str!("../../../parity/tests/fixtures/live-effect-monster-target.tsv");
+    assert_eq!(vectors.lines().count(), 14);
+    for row in vectors.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [name, origin, source, target, slot, live, checkpoint, next] = fields.as_slice() else {
+            panic!("invalid effect monster target vector: {row}");
+        };
+        arena.monsters[1].as_mut().unwrap().target.midx = target.parse().unwrap();
+        let origin = match *origin {
+            "0" => source_none(),
+            "1" => source_trap(None),
+            "2" => source_player(),
+            "3" => source_monster(MonsterId(source.parse().unwrap())),
+            "4" => source_object(None),
+            "5" => source_chest_trap(None),
+            _ => panic!("invalid effect source: {origin}"),
+        };
+        let mut rng = Rng::default();
+        rng.rand_value = 386_719;
+
+        let selected = monster_target_monster(arena, &origin);
+        let has_race = selected
+            .and_then(|id| cave_monster(arena, i32::from(id.0)))
+            .is_some_and(|monster| monster.race.is_some());
+        let actual = (
+            selected.map_or(0, |id| id.0),
+            i32::from(has_race),
+            rng.rand_value,
+            rng.randint0(100_000),
+        );
+        let expected = (
+            slot.parse().unwrap(),
+            live.parse().unwrap(),
+            checkpoint.parse().unwrap(),
+            next.parse().unwrap(),
+        );
+        assert_eq!(actual, expected, "{name}");
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Check for monster targeting another monster
-/// Port of `src/effect-handler-general.c:monster_target_monster:96-108`.
-pub fn monster_target_monster<'a>(
-    chunk: &'a crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    context: Option<&'a mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> Option<&'a mut crate::mon::types::Monster> {
-    todo!()
-}
 /// Selects items that have at least one removable curse.
 /// Port of `src/effect-handler-general.c:item_tester_uncursable:162-174`.
 pub fn item_tester_uncursable(
@@ -1083,19 +1233,6 @@ pub fn effect_handler_detect_stairs(
 ) -> bool {
     todo!()
 }
-/// Detect buried gold around the player.  The height to detect above and below
-/// the player is context->y, the width either side of the player context->x.
-/// Port of `src/effect-handler-general.c:effect_handler_DETECT_ORE:1523-1575`.
-pub fn effect_handler_detect_ore(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
 /// Sense money on the floor around the player.
 /// Port of `src/effect-handler-general.c:effect_handler_SENSE_GOLD:1686-1698`.
 pub fn effect_handler_sense_gold(
@@ -1474,24 +1611,15 @@ pub fn effect_handler_probe(
 /// Setting context->subtype allows monsters to teleport the player away.
 /// Setting context->y and context->x treats them as y and x coordinates
 /// and teleports the monster from that grid.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_TELEPORT:2520-2706`.
 pub fn effect_handler_teleport(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    start: Loc,
+    subtype: i32,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
