@@ -2125,12 +2125,43 @@ fn move_pushed_mimic(
         .mimicked_obj = Some(disguise);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Describe the charges on an item on the floor.
-/// Rust ownership signature.
 /// Port of `src/obj-pile.c:floor_item_charges:1275-1286`.
-pub fn floor_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
-    todo!()
+pub fn floor_item_charges(
+    game_data: &GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj: &Object,
+) {
+    use crate::game::message::msg;
+    use crate::obj::knowledge::object_flavor_is_aware;
+    use crate::obj::tval::tval_can_have_charges;
+    use crate::types::state::VariadicArg::{Signed, Text};
+
+    /* Require staff/wand */
+    if !tval_can_have_charges(Some(obj)) {
+        return;
+    }
+
+    /* Require known item */
+    if !object_flavor_is_aware(game_data, obj) {
+        return;
+    }
+
+    /* Print a message */
+    let (verb, plural) = if obj.pval != 1 {
+        (c"are", c"s")
+    } else {
+        (c"is", c"")
+    };
+    msg(
+        messages,
+        event_bus,
+        Some(c"There %s %d charge%s remaining."),
+        &[
+            Text(verb.to_owned()),
+            Signed(i64::from(obj.pval)),
+            Text(plural.to_owned()),
+        ],
+    );
 }
-// END GENERATED SIGNATURE STUBS
