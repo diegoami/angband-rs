@@ -72,6 +72,20 @@ pub fn get_check(ui: &mut dyn crate::types::state::Ui, prompt: Option<&std::ffi:
     ui.get_check(prompt)
 }
 
+/// Request a "movement" direction from the user.
+///
+/// \param dir is a pointer to an integer representing the chosen direction
+/// \param allow_none can be set to true to allow the null direction
+/// \return true if a direction was chosen, otherwise return false.
+/// Port of `src/game-input.c:get_rep_dir:126-133`.
+pub fn get_rep_dir(
+    ui: &mut dyn crate::types::state::Ui,
+    dir: Option<&mut i32>,
+    allow_none: bool,
+) -> bool {
+    ui.get_rep_dir(dir, allow_none)
+}
+
 /// Get an "aiming" direction from the user.
 ///
 /// \param dir is a pointer to an integer representing the chosen direction
@@ -435,19 +449,6 @@ pub fn get_string(
 /// \return whether the user accepted the entered value or escaped
 /// Port of `src/game-input.c:get_com:109-116`.
 pub fn get_com(prompt: Option<&std::ffi::CStr>, command: Option<&mut std::ffi::CStr>) -> bool {
-    todo!()
-}
-/// Request a "movement" direction from the user.
-///
-/// \param dir is a pointer to an integer representing the chosen direction
-/// \param allow_none can be set to true to allow the null direction
-/// \return true if a direction was chosen, otherwise return false.
-/// Port of `src/game-input.c:get_rep_dir:126-133`.
-pub fn get_rep_dir(
-    ui: &mut dyn crate::types::state::Ui,
-    dir: Option<&mut i32>,
-    allow_none: bool,
-) -> bool {
     todo!()
 }
 /// Get a location from the user.
