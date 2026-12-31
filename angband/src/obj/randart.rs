@@ -2173,10 +2173,10 @@ fn remove_contradictory(game_data: &GameData, rng: &mut Rng, artifact: &mut Arti
     remove_contradictory_activation(game_data, rng, artifact);
 }
 
-// src/obj-randart.c:add_curse:2591-2608 (static).
-fn add_curse(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, level: i32) {
+// src/obj-randart.c:add_curse:2591-2607 (static).
+fn add_curse(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, level: i32) -> bool {
     if flag_has(&artifact.flags, OF_SIZE, OF_BLESSED) {
-        return;
+        return false;
     }
     for _ in 0..5 {
         let pick = rng.randint1(i32::from(game_data.constants.curse_max) - 1);
@@ -2189,37 +2189,75 @@ fn add_curse(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, level
             .and_then(|curse| curse.poss.get(artifact.tval as usize))
             == Some(&true)
         {
-            append_artifact_curse(game_data, Some(artifact), pick, power);
-            return;
+            return append_artifact_curse(game_data, Some(artifact), pick, power);
         }
     }
+    false
 }
 
 // src/obj-randart.c:make_bad:2613-2670 (static).
-fn make_bad(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact, level: i32) {
+fn make_bad(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    level: i32,
+    mut log: Option<&mut AngFile>,
+) {
     let count = rng.randint1(2);
-    for (flag, rarity) in [(OF_AGGRAVATE, 7), (OF_DRAIN_EXP, 4), (OF_NO_TELEPORT, 7)] {
+    file_put(log.as_deref_mut(), c"Make it bad:\n");
+    file_put(log.as_deref_mut(), c"   ");
+
+    for (flag, rarity, label) in [
+        (OF_AGGRAVATE, 7, c" aggravate,"),
+        (OF_DRAIN_EXP, 4, c" drain xp,"),
+        (OF_NO_TELEPORT, 7, c" no tele,"),
+    ] {
         if rng.one_in_(rarity) {
             flag_on(&mut artifact.flags, OF_SIZE, flag);
+            file_put(log.as_deref_mut(), label);
         }
     }
+
+    let mut count1 = 0i32;
+    let mut count2 = 0i32;
     for (index, modifier) in artifact.modifiers.iter_mut().enumerate() {
-        if *modifier > 0 && rng.one_in_(2) && index != OBJ_MOD_MIGHT as usize {
-            *modifier = -*modifier;
+        if *modifier > 0 {
+            count1 += 1;
+            if rng.one_in_(2) && index != OBJ_MOD_MIGHT as usize {
+                *modifier = -*modifier;
+                count2 += 1;
+            }
         }
     }
-    for (bonus, rarity) in [
-        (&mut artifact.to_a, 2),
-        (&mut artifact.to_h, 2),
-        (&mut artifact.to_d, 4),
+    file_putf(
+        log.as_deref_mut(),
+        c" flip %d of %d modifiers,",
+        &[Signed(i64::from(count2)), Signed(i64::from(count1))],
+    );
+
+    for (bonus, rarity, label) in [
+        (&mut artifact.to_a, 2, c" flip ac,"),
+        (&mut artifact.to_h, 2, c" flip to-hit,"),
+        (&mut artifact.to_d, 4, c" flip to-dam,"),
     ] {
         if *bonus > 0 && rng.one_in_(rarity) {
             *bonus = -*bonus;
+            file_put(log.as_deref_mut(), label);
         }
     }
+
+    let total_curses = count;
+    let mut applied = 0i32;
     for _ in 0..count {
-        add_curse(game_data, rng, artifact, level);
+        if add_curse(game_data, rng, artifact, level) {
+            applied += 1;
+        }
     }
+    file_putf(
+        log,
+        c" %d of %d curses applied\n",
+        &[Signed(i64::from(applied)), Signed(i64::from(total_curses))],
+    );
 }
 
 // src/obj-randart.c:copy_artifact:2676-2704 (static).
@@ -2496,7 +2534,13 @@ impl<'a> ArtifactDesigner<'a> {
                 break;
             }
             if hurt {
-                make_bad(self.data, self.rng, &mut artifact, level);
+                make_bad(
+                    self.data,
+                    self.rng,
+                    &mut artifact,
+                    level,
+                    self.log.as_deref_mut(),
+                );
                 if self.rng.one_in_(3) {
                     hurt = false;
                 }
