@@ -2945,6 +2945,165 @@ pub fn player_can_refuel_prereq(
     player_can_refuel(slots, messages, event_bus, Some(player), true)
 }
 
+/// Return true if the player can cast a spell.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_cast:1087-1111`.
+pub fn player_can_cast(
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: Option<&Player>,
+    show_msg: bool,
+) -> bool {
+    use crate::cave::square::square_isseen;
+    use crate::list::player_timed::{TMD_BLIND, TMD_CONFUSED};
+
+    let Some(player) = p else {
+        return false;
+    };
+    let total_spells = player
+        .class
+        .and_then(|id| game_data.classes.records.get(id.0 as usize))
+        .map_or(0, |class| class.magic.total_spells);
+    if total_spells == 0 {
+        if show_msg {
+            msg(
+                messages,
+                event_bus,
+                Some(c"You cannot pray or produce magics."),
+                &[],
+            );
+        }
+        return false;
+    }
+
+    if player.timed[TMD_BLIND as usize] != 0 || !square_isseen(chunk, player.grid) {
+        if show_msg {
+            msg(messages, event_bus, Some(c"You cannot see!"), &[]);
+        }
+        return false;
+    }
+
+    if player.timed[TMD_CONFUSED as usize] != 0 {
+        if show_msg {
+            msg(messages, event_bus, Some(c"You are too confused!"), &[]);
+        }
+        return false;
+    }
+
+    true
+}
+
+/// Return true if the player can study a spell.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_study:1120-1157`.
+pub fn player_can_study(
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: Option<&Player>,
+    show_msg: bool,
+) -> bool {
+    use crate::base::util::{my_strcat, my_strcpy};
+    use crate::player::spell::class_magic_realms;
+    use crate::types::state::VariadicArg::Text;
+
+    let Some(player) = p else {
+        return false;
+    };
+    if !player_can_cast(
+        game_data,
+        chunk,
+        messages,
+        event_bus,
+        Some(player),
+        show_msg,
+    ) {
+        return false;
+    }
+
+    if player.upkeep.new_spells == 0 {
+        if show_msg {
+            let class = player
+                .class
+                .and_then(|id| game_data.classes.records.get(id.0 as usize))
+                .expect("player has a class with magic");
+            let mut count = 0i32;
+            let realms = class_magic_realms(game_data, class, Some(&mut count));
+            let mut buf = [0u8; 120];
+            if let Some(first) = realms.first() {
+                let noun = game_data.realms[first.0]
+                    .spell_noun
+                    .as_deref()
+                    .unwrap_or(c"");
+                my_strcpy(&mut buf, noun, 120);
+                my_strcat(&mut buf, c"s", 120);
+                let mut remaining = count;
+                for realm in realms.iter().skip(1) {
+                    remaining -= 1;
+                    if remaining != 0 {
+                        my_strcat(&mut buf, c", ", 120);
+                    } else {
+                        my_strcat(&mut buf, c" or ", 120);
+                    }
+                    let noun = game_data.realms[realm.0]
+                        .spell_noun
+                        .as_deref()
+                        .unwrap_or(c"");
+                    my_strcat(&mut buf, noun, 120);
+                    my_strcat(&mut buf, c"s", 120);
+                }
+            }
+            let nouns = std::ffi::CStr::from_bytes_until_nul(&buf)
+                .unwrap_or(c"")
+                .to_owned();
+            msg(
+                messages,
+                event_bus,
+                Some(c"You cannot learn any new %s!"),
+                &[Text(nouns)],
+            );
+        }
+        return false;
+    }
+
+    true
+}
+
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_cast_prereq:1246-1249`.
+pub fn player_can_cast_prereq(
+    game_data: &GameData,
+    player: &Player,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> bool {
+    player_can_cast(game_data, chunk, messages, event_bus, Some(player), true)
+}
+
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_study_prereq:1255-1258`.
+pub fn player_can_study_prereq(
+    game_data: &GameData,
+    player: &Player,
+    chunk: &Chunk<Object, Monster>,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> bool {
+    player_can_study(game_data, chunk, messages, event_bus, Some(player), true)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Win or not, know inventory, home items and history upon death, enter score
@@ -3011,58 +3170,6 @@ pub fn player_resume_normal_shape(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Return true if the player can cast a spell.
-///
-/// \param p is the player
-/// \param show_msg should be set to true if a failure message should be
-/// displayed.
-/// Port of `src/player-util.c:player_can_cast:1087-1111`.
-pub fn player_can_cast(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&crate::player::types::Player>,
-    show_msg: bool,
-) -> bool {
-    todo!()
-}
-/// Return true if the player can study a spell.
-///
-/// \param p is the player
-/// \param show_msg should be set to true if a failure message should be
-/// displayed.
-/// Port of `src/player-util.c:player_can_study:1120-1157`.
-pub fn player_can_study(
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&crate::player::types::Player>,
-    show_msg: bool,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_cast_prereq:1246-1249`.
-pub fn player_can_cast_prereq(
-    player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_study_prereq:1255-1258`.
-pub fn player_can_study_prereq(
-    player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-) -> bool {
     todo!()
 }
 /// Return true if the player has access to a book that has unlearned spells.
