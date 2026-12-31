@@ -1,0 +1,16 @@
+scenario	input	drained	result	ident	level	max_level	experience	update	redraw	message_count	events	next_rng	stats_cur_max	messages_oldest_first
+direct-drained	-1	31	0	1	1	1	0	0	0	0	0	347806	5:12,6:13,7:14,8:15,9:16
+direct-drained	0	31	1	1	1	1	0	0	262256	1	1	347806	12:12,6:13,7:14,8:15,9:16	0:You feel less weak.
+direct-drained	1	31	1	1	1	1	0	0	262160	1	1	347806	5:12,13:13,7:14,8:15,9:16	0:You feel less stupid.
+direct-drained	2	31	1	1	1	1	0	0	16	1	1	347806	5:12,6:13,14:14,8:15,9:16	0:You feel less naive.
+direct-drained	3	31	1	1	1	1	0	0	48	1	1	347806	5:12,6:13,7:14,15:15,9:16	0:You feel less clumsy.
+direct-drained	4	31	1	1	1	1	0	0	112	1	1	347806	5:12,6:13,7:14,8:15,16:16	0:You feel less sickly.
+direct-drained	5	31	0	1	1	1	0	0	0	0	0	347806	5:12,6:13,7:14,8:15,9:16
+direct-unchanged	0	0	1	1	1	1	0	0	0	0	0	347806	12:12,13:13,14:14,15:15,16:16
+direct-unchanged	1	0	1	1	1	1	0	0	0	0	0	347806	12:12,13:13,14:14,15:15,16:16
+direct-unchanged	2	0	1	1	1	1	0	0	0	0	0	347806	12:12,13:13,14:14,15:15,16:16
+direct-unchanged	3	0	1	1	1	1	0	0	0	0	0	347806	12:12,13:13,14:14,15:15,16:16
+direct-unchanged	4	0	1	1	1	1	0	0	0	0	0	347806	12:12,13:13,14:14,15:15,16:16
+below-threshold	1	31	1	0	1	1	1	0	0	0	0	347806	5:12,6:13,7:14,8:15,9:16
+single-level	14	21	1	0	2	2	15	0	0	4	4	347806	12:12,13:13,14:14,15:15,16:16	7:Welcome to level 2.	0:You feel less weak.	0:You feel less naive.	0:You feel less sickly.
+multi-level	1000	31	1	0	13	13	1015	0	0	16	16	347806	12:12,13:13,14:14,15:15,16:16	7:Welcome to level 3.	0:You feel less weak.	0:You feel less stupid.	0:You feel less naive.	0:You feel less clumsy.	0:You feel less sickly.	7:Welcome to level 4.	7:Welcome to level 5.	7:Welcome to level 6.	7:Welcome to level 7.	7:Welcome to level 8.	7:Welcome to level 9.	7:Welcome to level 10.	7:Welcome to level 11.	7:Welcome to level 12.	7:Welcome to level 13.

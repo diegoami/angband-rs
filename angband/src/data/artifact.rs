@@ -586,10 +586,8 @@ fn generic_kind(lookups: &mut ArtifactLookups<'_>, tval: i32, name: &CStr) -> Op
     .map(|kind| ObjectKindId(kind.kidx))
 }
 
-/// Port of `src/obj-init.c:finish_parse_artifact:3067-3107`.
-pub fn finish_parse_artifact(p: Parser<ArtifactParse<'_>>) -> Result<ArtifactTable, Errr> {
-    let mut p = p;
-    let parse = state(&mut p);
+/// Number artifact records and their upkeep slots for either parser.
+pub(crate) fn finish_artifact_records(parse: &mut ArtifactParse<'_>) -> ArtifactTable {
     let mut table = std::mem::take(&mut parse.table);
     table.records.insert(0, Artifact::default());
     let last = table.records.len() - 1;
@@ -599,8 +597,15 @@ pub fn finish_parse_artifact(p: Parser<ArtifactParse<'_>>) -> Result<ArtifactTab
         art.next = (index < last).then(|| ArtifactId(index as u32 + 1));
         table.upkeep[index].aidx = art.aidx;
     }
+    parse.lookups.constants.a_max = table.records.len() as u16;
+    table
+}
+
+/// Port of `src/obj-init.c:finish_parse_artifact:3067-3107`.
+pub fn finish_parse_artifact(mut p: Parser<ArtifactParse<'_>>) -> Result<ArtifactTable, Errr> {
+    let parse = state(&mut p);
+    let mut table = finish_artifact_records(parse);
     let lookups = &mut parse.lookups;
-    lookups.constants.a_max = table.records.len() as u16;
     let none = tval_find_idx(Some(c"none"));
     table.unknown_item_kind = generic_kind(lookups, none, c"<unknown item>");
     table.unknown_gold_kind = generic_kind(lookups, none, c"<unknown treasure>");

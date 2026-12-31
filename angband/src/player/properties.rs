@@ -45,15 +45,57 @@ pub fn race_has_ability(race: Option<&PlayerRace>, ability: Option<&mut PlayerAb
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+const PLAYER_FLAG_RACE: i32 = 2; // src/player-properties.h:26
+const PLAYER_FLAG_CLASS: i32 = 3; // src/player-properties.h:27
+
+/// Browse known abilities -BR-
+/// Port of `src/player-properties.c:view_abilities:62-90`.
+fn view_abilities(
+    game_data: &crate::types::state::GameData,
+    player: &crate::player::types::Player,
+    ui: &mut dyn crate::types::state::Ui,
+) {
+    use crate::game::input::view_ability_menu;
+
+    let class = player
+        .class
+        .and_then(|id| game_data.classes.records.get(id.0 as usize));
+    let race = player
+        .race
+        .and_then(|id| game_data.player_races.get(id.0 as usize));
+
+    let mut ability_list = Vec::with_capacity(32);
+
+    /* Collect class powers in catalogue order */
+    for ability in &game_data.player_properties.records {
+        let mut candidate = ability.clone();
+        if class_has_ability(class, Some(&mut candidate)) {
+            candidate.group = PLAYER_FLAG_CLASS;
+            ability_list.push(candidate);
+        }
+    }
+
+    /* Collect race powers in catalogue order */
+    for ability in &game_data.player_properties.records {
+        let mut candidate = ability.clone();
+        if race_has_ability(race, Some(&mut candidate)) {
+            candidate.group = PLAYER_FLAG_RACE;
+            ability_list.push(candidate);
+        }
+    }
+
+    /* View choices until user exits */
+    let count = ability_list.len() as i32;
+    view_ability_menu(ui, &mut ability_list, count);
+}
 
 /// Interact with abilities -BR-
 /// Port of `src/player-properties.c:do_cmd_abilities:96-102`.
 pub fn do_cmd_abilities(
+    game_data: &crate::types::state::GameData,
     player: &crate::player::types::Player,
-    game_state: &crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
 ) {
-    todo!()
+    /* View existing abilities */
+    view_abilities(game_data, player, ui);
 }
-// END GENERATED SIGNATURE STUBS
