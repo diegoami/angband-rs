@@ -4549,6 +4549,3 @@ pub fn do_randart(
     rng.rand_quick = false;
     Ok(())
 }
-
-// BEGIN GENERATED SIGNATURE STUBS
-// END GENERATED SIGNATURE STUBS
