@@ -335,7 +335,6 @@ pub fn rd_monster_memory(
 ) -> i32 {
     todo!()
 }
-/// Rust ownership signature.
 /// Port of `src/load.c:rd_object_memory:548-619`.
 pub fn rd_object_memory(
     game_data: &mut crate::types::state::GameData,
