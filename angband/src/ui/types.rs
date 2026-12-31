@@ -233,6 +233,15 @@ pub struct UiEntryCombinerFuncs {
         Option<fn(i32, Option<&[i32]>, Option<&[i32]>, Option<&mut i32>, Option<&mut i32>)>,
 }
 
+/// The renderer settings that visual preferences can customize.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RendererAppearance {
+    pub name: std::ffi::CString,
+    pub colors: Vec<i32>,
+    pub label_colors: Vec<i32>,
+    pub symbols: Vec<Wchar>,
+}
+
 /// `struct ui_entry_details` (`ui-entry-renderers.h:11-34`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UiEntryDetails {
