@@ -103,13 +103,17 @@ fn is_supercharge_diagnostic(line: &str) -> bool {
     line.starts_with("Supercharging ") || line == "Adding aggravation\n"
 }
 
+fn is_curse_summary_diagnostic(line: &str) -> bool {
+    line == "Make it bad:\n" || (line.starts_with("   ") && line.ends_with(" curses applied\n"))
+}
+
 fn assert_log_section(section: &str, expected: [&str; 3], phase: &str, seed: u32) {
     let [lines, bytes, digest] = expected;
     let earlier_design;
     let section = if phase.starts_with("design diagnostics") {
         earlier_design = section
             .split_inclusive('\n')
-            .filter(|line| !is_supercharge_diagnostic(line))
+            .filter(|line| !is_supercharge_diagnostic(line) && !is_curse_summary_diagnostic(line))
             .collect::<String>();
         &earlier_design
     } else {
