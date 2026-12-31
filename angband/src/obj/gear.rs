@@ -1797,25 +1797,134 @@ pub fn inven_item_charges(
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+struct SlotInfo {
+    name_in_desc: bool,
+    mention: &'static CStr,
+    heavy_describe: &'static CStr,
+    describe: &'static CStr,
+}
+
+const fn cstr(bytes: &'static [u8]) -> &'static CStr {
+    match CStr::from_bytes_with_nul(bytes) {
+        Ok(value) => value,
+        Err(_) => panic!("static slot string is NUL-terminated"),
+    }
+}
+
+const SLOT_TABLE: &[SlotInfo] = {
+    macro_rules! entry {
+        ($slot:ident, $acid_v:expr, $name:expr, $mention:expr, $heavy:expr, $desc:expr) => {
+            SlotInfo {
+                name_in_desc: $name,
+                mention: cstr(concat!($mention, "\0").as_bytes()),
+                heavy_describe: cstr(concat!($heavy, "\0").as_bytes()),
+                describe: cstr(concat!($desc, "\0").as_bytes()),
+            }
+        };
+    }
+    &[
+        entry!(NONE, false, false, "", "", ""),
+        entry!(
+            WEAPON,
+            false,
+            false,
+            "Wielding",
+            "just lifting",
+            "attacking monsters with"
+        ),
+        entry!(
+            BOW,
+            false,
+            false,
+            "Shooting",
+            "just holding",
+            "shooting missiles with"
+        ),
+        entry!(RING, false, true, "On %s", "", "wearing on your %s"),
+        entry!(
+            AMULET,
+            false,
+            true,
+            "Around %s",
+            "",
+            "wearing around your %s"
+        ),
+        entry!(
+            LIGHT,
+            false,
+            false,
+            "Light source",
+            "",
+            "using to light your way"
+        ),
+        entry!(BODY_ARMOR, true, true, "On %s", "", "wearing on your %s"),
+        entry!(CLOAK, true, true, "On %s", "", "wearing on your %s"),
+        entry!(SHIELD, true, true, "On %s", "", "wearing on your %s"),
+        entry!(HAT, true, true, "On %s", "", "wearing on your %s"),
+        entry!(GLOVES, true, true, "On %s", "", "wearing on your %s"),
+        entry!(BOOTS, true, true, "On %s", "", "wearing on your %s"),
+    ]
+};
 
 /// Return a string mentioning how a given item is carried
 /// Port of `src/obj-gear.c:equip_mention:301-313`.
 pub fn equip_mention<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    p: Option<&'a mut crate::player::types::Player>,
+    slots: &[EquipSlot],
+    format_buffer: &'a mut crate::base::form::FormatBuffer,
+    p: Option<&Player>,
     slot: i32,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
+) -> Option<&'a CStr> {
+    use crate::base::form::format as format_buf;
+    use crate::types::state::VariadicArg::Text;
+
+    let player = p?;
+    let slot_entry = &slots[player.body.slots?.0 + slot as usize];
+    let slot_type = slot_entry.r#type as usize;
+    let info = &SLOT_TABLE[slot_type];
+
+    /* Heavy (preserves exact C check against EQUIP_WEAPON for both flags) */
+    if (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_wield)
+        || (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_shoot)
+    {
+        Some(info.heavy_describe)
+    } else if info.name_in_desc {
+        let name = slot_entry.name.as_deref().unwrap_or(c"").to_owned();
+        Some(format_buf(format_buffer, Some(info.mention), &[Text(name)]))
+    } else {
+        Some(info.mention)
+    }
 }
+
 /// Return a string describing how a given item is being worn.
 /// Currently, only used for items in the equipment, not inventory.
 /// Port of `src/obj-gear.c:equip_describe:320-332`.
 pub fn equip_describe<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    p: Option<&'a mut crate::player::types::Player>,
+    slots: &[EquipSlot],
+    format_buffer: &'a mut crate::base::form::FormatBuffer,
+    p: Option<&Player>,
     slot: i32,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
+) -> Option<&'a CStr> {
+    use crate::base::form::format as format_buf;
+    use crate::types::state::VariadicArg::Text;
+
+    let player = p?;
+    let slot_entry = &slots[player.body.slots?.0 + slot as usize];
+    let slot_type = slot_entry.r#type as usize;
+    let info = &SLOT_TABLE[slot_type];
+
+    /* Heavy (preserves exact C check against EQUIP_WEAPON for both flags) */
+    if (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_wield)
+        || (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_shoot)
+    {
+        Some(info.heavy_describe)
+    } else if info.name_in_desc {
+        let name = slot_entry.name.as_deref().unwrap_or(c"").to_owned();
+        Some(format_buf(
+            format_buffer,
+            Some(info.describe),
+            &[Text(name)],
+        ))
+    } else {
+        Some(info.describe)
+    }
 }
-// END GENERATED SIGNATURE STUBS
