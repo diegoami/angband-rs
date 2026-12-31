@@ -416,6 +416,40 @@ pub fn rd_object_memory(
     Ok(true)
 }
 
+/// Port of `src/load.c:rd_artifacts:1052-1078`.
+pub fn rd_artifacts(
+    game_data: &crate::types::state::GameData,
+    artifact_upkeep: &mut [crate::obj::types::ArtifactUpkeep],
+    event_bus: &mut crate::types::state::EventBus,
+    save_reader: &mut crate::types::savefile::SaveReader,
+    log: &mut dyn crate::types::state::Log,
+) -> Result<bool, crate::base::util::Quit> {
+    // Load the Artifacts (`load.c:1057-1062`).
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    if count > game_data.constants.a_max {
+        let message = CString::new(format!("Too many ({count}) artifacts!"))
+            .expect("an artifact count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Read the artifact flags (`load.c:1064-1075`).
+    let count = usize::from(count);
+    for entry in &mut artifact_upkeep[..count] {
+        let mut byte = 0;
+        rd_byte(save_reader, log, Some(&mut byte))?;
+        entry.created = byte != 0;
+        rd_byte(save_reader, log, Some(&mut byte))?;
+        entry.seen = byte != 0;
+        rd_byte(save_reader, log, Some(&mut byte))?;
+        entry.everseen = byte != 0;
+        rd_byte(save_reader, log, Some(&mut byte))?;
+    }
+
+    Ok(true)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Read an object.
@@ -481,17 +515,6 @@ pub fn rd_misc(
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
 ) -> i32 {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_artifacts:1052-1078`.
-pub fn rd_artifacts(
-    game_data: &crate::types::state::GameData,
-    artifact_upkeep: &mut [crate::obj::types::ArtifactUpkeep],
-    event_bus: &mut crate::types::state::EventBus,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player gear - wrapper functions
