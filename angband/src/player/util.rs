@@ -3104,6 +3104,100 @@ pub fn player_can_study_prereq(
     player_can_study(game_data, chunk, messages, event_bus, Some(player), true)
 }
 
+/// Return true if the player has access to a book that has unlearned spells.
+///
+/// \param p is the player
+/// Port of `src/player-util.c:player_book_has_unlearned_spells:1315-1346`.
+pub fn player_book_has_unlearned_spells(
+    game_data: &GameData,
+    rng: &mut Rng,
+    game_state: &mut GameState,
+    p: Option<&Player>,
+) -> bool {
+    use crate::obj::pile::{scan_items, USE_FLOOR, USE_INVEN};
+    use crate::obj::util::obj_can_study;
+    use crate::player::spell::{player_object_to_book, spell_okay_to_study};
+    use crate::types::misc::{ObjectContainer, ObjectRef};
+
+    let Some(player) = p else {
+        return false;
+    };
+
+    /* Check if the player can learn new spells */
+    if player.upkeep.new_spells == 0 {
+        return false;
+    }
+
+    let item_max =
+        usize::from(game_data.constants.pack_size) + usize::from(game_data.constants.floor_size);
+    let mut item_list: Vec<Option<ObjectRef>> = vec![None; item_max];
+
+    let has_studiable_spell = |obj: &Object| {
+        let Some(book) = player_object_to_book(game_data, Some(player), Some(obj)) else {
+            return false;
+        };
+        (0..book.num_spells as usize).any(|j| {
+            book.spells
+                .get(j)
+                .is_some_and(|spell| spell_okay_to_study(game_data, Some(player), spell.sidx))
+        })
+    };
+
+    let tester = |obj: &Object| obj_can_study(game_data, player, Some(obj), &has_studiable_spell);
+
+    /* Check through all available books */
+    let item_num = scan_items(
+        game_data,
+        game_state,
+        rng,
+        &mut item_list,
+        item_max,
+        player,
+        USE_INVEN | USE_FLOOR,
+        Some(&tester),
+    );
+
+    for slot in item_list.iter().take(item_num.max(0) as usize) {
+        let Some(obj_ref) = *slot else {
+            continue;
+        };
+        let obj = match obj_ref.container {
+            ObjectContainer::Gear => player.gear_object(obj_ref.id),
+            ObjectContainer::KnownGear => player
+                .known_gear_slots
+                .get(usize::from(obj_ref.id.0))
+                .and_then(|entry| entry.as_ref()),
+            ObjectContainer::Chunk => game_state
+                .cave
+                .and_then(|chunk_id| game_state.chunk(chunk_id))
+                .and_then(|chunk| chunk.objects.get(obj_ref.id.0 as usize))
+                .and_then(|entry| entry.as_ref()),
+            ObjectContainer::KnownChunk => player
+                .cave
+                .and_then(|chunk_id| game_state.chunk(chunk_id))
+                .and_then(|chunk| chunk.objects.get(obj_ref.id.0 as usize))
+                .and_then(|entry| entry.as_ref()),
+            _ => None,
+        };
+        let Some(book) = player_object_to_book(game_data, Some(player), obj) else {
+            continue;
+        };
+
+        /* Extract spells */
+        for j in 0..book.num_spells as usize {
+            if book
+                .spells
+                .get(j)
+                .is_some_and(|spell| spell_okay_to_study(game_data, Some(player), spell.sidx))
+            {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Win or not, know inventory, home items and history upon death, enter score
@@ -3170,19 +3264,6 @@ pub fn player_resume_normal_shape(
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
-}
-/// Return true if the player has access to a book that has unlearned spells.
-///
-/// \param p is the player
-/// Port of `src/player-util.c:player_book_has_unlearned_spells:1315-1346`.
-pub fn player_book_has_unlearned_spells(
-    game_data: &crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) -> bool {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
