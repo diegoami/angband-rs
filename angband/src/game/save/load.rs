@@ -5,12 +5,16 @@
     clippy::doc_lazy_continuation
 )]
 
-use super::savefile::{rd_s16b, rd_string, rd_u16b, rd_u32b};
+use super::savefile::{note, rd_byte, rd_s16b, rd_string, rd_u16b, rd_u32b, strip_bytes};
 use crate::base::rand::{Rng, RAND_DEG};
 use crate::base::util::{Log, Quit};
+use crate::data::option::option_set;
 use crate::game::message::{message_add, Messages};
+use crate::player::spell::player_spells_init;
+use crate::player::types::Player;
 use crate::types::savefile::SaveReader;
-use std::ffi::CStr;
+use crate::types::state::{EventBus, GameData, Terminals};
+use std::ffi::{CStr, CString};
 
 /// Restore the saved RNG state and consume its compatibility words.
 /// Port of `src/load.c:rd_randomizer:388-418`.
@@ -37,6 +41,49 @@ pub fn rd_randomizer(
     Ok(())
 }
 
+/// Restore the numeric settings, primary terminal sidebar, and named options.
+/// Port of `src/load.c:rd_options:424-466`.
+pub fn rd_options(
+    player: &mut Player,
+    save_reader: &mut SaveReader,
+    terminals: &mut Terminals,
+    log: &mut dyn Log,
+) -> Result<(), Quit> {
+    // Sidebar mode constants from src/ui-term.h:251-254.
+    const SIDEBAR_LEFT: u8 = 0;
+    const SIDEBAR_MAX: u8 = 3;
+
+    rd_byte(save_reader, log, Some(&mut player.opts.delay_factor))?;
+    rd_byte(save_reader, log, Some(&mut player.opts.hitpoint_warn))?;
+    rd_byte(save_reader, log, Some(&mut player.opts.lazymove_delay))?;
+
+    let mut value = 0;
+    if let Some(primary) = terminals.windows[0].as_deref_mut() {
+        rd_byte(save_reader, log, Some(&mut value))?;
+        let mode = if value < SIDEBAR_MAX {
+            value
+        } else {
+            SIDEBAR_LEFT
+        };
+        primary.sidebar_mode = i32::from(mode);
+    } else {
+        strip_bytes(save_reader, log, 1)?;
+    }
+
+    let mut name = [0; 40];
+    let name_capacity = name.len() as i32;
+    loop {
+        rd_string(save_reader, log, &mut name, name_capacity)?;
+        let name =
+            CStr::from_bytes_until_nul(&name).expect("the reader terminates the option name");
+        if name.is_empty() {
+            return Ok(());
+        }
+        rd_byte(save_reader, log, Some(&mut value))?;
+        option_set(player, Some(name), i32::from(value != 0));
+    }
+}
+
 /// Append the saved messages in their encoded order through the live buffer.
 /// Port of `src/load.c:rd_messages:471-495`.
 pub fn rd_messages(
@@ -56,6 +103,63 @@ pub fn rd_messages(
         message_add(messages, message, kind);
     }
     Ok(())
+}
+
+/// Restore the saved hitpoint progression up to the encoded level count.
+/// Port of `src/load.c:rd_player_hp:1082-1099`.
+pub fn rd_player_hp(
+    player: &mut Player,
+    event_bus: &mut EventBus,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    let count = usize::from(count);
+    if count > player.player_hp.len() {
+        let message = CString::new(format!("Too many ({count}) hitpoint entries!"))
+            .expect("a hitpoint count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    for hitpoints in &mut player.player_hp[..count] {
+        rd_s16b(save_reader, log, Some(hitpoints))?;
+    }
+    Ok(true)
+}
+
+/// Initialize the class spell arrays and restore the saved flags and order.
+/// Port of `src/load.c:rd_player_spells:1105-1132`.
+pub fn rd_player_spells(
+    game_data: &GameData,
+    player: &mut Player,
+    event_bus: &mut EventBus,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    let total = player
+        .r#class
+        .and_then(|id| game_data.classes.records.get(id.0 as usize))
+        .map_or(0, |class| class.magic.total_spells);
+    if i32::from(count) > total {
+        let message = CString::new(format!("Too many player spells ({count})."))
+            .expect("a spell count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    player_spells_init(game_data, player);
+    let count = usize::from(count);
+    for flag in &mut player.spell_flags[..count] {
+        rd_byte(save_reader, log, Some(flag))?;
+    }
+    for spell in &mut player.spell_order[..count] {
+        rd_byte(save_reader, log, Some(spell))?;
+    }
+    Ok(true)
 }
 
 #[test]
@@ -188,17 +292,6 @@ pub fn rd_item<'a>(
 ) -> Option<&'a mut crate::obj::types::Object> {
     todo!()
 }
-/// Read options.
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_options:424-466`.
-pub fn rd_options(
-    player: &mut crate::player::types::Player,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    terminals: &mut crate::types::state::Terminals,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<(), crate::base::util::Quit> {
-    todo!()
-}
 /// Read monster memory.
 /// Port of `src/load.c:rd_monster_memory:500-545`.
 pub fn rd_monster_memory(
@@ -222,15 +315,15 @@ pub fn rd_object_memory(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_quests:623-645`.
 pub fn rd_quests(
-    game_data: &mut crate::types::state::GameData,
+    game_data: &crate::types::state::GameData,
     player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player information
@@ -277,27 +370,6 @@ pub fn rd_misc(
 pub fn rd_artifacts(
     game_data: &crate::types::state::GameData,
     artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> i32 {
-    todo!()
-}
-/// Port of `src/load.c:rd_player_hp:1082-1099`.
-pub fn rd_player_hp(
-    player: &mut crate::player::types::Player,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> i32 {
-    todo!()
-}
-/// Read the player spells
-/// Port of `src/load.c:rd_player_spells:1105-1132`.
-pub fn rd_player_spells(
-    player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
@@ -422,15 +494,15 @@ pub fn rd_chunks(
 ) -> i32 {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_history:1731-1777`.
 pub fn rd_history(
     game_data: &mut crate::types::state::GameData,
-    player: &crate::player::types::Player,
+    player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// For blocks that don't need loading anymore.
