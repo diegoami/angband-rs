@@ -6,18 +6,19 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::base::form::strnfmt;
 use crate::base::rand::Rng;
-use crate::base::util::{Log, Quit};
+use crate::base::util::{Log, Quit, TextHooks};
 use crate::cave::square::{square_monster, square_set_mon};
 use crate::cave::{cave_monster, cave_monster_max, DDD};
-use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
+use crate::game::cmd::core::{cmd_cancel_repeat, cmd_verb, cmdq_flush};
 use crate::game::event::{event_signal, event_signal_point};
 use crate::game::message::msg;
 use crate::list::object_flags::{OF_IMPAIR_HP, OF_IMPAIR_MANA, OF_REGEN, OF_TRAP_IMMUNE};
 use crate::list::player_flags::PF_COMBAT_REGEN;
 use crate::list::player_timed::{
-    TMD_CONFUSED, TMD_CUT, TMD_FOOD, TMD_INVULN, TMD_PARALYZED, TMD_POISONED, TMD_STUN,
-    TMD_TRAPSAFE,
+    TMD_ATT_VAMP, TMD_CONFUSED, TMD_CUT, TMD_FOOD, TMD_INVULN, TMD_PARALYZED, TMD_POISONED,
+    TMD_STUN, TMD_TRAPSAFE,
 };
 use crate::mon::predicate::{monster_is_in_view, monster_is_obvious};
 use crate::mon::types::Monster;
@@ -28,13 +29,21 @@ use crate::obj::tval::tval_is_melee_weapon;
 use crate::obj::types::Object;
 use crate::obj::util::obj_can_takeoff;
 use crate::player::calcs::calc_bonuses;
-use crate::player::timed::player_timed_continues_rest;
-use crate::player::types::{Player, PlayerState, SKILL_DIGGING, STAT_MAX};
+use crate::player::timed::{
+    player_clear_timed, player_timed_continues_rest, PlayerTimedContext, PlayerTimedHooks,
+};
+use crate::player::types::{Player, PlayerShapeId, PlayerState, SKILL_DIGGING, STAT_MAX};
 use crate::rules::store::store_update;
 use crate::types::cave::Chunk;
+use crate::types::cmd::CmdCode;
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
 use crate::types::misc::{Loc, ObjectId, OF_SIZE, PF_SIZE};
-use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages};
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Messages, Terminals, Ui, VariadicArg,
+};
+use crate::types::target::Target;
+use crate::ui::input::get_char;
+use std::ffi::CStr;
 
 /// Conditional rest modes (`src/player-util.h:51-56`).
 pub const REST_COMPLETE: i16 = -2;
@@ -53,6 +62,8 @@ pub const PY_EXERT_HP: i32 = 0x80;
 
 const PU_BONUS: u32 = 0x0000_0001;
 const PU_TORCH: u32 = 0x0000_0002;
+const PR_MISC: u32 = 0x0000_0001;
+const PR_TITLE: u32 = 0x0000_0002;
 const PR_EQUIP: u32 = 0x0008_0000;
 const PR_HP: u32 = 0x0000_0040;
 const PR_MANA: u32 = 0x0000_0080;
@@ -3198,6 +3209,308 @@ pub fn player_book_has_unlearned_spells(
     false
 }
 
+/// Give shapechanged players a choice of returning to normal shape and
+/// performing a command, just returning to normal shape without acting, or
+/// canceling.
+///
+/// Returns true if the player wants to proceed with their command.
+/// Rust ownership signature.
+/// Port of `src/player-util.c:player_get_resume_normal_shape:1022-1043`.
+pub fn player_get_resume_normal_shape(
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
+    target: &mut Target,
+    terminals: &mut Terminals,
+    ui: &mut dyn Ui,
+    text_hooks: &TextHooks,
+    cmd: CmdCode,
+) -> bool {
+    if !player_is_shapechanged(&context.data.shapes.records, Some(context.player)) {
+        // Normal shape players can proceed as usual
+        return true;
+    }
+
+    let shape_name = context
+        .player
+        .shape
+        .and_then(|id| usize::try_from(id.0).ok())
+        .and_then(|index| context.data.shapes.records.get(index))
+        .and_then(|shape| shape.name.clone())
+        .expect("a changed shape has a name");
+    msg(
+        &mut context.state.messages,
+        context.events,
+        Some(c"You cannot do this while in %s form."),
+        &[VariadicArg::Text(shape_name)],
+    );
+    let mut prompt = [0; 100];
+    let length = strnfmt(
+        &mut prompt,
+        100,
+        Some(c"Change back and %s (y/n) or (r)eturn to normal? "),
+        &[VariadicArg::Text(
+            cmd_verb(cmd).expect("a command being performed").to_owned(),
+        )],
+    );
+    let prompt = CStr::from_bytes_with_nul(&prompt[..=length]).expect("formatted prompt string");
+    let answer = get_char(
+        context.data,
+        context.player,
+        context.events,
+        target,
+        context.state,
+        terminals,
+        ui,
+        text_hooks,
+        prompt,
+        c"yrn",
+        3,
+        b'n' as i8,
+    ) as u8;
+
+    // Change back to normal shape
+    if answer == b'y' || answer == b'r' {
+        player_resume_normal_shape(context, hooks);
+    }
+
+    // Players may only act if they return to normal shape
+    answer == b'y'
+}
+
+/// Revert to normal shape.
+/// Rust ownership signature.
+/// Port of `src/player-util.c:player_resume_normal_shape:1048-1060`.
+pub fn player_resume_normal_shape(
+    context: &mut PlayerTimedContext<'_>,
+    hooks: &mut dyn PlayerTimedHooks,
+) {
+    let shapes = &context.data.shapes.records;
+    let normal = lookup_player_shape(
+        shapes,
+        &mut context.state.messages,
+        context.events,
+        Some(c"normal"),
+    );
+    context.player.shape = normal
+        .and_then(|found| shapes.iter().position(|shape| std::ptr::eq(shape, found)))
+        .map(|index| PlayerShapeId(index as i32));
+    msg(
+        &mut context.state.messages,
+        context.events,
+        Some(c"You resume your usual shape."),
+        &[],
+    );
+
+    // Kill vampire attack
+    player_clear_timed(context, hooks, TMD_ATT_VAMP, true, false);
+
+    // Update
+    context.player.upkeep.update |= PU_BONUS;
+    context.player.upkeep.redraw |= PR_TITLE | PR_MISC;
+    hooks.handle_stuff(context);
+}
+
+#[cfg(test)]
+#[test]
+fn resume_shape_prompt_follows_the_c() {
+    use std::cell::RefCell;
+
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::player::types::{PlayerShape, TimedEffectData, TimedGrade, TimedGradeId};
+    use crate::types::misc::{EffectId, Errr, MonsterId};
+    use crate::types::state::Rng;
+    use crate::ui::term::{term_event_push, term_init};
+    use crate::ui::terminals::TerminalId;
+    use crate::ui::types::{Keypress, Term, UiEvent, UiEventType};
+
+    thread_local! {
+        /// The scripted reply and the prompt row seen while waiting for it.
+        static PROMPT: RefCell<(u32, String)> = const { RefCell::new((0, String::new())) };
+    }
+
+    fn poll(terminals: &mut Terminals, operation: i32, _value: i32) -> Errr {
+        const TERM_XTRA_EVENT: i32 = 1;
+        if operation == TERM_XTRA_EVENT {
+            let row = terminals.windows[0]
+                .as_deref()
+                .unwrap()
+                .scr
+                .as_deref()
+                .unwrap();
+            let text = row.c[0].iter().filter_map(|&c| char::from_u32(c as u32));
+            let code = PROMPT.with_borrow_mut(|prompt| {
+                prompt.1 = text.collect();
+                prompt.0
+            });
+            term_event_push(
+                terminals,
+                Some(&UiEvent::Key(Keypress {
+                    r#type: UiEventType::EVT_KBRD,
+                    code,
+                    mods: 0,
+                })),
+            );
+        }
+        0
+    }
+
+    struct ScriptedUi;
+    impl Ui for ScriptedUi {}
+
+    /// Record the pending upkeep at each call.
+    #[derive(Default)]
+    struct Hooks(Vec<(u32, u32)>);
+
+    impl PlayerTimedHooks for Hooks {
+        fn run_effect(
+            &mut self,
+            _: &mut PlayerTimedContext<'_>,
+            _: EffectId,
+            _: crate::obj::source::EffectSource<'static>,
+        ) {
+        }
+        fn handle_stuff(&mut self, context: &mut PlayerTimedContext<'_>) {
+            let upkeep = &context.player.upkeep;
+            self.0.push((upkeep.update, upkeep.redraw));
+        }
+        fn learn_flag(&mut self, _: &mut PlayerTimedContext<'_>, _: i32) {}
+        fn learn_element(&mut self, _: &mut PlayerTimedContext<'_>, _: i32) {}
+        fn smart_learn_flag(
+            &mut self,
+            _: &mut PlayerTimedContext<'_>,
+            _: crate::player::types::ChunkId,
+            _: MonsterId,
+            _: i32,
+        ) {
+        }
+    }
+
+    struct Outcome {
+        proceed: bool,
+        shape: i32,
+        vamp: i16,
+        messages: Vec<String>,
+        upkeep: Vec<(u32, u32)>,
+        prompt: String,
+    }
+
+    fn run(shape: i32, vamp: i16, reply: u8) -> Outcome {
+        PROMPT.set((u32::from(reply), String::new()));
+        let mut data = GameData::default();
+        data.shapes.records = [c"normal", c"bear"]
+            .map(|name| PlayerShape {
+                name: Some(name.to_owned()),
+                ..PlayerShape::default()
+            })
+            .into();
+        data.timed_effects.records = vec![TimedEffectData::default(); TMD_ATT_VAMP as usize + 1];
+        data.timed_effects.grades = vec![
+            TimedGrade {
+                next: Some(TimedGradeId(1)),
+                ..TimedGrade::default()
+            },
+            TimedGrade {
+                grade: 1,
+                max: 100,
+                ..TimedGrade::default()
+            },
+        ];
+        data.timed_effects.records[TMD_ATT_VAMP as usize] = TimedEffectData {
+            grade: Some(TimedGradeId(0)),
+            on_end: Some(c"vamp ends".to_owned()),
+            temp_resist: -1,
+            ..TimedEffectData::default()
+        };
+        let mut player = Player {
+            shape: Some(PlayerShapeId(shape)),
+            timed: vec![0; TMD_ATT_VAMP as usize + 1],
+            ..Player::default()
+        };
+        player.timed[TMD_ATT_VAMP as usize] = vamp;
+
+        let mut state = GameState::default();
+        messages_init(&mut state.messages);
+        let mut rng = Rng::default();
+        let mut commands = CommandQueue::default();
+        let mut events = EventBus::default();
+        let mut terminals = Terminals {
+            active: Some(TerminalId(0)),
+            input_hook: Some(poll),
+            ..Terminals::default()
+        };
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(term_init(&state, Some(&mut terminal), 80, 2, 8), 0);
+        terminal.active_flag = true;
+        terminal.mapped_flag = true;
+        terminal.never_bored = true;
+        terminals.windows[0] = Some(terminal);
+
+        let mut hooks = Hooks::default();
+        let proceed = player_get_resume_normal_shape(
+            &mut PlayerTimedContext {
+                data: &mut data,
+                state: &mut state,
+                player: &mut player,
+                rng: &mut rng,
+                commands: &mut commands,
+                events: &mut events,
+            },
+            &mut hooks,
+            &mut Target::default(),
+            &mut terminals,
+            &mut ScriptedUi,
+            &TextHooks::default(),
+            CmdCode::CMD_CAST,
+        );
+        let messages = (0..messages_num(&state.messages))
+            .rev()
+            .map(|age| {
+                message_str(&state.messages, age)
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        Outcome {
+            proceed,
+            shape: player.shape.unwrap().0,
+            vamp: player.timed[TMD_ATT_VAMP as usize],
+            messages,
+            upkeep: hooks.0,
+            prompt: PROMPT.with_borrow(|prompt| prompt.1.trim_end().to_owned()),
+        }
+    }
+
+    let normal = run(0, 5, b'n');
+    assert!(normal.proceed);
+    assert_eq!((normal.shape, normal.vamp), (0, 5));
+    assert!(normal.messages.is_empty() && normal.prompt.is_empty());
+
+    let refused = "You cannot do this while in bear form.";
+    let resumed = "You resume your usual shape.";
+    for (reply, proceed, shape) in [(b'y', true, 0), (b'r', false, 0), (b'n', false, 1)] {
+        let outcome = run(1, 0, reply);
+        assert_eq!((outcome.proceed, outcome.shape), (proceed, shape));
+        assert!(outcome.prompt.starts_with("Change back and "));
+        assert!(outcome
+            .prompt
+            .ends_with("(y/n) or (r)eturn to normal? [yrn]"));
+        if shape == 0 {
+            assert_eq!(outcome.messages, [refused, resumed]);
+            // PU_BONUS with PR_TITLE | PR_MISC, processed once.
+            assert_eq!(outcome.upkeep, [(1, 3)]);
+        } else {
+            assert_eq!(outcome.messages, [refused]);
+            assert!(outcome.upkeep.is_empty());
+        }
+    }
+
+    // The vampire attack ends after the shape message.
+    let vamp = run(1, 5, b'y');
+    assert_eq!(vamp.vamp, 0);
+    assert_eq!(vamp.messages, [refused, resumed, "vamp ends"]);
+    assert_eq!(vamp.upkeep.len(), 2);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Win or not, know inventory, home items and history upon death, enter score
@@ -3216,35 +3529,6 @@ pub fn death_knowledge(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-/// Give shapechanged players a choice of returning to normal shape and
-/// performing a command, just returning to normal shape without acting, or
-/// canceling.
-///
-/// \param p the player
-/// \param cmd the command being performed
-/// \return true if the player wants to proceed with their command
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_get_resume_normal_shape:1022-1043`.
-pub fn player_get_resume_normal_shape(
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
-    target: &mut crate::types::target::Target,
-    terminals: &mut crate::types::state::Terminals,
-    ui: &mut dyn crate::types::state::Ui,
-    text_hooks: &crate::base::util::TextHooks,
-    cmd: crate::types::cmd::CmdCode,
-) -> bool {
-    todo!()
-}
-/// Revert to normal shape
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_resume_normal_shape:1048-1060`.
-pub fn player_resume_normal_shape(
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
 ) {
     todo!()
 }
