@@ -319,6 +319,7 @@ fn obj_desc_name(
     kind: &ObjectKind,
     mode: u32,
     p: Option<&Player>,
+    artifact_name: Option<&CStr>,
 ) {
     let count = if mode & ODESC_ALTNUM != 0 {
         (mode >> 16) as u16
@@ -347,11 +348,12 @@ fn obj_desc_name(
     );
 
     if known_artifact {
-        if let Some(name) = obj
-            .artifact
-            .and_then(|id| data.artifacts.records.get(id.0 as usize))
-            .and_then(|artifact| artifact.name.as_deref())
-        {
+        let name = artifact_name.or_else(|| {
+            obj.artifact
+                .and_then(|id| data.artifacts.records.get(id.0 as usize))
+                .and_then(|artifact| artifact.name.as_deref())
+        });
+        if let Some(name) = name {
             out.text(c" %s", name);
         }
     } else if (known.ego.is_some() && mode & ODESC_NOEGO == 0) || (store && obj.ego.is_some()) {
@@ -585,6 +587,65 @@ pub fn object_desc(
     mode: u32,
     p: Option<&Player>,
 ) -> usize {
+    if mode & ODESC_SPOIL == 0 {
+        let ordinary = obj
+            .zip(known)
+            .filter(|(obj, known)| obj.kind == known.kind && !tval_is_money(Some(obj)));
+        if let Some((obj, known)) = ordinary {
+            if let Some(kind) = obj
+                .kind
+                .and_then(|id| game_data.object_kinds.records.get_mut(id.0 as usize))
+            {
+                if let Some(ego) = known
+                    .ego
+                    .and(obj.ego)
+                    .and_then(|id| game_data.egos.records.get_mut(id.0 as usize))
+                {
+                    ego.everseen = true;
+                }
+                if kind.aware {
+                    kind.everseen = true;
+                }
+            }
+        }
+    }
+    render_object_desc(game_data, game_state, buf, max, obj, known, mode, p, None)
+}
+
+/// Render a fully known artifact without changing object knowledge or its template.
+pub(crate) fn describe_spoiled_object(
+    game_data: &GameData,
+    game_state: &GameState,
+    buf: &mut [u8],
+    obj: &Object,
+    known: &Object,
+    artifact_name: Option<&CStr>,
+) -> usize {
+    let max = buf.len();
+    render_object_desc(
+        game_data,
+        game_state,
+        buf,
+        max,
+        Some(obj),
+        Some(known),
+        ODESC_PREFIX | ODESC_FULL | ODESC_SPOIL,
+        None,
+        artifact_name,
+    )
+}
+
+fn render_object_desc(
+    game_data: &GameData,
+    game_state: &GameState,
+    buf: &mut [u8],
+    max: usize,
+    obj: Option<&Object>,
+    known: Option<&Object>,
+    mode: u32,
+    p: Option<&Player>,
+    artifact_name: Option<&CStr>,
+) -> usize {
     let max = max.min(buf.len());
     let mut out = Description {
         buf: &mut buf[..max],
@@ -631,22 +692,17 @@ pub fn object_desc(
         return out.end;
     }
 
-    if mode & ODESC_SPOIL == 0 {
-        if let Some(ego) = known
-            .ego
-            .and(obj.ego)
-            .and_then(|id| game_data.egos.records.get_mut(id.0 as usize))
-        {
-            ego.everseen = true;
-        }
-        let kind = &mut game_data.object_kinds.records[kind_index];
-        if kind.aware {
-            kind.everseen = true;
-        }
-    }
-
     let kind = &game_data.object_kinds.records[kind_index];
-    obj_desc_name(&mut out, game_data, obj, known, kind, mode, p);
+    obj_desc_name(
+        &mut out,
+        game_data,
+        obj,
+        known,
+        kind,
+        mode,
+        p,
+        artifact_name,
+    );
     if mode & ODESC_COMBAT != 0 {
         if tval_is_chest(Some(obj)) {
             obj_desc_chest(&mut out, game_data, obj, known);
