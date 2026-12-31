@@ -737,6 +737,334 @@ fn effect_monster_target_matches_pinned_c_slots_and_rng() {
     }
 }
 
+/// Teleport player or monster up to context->value.base grids away.
+///
+/// If no spaces are readily available, the distance may increase.
+/// Try very hard to move the player/monster at least a quarter that distance.
+/// Setting context->subtype allows monsters to teleport the player away.
+/// Setting context->y and context->x treats them as y and x coordinates
+/// and teleports the monster from that grid.
+/// Port of `src/effect-handler-general.c:effect_handler_TELEPORT:2520-2706`.
+pub fn effect_handler_teleport(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    mut start: Loc,
+    subtype: i32,
+    ident: &mut bool,
+) -> bool {
+    use crate::base::bitflag::flag_off;
+    use crate::cave::cave_find_decoy;
+    use crate::cave::square::{
+        square_destroy_decoy, square_isno_teleport, square_isseen, square_isvault,
+    };
+    use crate::game::message::sound;
+    use crate::list::message::{MSG_TELEPORT, MSG_TPOTHER};
+    use crate::list::mon_message::MON_MSG_BRIEF_PUZZLE;
+    use crate::list::object_flags::OF_NO_TELEPORT;
+    use crate::list::square_flags::SQUARE_PROJECT;
+    use crate::mon::msg::add_monster_message;
+    use crate::mon::util::monster_swap;
+    use crate::obj::knowledge::equip_learn_flag;
+    use crate::player::util::{player_handle_post_move, player_of_has};
+    use crate::rules::target::{target_able, target_get_monster, target_set_monster};
+    use crate::types::cave::SQUARE_SIZE;
+
+    let mut dis = value.base + damroll(runtime.context.rng, value.dice, value.sides);
+    let perc = value.m_bonus;
+    let max_dim = i32::from(
+        runtime
+            .context
+            .data
+            .constants
+            .dungeon_wid
+            .max(runtime.context.data.constants.dungeon_hgt),
+    );
+    let mut current_score = 2 * max_dim;
+    let mut only_vault_grids_possible = true;
+    let mut spots: Vec<Loc> = Vec::new();
+
+    let is_player = !matches!(origin, EffectSource::Monster(_)) || subtype != 0;
+
+    *ident = true;
+
+    /* No teleporting in arena levels */
+    if runtime.context.player.upkeep.arena_level {
+        return true;
+    }
+
+    let Some(cave_id) = runtime.context.state.cave else {
+        return true;
+    };
+
+    let t_mon = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .and_then(|cave| monster_target_monster(cave, origin));
+
+    /* Establish the coordinates to teleport from, if we don't know already */
+    if start.x != 0 || start.y != 0 {
+        /* We're good */
+    } else if let Some(target_id) = t_mon {
+        /* Monster targeting another monster */
+        if let Some(cave) = runtime.context.state.chunk(cave_id) {
+            if let Some(mon) = cave_monster(cave, i32::from(target_id.0)) {
+                start = mon.grid;
+            }
+        }
+    } else if is_player {
+        /* Decoys get destroyed */
+        let decoy = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .map_or(Loc::default(), cave_find_decoy);
+        if (decoy.x != 0 || decoy.y != 0) && subtype != 0 {
+            square_destroy_decoy(
+                runtime.context.data,
+                runtime.context.state,
+                runtime.context.player,
+                runtime.messages,
+                runtime.context.events,
+                cave_id,
+                decoy,
+            );
+            return true;
+        }
+
+        start = runtime.context.player.grid;
+
+        /* Check for a no teleport grid */
+        let no_tele_grid = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .is_some_and(|cave| square_isno_teleport(cave, start));
+        if no_tele_grid && (dis > 10 || dis == 0) {
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"Teleportation forbidden!"),
+                &[],
+            );
+            return true;
+        }
+
+        /* Check for a no teleport curse */
+        if player_of_has(Some(runtime.context.player), OF_NO_TELEPORT) {
+            equip_learn_flag(
+                runtime.context.data,
+                runtime.context.state,
+                runtime.messages,
+                runtime.context.events,
+                runtime.context.player,
+                OF_NO_TELEPORT,
+            );
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"Teleportation forbidden!"),
+                &[],
+            );
+            return true;
+        }
+    } else {
+        let EffectSource::Monster(source_id) = origin else {
+            return false;
+        };
+        let Some(cave) = runtime.context.state.chunk(cave_id) else {
+            return false;
+        };
+        let Some(mon) = cave_monster(cave, i32::from(source_id.0)) else {
+            return false;
+        };
+        start = mon.grid;
+    }
+
+    let (cave_height, cave_width) = {
+        let Some(cave) = runtime.context.state.chunk(cave_id) else {
+            return true;
+        };
+        (cave.height, cave.width)
+    };
+
+    /* Percentage of the largest cardinal distance to an edge */
+    if perc != 0 {
+        let vertical = start.y.max(cave_height - start.y);
+        let horizontal = start.x.max(cave_width - start.x);
+        dis = (vertical.max(horizontal) * perc) / 100;
+    }
+
+    /*
+     * Randomise the distance a little, besides what is allowed by the dice
+     */
+    if runtime.context.rng.one_in_(2) {
+        dis -= runtime.context.rng.randint0(dis / 4);
+    } else {
+        dis += runtime.context.rng.randint0(dis / 4);
+    }
+
+    /* Make a list of the best grids, scoring by how good an approximation
+     * the distance from the start is to the distance we want */
+    if let Some(cave) = runtime.context.state.chunk(cave_id) {
+        for y in 1..(cave.height - 1) {
+            for x in 1..(cave.width - 1) {
+                let grid = Loc { x, y };
+                let d = distance(grid, start);
+                let score = (d - dis).abs();
+
+                /* Must move */
+                if d == 0 {
+                    continue;
+                }
+
+                if !has_teleport_destination_prereqs(runtime.context.data, cave, grid, is_player) {
+                    continue;
+                }
+
+                /* No teleporting into vaults and such, unless there's no choice */
+                if square_isvault(cave, grid) {
+                    if !only_vault_grids_possible {
+                        continue;
+                    }
+                } else {
+                    /* Just starting to consider non-vault grids, so reset score */
+                    if only_vault_grids_possible {
+                        current_score = 2 * max_dim;
+                    }
+                    only_vault_grids_possible = false;
+                }
+
+                /* Do we have better spots already? */
+                if score > current_score {
+                    continue;
+                }
+
+                /* If improving start a new list, otherwise extend the old one */
+                if score < current_score {
+                    current_score = score;
+                    spots.clear();
+                }
+                spots.push(grid);
+            }
+        }
+    }
+
+    /* Report failure (very unlikely) */
+    if spots.is_empty() {
+        if is_player {
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"Failed to find teleport destination!"),
+                &[],
+            );
+        } else if let EffectSource::Monster(source_id) = origin {
+            let state = &mut *runtime.context.state;
+            let mon_opt = state
+                .chunks
+                .get(cave_id.0)
+                .and_then(|c| c.as_ref())
+                .and_then(|cave| {
+                    let mon = cave_monster(cave, i32::from(source_id.0))?;
+                    square_isseen(cave, mon.grid).then_some(mon)
+                });
+            if let Some(mon) = mon_opt {
+                add_monster_message(
+                    &mut runtime.context.player.upkeep,
+                    &mut state.monster_messages,
+                    cave_id,
+                    mon,
+                    (runtime.panel_contains)(mon.grid),
+                    MON_MSG_BRIEF_PUZZLE,
+                    true,
+                );
+            }
+        }
+        return true;
+    }
+
+    /* Pick a spot (preserving C's head-prepended linked-list order) */
+    let pick = runtime.context.rng.randint0(spots.len() as i32) as usize;
+    let dest = spots[spots.len() - 1 - pick];
+
+    /* Sound */
+    sound(
+        runtime.context.player,
+        runtime.context.events,
+        if is_player { MSG_TELEPORT } else { MSG_TPOTHER },
+    );
+
+    /* Move player or monster */
+    monster_swap(
+        runtime.paths,
+        runtime.context,
+        runtime.messages,
+        runtime.target,
+        runtime.ui,
+        runtime.log,
+        runtime.timed_hooks,
+        start,
+        dest,
+    );
+    if is_player {
+        player_handle_post_move(
+            runtime.paths,
+            runtime.context,
+            runtime.messages,
+            runtime.target,
+            runtime.ui,
+            runtime.log,
+            runtime.timed_hooks,
+            true,
+            matches!(origin, EffectSource::Monster(_)),
+        );
+    }
+
+    /* Clear any projection marker to prevent double processing */
+    if let Some(sq) = runtime
+        .context
+        .state
+        .chunk_mut(cave_id)
+        .and_then(|c| c.squares.get_mut(dest.y as usize))
+        .and_then(|row| row.get_mut(dest.x as usize))
+    {
+        flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_PROJECT);
+    }
+
+    /* Clear monster target if it's no longer visible */
+    let able = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .and_then(|cave| target_get_monster(cave, runtime.target))
+        .is_some_and(|mon| {
+            target_able(
+                runtime.context.data,
+                runtime.context.player,
+                runtime.context.state,
+                cave_id,
+                Some(mon),
+            )
+        });
+    if !able {
+        target_set_monster(
+            runtime.context.data,
+            runtime.context.player,
+            runtime.context.state,
+            cave_id,
+            runtime.target,
+            None,
+        );
+    }
+
+    /* Lots of updates after monster_swap */
+    runtime.timed_hooks.handle_stuff(runtime.context);
+
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Selects items that have at least one removable curse.
@@ -1601,25 +1929,6 @@ pub fn effect_handler_probe(
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Teleport player or monster up to context->value.base grids away.
-///
-/// If no spaces are readily available, the distance may increase.
-/// Try very hard to move the player/monster at least a quarter that distance.
-/// Setting context->subtype allows monsters to teleport the player away.
-/// Setting context->y and context->x treats them as y and x coordinates
-/// and teleports the monster from that grid.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_TELEPORT:2520-2706`.
-pub fn effect_handler_teleport(
-    runtime: &mut EffectRuntime<'_, '_>,
-    origin: &EffectSource<'_>,
-    value: RandomValue,
-    start: Loc,
-    subtype: i32,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
