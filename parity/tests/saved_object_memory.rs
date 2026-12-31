@@ -60,6 +60,7 @@ fn make_reader(bytes: Vec<u8>) -> SaveReader {
             slays: 95,
             curses: 96,
         },
+        ..SaveReader::default()
     }
 }
 
