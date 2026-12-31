@@ -3310,34 +3310,11 @@ pub fn player_resume_normal_shape(
     hooks.handle_stuff(context);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Win or not, know inventory, home items and history upon death, enter score
-/// Port of `src/player-util.c:death_knowledge:281-318`.
-pub fn death_knowledge(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
-}
-// END GENERATED SIGNATURE STUBS
-
 #[cfg(test)]
-mod resume_shape_tests {
+#[test]
+fn resume_shape_prompt_follows_the_c() {
     use std::cell::RefCell;
 
-    use super::*;
     use crate::game::message::{message_str, messages_init, messages_num};
     use crate::player::types::{PlayerShape, TimedEffectData, TimedGrade, TimedGradeId};
     use crate::types::misc::{EffectId, Errr, MonsterId};
@@ -3503,36 +3480,56 @@ mod resume_shape_tests {
         }
     }
 
-    #[test]
-    fn resume_shape_prompt_follows_the_c() {
-        let normal = run(0, 5, b'n');
-        assert!(normal.proceed);
-        assert_eq!((normal.shape, normal.vamp), (0, 5));
-        assert!(normal.messages.is_empty() && normal.prompt.is_empty());
+    let normal = run(0, 5, b'n');
+    assert!(normal.proceed);
+    assert_eq!((normal.shape, normal.vamp), (0, 5));
+    assert!(normal.messages.is_empty() && normal.prompt.is_empty());
 
-        let refused = "You cannot do this while in bear form.";
-        let resumed = "You resume your usual shape.";
-        for (reply, proceed, shape) in [(b'y', true, 0), (b'r', false, 0), (b'n', false, 1)] {
-            let outcome = run(1, 0, reply);
-            assert_eq!((outcome.proceed, outcome.shape), (proceed, shape));
-            assert!(outcome.prompt.starts_with("Change back and "));
-            assert!(outcome
-                .prompt
-                .ends_with("(y/n) or (r)eturn to normal? [yrn]"));
-            if shape == 0 {
-                assert_eq!(outcome.messages, [refused, resumed]);
-                // PU_BONUS with PR_TITLE | PR_MISC, processed once.
-                assert_eq!(outcome.upkeep, [(1, 3)]);
-            } else {
-                assert_eq!(outcome.messages, [refused]);
-                assert!(outcome.upkeep.is_empty());
-            }
+    let refused = "You cannot do this while in bear form.";
+    let resumed = "You resume your usual shape.";
+    for (reply, proceed, shape) in [(b'y', true, 0), (b'r', false, 0), (b'n', false, 1)] {
+        let outcome = run(1, 0, reply);
+        assert_eq!((outcome.proceed, outcome.shape), (proceed, shape));
+        assert!(outcome.prompt.starts_with("Change back and "));
+        assert!(outcome
+            .prompt
+            .ends_with("(y/n) or (r)eturn to normal? [yrn]"));
+        if shape == 0 {
+            assert_eq!(outcome.messages, [refused, resumed]);
+            // PU_BONUS with PR_TITLE | PR_MISC, processed once.
+            assert_eq!(outcome.upkeep, [(1, 3)]);
+        } else {
+            assert_eq!(outcome.messages, [refused]);
+            assert!(outcome.upkeep.is_empty());
         }
-
-        // The vampire attack ends after the shape message.
-        let vamp = run(1, 5, b'y');
-        assert_eq!(vamp.vamp, 0);
-        assert_eq!(vamp.messages, [refused, resumed, "vamp ends"]);
-        assert_eq!(vamp.upkeep.len(), 2);
     }
+
+    // The vampire attack ends after the shape message.
+    let vamp = run(1, 5, b'y');
+    assert_eq!(vamp.vamp, 0);
+    assert_eq!(vamp.messages, [refused, resumed, "vamp ends"]);
+    assert_eq!(vamp.upkeep.len(), 2);
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Win or not, know inventory, home items and history upon death, enter score
+/// Port of `src/player-util.c:death_knowledge:281-318`.
+pub fn death_knowledge(
+    paths: &crate::types::state::Paths,
+    game_data: &mut crate::types::state::GameData,
+    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
+    stores: &mut crate::types::state::Stores,
+    lore: &mut crate::types::state::Lore,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    command_queue: &mut crate::types::state::CommandQueue,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    p: Option<&mut crate::player::types::Player>,
+) {
+    todo!()
+}
+// END GENERATED SIGNATURE STUBS
