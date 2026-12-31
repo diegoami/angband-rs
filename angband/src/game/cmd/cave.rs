@@ -595,6 +595,142 @@ fn tunnel_terrain_matches_pinned_c_memory_features_and_events() {
     }
 }
 
+/// Tunnel through "walls" (including rubble and doors, secret or otherwise)
+///
+/// Digging is very difficult without a "digger" weapon, but can be
+/// accomplished by strong players using heavy weapons.
+/// Port of `src/cmd-cave.c:do_cmd_tunnel:653-693`.
+pub fn do_cmd_tunnel(
+    paths: &crate::types::state::Paths,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    messages: &mut crate::types::state::Messages,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    panel_contains: &dyn Fn(crate::types::misc::Loc) -> bool,
+    relocate: &mut crate::mon::util::ShapeRelocation<'_>,
+    slot: crate::game::cmd::core::CommandSlot,
+) {
+    use crate::base::types::loc_sum;
+    use crate::cave::DDGRID;
+    use crate::game::cmd::core::cmd_get_direction;
+    use crate::player::attack::py_attack;
+    use crate::player::util::player_confuse_dir;
+
+    const CMD_OK: i32 = 0;
+
+    let mut dir = 0i32;
+    let mut more = false;
+
+    /* Get arguments */
+    if cmd_get_direction(
+        context.player,
+        context.commands,
+        context.state,
+        ui,
+        slot,
+        c"direction",
+        &mut dir,
+        false,
+    ) != CMD_OK
+    {
+        return;
+    }
+
+    let Some(chunk) = context.state.cave else {
+        return;
+    };
+
+    /* Get location */
+    let mut grid = loc_sum(context.player.grid, DDGRID[dir as usize]);
+
+    /* Oops */
+    if !do_cmd_tunnel_test(
+        context.data,
+        context.state,
+        context.player,
+        messages,
+        context.events,
+        chunk,
+        grid,
+    ) {
+        /* Cancel repeat */
+        disturb(
+            context.commands,
+            context.events,
+            context.state,
+            Some(context.player),
+        );
+        return;
+    }
+
+    /* Take a turn */
+    context.player.upkeep.energy_use = i32::from(context.data.constants.move_energy);
+
+    /* Apply confusion */
+    if player_confuse_dir(
+        context.rng,
+        messages,
+        context.events,
+        Some(context.player),
+        Some(&mut dir),
+        false,
+    ) {
+        /* Get location */
+        grid = loc_sum(context.player.grid, DDGRID[dir as usize]);
+    }
+
+    /* Attack any monster we run into */
+    let has_monster = context
+        .state
+        .chunk(chunk)
+        .and_then(|cave| square(cave, grid))
+        .is_some_and(|sq| sq.mon > 0);
+    if has_monster {
+        msg(
+            messages,
+            context.events,
+            Some(c"There is a monster in the way!"),
+            &[],
+        );
+        py_attack(
+            paths,
+            context,
+            messages,
+            target,
+            ui,
+            log,
+            timed_hooks,
+            panel_contains,
+            relocate,
+            grid,
+        );
+    } else {
+        /* Tunnel through walls */
+        more = do_cmd_tunnel_aux(
+            context.data,
+            context.state,
+            context.player,
+            context.rng,
+            messages,
+            context.events,
+            chunk,
+            grid,
+        );
+    }
+
+    /* Cancel repetition unless we can continue */
+    if !more {
+        disturb(
+            context.commands,
+            context.events,
+            context.state,
+            Some(context.player),
+        );
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::items_after_test_module)] // Generated signatures remain at the end.
 #[path = "../../../../parity/tests/fixtures/live-tunnel-terrain-action.rs"]
@@ -690,26 +826,6 @@ pub fn do_cmd_close(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     cmd: Option<&mut crate::types::state::OpaqueCommand>,
-) {
-    todo!()
-}
-/// Tunnel through "walls" (including rubble and doors, secret or otherwise)
-///
-/// Digging is very difficult without a "digger" weapon, but can be
-/// accomplished by strong players using heavy weapons.
-/// Rust ownership signature.
-/// Port of `src/cmd-cave.c:do_cmd_tunnel:653-693`.
-pub fn do_cmd_tunnel(
-    paths: &crate::types::state::Paths,
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    messages: &mut crate::types::state::Messages,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
-    panel_contains: &dyn Fn(crate::types::misc::Loc) -> bool,
-    relocate: &mut crate::mon::util::ShapeRelocation<'_>,
-    slot: crate::game::cmd::core::CommandSlot,
 ) {
     todo!()
 }
