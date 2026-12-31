@@ -381,7 +381,7 @@ Open: 3 items, about 9 lane-days.
 | T6.383 | task | 0 | types | 1h | T3.45 | merged | [#1415](https://github.com/diegoami/angband-rs/issues/1415) Type terrain and flavor preference export inputs |
 | T6.407 | task | 0 | object | 2h | T5.18 | merged | [#1466](https://github.com/diegoami/angband-rs/issues/1466) Restore pinned wording in the shared item information writer |
 | T6.415 | task | 0 | types | 1h | T4.2, T5.4 | merged | [#1479](https://github.com/diegoami/angband-rs/issues/1479) Type the effect monster target lookup |
-| T6.423 | task | 0 | rules | 1h | T4.3 | merged progress | [#1490](https://github.com/diegoami/angband-rs/issues/1490) Validate live teleport destinations |
+| T6.423 | task | 0 | rules | 1h | T4.3 | merged | [#1490](https://github.com/diegoami/angband-rs/issues/1490) Validate live teleport destinations |
 | T6.84 | task | 0 | types | 1h | T4.6 | merged | [#861](https://github.com/diegoami/angband-rs/issues/861) Give town rectangle helpers access to the generation chunk |
 | T6.89 | task | 0 | world | 2h | T4.3 | merged | [#870](https://github.com/diegoami/angband-rs/issues/870) Locate town lots and test their terrain |
 | T6.90 | task | 0 | world | 2h | T3.8 | merged | [#877](https://github.com/diegoami/angband-rs/issues/877) Look up level generation profiles in the loaded order |
@@ -785,7 +785,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 3 items, about 1 lane-days.
+Open: 2 items, about 1 lane-days.
 
 ## M7. The dungeon generates
 
