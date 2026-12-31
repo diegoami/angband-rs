@@ -431,6 +431,7 @@ pub fn rd_item<'a>(
 ) -> Option<&'a mut crate::obj::types::Object> {
     todo!()
 }
+/// Read monster memory.
 /// Rust ownership signature.
 /// Port of `src/load.c:rd_monster_memory:500-545`.
 pub fn rd_monster_memory(
