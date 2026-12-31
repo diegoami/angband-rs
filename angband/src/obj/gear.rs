@@ -1772,6 +1772,31 @@ pub fn minus_ac(
     true
 }
 
+/// Describe the charges on an item in the inventory.
+/// Port of `src/obj-gear.c:inven_item_charges:793-801`.
+pub fn inven_item_charges(
+    game_data: &GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj: &Object,
+) {
+    use crate::game::message::msg;
+    use crate::obj::knowledge::object_flavor_is_aware;
+    use crate::obj::tval::tval_can_have_charges;
+    use crate::types::state::VariadicArg::{Signed, Text};
+
+    /* Require staff/wand */
+    if tval_can_have_charges(Some(obj)) && object_flavor_is_aware(game_data, obj) {
+        let plural = if obj.pval == 1 { c"" } else { c"s" };
+        msg(
+            messages,
+            event_bus,
+            Some(c"You have %d charge%s remaining."),
+            &[Signed(i64::from(obj.pval)), Text(plural.to_owned())],
+        );
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Return a string mentioning how a given item is carried
@@ -1791,12 +1816,6 @@ pub fn equip_describe<'a>(
     p: Option<&'a mut crate::player::types::Player>,
     slot: i32,
 ) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Describe the charges on an item in the inventory.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_item_charges:793-801`.
-pub fn inven_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
