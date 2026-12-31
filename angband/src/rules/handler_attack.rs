@@ -155,6 +155,245 @@ fn player_healing_effect_matches_pinned_c() {
     }
 }
 
+fn resolve_source_object<'a>(
+    game_state: &'a crate::types::state::GameState,
+    player: &'a crate::player::types::Player,
+    object_ref: crate::types::misc::ObjectRef,
+) -> (
+    Option<&'a crate::obj::types::Object>,
+    Option<&'a crate::obj::types::Object>,
+) {
+    use crate::types::misc::ObjectContainer;
+    use crate::types::slots;
+
+    let idx = usize::from(object_ref.id.0);
+    match object_ref.container {
+        ObjectContainer::Chunk => {
+            let chunk = game_state
+                .cave
+                .and_then(|cave_id| game_state.chunk(cave_id));
+            let obj = chunk.and_then(|c| slots::get(&c.objects, idx));
+            let known = obj
+                .and_then(|o| o.known)
+                .and_then(|k| player.cave.and_then(|id| game_state.chunk(id)?.object(k)));
+            (obj, known)
+        }
+        ObjectContainer::KnownChunk => {
+            let obj = player
+                .cave
+                .and_then(|cave_id| game_state.chunk(cave_id))
+                .and_then(|k| slots::get(&k.objects, idx));
+            (obj, obj)
+        }
+        ObjectContainer::Gear => {
+            let obj = player.gear_object(object_ref.id);
+            let known = obj
+                .and_then(|o| o.known)
+                .and_then(|k| slots::get(&player.known_gear_slots, usize::from(k.0)));
+            (obj, known)
+        }
+        ObjectContainer::KnownGear => {
+            let obj = slots::get(&player.known_gear_slots, idx);
+            (obj, obj)
+        }
+        ObjectContainer::Stock | ObjectContainer::KnownStock => (None, None),
+    }
+}
+
+/// Deal damage from the current monster or trap to the player
+/// Port of `src/effect-handler-attack.c:effect_handler_DAMAGE:458-538`.
+pub fn effect_handler_damage(
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: RandomValue,
+    message: Option<&std::ffi::CStr>,
+    ident: &mut bool,
+) -> bool {
+    use crate::base::form::strnfmt;
+    use crate::base::util::{is_a_vowel, my_strcpy};
+    use crate::cave::square::square_destroy_decoy;
+    use crate::cave::{cave_find_decoy, cave_monster};
+    use crate::list::mon_message::{MON_MSG_DIE, MON_MSG_NONE};
+    use crate::list::options::OPT_SHOW_DAMAGE;
+    use crate::mon::desc::{monster_desc, MDESC_IND_VIS, MDESC_SHOW};
+    use crate::mon::util::{mon_take_nonplayer_hit, MonsterTransition};
+    use crate::obj::desc::{object_desc, ODESC_BASE, ODESC_PREFIX};
+    use crate::obj::source::EffectSource;
+    use crate::player::util::{player_apply_damage_reduction, take_hit};
+    use crate::rules::handler_general::{effect_calculate_value, monster_target_monster};
+    use crate::types::state::VariadicArg;
+    use std::ffi::{CStr, CString};
+
+    let mut dam =
+        effect_calculate_value(runtime.context.rng, runtime.context.state, value, 0, false);
+    let mut killer = [0u8; 80];
+    let killer_len = killer.len();
+
+    /* Always ID */
+    *ident = true;
+
+    match origin {
+        EffectSource::Monster(source_id) => {
+            let Some(cave_id) = runtime.context.state.cave else {
+                return false;
+            };
+            let (t_mon, decoy) = {
+                let Some(cave) = runtime.context.state.chunk(cave_id) else {
+                    return false;
+                };
+                (monster_target_monster(cave, origin), cave_find_decoy(cave))
+            };
+
+            /* Damage another monster */
+            if let Some(target_mon) = t_mon {
+                let mut transition = MonsterTransition {
+                    data: runtime.context.data,
+                    player: runtime.context.player,
+                    rng: runtime.context.rng,
+                    events: runtime.context.events,
+                    state: runtime.context.state,
+                    chunk: cave_id,
+                    monster: target_mon,
+                    panel_contains: runtime.panel_contains,
+                    relocate: runtime.relocate,
+                };
+                mon_take_nonplayer_hit(
+                    &mut transition,
+                    runtime.paths,
+                    runtime.messages,
+                    runtime.context.commands,
+                    runtime.target,
+                    runtime.ui,
+                    runtime.log,
+                    dam,
+                    MON_MSG_NONE,
+                    MON_MSG_DIE,
+                );
+                return true;
+            }
+
+            /* Destroy a decoy */
+            if decoy.y != 0 && decoy.x != 0 {
+                square_destroy_decoy(
+                    runtime.context.data,
+                    runtime.context.state,
+                    runtime.context.player,
+                    runtime.messages,
+                    runtime.context.events,
+                    cave_id,
+                    decoy,
+                );
+                return true;
+            }
+
+            let Some(cave) = runtime.context.state.chunk(cave_id) else {
+                return false;
+            };
+            let mon = cave_monster(cave, i32::from(source_id.0));
+            let in_panel = mon.is_some_and(|m| (runtime.panel_contains)(m.grid));
+            monster_desc(
+                &runtime.context.data.monsters.records,
+                in_panel,
+                &mut killer,
+                killer_len,
+                mon,
+                MDESC_SHOW | MDESC_IND_VIS,
+            );
+        }
+
+        EffectSource::Trap(trap) => {
+            let desc = trap
+                .and_then(|t| t.kind)
+                .and_then(|id| runtime.context.data.traps.records.get(id.0 as usize))
+                .and_then(|kind| kind.desc.as_deref())
+                .unwrap_or(c"");
+            let first = desc.to_bytes().first().copied().unwrap_or(0);
+            let article = if is_a_vowel(i32::from(first)) {
+                c"an "
+            } else {
+                c"a "
+            };
+            strnfmt(
+                &mut killer,
+                killer_len,
+                Some(c"%s%s"),
+                &[
+                    VariadicArg::Text(CString::from(article)),
+                    VariadicArg::Text(CString::from(desc)),
+                ],
+            );
+        }
+
+        EffectSource::Object(object_ref) => {
+            /* Must be a cursed weapon */
+            if let Some(obj_ref) = *object_ref {
+                let (obj, known) =
+                    resolve_source_object(runtime.context.state, runtime.context.player, obj_ref);
+                object_desc(
+                    runtime.context.data,
+                    runtime.context.state,
+                    &mut killer,
+                    killer_len,
+                    obj,
+                    known,
+                    ODESC_PREFIX | ODESC_BASE,
+                    Some(runtime.context.player),
+                );
+            }
+        }
+
+        EffectSource::ChestTrap(chest_trap_id) => {
+            let msg_death = chest_trap_id
+                .and_then(|id| runtime.context.data.chest_traps.records.get(id.0))
+                .and_then(|ct| ct.msg_death.as_deref())
+                .unwrap_or(c"");
+            strnfmt(
+                &mut killer,
+                killer_len,
+                Some(c"%s"),
+                &[VariadicArg::Text(CString::from(msg_death))],
+            );
+        }
+
+        EffectSource::Player => {
+            if let Some(text) = message {
+                my_strcpy(&mut killer, text, killer_len);
+            } else {
+                my_strcpy(&mut killer, c"yourself", killer_len);
+            }
+        }
+
+        EffectSource::None => {
+            my_strcpy(&mut killer, c"a bug", killer_len);
+        }
+    }
+
+    /* Hit the player */
+    dam = player_apply_damage_reduction(Some(runtime.context.player), dam);
+    if dam != 0 && runtime.context.player.opts.opt[OPT_SHOW_DAMAGE as usize] {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"You take %d damage."),
+            &[VariadicArg::Signed(i64::from(dam))],
+        );
+    }
+    let killer_cstr = CStr::from_bytes_until_nul(&killer).unwrap_or(c"");
+    take_hit(
+        runtime.context.rng,
+        runtime.messages,
+        runtime.context.commands,
+        runtime.context.events,
+        runtime.context.state,
+        runtime.ui,
+        runtime.context.player,
+        dam,
+        killer_cstr,
+    );
+
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Cast a bolt spell
@@ -426,18 +665,6 @@ pub fn effect_handler_touch_aware(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Deal damage from the current monster or trap to the player
-/// Rust ownership signature.
-/// Port of `src/effect-handler-attack.c:effect_handler_DAMAGE:458-538`.
-pub fn effect_handler_damage(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: RandomValue,
-    message: Option<&std::ffi::CStr>,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
