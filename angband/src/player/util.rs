@@ -7,6 +7,7 @@
 
 use crate::base::bitflag::flag_has;
 use crate::base::rand::Rng;
+use crate::base::util::{Log, Quit};
 use crate::cave::square::{square_monster, square_set_mon};
 use crate::cave::{cave_monster, cave_monster_max, DDD};
 use crate::game::cmd::core::{cmd_cancel_repeat, cmdq_flush};
@@ -29,6 +30,7 @@ use crate::obj::util::obj_can_takeoff;
 use crate::player::calcs::calc_bonuses;
 use crate::player::timed::player_timed_continues_rest;
 use crate::player::types::{Player, PlayerState, SKILL_DIGGING, STAT_MAX};
+use crate::rules::store::store_update;
 use crate::types::cave::Chunk;
 use crate::types::event::GameEventType::{EVENT_INPUT_FLUSH, EVENT_MAP, EVENT_PLAYERMOVED};
 use crate::types::misc::{Loc, ObjectId, OF_SIZE, PF_SIZE};
@@ -1740,6 +1742,30 @@ pub fn player_set_recall_depth(
     player.recall_depth = player.recall_depth.max(1);
 }
 
+/// Change depth and schedule generation and autosave on arrival.
+/// Port of `src/player-util.c:dungeon_change_level:141-156`.
+pub fn dungeon_change_level(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    log: &mut dyn Log,
+    daycount: &mut u16,
+    dlev: i32,
+) -> Result<(), Quit> {
+    player.depth = dlev as i16;
+    if dlev == 0 && *daycount != 0 {
+        store_update(
+            game_data, game_state, player, rng, messages, event_bus, log, daycount,
+        )?;
+    }
+    player.upkeep.generate_level = true;
+    player.upkeep.autosave = true;
+    Ok(())
+}
+
 /// Check whether the player can read and optionally explain the first obstacle.
 /// Port of `src/player-util.c:player_can_read:1166-1197`.
 pub fn player_can_read(
@@ -2694,24 +2720,6 @@ fn player_over_exertion_matches_pinned_c() {
 
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Change dungeon level - e.g. by going up stairs or with WoR.
-/// Port of `src/player-util.c:dungeon_change_level:141-156`.
-pub fn dungeon_change_level(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-    dlev: i32,
-) {
-    todo!()
-}
 /// Win or not, know inventory, home items and history upon death, enter score
 /// Port of `src/player-util.c:death_knowledge:281-318`.
 pub fn death_knowledge(

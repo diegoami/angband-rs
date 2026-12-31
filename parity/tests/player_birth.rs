@@ -9,7 +9,9 @@ use angband::cave::cave_new;
 use angband::data::datafile::{set_archive_user_prefix, FileParserContext};
 use angband::data::gamedata::GameSeeds;
 use angband::data::option::options_init_defaults;
-use angband::game::cmd::core::{cmd_set_arg_choice, cmd_set_arg_string, QueuedCommand};
+use angband::game::cmd::core::{
+    cmd_set_arg_choice, cmd_set_arg_string, cmdq_peek, cmdq_pop, QueuedCommand,
+};
 use angband::game::event::event_add_handler;
 use angband::game::message::messages_init;
 use angband::list::options::{
@@ -151,6 +153,9 @@ fn seeded_birth_matches_the_controlled_store_oracle() {
                 assert_eq!(ctx.player.au, i32::from(ctx.data.constants.start_gold));
                 assert!(ctx.player.spell_flags.iter().all(|&flag| flag == 0));
                 assert!(ctx.player.spell_order.iter().all(|&order| order == 99));
+                let command = cmdq_peek(ctx.commands);
+                assert_eq!(command.context, CmdContext::CTX_BIRTH);
+                assert_eq!(command.code, CmdCode::CMD_ACCEPT_CHARACTER);
                 ctx.rng.randint0(13);
                 ctx.rng.randint0(127);
                 ctx.rng.randint1(23);
@@ -158,6 +163,11 @@ fn seeded_birth_matches_the_controlled_store_oracle() {
         )
         .unwrap();
         assert_eq!(store_resets, 1);
+        assert!(!cmdq_pop(
+            &mut commands,
+            CmdContext::CTX_BIRTH,
+            &mut |_, _, _| { panic!("simple birth left a pending command") }
+        ));
         assert!(player.upkeep.playing && !player.is_dead);
         assert_eq!(
             data.player_races[player.race.unwrap().0 as usize].ridx,
