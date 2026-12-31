@@ -681,6 +681,60 @@ pub fn effect_describe(
     .describe(e, prefix, only_first)
 }
 
+/// Returns a pointer to the next effect in the effect stack, skipping over
+/// all the sub-effects from random or select effects
+/// Port of `src/effects-info.c:effect_next:721-735`.
+pub fn effect_next(
+    runtime: &mut EffectRuntime<'_, '_>,
+    chain: &EffectChainSource<'_>,
+    current: Option<EffectId>,
+) -> Option<EffectId> {
+    use crate::base::dice::dice_random_value_with;
+    use crate::base::rand::randcalc;
+    use crate::list::effects::{EF_RANDOM, EF_SELECT};
+    use crate::rules::effects::live_effect_value_base;
+    use crate::types::misc::Aspect;
+
+    let id = current?;
+    let (index, next, dice) = {
+        let store = match chain {
+            EffectChainSource::Loaded(table) => table(runtime.context.data),
+            EffectChainSource::Standalone(store) => store,
+        };
+        let effect = store.effect(id)?;
+        let dice = effect.dice.and_then(|dice_id| store.dice(dice_id)).cloned();
+        (i32::from(effect.index), effect.next, dice)
+    };
+
+    if index == EF_RANDOM || index == EF_SELECT {
+        let num_subeffects = match dice {
+            Some(dice) => {
+                let rv = dice_random_value_with(&dice, |name| {
+                    live_effect_value_base(runtime.context, runtime.target, None, name).unwrap_or(0)
+                });
+                randcalc(runtime.context.rng, rv, 0, Aspect::AVERAGE).max(0)
+            }
+            None => 0,
+        };
+
+        // Skip all the sub-effects, plus one to advance beyond current (`effects-info.c:727-730`).
+        let store = match chain {
+            EffectChainSource::Loaded(table) => table(runtime.context.data),
+            EffectChainSource::Standalone(store) => store,
+        };
+        let mut cursor = Some(id);
+        for _ in 0..num_subeffects.saturating_add(1) {
+            let Some(cur_id) = cursor else {
+                break;
+            };
+            cursor = store.effect(cur_id).and_then(|e| e.next);
+        }
+        cursor
+    } else {
+        next
+    }
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Fills a buffer with a short description, suitable for use a menu entry, of
@@ -701,17 +755,6 @@ pub fn effect_get_menu_name(
     max: usize,
     e: Option<&crate::obj::types::Effect>,
 ) -> usize {
-    todo!()
-}
-/// Returns a pointer to the next effect in the effect stack, skipping over
-/// all the sub-effects from random or select effects
-/// Rust ownership signature.
-/// Port of `src/effects-info.c:effect_next:721-735`.
-pub fn effect_next(
-    runtime: &mut EffectRuntime<'_, '_>,
-    chain: &EffectChainSource<'_>,
-    current: Option<EffectId>,
-) -> Option<EffectId> {
     todo!()
 }
 /// Checks if the effect deals damage, by checking the effect's info string.
