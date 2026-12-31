@@ -1,0 +1,18 @@
+block	case	input	result	position	checksum	status_notes	status_text	state
+quests	all-quests-prefix		broken	0	4294967195	0		Old quest:150:20:3:7;Beta:151:21:6:19;Gamma:152:22:11:41
+quests	all-quests-prefix	03	broken	1	4294967198	0		Old quest:150:20:3:7;Beta:151:21:6:19;Gamma:152:22:11:41
+quests	all-quests-prefix	0300	broken	2	4294967198	0		Alpha:19:0:3:7;Beta:48:0:6:19;Gamma:99:0:11:41
+quests	all-quests-prefix	030000	broken	3	4294967198	0		Alpha:0:0:3:7;Beta:48:0:6:19;Gamma:99:0:11:41
+quests	all-quests-prefix	030000ff	broken	4	157	0		Alpha:0:0:3:7;Beta:48:0:6:19;Gamma:99:0:11:41
+quests	all-quests-prefix	030000ffff	broken	5	412	0		Alpha:0:65535:3:7;Beta:48:0:6:19;Gamma:99:0:11:41
+quests	all-quests-prefix	030000ffff80	broken	6	540	0		Alpha:0:65535:3:7;Beta:128:0:6:19;Gamma:99:0:11:41
+quests	all-quests-prefix	030000ffff8080	broken	7	668	0		Alpha:0:65535:3:7;Beta:128:0:6:19;Gamma:99:0:11:41
+quests	all-quests-prefix	030000ffff808000	broken	8	668	0		Alpha:0:65535:3:7;Beta:128:128:6:19;Gamma:99:0:11:41
+quests	all-quests-prefix	030000ffff808000ff	broken	9	923	0		Alpha:0:65535:3:7;Beta:128:128:6:19;Gamma:255:0:11:41
+quests	all-quests-prefix	030000ffff808000ff14	broken	10	943	0		Alpha:0:65535:3:7;Beta:128:128:6:19;Gamma:255:0:11:41
+quests	all-quests-prefix	030000ffff808000ff1402	ok	11	945	0		Alpha:0:65535:3:7;Beta:128:128:6:19;Gamma:255:532:11:41
+quests	all-quests-prefix	030000ffff808000ff140201	ok	11	945	0		Alpha:0:65535:3:7;Beta:128:128:6:19;Gamma:255:532:11:41
+quests	reset-only	000000ffff808000ff140201	ok	2	4294967195	0		Alpha:19:0:3:7;Beta:48:0:6:19;Gamma:99:0:11:41
+quests	retains-last-definition	020000ffff808000ff140201	ok	8	667	0		Alpha:0:65535:3:7;Beta:128:128:6:19;Gamma:99:0:11:41
+quests	oversized-keeps-state	040000ffff808000ff140201	oversized	2	4294967199	1	Too many (4) quests!	Old quest:150:20:3:7;Beta:151:21:6:19;Gamma:152:22:11:41
+quests	u16-oversized	ffff	oversized	2	409	1	Too many (65535) quests!	Old quest:150:20:3:7;Beta:151:21:6:19;Gamma:152:22:11:41
