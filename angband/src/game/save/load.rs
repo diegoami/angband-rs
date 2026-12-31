@@ -308,33 +308,6 @@ pub fn rd_quests(
     Ok(true)
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Read an object.
-/// Port of `src/load.c:rd_item:99-253`.
-pub fn rd_item<'a>(
-    game_data: &'a mut crate::types::state::GameData,
-    player: &'a mut crate::player::types::Player,
-    messages: &'a mut crate::types::state::Messages,
-    event_bus: &'a mut crate::types::state::EventBus,
-    game_state: &'a mut crate::types::state::GameState,
-    save_reader: &'a mut crate::types::savefile::SaveReader,
-    log: &'a mut dyn crate::types::state::Log,
-) -> Option<&'a mut crate::obj::types::Object> {
-    todo!()
-}
-/// Read monster memory.
-/// Port of `src/load.c:rd_monster_memory:500-545`.
-pub fn rd_monster_memory(
-    game_data: &mut crate::types::state::GameData,
-    lore: &mut crate::types::state::Lore,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> i32 {
-    todo!()
-}
 /// Port of `src/load.c:rd_object_memory:548-619`.
 pub fn rd_object_memory(
     game_data: &mut crate::types::state::GameData,
@@ -441,6 +414,34 @@ pub fn rd_object_memory(
     }
 
     Ok(true)
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Read an object.
+/// Port of `src/load.c:rd_item:99-253`.
+pub fn rd_item<'a>(
+    game_data: &'a mut crate::types::state::GameData,
+    player: &'a mut crate::player::types::Player,
+    messages: &'a mut crate::types::state::Messages,
+    event_bus: &'a mut crate::types::state::EventBus,
+    game_state: &'a mut crate::types::state::GameState,
+    save_reader: &'a mut crate::types::savefile::SaveReader,
+    log: &'a mut dyn crate::types::state::Log,
+) -> Option<&'a mut crate::obj::types::Object> {
+    todo!()
+}
+/// Read monster memory.
+/// Port of `src/load.c:rd_monster_memory:500-545`.
+pub fn rd_monster_memory(
+    game_data: &mut crate::types::state::GameData,
+    lore: &mut crate::types::state::Lore,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    save_reader: &mut crate::types::savefile::SaveReader,
+    log: &mut dyn crate::types::state::Log,
+) -> i32 {
+    todo!()
 }
 /// Read the player information
 /// Port of `src/load.c:rd_player:651-856`.
