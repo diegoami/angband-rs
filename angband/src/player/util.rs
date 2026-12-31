@@ -2847,6 +2847,104 @@ pub fn player_handle_post_move(
     );
 }
 
+/// Return true if the player can fire something with a launcher.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_fire:1206-1218`.
+pub fn player_can_fire(
+    slots: &[crate::player::types::EquipSlot],
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: Option<&Player>,
+    show_msg: bool,
+) -> bool {
+    let Some(player) = p else {
+        return false;
+    };
+    let obj = equipped_item_by_slot_name(slots, player, c"shooting");
+
+    /* Require a usable launcher */
+    if obj.is_none() || player.state.ammo_tval == 0 {
+        if show_msg {
+            msg(
+                messages,
+                event_bus,
+                Some(c"You have nothing to fire with."),
+                &[],
+            );
+        }
+        return false;
+    }
+
+    true
+}
+
+/// Return true if the player can refuel their light source.
+///
+/// \param p is the player
+/// \param show_msg should be set to true if a failure message should be
+/// displayed.
+/// Port of `src/player-util.c:player_can_refuel:1227-1240`.
+pub fn player_can_refuel(
+    slots: &[crate::player::types::EquipSlot],
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: Option<&Player>,
+    show_msg: bool,
+) -> bool {
+    use crate::base::bitflag::flag_has;
+    use crate::list::object_flags::OF_TAKES_FUEL;
+    use crate::types::misc::OF_SIZE;
+
+    let Some(player) = p else {
+        return false;
+    };
+    if let Some(obj) =
+        equipped_item_by_slot_name(slots, player, c"light").and_then(|id| player.gear_object(id))
+    {
+        if flag_has(&obj.flags, OF_SIZE, OF_TAKES_FUEL) {
+            return true;
+        }
+    }
+
+    if show_msg {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Your light cannot be refuelled."),
+            &[],
+        );
+    }
+
+    false
+}
+
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_fire_prereq:1278-1281`.
+pub fn player_can_fire_prereq(
+    slots: &[crate::player::types::EquipSlot],
+    player: &Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> bool {
+    player_can_fire(slots, messages, event_bus, Some(player), true)
+}
+
+/// Prerequisite function for command. See struct cmd_info in ui-input.h and
+/// it's use in ui-game.c.
+/// Port of `src/player-util.c:player_can_refuel_prereq:1287-1290`.
+pub fn player_can_refuel_prereq(
+    slots: &[crate::player::types::EquipSlot],
+    player: &Player,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+) -> bool {
+    player_can_refuel(slots, messages, event_bus, Some(player), true)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Win or not, know inventory, home items and history upon death, enter score
@@ -2945,34 +3043,6 @@ pub fn player_can_study(
 ) -> bool {
     todo!()
 }
-/// Return true if the player can fire something with a launcher.
-///
-/// \param p is the player
-/// \param show_msg should be set to true if a failure message should be
-/// displayed.
-/// Port of `src/player-util.c:player_can_fire:1206-1218`.
-pub fn player_can_fire(
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
-    show_msg: bool,
-) -> bool {
-    todo!()
-}
-/// Return true if the player can refuel their light source.
-///
-/// \param p is the player
-/// \param show_msg should be set to true if a failure message should be
-/// displayed.
-/// Port of `src/player-util.c:player_can_refuel:1227-1240`.
-pub fn player_can_refuel(
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    p: Option<&mut crate::player::types::Player>,
-    show_msg: bool,
-) -> bool {
-    todo!()
-}
 /// Prerequisite function for command. See struct cmd_info in ui-input.h and
 /// it's use in ui-game.c.
 /// Port of `src/player-util.c:player_can_cast_prereq:1246-1249`.
@@ -2990,26 +3060,6 @@ pub fn player_can_cast_prereq(
 pub fn player_can_study_prereq(
     player: &crate::player::types::Player,
     chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_fire_prereq:1278-1281`.
-pub fn player_can_fire_prereq(
-    player: &crate::player::types::Player,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-) -> bool {
-    todo!()
-}
-/// Prerequisite function for command. See struct cmd_info in ui-input.h and
-/// it's use in ui-game.c.
-/// Port of `src/player-util.c:player_can_refuel_prereq:1287-1290`.
-pub fn player_can_refuel_prereq(
-    player: &crate::player::types::Player,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
 ) -> bool {
