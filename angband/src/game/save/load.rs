@@ -293,16 +293,15 @@ pub fn rd_item<'a>(
 ) -> Option<&'a mut crate::obj::types::Object> {
     todo!()
 }
-/// Read monster memory.
+/// Rust ownership signature.
 /// Port of `src/load.c:rd_monster_memory:500-545`.
 pub fn rd_monster_memory(
     game_data: &mut crate::types::state::GameData,
     lore: &mut crate::types::state::Lore,
     event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
-) -> i32 {
+) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Rust ownership signature.

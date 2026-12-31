@@ -28,6 +28,7 @@ pub struct ObjectMemoryWidths {
 pub struct SaveReader {
     pub codec: SaveCodecState,
     pub object_memory: ObjectMemoryWidths,
+    pub mflag_size: u8,
 }
 
 /// Writer state is directional by construction (ARCHITECTURE §7).
