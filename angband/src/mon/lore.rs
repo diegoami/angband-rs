@@ -389,6 +389,148 @@ pub fn get_lore(lore: &mut LoreTable, race: MonsterRaceId) -> Option<&mut Monste
     lore.records.get_mut(race.0 as usize)
 }
 
+/// Record observed treasure and make newly observed flags visible in tracked recall.
+/// Port of `src/mon-lore.c:lore_treasure:853-894`.
+pub fn lore_treasure(
+    data: &GameData,
+    table: &mut LoreTable,
+    rng: &mut Rng,
+    player: Option<&mut Player>,
+    monster: Option<&crate::mon::types::Monster>,
+    num_item: i32,
+    num_gold: i32,
+) {
+    let Some(race_id) = monster.and_then(|monster| monster.race) else {
+        return;
+    };
+    let Some(lore) = get_lore(table, race_id) else {
+        return;
+    };
+
+    assert!(num_item >= 0);
+    assert!(num_gold >= 0);
+    if num_item > i32::from(lore.drop_item) {
+        lore.drop_item = num_item as u8;
+    }
+    if num_gold > i32::from(lore.drop_gold) {
+        lore.drop_gold = num_gold as u8;
+    }
+
+    let mut learned = flag_on(&mut lore.flags, RF_SIZE, RF_DROP_GOOD);
+    learned |= flag_on(&mut lore.flags, RF_SIZE, RF_DROP_GREAT);
+    if num_item != 0 && lore.drop_gold == 0 && rng.one_in_(4) {
+        learned |= flag_on(&mut lore.flags, RF_SIZE, RF_ONLY_ITEM);
+    }
+    if num_gold != 0 && lore.drop_item == 0 && rng.one_in_(4) {
+        learned |= flag_on(&mut lore.flags, RF_SIZE, RF_ONLY_GOLD);
+    }
+
+    if let Some(race) = data
+        .monsters
+        .records
+        .get(race_id.0 as usize)
+        .filter(|_| learned)
+    {
+        mark_lore_redraw(player, race);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn lore_treasure_matches_pinned_c() {
+    use crate::mon::types::Monster;
+
+    let mut data = GameData::default();
+    data.monsters.records = vec![
+        MonsterRace::default(),
+        MonsterRace {
+            ridx: 1,
+            ..MonsterRace::default()
+        },
+    ];
+    let monster = Monster {
+        race: Some(MonsterRaceId(1)),
+        original_race: Some(MonsterRaceId(0)),
+        ..Monster::default()
+    };
+    let flags = [
+        RF_DROP_GOOD,
+        RF_DROP_GREAT,
+        RF_ONLY_ITEM,
+        RF_ONLY_GOLD,
+        RF_UNIQUE,
+    ];
+    let mut cases = include_str!("../../../parity/tests/fixtures/lore-treasure.tsv").lines();
+    assert_eq!(
+        cases.next(),
+        Some("tracking\tseed\titem\tgold\told_item\told_gold\tknown\tnew_item\tnew_gold\tflags\tredraw\trng\tother_sights"),
+    );
+    for row in cases {
+        let values: Vec<u32> = row
+            .split('\t')
+            .map(|value| value.parse().unwrap())
+            .collect();
+        let [tracking, seed, item, gold, old_item, old_gold, known, new_item, new_gold, expected, redraw, random, other_sights] =
+            values.as_slice()
+        else {
+            panic!("invalid lore treasure row {row}");
+        };
+        let mut table = LoreTable {
+            records: vec![
+                MonsterLore {
+                    sights: 99,
+                    ..MonsterLore::default()
+                },
+                MonsterLore {
+                    drop_item: *old_item as u8,
+                    drop_gold: *old_gold as u8,
+                    ..MonsterLore::default()
+                },
+            ],
+            ..LoreTable::default()
+        };
+        for (index, flag) in flags.into_iter().enumerate() {
+            if known & (1 << index) != 0 {
+                flag_on(&mut table.records[1].flags, RF_SIZE, flag);
+            }
+        }
+        let mut rng = Rng::default();
+        rng.rand_quick = true;
+        rng.rand_value = *seed;
+        let mut player = Player::default();
+        player.upkeep.redraw = 0x80;
+        player.upkeep.monster_race = match tracking {
+            1 => Some(MonsterRaceId(1)),
+            2 => Some(MonsterRaceId(0)),
+            _ => None,
+        };
+
+        lore_treasure(
+            &data,
+            &mut table,
+            &mut rng,
+            Some(&mut player),
+            Some(&monster),
+            *item as i32,
+            *gold as i32,
+        );
+
+        let observed = &table.records[1];
+        let learned = flags
+            .into_iter()
+            .enumerate()
+            .fold(0, |mask, (index, flag)| {
+                mask | (u32::from(flag_has(&observed.flags, RF_SIZE, flag)) << index)
+            });
+        assert_eq!(u32::from(observed.drop_item), *new_item, "{row}");
+        assert_eq!(u32::from(observed.drop_gold), *new_gold, "{row}");
+        assert_eq!(learned, *expected, "{row}");
+        assert_eq!(player.upkeep.redraw, *redraw, "{row}");
+        assert_eq!(rng.rand_value, *random, "{row}");
+        assert_eq!(u32::from(table.records[0].sights), *other_sights, "{row}");
+    }
+}
+
 fn update_after_flag_learned(
     constants: &AngbandConstants,
     lore: &mut MonsterLore,
@@ -2636,42 +2778,219 @@ fn lore_save_matches_c_file() {
     );
 }
 
+/// Forget the selected monster while keeping its blow storage allocated.
+/// Port of `src/mon-lore.c:wipe_monster_lore:724-772`.
+pub fn wipe_monster_lore(table: &mut LoreTable, race: MonsterRaceId) {
+    let Some(lore) = table.records.get_mut(race.0 as usize) else {
+        return;
+    };
+
+    let mut drop = lore.drops;
+    while let Some(node) = drop.and_then(|id| table.drops.get_mut(id.0)) {
+        drop = std::mem::take(node).next;
+    }
+    let mut friend = lore.friends;
+    while let Some(node) = friend.and_then(|id| table.friends.get_mut(id.0)) {
+        friend = std::mem::take(node).next;
+    }
+    let mut base = lore.friends_base;
+    while let Some(node) = base.and_then(|id| table.friends_bases.get_mut(id.0)) {
+        base = std::mem::take(node).next;
+    }
+    let mut mimic = lore.mimic_kinds;
+    while let Some(node) = mimic.and_then(|id| table.mimics.get_mut(id.0)) {
+        mimic = std::mem::take(node).next;
+    }
+
+    let mut blows = std::mem::take(&mut lore.blows);
+    let mut blow_known = std::mem::take(&mut lore.blow_known);
+    blows.fill_with(Default::default);
+    blow_known.fill(false);
+    *lore = MonsterLore {
+        blows,
+        blow_known,
+        ..MonsterLore::default()
+    };
+}
+
+#[test]
+fn lore_wipe_matches_pinned_c_and_keeps_other_arena_entries() {
+    use crate::mon::types::{
+        MonsterDropId, MonsterFriends, MonsterFriendsBase, MonsterFriendsBaseId, MonsterFriendsId,
+        MonsterMimic, MonsterMimicId,
+    };
+    use crate::types::misc::{MonsterBaseId, ObjectKindId};
+    use std::fmt::Write;
+
+    let expected = include_str!("../../../parity/tests/fixtures/wipe-monster-lore.tsv");
+    let banner = "case\tblow_count\tstable_blows\tstable_known\tcleared_lore\tcleared_blows\tcleared_known\tpeer_unchanged";
+    let mut actual = format!("{}\n", banner);
+    for (scenario, count, populated) in [
+        ("populated", 3, true),
+        ("repeated", 3, true),
+        ("empty", 2, false),
+        ("no-blows", 0, true),
+    ] {
+        let race = MonsterRaceId(4);
+        let peer = MonsterLore {
+            ridx: 6,
+            sights: 98,
+            all_known: true,
+            drops: Some(MonsterDropId(2)),
+            friends: Some(MonsterFriendsId(2)),
+            friends_base: Some(MonsterFriendsBaseId(2)),
+            mimic_kinds: Some(MonsterMimicId(2)),
+            ..MonsterLore::default()
+        };
+        let mut table = LoreTable {
+            records: vec![MonsterLore::default(); 7],
+            ..LoreTable::default()
+        };
+        table.records[6] = peer.clone();
+        let treasure = MonsterDrop {
+            min: 4,
+            ..MonsterDrop::default()
+        };
+        let friend = MonsterFriends {
+            name: Some(c"Neighbor".to_owned()),
+            ..MonsterFriends::default()
+        };
+        let base_friend = MonsterFriendsBase {
+            base: Some(MonsterBaseId(2)),
+            ..MonsterFriendsBase::default()
+        };
+        let mimic = MonsterMimic {
+            next: None,
+            kind: Some(ObjectKindId(2)),
+        };
+        table.drops = vec![
+            treasure.clone(),
+            MonsterDrop {
+                next: Some(MonsterDropId(0)),
+                ..treasure.clone()
+            },
+            treasure.clone(),
+        ];
+        table.friends = vec![
+            friend.clone(),
+            MonsterFriends {
+                next: Some(MonsterFriendsId(0)),
+                ..friend.clone()
+            },
+            friend.clone(),
+        ];
+        table.friends_bases = vec![
+            base_friend.clone(),
+            MonsterFriendsBase {
+                next: Some(MonsterFriendsBaseId(0)),
+                ..base_friend.clone()
+            },
+            base_friend.clone(),
+        ];
+        table.mimics = vec![
+            mimic.clone(),
+            MonsterMimic {
+                next: Some(MonsterMimicId(0)),
+                ..mimic.clone()
+            },
+            mimic.clone(),
+        ];
+        let lore = &mut table.records[race.0 as usize];
+        if populated {
+            *lore = MonsterLore {
+                ridx: 4,
+                sights: 7,
+                deaths: 4,
+                pkills: 5,
+                thefts: 2,
+                tkills: 70,
+                wake: 14,
+                ignore: 11,
+                drop_gold: 6,
+                drop_item: 4,
+                cast_innate: 12,
+                cast_spell: 3,
+                all_known: true,
+                armour_known: true,
+                drop_known: true,
+                sleep_known: true,
+                spell_freq_known: true,
+                innate_freq_known: true,
+                flags: [0xff; RF_SIZE],
+                spell_flags: [0xff; RSF_SIZE],
+                drops: Some(MonsterDropId(1)),
+                friends: Some(MonsterFriendsId(1)),
+                friends_base: Some(MonsterFriendsBaseId(1)),
+                mimic_kinds: Some(MonsterMimicId(1)),
+                ..MonsterLore::default()
+            };
+        }
+        lore.blows = (1..=count)
+            .map(|value| {
+                let mut blow = MonsterBlow::default();
+                if populated {
+                    blow.dice.base = value;
+                }
+                blow
+            })
+            .collect();
+        lore.blow_known = vec![populated; count as usize];
+        let blows_ptr = lore.blows.as_ptr();
+        let known_ptr = lore.blow_known.as_ptr();
+        wipe_monster_lore(&mut table, race);
+        if scenario == "repeated" {
+            wipe_monster_lore(&mut table, race);
+        }
+
+        let lore = &table.records[race.0 as usize];
+        assert_eq!(
+            (lore.blows.len(), lore.blow_known.len()),
+            (count as usize, count as usize)
+        );
+        let cleared = MonsterLore {
+            blows: vec![MonsterBlow::default(); count as usize],
+            blow_known: vec![false; count as usize],
+            ..MonsterLore::default()
+        };
+        if populated {
+            assert_eq!(
+                table.drops[..2],
+                [MonsterDrop::default(), MonsterDrop::default()]
+            );
+            assert_eq!(
+                table.friends[..2],
+                [MonsterFriends::default(), MonsterFriends::default()]
+            );
+            assert_eq!(
+                table.friends_bases[..2],
+                [MonsterFriendsBase::default(), MonsterFriendsBase::default()]
+            );
+            assert_eq!(
+                table.mimics[..2],
+                [MonsterMimic::default(), MonsterMimic::default()]
+            );
+        }
+        assert_eq!(table.drops[2], treasure);
+        assert_eq!(table.friends[2], friend);
+        assert_eq!(table.friends_bases[2], base_friend);
+        assert_eq!(table.mimics[2], mimic);
+        writeln!(
+            &mut actual,
+            "{scenario}\t{count}\t{}\t{}\t{}\t{}\t{}\t{}",
+            u8::from(lore.blows.as_ptr() == blows_ptr),
+            u8::from(lore.blow_known.as_ptr() == known_ptr),
+            u8::from(*lore == cleared),
+            u8::from(lore.blows == cleared.blows),
+            u8::from(lore.blow_known == cleared.blow_known),
+            u8::from(table.records[6] == peer),
+        )
+        .unwrap();
+    }
+    assert_eq!(actual, expected);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
-/// Forget everything about a monster.
-///
-/// Does not mark what needs to be redrawn in the user interface.
-/// Port of `src/mon-lore.c:wipe_monster_lore:724-772`.
-pub fn wipe_monster_lore(
-    game_data: &mut crate::types::state::GameData,
-    lore: Option<&mut crate::mon::types::MonsterLore>,
-    race: Option<&crate::mon::types::MonsterRace>,
-) {
-    todo!()
-}
-/// Take note that the given monster just dropped some treasure
-///
-/// Note that learning the "GOOD"/"GREAT" flags gives information
-/// about the treasure (even when the monster is killed for the first
-/// time, such as uniques, and the treasure has not been examined yet).
-///
-/// This "indirect" method was used to prevent the player from learning
-/// exactly how much treasure a monster can drop from observing only
-/// a single example of a drop.  This method actually observes how much
-/// gold and items are dropped, and remembers that information to be
-/// described later by the monster recall code.  It gives the player a chance
-/// to learn if a monster drops only objects or only gold.
-/// Port of `src/mon-lore.c:lore_treasure:853-894`.
-pub fn lore_treasure(
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    p: Option<&mut crate::player::types::Player>,
-    mon: Option<&crate::mon::types::Monster>,
-    num_item: i32,
-    num_gold: i32,
-) {
-    todo!()
-}
 /// Port of `src/mon-lore.h:get_attack_colors:77-77`.
 pub fn get_attack_colors(melee_colors: &mut [i32]) {
     todo!()
