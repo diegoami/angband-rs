@@ -681,28 +681,6 @@ pub fn effect_describe(
     .describe(e, prefix, only_first)
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Fills a buffer with a short description, suitable for use a menu entry, of
-/// an effect.
-/// \param buf is the buffer to fill.
-/// \param max is the maximum number of characters the buffer can hold.
-/// \param e is the effect to describe.
-/// \return the number of characters written to the buffer; will be zero if
-/// the effect is invalid
-/// Port of `src/effects-info.c:effect_get_menu_name:583-715`.
-pub fn effect_get_menu_name(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    buf: &mut [u8],
-    max: usize,
-    e: Option<&crate::obj::types::Effect>,
-) -> usize {
-    todo!()
-}
 /// Returns a pointer to the next effect in the effect stack, skipping over
 /// all the sub-effects from random or select effects
 /// Port of `src/effects-info.c:effect_next:721-735`.
@@ -755,6 +733,29 @@ pub fn effect_next(
     } else {
         next
     }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Fills a buffer with a short description, suitable for use a menu entry, of
+/// an effect.
+/// \param buf is the buffer to fill.
+/// \param max is the maximum number of characters the buffer can hold.
+/// \param e is the effect to describe.
+/// \return the number of characters written to the buffer; will be zero if
+/// the effect is invalid
+/// Port of `src/effects-info.c:effect_get_menu_name:583-715`.
+pub fn effect_get_menu_name(
+    game_data: &crate::types::state::GameData,
+    rng: &mut crate::types::state::Rng,
+    messages: &mut crate::types::state::Messages,
+    event_bus: &mut crate::types::state::EventBus,
+    game_state: &mut crate::types::state::GameState,
+    buf: &mut [u8],
+    max: usize,
+    e: Option<&crate::obj::types::Effect>,
+) -> usize {
+    todo!()
 }
 /// Checks if the effect deals damage, by checking the effect's info string.
 /// Random or select effects are considered to deal damage if any sub-effect
