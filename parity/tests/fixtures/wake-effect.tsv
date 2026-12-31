@@ -1,0 +1,30 @@
+origin	none	-1	-1
+origin	trap	10	10
+origin	player	20	20
+origin	monster	38	20
+origin	object	20	20
+origin	chest	20	20
+origin	empty	0	0
+origin	zero	-1	-1
+origin	negative	-1	-1
+wake	player	0	1	10	0	1	1	8389128	2802067423	0	83759	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	0	0	10	0	1	1	8389128	0	29	24299	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	17	1	10	0	1	1	8389128	794669028	0	64393	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	17	0	10	0	1	1	8389128	17	29	7648	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	103	1	10	0	1	1	8389128	1503335602	0	60558	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	103	0	10	0	1	1	8389128	103	29	67516	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	10000	1	10	0	1	1	8389128	3600778799	0	70383	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	10000	0	10	0	1	1	8389128	10000	29	76354	1	1	You hear a sudden stirring in the distance!	0:0,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	4294967295	1	10	0	1	1	8389128	646343466	0	90781	1	1	You hear a sudden stirring in the distance!	0:0,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	4294967295	0	10	0	1	1	8389128	4294967295	29	13029	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	none	17	1	10	0	1	1	8388616	1579902326	0	75266	1	1	You hear a sudden stirring in the distance!	5:0,9:0,0:0,7:0,0:0,0:1,0:0,8:0
+wake	trap	17	1	10	0	1	1	8388616	1579902326	0	75266	1	1	You hear a sudden stirring in the distance!	5:0,9:0,0:0,7:0,0:0,0:1,0:0,8:0
+wake	monster	17	1	10	0	1	1	8389128	2765327437	0	70078	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,0:1,0:0,12:1,0:0,0:1
+wake	object	17	1	10	0	1	1	8389128	794669028	0	64393	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	chest	17	1	10	0	1	1	8389128	794669028	0	64393	1	1	You hear a sudden stirring in the distance!	0:1,0:1,0:0,7:0,0:0,0:1,0:0,8:0
+wake	empty	17	1	10	0	1	1	8388616	1579902326	0	75266	1	1	You hear a sudden stirring in the distance!	5:0,9:0,0:0,7:0,0:0,0:1,0:0,8:0
+wake	zero	17	1	10	0	1	1	8388616	1579902326	0	75266	1	1	You hear a sudden stirring in the distance!	5:0,9:0,0:0,7:0,0:0,0:1,0:0,8:0
+wake	negative	17	1	10	0	1	1	8388616	1579902326	0	75266	1	1	You hear a sudden stirring in the distance!	5:0,9:0,0:0,7:0,0:0,0:1,0:0,8:0
+wake	player	17	1	0	0	1	1	8	17	0	36789	0	0	-	5:0,9:0,0:0,7:0,0:0,12:1,0:0,8:0
+wake	player	17	1	10	1	1	1	8	17	0	36789	0	0	-	0:0,0:0,0:0,0:0,0:0,0:1,0:0,0:0
+wake	none	17	0	1	0	1	1	8	17	0	56267	0	0	-	5:0,9:0,0:0,7:0,0:0,12:1,0:0,8:0

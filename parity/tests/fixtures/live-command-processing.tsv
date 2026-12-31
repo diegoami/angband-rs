@@ -1,0 +1,26 @@
+case	code	repeats	background	skip	bloodlust	commanded	confused	target	seed	pending_repeat	was_repeating	action	popped	handled	handler_slot	handler_context	handler_code	original_code	marker	handler_repeat	handler_skip	handler_wrk	tail	previous	original_context	original_repeats	pending_context	pending_repeats	relative_repeats	repeating	repeat_prev_allowed	command_wrk	skip_after	redraw	energy	attacks	attack_x	attack_y	messages	message	next_rng
+unknown	0	4	0	0	0	0	0	0	7	0	1	0	1	0	-1	-1	-1	-1	-1	-1	-1	-1	1	0	0	4	4	0	4	1	0	0	0	1	23	0	-1	-1	0	-	79863
+no-handler	1	4	2	1	200	0	0	1	7	0	1	0	1	0	-1	-1	-1	-1	-1	-1	-1	-1	1	-1	3	0	4	0	0	0	1	0	1	1	23	0	-1	-1	0	-	79863
+no-energy	13	4	2	1	200	0	0	1	7	0	1	0	1	1	0	3	13	13	614	0	1	0	1	-1	3	0	4	0	0	0	1	0	1	1	23	0	-1	-1	0	-	79863
+no-repeat	16	4	0	0	0	0	0	0	7	0	1	0	1	1	0	3	16	16	614	0	0	0	1	0	3	0	4	0	0	0	1	0	0	1	23	0	-1	-1	0	-	14965
+last-repeat	18	1	0	0	0	0	0	0	17	0	1	0	1	1	0	3	18	18	614	1	0	0	1	0	3	0	4	0	0	0	1	0	0	32769	23	0	-1	-1	0	-	75266
+automatic	47	0	0	0	0	0	0	0	17	0	0	0	1	1	0	3	47	47	614	99	0	0	1	0	3	99	4	0	99	1	1	0	0	32769	23	0	-1	-1	0	-	75266
+handler-repeat	47	3	0	0	0	0	0	0	17	0	1	2	1	1	0	3	47	47	614	3	0	0	1	0	3	8	4	0	8	1	1	0	0	32769	23	0	-1	-1	0	-	75266
+disable-user-repeat	18	3	0	0	0	0	0	0	17	0	1	3	1	1	0	3	18	18	614	3	0	0	1	0	3	2	4	0	2	1	0	0	0	32769	23	0	-1	-1	0	-	75266
+flush-same-count	18	3	0	0	0	0	0	0	17	3	1	1	1	1	0	3	18	18	614	3	0	0	2	0	3	3	4	2	2	1	1	0	0	32769	23	0	-1	-1	0	-	75266
+flush-other-count	18	3	0	0	0	0	0	0	17	4	1	1	1	1	0	3	18	18	614	3	0	0	2	0	3	3	4	4	4	1	1	0	0	1	23	0	-1	-1	0	-	75266
+flush-zero-original	18	0	0	0	0	0	0	0	17	0	0	1	1	1	0	3	18	18	614	0	0	0	2	0	3	0	4	0	0	0	1	0	0	1	23	0	-1	-1	0	-	75266
+quiet	18	2	2	0	200	0	0	1	47	0	0	0	1	1	0	3	18	18	614	2	0	0	1	-1	3	1	4	0	1	1	1	0	0	32769	23	0	-1	-1	0	-	7582
+quiet-promotes-skip	18	2	2	1	200	0	0	1	47	0	0	0	1	1	0	3	18	18	614	2	2	0	1	-1	3	1	4	0	1	1	1	0	2	32769	23	0	-1	-1	0	-	7582
+quiet-keeps-skip	18	2	3	2	200	0	0	1	47	0	0	0	1	1	0	3	18	18	614	2	2	0	1	-1	3	1	4	0	1	1	1	0	2	32769	23	0	-1	-1	0	-	7582
+foreground-skips	18	2	0	1	200	0	0	1	47	0	0	0	1	1	0	3	18	18	614	2	1	0	1	0	3	1	4	0	1	1	1	0	1	32769	23	0	-1	-1	0	-	7582
+background-skips	18	2	1	2	200	0	0	1	47	0	0	0	1	1	0	3	18	18	614	2	2	0	1	-1	3	1	4	0	1	1	1	0	2	32769	23	0	-1	-1	0	-	7582
+roll-misses	18	2	0	0	1	0	0	1	12345	0	0	0	1	1	0	3	18	18	614	2	1	0	1	0	3	1	4	0	1	1	1	0	1	32769	23	0	-1	-1	0	-	65249
+roll-hits	18	2	0	0	1	0	0	1	0	0	0	0	1	0	-1	-1	-1	-1	-1	-1	-1	-1	1	0	3	2	4	0	2	0	1	0	0	1	83	1	2	1	1	You angrily lash out at a nearby foe!	65249
+attack-auto-repeat	47	0	0	0	200	0	0	1	47	0	0	0	1	0	-1	-1	-1	-1	-1	-1	-1	-1	1	0	3	99	4	0	99	1	1	0	0	32769	83	1	2	1	1	You angrily lash out at a nearby foe!	24261
+attack-keeps-repeat	18	2	1	0	200	0	0	1	47	0	1	0	1	0	-1	-1	-1	-1	-1	-1	-1	-1	1	-1	3	2	4	0	2	1	1	0	0	1	83	1	2	1	1	You angrily lash out at a nearby foe!	24261
+attack-empty	18	2	0	0	200	0	0	0	47	0	1	0	1	1	0	3	18	18	614	2	0	0	1	0	3	1	4	0	1	1	1	0	0	32769	23	0	-1	-1	0	-	24261
+attack-camouflaged	18	2	0	0	200	0	0	2	47	0	1	0	1	1	0	3	18	18	614	2	0	0	1	0	3	1	4	0	1	1	1	0	0	32769	23	0	-1	-1	0	-	24261
+attack-confused	18	2	0	0	200	0	1	1	47	0	1	0	1	1	0	3	18	18	614	2	0	0	1	0	3	1	4	0	1	1	1	0	0	32769	23	0	-1	-1	0	-	24261
+commanded-monster	47	4	0	0	0	1	0	0	7	0	1	0	1	1	0	3	114	47	614	0	0	0	1	0	3	0	4	0	0	0	1	0	0	1	23	0	-1	-1	0	-	14965
+commanded-unknown	0	4	0	0	200	1	0	0	7	0	1	0	1	1	0	3	114	0	614	0	0	0	1	0	3	0	4	0	0	0	1	0	0	1	23	0	-1	-1	0	-	16585
