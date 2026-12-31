@@ -665,12 +665,13 @@ pub fn effect_desc(effect: Option<&Effect>) -> Option<&'static CStr> {
     Some(effect_definition(effect?)?.description)
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Port of `src/effects.c:effect_info:103-109`.
-pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
-    todo!()
+fn effect_store_for<'a>(data: &'a GameData, chain: &'a EffectChainSource<'a>) -> &'a EffectStore {
+    match chain {
+        EffectChainSource::Loaded(select) => select(data),
+        EffectChainSource::Standalone(store) => store,
+    }
 }
+
 /// Execute an effect chain.
 ///
 /// \param effect is the effect chain
@@ -688,7 +689,6 @@ pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::f
 /// command can use the same information without prompting the
 /// player again.  Use NULL for this if not invoked as part of
 /// a command.
-/// Rust ownership signature.
 /// Port of `src/effects.c:effect_do:381-515`.
 pub fn effect_do(
     runtime: &mut EffectRuntime<'_, '_>,
@@ -696,8 +696,291 @@ pub fn effect_do(
     first: Option<EffectId>,
     invocation: &mut EffectInvocation<'_>,
     ident: &mut bool,
-    command: Option<&mut crate::game::cmd::core::QueuedCommand>,
+    mut command: Option<&mut crate::game::cmd::core::QueuedCommand>,
 ) -> bool {
+    use crate::base::dice::dice_roll;
+    use crate::game::cmd::core::cmd_get_effect_from_list;
+    const CMD_OK: i32 = 0;
+    use crate::game::input::get_effect_from_list;
+    use crate::game::message::msg;
+    use crate::list::effects::{
+        EF_CLEAR_VALUE, EF_DAMAGE, EF_DESTRUCTION, EF_DETECT_ORE, EF_EARTHQUAKE, EF_HEAL_HP,
+        EF_RANDOM, EF_RESTORE_STAT, EF_SELECT, EF_SET_VALUE, EF_TELEPORT, EF_WAKE,
+    };
+    use crate::player::calcs::PlayerDisplay;
+    use crate::rules::handler_attack::{
+        effect_handler_damage, effect_handler_destruction, effect_handler_earthquake,
+        effect_handler_heal_hp,
+    };
+    use crate::rules::handler_general::{
+        effect_handler_clear_value, effect_handler_detect_ore, effect_handler_restore_stat,
+        effect_handler_set_value, effect_handler_teleport, effect_handler_wake,
+    };
+    use crate::types::misc::RandomValue;
+
+    let mut completed = false;
+    let mut value = RandomValue::default();
+    let mut current = first;
+
+    loop {
+        let mut choice_count = 0;
+        let mut leftover = 1;
+
+        let (valid, mut index, mut dice, mut next, mut subtype, mut radius, mut y, mut x, mut text) = {
+            let store = effect_store_for(runtime.context.data, &chain);
+            let eff = current.and_then(|id| store.effect(id));
+            if !effect_valid(eff) {
+                (false, 0, None, None, 0, 0, 0, 0, None)
+            } else {
+                let eff = eff.expect("validated effect");
+                (
+                    true,
+                    i32::from(eff.index),
+                    eff.dice,
+                    eff.next,
+                    eff.subtype,
+                    eff.radius,
+                    eff.y,
+                    eff.x,
+                    eff.msg.clone(),
+                )
+            }
+        };
+
+        if !valid {
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"Bad effect passed to effect_do().  Please report this bug."),
+                &[],
+            );
+            return false;
+        }
+
+        if let Some(dice_id) = dice {
+            let store = effect_store_for(runtime.context.data, &chain);
+            if let Some(d) = store.dice(dice_id) {
+                choice_count = dice_roll(runtime.context.rng, d, Some(&mut value));
+            }
+        }
+
+        /* Deal with special random and select effects */
+        if index == EF_RANDOM || index == EF_SELECT {
+            let mut choice = 0;
+
+            /*
+             * If it has no subeffects, act as if it completed
+             * successfully and go to the next effect.
+             */
+            if choice_count <= 0 {
+                completed = true;
+                current = next;
+                if current.is_none() {
+                    break;
+                }
+                continue;
+            }
+
+            /*
+             * Treat select effects like random ones if they
+             * aren't from a player or if there's really no choice
+             * to be made.
+             */
+            if index == EF_RANDOM
+                || !matches!(invocation.origin, EffectSource::Player)
+                || choice_count < 2
+            {
+                choice = runtime.context.rng.randint0(choice_count);
+            } else {
+                /*
+                 * Since a choice is presented, allow
+                 * identification, even if no choice is made.
+                 */
+                *ident = true;
+                if let Some(cmd) = command.as_deref_mut() {
+                    if cmd_get_effect_from_list(
+                        cmd,
+                        runtime,
+                        &chain,
+                        c"list_index",
+                        &mut choice,
+                        None,
+                        next,
+                        choice_count,
+                        true,
+                    ) != CMD_OK
+                    {
+                        return false;
+                    }
+                } else {
+                    let store = effect_store_for(runtime.context.data, &chain);
+                    choice =
+                        get_effect_from_list(runtime.ui, None, store, next, choice_count, true);
+                    if choice == -1 {
+                        return false;
+                    }
+                }
+
+                /*
+                 * If the player chose to use a random effect,
+                 * roll for it.
+                 */
+                if choice == -2 {
+                    choice = runtime.context.rng.randint0(choice_count);
+                }
+                assert!(choice >= 0 && choice < choice_count);
+            }
+
+            leftover = choice_count - choice;
+
+            /* Skip to the chosen effect */
+            current = next;
+            let mut skip = choice;
+            while skip > 0 {
+                skip -= 1;
+                let Some(id) = current else {
+                    break;
+                };
+                let store = effect_store_for(runtime.context.data, &chain);
+                current = store.effect(id).and_then(|e| e.next);
+            }
+            let Some(chosen_id) = current else {
+                /*
+                 * There's fewer subeffects than expected.  Act
+                 * as if it ran successfully.
+                 */
+                completed = true;
+                break;
+            };
+
+            {
+                let store = effect_store_for(runtime.context.data, &chain);
+                if let Some(eff) = store.effect(chosen_id) {
+                    index = i32::from(eff.index);
+                    dice = eff.dice;
+                    next = eff.next;
+                    subtype = eff.subtype;
+                    radius = eff.radius;
+                    y = eff.y;
+                    x = eff.x;
+                    text = eff.msg.clone();
+                }
+            }
+
+            /* Roll the damage, if needed */
+            if let Some(dice_id) = dice {
+                let store = effect_store_for(runtime.context.data, &chain);
+                if let Some(d) = store.dice(dice_id) {
+                    let _ = dice_roll(runtime.context.rng, d, Some(&mut value));
+                }
+            }
+        }
+
+        /* Handle the effect */
+        let handled = match index {
+            EF_DAMAGE => Some(effect_handler_damage(
+                runtime,
+                &invocation.origin,
+                value,
+                text.as_deref(),
+                ident,
+            )),
+            EF_HEAL_HP => Some(effect_handler_heal_hp(
+                runtime.context.player,
+                runtime.context.rng,
+                runtime.messages,
+                runtime.context.events,
+                value,
+                ident,
+            )),
+            EF_RESTORE_STAT => {
+                let map_visible = || true;
+                let display = PlayerDisplay {
+                    character_generated: true,
+                    map_is_visible: &map_visible,
+                };
+                Some(effect_handler_restore_stat(
+                    runtime.context,
+                    runtime.messages,
+                    &display,
+                    subtype,
+                    ident,
+                ))
+            }
+            EF_DETECT_ORE => Some(effect_handler_detect_ore(
+                runtime.context,
+                runtime.messages,
+                &invocation.origin,
+                invocation.aware,
+                x,
+                y,
+                ident,
+            )),
+            EF_WAKE => Some(effect_handler_wake(
+                runtime.context,
+                runtime.messages,
+                runtime.log,
+                &invocation.origin,
+                runtime.panel_contains,
+                runtime.relocate,
+                ident,
+            )),
+            EF_TELEPORT => Some(effect_handler_teleport(
+                runtime,
+                &invocation.origin,
+                value,
+                Loc { x, y },
+                subtype,
+                ident,
+            )),
+            EF_DESTRUCTION => Some(effect_handler_destruction(runtime, radius, subtype, ident)),
+            EF_EARTHQUAKE => Some(effect_handler_earthquake(
+                runtime,
+                &invocation.origin,
+                radius,
+                subtype,
+                ident,
+            )),
+            EF_SET_VALUE => Some(effect_handler_set_value(
+                runtime.context.rng,
+                runtime.context.state,
+                value,
+            )),
+            EF_CLEAR_VALUE => Some(effect_handler_clear_value(runtime.context.state)),
+            _ => None,
+        };
+        if let Some(ok) = handled {
+            completed = ok || completed;
+        }
+
+        /* Get the next effect, if there is one */
+        let mut advance = leftover;
+        let mut cursor = current;
+        while advance > 0 {
+            advance -= 1;
+            let Some(id) = cursor else {
+                break;
+            };
+            cursor = if id == current.expect("current") && advance == leftover - 1 {
+                next
+            } else {
+                let store = effect_store_for(runtime.context.data, &chain);
+                store.effect(id).and_then(|e| e.next)
+            };
+        }
+        current = cursor;
+        if current.is_none() {
+            break;
+        }
+    }
+
+    completed
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Port of `src/effects.c:effect_info:103-109`.
+pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
     todo!()
 }
 /// Perform a single effect with a simple dice string and parameters
