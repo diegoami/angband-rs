@@ -394,6 +394,320 @@ pub fn effect_handler_damage(
     true
 }
 
+/// The destruction effect
+///
+/// This effect "deletes" monsters (instead of killing them).
+///
+/// This is always an effect centred on the player; it is similar to the
+/// earthquake effect.
+/// Port of `src/effect-handler-attack.c:effect_handler_DESTRUCTION:1169-1274`.
+pub fn effect_handler_destruction(
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    radius: i32,
+    subtype: i32,
+    ident: &mut bool,
+) -> bool {
+    use crate::base::bitflag::flag_off;
+    use crate::cave::map::square_light_spot;
+    use crate::cave::square::{
+        square_destroy, square_excise_all_imagined, square_excise_pile, square_forget,
+        square_in_bounds_fully, square_isbright, square_isperm, square_isstairs, square_object,
+    };
+    use crate::cave::trap::square_remove_all_traps;
+    use crate::cave::view::distance;
+    use crate::list::elements::{ELEM_DARK, ELEM_LIGHT};
+    use crate::list::options::OPT_BIRTH_LOSE_ARTS;
+    use crate::list::player_timed::TMD_BLIND;
+    use crate::list::square_flags::{SQUARE_GLOW, SQUARE_ROOM, SQUARE_SEEN, SQUARE_VAULT};
+    use crate::mon::make::delete_monster;
+    use crate::obj::knowledge::equip_learn_element;
+    use crate::obj::util::{mark_artifact_created, obj_is_known_artifact};
+    use crate::player::history::history_lose_artifact;
+    use crate::player::timed::player_inc_timed;
+    use crate::player::util::player_resists;
+    use crate::types::cave::SQUARE_SIZE;
+    use crate::types::misc::Loc;
+
+    const PU_UPDATE_VIEW: u32 = 0x0000_0020;
+    const PU_MONSTERS: u32 = 0x0000_0040;
+    const PR_MONLIST: u32 = 0x0080_0000;
+    const PR_ITEMLIST: u32 = 0x0100_0000;
+
+    let py = runtime.context.player.grid.y;
+    let px = runtime.context.player.grid.x;
+
+    *ident = true;
+
+    /* No effect in town or arena */
+    if runtime.context.player.depth == 0 || runtime.context.player.upkeep.arena_level {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"The ground shakes for a moment."),
+            &[],
+        );
+        return true;
+    }
+
+    let Some(cave_id) = runtime.context.state.cave else {
+        return true;
+    };
+    let p_cave_id = runtime.context.player.cave;
+
+    /* Big area of effect */
+    for y in (py - radius)..=(py + radius) {
+        for x in (px - radius)..=(px + radius) {
+            let grid = Loc { x, y };
+
+            /* Skip illegal grids */
+            let in_bounds = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_in_bounds_fully(c, grid));
+            if !in_bounds {
+                continue;
+            }
+
+            /* Stay in the circle of death */
+            if distance(Loc { x: px, y: py }, grid) > radius {
+                continue;
+            }
+
+            /* Lose room and vault */
+            let is_bright = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_isbright(runtime.context.data, c, grid));
+            if let Some(sq) = runtime
+                .context
+                .state
+                .chunk_mut(cave_id)
+                .and_then(|c| c.squares.get_mut(grid.y as usize))
+                .and_then(|row| row.get_mut(grid.x as usize))
+            {
+                flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_ROOM);
+                flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_VAULT);
+
+                /* Forget completely */
+                if !is_bright {
+                    flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_GLOW);
+                }
+                flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_SEEN);
+            }
+            square_forget(runtime.context.state, runtime.context.player, cave_id, grid);
+            if let Some(known_id) = p_cave_id {
+                square_remove_all_traps(
+                    runtime.context.state,
+                    runtime.context.player,
+                    runtime.context.events,
+                    known_id,
+                    grid,
+                );
+            }
+            square_light_spot(
+                runtime.context.state,
+                runtime.context.player,
+                runtime.context.events,
+                cave_id,
+                grid,
+            );
+
+            /* Deal with player later */
+            if grid == runtime.context.player.grid {
+                continue;
+            }
+
+            /* Delete the monster (if any) */
+            delete_monster(
+                runtime.paths,
+                runtime.context.data,
+                runtime.context.player,
+                runtime.context.rng,
+                runtime.messages,
+                runtime.context.commands,
+                runtime.context.events,
+                runtime.target,
+                runtime.context.state,
+                runtime.ui,
+                runtime.log,
+                cave_id,
+                grid,
+            );
+
+            /* Don't remove stairs */
+            let is_stairs = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_isstairs(runtime.context.data, c, grid));
+            if is_stairs {
+                continue;
+            }
+
+            /* Destroy any grid that isn't a permanent wall */
+            let is_perm = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_isperm(runtime.context.data, c, grid));
+            if !is_perm {
+                /* Deal with artifacts */
+                let mut artifact_losses = Vec::new();
+                if let Some(cave) = runtime.context.state.chunk(cave_id) {
+                    let known_chunk = p_cave_id.and_then(|id| runtime.context.state.chunk(id));
+                    let mut next = square_object(cave, grid);
+                    while let Some(obj_id) = next {
+                        let Some(obj) = cave.object(obj_id) else {
+                            break;
+                        };
+                        if let Some(art_id) = obj.artifact {
+                            let known_obj =
+                                known_chunk.and_then(|kc| obj.known.and_then(|kid| kc.object(kid)));
+                            let lost = runtime.context.player.opts.opt
+                                [OPT_BIRTH_LOSE_ARTS as usize]
+                                || obj_is_known_artifact(Some(obj), known_obj);
+                            artifact_losses.push((art_id, lost));
+                        }
+                        next = obj.next;
+                    }
+                }
+                for (art_id, lost) in artifact_losses {
+                    if lost {
+                        let art = runtime
+                            .context
+                            .data
+                            .artifacts
+                            .records
+                            .get(art_id.0 as usize)
+                            .cloned();
+                        history_lose_artifact(
+                            runtime.context.data,
+                            runtime.context.rng,
+                            runtime.messages,
+                            runtime.context.events,
+                            runtime.context.state,
+                            Some(runtime.context.player),
+                            art.as_ref(),
+                        );
+                        mark_artifact_created(
+                            &mut runtime.context.state.artifact_upkeep,
+                            art.as_ref(),
+                            true,
+                        );
+                    } else {
+                        let art = runtime
+                            .context
+                            .data
+                            .artifacts
+                            .records
+                            .get(art_id.0 as usize);
+                        mark_artifact_created(
+                            &mut runtime.context.state.artifact_upkeep,
+                            art,
+                            false,
+                        );
+                    }
+                }
+
+                /* Delete objects */
+                if let Some(known_id) = p_cave_id {
+                    square_excise_all_imagined(
+                        runtime.context.state,
+                        runtime.context.player,
+                        known_id,
+                        cave_id,
+                        grid,
+                    );
+                    square_excise_pile(
+                        runtime.context.state,
+                        runtime.context.player,
+                        known_id,
+                        grid,
+                    );
+                }
+                square_excise_pile(runtime.context.state, runtime.context.player, cave_id, grid);
+                square_destroy(
+                    runtime.context.data,
+                    runtime.context.player,
+                    runtime.context.rng,
+                    runtime.messages,
+                    runtime.context.events,
+                    runtime.context.state,
+                    cave_id,
+                    grid,
+                );
+            }
+        }
+    }
+
+    /* Player is affected */
+    if subtype == ELEM_LIGHT {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"There is a searing blast of light!"),
+            &[],
+        );
+        equip_learn_element(
+            runtime.context.data,
+            runtime.context.state,
+            runtime.messages,
+            runtime.context.events,
+            runtime.context.player,
+            ELEM_LIGHT,
+        );
+        if !player_resists(Some(runtime.context.player), ELEM_LIGHT) {
+            let duration = 10 + runtime.context.rng.randint1(10);
+            player_inc_timed(
+                runtime.context,
+                runtime.timed_hooks,
+                TMD_BLIND,
+                duration,
+                true,
+                true,
+                true,
+            );
+        }
+    } else if subtype == ELEM_DARK {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"Darkness seems to crush you!"),
+            &[],
+        );
+        equip_learn_element(
+            runtime.context.data,
+            runtime.context.state,
+            runtime.messages,
+            runtime.context.events,
+            runtime.context.player,
+            ELEM_DARK,
+        );
+        if !player_resists(Some(runtime.context.player), ELEM_DARK) {
+            let duration = 10 + runtime.context.rng.randint1(10);
+            player_inc_timed(
+                runtime.context,
+                runtime.timed_hooks,
+                TMD_BLIND,
+                duration,
+                true,
+                true,
+                true,
+            );
+        }
+    }
+
+    /* Fully update the visuals */
+    runtime.context.player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+
+    /* Redraw monster list */
+    runtime.context.player.upkeep.redraw |= PR_MONLIST | PR_ITEMLIST;
+
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Cast a bolt spell
@@ -994,22 +1308,6 @@ pub fn effect_handler_project_los_aware(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// The destruction effect
-///
-/// This effect "deletes" monsters (instead of killing them).
-///
-/// This is always an effect centred on the player; it is similar to the
-/// earthquake effect.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-attack.c:effect_handler_DESTRUCTION:1169-1274`.
-pub fn effect_handler_destruction(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    radius: i32,
-    subtype: i32,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
