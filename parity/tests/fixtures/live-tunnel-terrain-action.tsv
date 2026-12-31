@@ -1,0 +1,46 @@
+case	0	21	0	2487415234
+before	21	21	19	0	3	0	33	1	0	0	0	0	0	0	2487415234	You can learn 1 more prayer.
+repeat	0
+after-tunnel	21	21	19	0	3	0	33	1	0	0	0	0	0	0	3291888595	You chip away futilely with your swap digger at the granite wall.
+after-path	21	21	19	0	3	0	33	1	0	0	0	0	0	0	3291888595	You chip away futilely with your swap digger at the granite wall.
+case	1	19	30	2487415234
+before	19	19	19	0	3	0	33	1	0	0	0	0	0	0	2487415234	You are still uncertain about this place.
+repeat	1
+after-tunnel	19	19	19	0	3	0	33	1	0	0	0	0	0	0	3291888595	You tunnel into the magma vein with treasure with your swap digger.
+after-path	19	19	19	0	3	0	33	1	0	0	0	0	0	0	3291888595	You tunnel into the magma vein with treasure with your swap digger.
+case	2	16	0	4112541779
+before	16	16	19	0	3	0	33	1	0	0	0	0	0	0	4112541779	You can learn 1 more prayer.
+repeat	0
+after-tunnel	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	3345927817	You have removed the rubble with your swap digger.
+after-path	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	3345927817	You have removed the rubble with your swap digger.
+case	3	16	30	4112541779
+before	16	16	19	0	3	0	33	1	0	0	0	0	0	0	4112541779	You are still uncertain about this place.
+repeat	0
+after-tunnel	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	3345927817	You have removed the rubble with your swap digger.
+after-path	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	3345927817	You have removed the rubble with your swap digger.
+case	4	22	30	1579902326
+before	22	22	19	0	3	0	33	1	0	0	0	0	0	0	1579902326	You are still uncertain about this place.
+repeat	0
+after-tunnel	22	22	19	0	3	0	33	1	0	0	0	0	0	0	1579902326	This seems to be permanent rock.
+after-path	22	22	19	0	3	0	33	1	0	0	0	0	0	0	1579902326	This seems to be permanent rock.
+case	5	16	0	1777695266
+before	16	16	19	0	3	0	33	1	0	0	0	0	0	0	1777695266	You can learn 1 more prayer.
+repeat	0
+after-tunnel	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	42443376	You have removed the rubble with your swap digger.
+after-path	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	42443376	You have removed the rubble with your swap digger.
+case	6	16	30	1777695266
+before	16	16	19	0	3	0	33	1	0	0	0	0	0	0	1777695266	You are still uncertain about this place.
+repeat	0
+after-tunnel	1	1	19	0	3	0	33	1	153	0	8	0	96	16777216	579360256	You have found something!
+after-path	1	1	19	0	3	0	33	1	153	0	8	0	96	16777216	579360256	You have found something!
+case	7	19	30	1550817039
+before	19	19	19	0	3	0	33	1	0	0	0	0	0	0	1550817039	You are still uncertain about this place.
+repeat	0
+after-tunnel	1	1	19	0	3	0	33	1	364	455	1	0	96	16777216	288481940	You have found something digging with your swap digger!
+after-path	1	1	19	0	3	0	33	1	364	455	1	0	96	16777216	288481940	You have found something digging with your swap digger!
+case	8	16	0	4112541779
+before	16	16	19	0	3	0	33	1	0	0	0	0	0	0	4112541779	You can learn 1 more prayer.
+repeat	0
+after-tunnel	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	3345927817	You have removed the rubble with your swap digger.
+glow	0
+after-path	1	1	19	0	3	0	33	1	0	0	0	0	96	16777216	3345927817	You have removed the rubble with your swap digger.

@@ -7,10 +7,14 @@
 
 use crate::base::file::{file_open, file_read, file_skip, AngFile, FileMode, FileType, StdHost};
 use crate::base::util::{quit, Log, Quit};
+use crate::cave::square::square_in_bounds;
 use crate::game::event::event_signal_message;
+use crate::game::world::make_noise;
 use crate::list::message::MSG_BIRTH;
+use crate::obj::knowledge::update_player_object_knowledge;
 use crate::player::types::Player;
 use crate::types::event::GameEventType;
+use crate::types::misc::Loc;
 use crate::types::savefile::SaveReader;
 use crate::types::state::{
     ChunkList, CommandQueue, EventBus, GameData, GameState, Messages, Paths, Rng, Terminals,
@@ -173,6 +177,56 @@ fn try_load<C>(
         note(events, Some(message));
         return Ok(false);
     }
+}
+
+/// Finalize the character after reading and closing an opened savefile.
+/// Port of the tail of `src/savefile.c:savefile_load:648-677`.
+fn finalize_save_load(
+    context: &mut SaveLoadContext<'_>,
+    events: &mut EventBus,
+    log: &mut dyn Log,
+    character_generated: &mut bool,
+    cheat_death: bool,
+) {
+    const NOSCORE_WIZARD: u16 = 0x0002; // src/player.h:95
+
+    if context.player.is_dead && cheat_death {
+        context.player.is_dead = false;
+        context.player.chp = context.player.mhp;
+        context.player.noscore |= NOSCORE_WIZARD;
+    }
+
+    if !context.player.is_dead {
+        update_player_object_knowledge(
+            context.data,
+            context.state,
+            context.messages,
+            events,
+            context.player,
+        );
+
+        let origin = context.player.noise_grid;
+        let falloff = context.player.noise_falloff;
+        if context.state.character_dungeon && origin != Loc::default() {
+            let cave = context
+                .state
+                .cave
+                .and_then(|id| context.state.chunk_mut(id));
+            if let Some(cave) = cave.filter(|chunk| square_in_bounds(chunk, origin)) {
+                make_noise(
+                    context.data,
+                    cave,
+                    log,
+                    Some(context.player),
+                    Some(&origin),
+                    Some(&falloff),
+                );
+            }
+        }
+    }
+
+    *character_generated = true;
+    context.player.upkeep.playing = true;
 }
 
 /// Skip an uninterpreted padded payload.
@@ -363,6 +417,233 @@ pub fn savefile_get_description<'a>(
         }
     }
     Some(c"")
+}
+
+#[test]
+fn save_read_finalization_matches_pinned_c() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::file::file_close;
+    use crate::base::quark::quarks_init;
+    use crate::cave::cave_new;
+    use crate::game::event::event_add_handler;
+    use crate::list::terrain::{FEAT_FLOOR, FEAT_GRANITE, FEAT_MAX, FEAT_PERM};
+    use crate::list::terrain_flags::TF_NO_FLOW;
+    use crate::list::tvals::TV_FLASK;
+    use crate::obj::types::{Object, ObjectKind, OBJ_NOTICE_ASSESSED};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::event::GameEventData;
+    use crate::types::misc::{AngbandConstants, HostDataId, ObjectId, ObjectKindId};
+    use std::sync::Mutex;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static TRACE: Mutex<String> = Mutex::new(String::new());
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    fn observe_event(
+        event: GameEventType,
+        data: Option<&mut GameEventData>,
+        _: Option<HostDataId>,
+    ) {
+        let marker = match event {
+            GameEventType::EVENT_INITSTATUS => {
+                let Some(GameEventData::Message(message)) = data else {
+                    panic!("expected a loading message");
+                };
+                assert_eq!(message.r#type, MSG_BIRTH);
+                assert_eq!(
+                    message.msg.as_deref(),
+                    Some("Savefile is corrupted -- incorrect file header.")
+                );
+                'B'
+            }
+            GameEventType::EVENT_INVENTORY => 'I',
+            GameEventType::EVENT_EQUIPMENT => 'E',
+            _ => panic!("unexpected finalization event {event:?}"),
+        };
+        TRACE.lock().unwrap().push(marker);
+    }
+
+    let mut events = EventBus::default();
+    for event in [
+        GameEventType::EVENT_INITSTATUS,
+        GameEventType::EVENT_INVENTORY,
+        GameEventType::EVENT_EQUIPMENT,
+    ] {
+        event_add_handler(&mut events, event, observe_event, None);
+    }
+    let mut rows =
+        include_str!("../../../../parity/tests/fixtures/save-load-finalization.tsv").lines();
+    assert_eq!(
+        rows.next(),
+        Some("case\tgood_header\tdead_in\tcheat\tdungeon\tcave\torigin_x\torigin_y\tok\tdead\thp\tnoscore\tgenerated\tplaying\tpval\tnoise_x\tnoise_y\tfalloff\tevents\theatmap")
+    );
+    assert_eq!(rows.clone().count(), 13);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("angband-save-finalization-{nonce}"));
+    let path_c = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [case, good_header, dead_in, cheat, dungeon, with_cave, origin_x, origin_y, ok, dead, hp, noscore, generated, playing, pval, noise_x, noise_y, falloff, trace, heatmap] =
+            fields.as_slice()
+        else {
+            panic!("invalid save finalization fixture row: {row}");
+        };
+        let origin = Loc {
+            x: origin_x.parse().unwrap(),
+            y: origin_y.parse().unwrap(),
+        };
+        let mut data = GameData {
+            constants: AngbandConstants {
+                ordinary_kind_max: 2,
+                level_monster_max: 2,
+                max_hearing: 20,
+                ..AngbandConstants::default()
+            },
+            features: vec![Feature::default(); FEAT_MAX as usize],
+            ..GameData::default()
+        };
+        data.object_kinds.records = vec![
+            ObjectKind::default(),
+            ObjectKind {
+                kidx: 1,
+                tval: TV_FLASK,
+                ..ObjectKind::default()
+            },
+        ];
+        for feat in [FEAT_GRANITE, FEAT_PERM] {
+            flag_on(&mut data.features[feat as usize].flags, TF_SIZE, TF_NO_FLOW);
+        }
+        let mut state = GameState {
+            character_dungeon: *dungeon == "1",
+            ..GameState::default()
+        };
+        quarks_init(&mut state.quarks);
+        if *with_cave == "1" {
+            let id = cave_new(&data, &mut state, 7, 9).unwrap();
+            state.cave = Some(id);
+            let cave = state.chunk_mut(id).unwrap();
+            for (y, row) in cave.squares.iter_mut().enumerate() {
+                for (x, square) in row.iter_mut().enumerate() {
+                    let edge = x == 0 || y == 0 || x == 8 || y == 6;
+                    square.feat = if edge {
+                        FEAT_PERM
+                    } else if x == 4 && y != 5 {
+                        FEAT_GRANITE
+                    } else {
+                        FEAT_FLOOR
+                    } as u8;
+                    cave.noise.grids[y][x] = if edge { 77 } else { 88 };
+                }
+            }
+        }
+        let kind = Some(ObjectKindId(1));
+        let mut player = Player {
+            grid: Loc { x: 2, y: 1 },
+            noise_grid: origin,
+            noise_falloff: 2,
+            is_dead: *dead_in == "1",
+            mhp: 37,
+            chp: if *dead_in == "1" { -3 } else { 12 },
+            noscore: 0x0010,
+            obj_k: Some(Box::default()),
+            gear: Some(ObjectId(0)),
+            gear_k: Some(ObjectId(0)),
+            gear_slots: vec![Some(Object {
+                kind,
+                tval: TV_FLASK as u8,
+                number: 1,
+                pval: 23,
+                known: Some(ObjectId(0)),
+                ..Object::default()
+            })],
+            known_gear_slots: vec![Some(Object {
+                kind,
+                tval: TV_FLASK as u8,
+                number: 1,
+                pval: 7,
+                notice: OBJ_NOTICE_ASSESSED as u8,
+                ..Object::default()
+            })],
+            ..Player::default()
+        };
+        let mut context = SaveLoadContext {
+            paths: &Paths::default(),
+            data: &mut data,
+            state: &mut state,
+            player: &mut player,
+            chunk_list: &mut ChunkList::default(),
+            rng: &mut Rng::default(),
+            messages: &mut Messages::default(),
+            commands: &mut CommandQueue::default(),
+            terminals: &mut Terminals::default(),
+        };
+        let mut character_generated = false;
+        let mut log = TestLog;
+        let header = if *good_header == "1" {
+            b"SaveVNLA"
+        } else {
+            b"Bad!VNLA"
+        };
+        std::fs::write(&path, header).unwrap();
+        let mut file = file_open(&mut StdHost, &path_c, FileMode::Read, FileType::Text).unwrap();
+        let read = try_load(&mut file, &[], &mut context, &mut events, &mut log).unwrap();
+        assert!(file_close(file));
+        std::fs::remove_file(&path).unwrap();
+        finalize_save_load(
+            &mut context,
+            &mut events,
+            &mut log,
+            &mut character_generated,
+            *cheat == "1",
+        );
+
+        assert_eq!(read, *ok == "1", "{case}");
+        assert_eq!(player.is_dead, *dead == "1", "{case}");
+        assert_eq!(player.chp, hp.parse::<i16>().unwrap(), "{case}");
+        assert_eq!(player.noscore, noscore.parse::<u16>().unwrap(), "{case}");
+        assert_eq!(character_generated, *generated == "1", "{case}");
+        assert_eq!(player.upkeep.playing, *playing == "1", "{case}");
+        assert_eq!(
+            player.known_gear_slots[0].as_ref().unwrap().pval,
+            pval.parse::<i16>().unwrap(),
+            "{case}"
+        );
+        assert_eq!(
+            player.noise_grid.x,
+            noise_x.parse::<i32>().unwrap(),
+            "{case}"
+        );
+        assert_eq!(
+            player.noise_grid.y,
+            noise_y.parse::<i32>().unwrap(),
+            "{case}"
+        );
+        assert_eq!(
+            player.noise_falloff,
+            falloff.parse::<u16>().unwrap(),
+            "{case}"
+        );
+        assert_eq!(
+            std::mem::take(&mut *TRACE.lock().unwrap()),
+            *trace,
+            "{case}"
+        );
+        if let Some(cave) = state.cave.and_then(|id| state.chunk(id)) {
+            let expected: Vec<u16> = heatmap
+                .split(',')
+                .map(|noise| noise.parse().unwrap())
+                .collect();
+            let actual: Vec<u16> = cave.noise.grids.iter().flatten().copied().collect();
+            assert_eq!(actual, expected, "{case}");
+        } else {
+            assert_eq!(*heatmap, "-", "{case}");
+        }
+    }
 }
 
 #[test]

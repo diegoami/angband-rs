@@ -5,21 +5,27 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::cave::map::square_light_spot;
+use crate::cave::map::{expose_to_sun, square_light_spot};
 use crate::cave::square::{
-    square_forget, square_iscloseddoor, square_isdiggable, square_isknown, square_isperm,
-    square_memorize, square_tunnel_wall,
+    square, square_apparent_name, square_digging, square_forget, square_hasgoldvein,
+    square_iscloseddoor, square_isdiggable, square_isknown, square_isperm, square_isrubble,
+    square_isseen, square_memorize, square_object, square_tunnel_wall,
 };
 use crate::game::message::{msg, sound};
+use crate::game::world::is_daytime;
+use crate::gen::util::{place_gold, place_object};
 use crate::list::message::MSG_DIG;
 use crate::list::options::OPT_BIRTH_FEELINGS;
+use crate::list::origins::{ORIGIN_FLOOR, ORIGIN_RUBBLE};
+use crate::obj::ignore::ignore_item_ok;
+use crate::player::path::{digging_preview, DiggingTool};
 use crate::player::types::{ChunkId, Player};
 use crate::player::util::disturb;
 use crate::types::misc::Loc;
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
 };
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 
 const PU_UPDATE_VIEW: u32 = 0x0000_0020; // src/player-calcs.h
 const PU_MONSTERS: u32 = 0x0000_0040; // src/player-calcs.h
@@ -98,6 +104,162 @@ fn twall(
     square_tunnel_wall(data, player, rng, messages, events, state, chunk, grid);
     player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
     true
+}
+
+/// Attempt one terrain-only tunnel action and report whether it can repeat.
+/// Port of `src/cmd-cave.c:do_cmd_tunnel_aux:527-644`.
+fn do_cmd_tunnel_aux(
+    data: &mut GameData,
+    state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    chunk: ChunkId,
+    grid: Loc,
+) -> bool {
+    if !do_cmd_tunnel_test(data, state, player, messages, events, chunk, grid) {
+        return false;
+    }
+
+    let live = state.chunk(chunk).expect("the live cave");
+    let rubble = square_isrubble(data, live, grid);
+    let gold = square_hasgoldvein(data, live, grid);
+    let (chances, tool) = digging_preview(data, state, player);
+    let tool = VariadicArg::Text(match tool {
+        DiggingTool::Hands => c"with your hands".into(),
+        DiggingTool::Weapon => c"with your weapon".into(),
+        DiggingTool::SwapDigger => c"with your swap digger".into(),
+    });
+    let dig = square_digging(data, live, grid);
+    let chance = if let Some(chance) = chances.get((dig - 1) as usize) {
+        *chance
+    } else {
+        let feature = &data.features[usize::from(square(live, grid).expect("the dig grid").feat)];
+        let name = feature.name.clone().unwrap_or_else(|| {
+            CString::new(format!("Terrain index {}", feature.fidx)).expect("the terrain index")
+        });
+        msg(
+            messages,
+            events,
+            Some(c"%s has misconfigured digging chance; please report this bug."),
+            &[VariadicArg::Text(name)],
+        );
+        chances[3] // DIGGING_GRANITE
+    };
+    let succeeded = chance > rng.randint0(1600);
+
+    if succeeded && twall(data, state, player, rng, messages, events, chunk, grid) {
+        let level = i32::from(player.depth);
+        if rubble {
+            msg(
+                messages,
+                events,
+                Some(c"You have removed the rubble %s."),
+                &[tool],
+            );
+            if rng.randint0(100) < 10 && level != 0 {
+                place_object(
+                    data,
+                    state,
+                    player,
+                    rng,
+                    messages,
+                    events,
+                    chunk,
+                    grid,
+                    level,
+                    false,
+                    false,
+                    ORIGIN_RUBBLE as u8,
+                    0,
+                );
+                let live = state.chunk(chunk).expect("the live cave");
+                if let Some(object) = square_object(live, grid).and_then(|id| live.object(id)) {
+                    let known = player
+                        .cave
+                        .and_then(|id| state.chunk(id))
+                        .and_then(|memory| memory.object(object.known?));
+                    if !ignore_item_ok(data, state, Some(player), Some(object), known)
+                        && square_isseen(live, grid)
+                    {
+                        msg(messages, events, Some(c"You have found something!"), &[]);
+                    }
+                }
+            }
+        } else if gold {
+            place_gold(
+                data,
+                state,
+                player,
+                rng,
+                messages,
+                events,
+                chunk,
+                grid,
+                level,
+                ORIGIN_FLOOR as u8,
+            );
+            msg(
+                messages,
+                events,
+                Some(c"You have found something digging %s!"),
+                &[tool],
+            );
+        } else {
+            msg(
+                messages,
+                events,
+                Some(c"You have finished the tunnel %s."),
+                &[tool],
+            );
+        }
+
+        if state.chunk(chunk).expect("the live cave").depth == 0 {
+            let daytime = is_daytime(data, state);
+            let live = state.chunk_mut(chunk).expect("the live cave");
+            expose_to_sun(data, live, grid, daytime);
+        }
+        square_memorize(state, player, chunk, grid);
+        square_light_spot(state, player, events, chunk, grid);
+        player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+        return false;
+    }
+
+    let repeat = chance > 0;
+    if rubble {
+        let text = if repeat {
+            c"You dig in the rubble %s."
+        } else {
+            c"You dig in the rubble %s with little effect."
+        };
+        msg(messages, events, Some(text), &[tool]);
+    } else {
+        let remembered = state
+            .chunk(player.cave.expect("the player's known cave"))
+            .expect("the remembered cave");
+        let name = VariadicArg::Text(
+            square_apparent_name(data, remembered, grid)
+                .unwrap_or(c"")
+                .into(),
+        );
+        if repeat {
+            msg(
+                messages,
+                events,
+                Some(c"You tunnel into the %s %s."),
+                &[name, tool],
+            );
+        } else {
+            msg(
+                messages,
+                events,
+                Some(c"You chip away futilely %s at the %s."),
+                &[tool, name],
+            );
+        }
+    }
+    repeat
 }
 
 // Pinned obj_feeling_text (src/cmd-cave.c:1695-1708).
@@ -432,6 +594,11 @@ fn tunnel_terrain_matches_pinned_c_memory_features_and_events() {
         assert_eq!(actual, expected.join("\t"), "{name}");
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::items_after_test_module)] // Generated signatures remain at the end.
+#[path = "../../../../parity/tests/fixtures/live-tunnel-terrain-action.rs"]
+mod tunnel_terrain_action_tests;
 
 // BEGIN GENERATED SIGNATURE STUBS
 

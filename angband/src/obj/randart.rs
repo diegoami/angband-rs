@@ -46,7 +46,7 @@ use crate::list::tvals::{
     TV_SOFT_ARMOR, TV_SWORD,
 };
 use crate::obj::curse::{append_artifact_curse, artifact_curse_conflicts, check_artifact_curses};
-use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX, ODESC_SPOIL};
+use crate::obj::desc::describe_spoiled_object;
 use crate::obj::make::make_fake_artifact;
 use crate::obj::pile::object_copy;
 use crate::obj::power::object_power;
@@ -158,6 +158,13 @@ struct ArtifactPowerBaseline {
     categories: ArtifactCategories,
 }
 
+struct ArtifactPowerLog<'a> {
+    state: &'a GameState,
+    file: &'a mut AngFile,
+    index: usize,
+    reason: &'a CStr,
+}
+
 // src/obj-randart.c:artifact_power:186-213 (static).
 fn artifact_power(
     game_data: &GameData,
@@ -166,63 +173,41 @@ fn artifact_power(
     messages: &mut Messages,
     event_bus: &mut EventBus,
     artifact: &Artifact,
+    mut log: Option<ArtifactPowerLog<'_>>,
 ) -> i32 {
+    if let Some(log) = log.as_mut() {
+        file_putf(
+            Some(log.file),
+            c"********** Evaluating %s ********\n",
+            &[Text(log.reason.to_owned())],
+        );
+        file_putf(
+            Some(log.file),
+            c"Artifact index is %d\n",
+            &[Signed(log.index as i64)],
+        );
+    }
     let mut obj = Object::default();
     if !make_fake_artifact(game_data, rng, messages, event_bus, &mut obj, artifact) {
         return 0;
     }
-    object_power(game_data, player, &obj, false, None)
-}
-
-/// Log an artifact evaluation and return the same rating as the quiet power pass.
-/// Port of `src/obj-randart.c:artifact_power:186-213`.
-fn log_artifact_power(
-    game_data: &mut GameData,
-    game_state: &GameState,
-    player: &Player,
-    rng: &mut Rng,
-    messages: &mut Messages,
-    event_bus: &mut EventBus,
-    index: usize,
-    file: &mut AngFile,
-) -> i32 {
-    file_put(
-        Some(file),
-        c"********** Evaluating for original power ********\n",
-    );
-    file_putf(
-        Some(file),
-        c"Artifact index is %d\n",
-        &[Signed(index as i64)],
-    );
-    let mut obj = Object::default();
-    if !make_fake_artifact(
-        game_data,
-        rng,
-        messages,
-        event_bus,
-        &mut obj,
-        &game_data.artifacts.records[index],
-    ) {
-        return 0;
-    }
+    let Some(log) = log else {
+        return object_power(game_data, player, &obj, false, None);
+    };
     let mut known = Object::default();
     object_copy(&mut known, &obj);
     let mut description = [0; 256];
-    let capacity = description.len();
-    let length = object_desc(
+    let length = describe_spoiled_object(
         game_data,
-        game_state,
+        log.state,
         &mut description,
-        capacity,
-        Some(&obj),
-        Some(&known),
-        ODESC_PREFIX | ODESC_FULL | ODESC_SPOIL,
-        None,
+        &obj,
+        &known,
+        artifact.name.as_deref(),
     );
-    file_write(Some(file), &description[..length], length);
-    file_put(Some(file), c"\n");
-    object_power(game_data, player, &obj, true, Some(file))
+    file_write(Some(log.file), &description[..length], length);
+    file_put(Some(log.file), c"\n");
+    object_power(game_data, player, &obj, true, Some(log.file))
 }
 
 /// Port of the summaries in `src/obj-randart.c:store_base_power:286-296`.
@@ -278,21 +263,16 @@ fn store_base_power(
     let mut negative = 0;
     let mut categories = ArtifactCategories::default();
     for index in 0..artifact_count {
-        let power = if let Some((game_state, file)) = log.as_mut() {
-            log_artifact_power(
-                game_data, game_state, player, rng, messages, event_bus, index, file,
-            )
-        } else {
-            artifact_power(
-                game_data,
-                player,
-                rng,
-                messages,
-                event_bus,
-                &game_data.artifacts.records[index],
-            )
-        };
         let artifact = &game_data.artifacts.records[index];
+        let power_log = log.as_mut().map(|(state, file)| ArtifactPowerLog {
+            state,
+            file,
+            index,
+            reason: c"for original power",
+        });
+        let power = artifact_power(
+            game_data, player, rng, messages, event_bus, artifact, power_log,
+        );
         if power > 0 {
             min = min.min(power);
             if power < INHIBIT_POWER {
@@ -1551,6 +1531,7 @@ fn try_supercharge(
     target: i32,
     data: &ArtifactFrequencies,
     count: i32,
+    mut log: Option<&mut AngFile>,
 ) {
     let melee = artifact_is_melee(artifact.tval);
     let bow = artifact.tval == TV_BOW;
@@ -1559,15 +1540,35 @@ fn try_supercharge(
     if melee {
         if trial(ART_IDX_MELEE_DICE_SUPER, rng) {
             artifact.dd += 3 + rng.randint0(4);
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging damage dice!  (Now %d dice)\n",
+                &[Signed(i64::from(artifact.dd))],
+            );
         } else if trial(ART_IDX_MELEE_BLOWS_SUPER, rng) {
             artifact.modifiers[OBJ_MOD_BLOWS as usize] = INHIBIT_BLOWS - 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging melee blows! (%+d blows)\n",
+                &[Signed(i64::from(INHIBIT_BLOWS - 1))],
+            );
         }
     }
     if bow {
         if trial(ART_IDX_BOW_SHOTS_SUPER, rng) {
             artifact.modifiers[OBJ_MOD_SHOTS as usize] = INHIBIT_SHOTS - 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging shots! (%+d extra shots)\n",
+                &[Signed(i64::from(INHIBIT_SHOTS - 1))],
+            );
         } else if trial(ART_IDX_BOW_MIGHT_SUPER, rng) {
             artifact.modifiers[OBJ_MOD_MIGHT as usize] = INHIBIT_MIGHT - 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Supercharging might! (%+d extra might)\n",
+                &[Signed(i64::from(INHIBIT_MIGHT - 1))],
+            );
         }
     }
     if trial(ART_IDX_GEN_SPEED_SUPER, rng)
@@ -1581,6 +1582,11 @@ fn try_supercharge(
         if rng.one_in_(6) {
             *speed += 1 + rng.randint1(6);
         }
+        file_putf(
+            log.as_deref_mut(),
+            c"Supercharging speed for this item!  (New speed bonus is %d)\n",
+            &[Signed(i64::from(*speed))],
+        );
     }
     if !bow
         && trial(
@@ -1599,6 +1605,11 @@ fn try_supercharge(
         if rng.one_in_(6) {
             artifact.to_a += rng.randint1(20);
         }
+        file_putf(
+            log.as_deref_mut(),
+            c"Supercharging AC! New AC bonus is %d\n",
+            &[Signed(i64::from(artifact.to_a))],
+        );
     }
     let aggravation = if melee || bow {
         ART_IDX_WEAPON_AGGR
@@ -1607,7 +1618,122 @@ fn try_supercharge(
     };
     if trial(aggravation, rng) && target > AGGR_POWER {
         flag_on(&mut artifact.flags, OF_SIZE, OF_AGGRAVATE);
+        file_put(log, c"Adding aggravation\n");
     }
+}
+
+#[test]
+fn supercharge_diagnostics_match_pinned_c_decisions_and_rng() {
+    use crate::base::file::{file_close, file_open, FileMode, FileType, StdHost};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    const COUNT: i32 = 16;
+    let mut rows = include_str!("../../../parity/tests/fixtures/randart-supercharge-direct.tsv")
+        .lines()
+        .peekable();
+    assert_eq!(
+        rows.next(),
+        Some("case\ttval\tseed\ttarget\tdice\tarmor\tblows\tshots\tmight\tspeed\taggravate\tquick\tnext")
+    );
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("angband-randart-supercharge-{nonce}"));
+    let filename = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let mut cases = 0;
+    while let Some(row) = rows.next() {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [case, tval, seed, target, dice, armor, blows, shots, might, speed, aggravate, quick, next] =
+            fields.as_slice()
+        else {
+            panic!("invalid supercharge fixture row: {row}");
+        };
+        let mut expected_log = String::new();
+        while let Some(line) = rows.next_if(|line| line.starts_with("log\t")) {
+            expected_log.push_str(line.strip_prefix("log\t").unwrap());
+            expected_log.push('\n');
+        }
+        let enabled: &[i32] = match *case {
+            "quiet-no-ability" => &[],
+            "dice-before-blows" => &[ART_IDX_MELEE_DICE_SUPER, ART_IDX_MELEE_BLOWS_SUPER],
+            "blows-after-failed-dice" => &[ART_IDX_MELEE_BLOWS_SUPER],
+            "shots-before-might" => &[
+                ART_IDX_BOW_SHOTS_SUPER,
+                ART_IDX_BOW_MIGHT_SUPER,
+                ART_IDX_GEN_AC_SUPER,
+            ],
+            "might-after-failed-shots" => &[ART_IDX_BOW_MIGHT_SUPER],
+            "general-speed-before-boot-speed" => &[ART_IDX_GEN_SPEED_SUPER, ART_IDX_BOOT_SPEED],
+            "boot-speed-after-failed-general" => &[ART_IDX_BOOT_SPEED],
+            "ordinary-armor-and-speed" => &[ART_IDX_GEN_AC_SUPER, ART_IDX_GEN_SPEED_SUPER],
+            "melee-armor-and-aggravation" => &[ART_IDX_MELEE_AC_SUPER, ART_IDX_WEAPON_AGGR],
+            "nonweapon-aggravation" | "aggravation-target-boundary" => &[ART_IDX_NONWEAPON_AGGR],
+            _ => panic!("unknown supercharge fixture case: {case}"),
+        };
+        let mut data = ArtifactFrequencies {
+            ability_weights: [0; ARTIFACT_ABILITY_COUNT],
+            type_weights: [0; TV_MAX],
+            cumulative_types: [0; TV_MAX],
+        };
+        for &ability in enabled {
+            data.ability_weights[ability as usize] = COUNT;
+        }
+        let mut artifact = Artifact {
+            tval: tval.parse().unwrap(),
+            dd: 1,
+            to_a: 3,
+            ..Artifact::default()
+        };
+        let mut rng = Rng::default();
+        rng.rand_value = seed.parse().unwrap();
+        let mut quiet_artifact = artifact.clone();
+        let mut quiet_rng = rng.clone();
+        let target = target.parse().unwrap();
+
+        let mut file = file_open(&mut StdHost, &filename, FileMode::Write, FileType::Text).unwrap();
+        try_supercharge(
+            &mut rng,
+            &mut artifact,
+            target,
+            &data,
+            COUNT,
+            Some(&mut file),
+        );
+        assert!(file_close(file), "{case}");
+        let observed_log = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(observed_log, expected_log, "{case}");
+        try_supercharge(
+            &mut quiet_rng,
+            &mut quiet_artifact,
+            target,
+            &data,
+            COUNT,
+            None,
+        );
+        assert_eq!(artifact, quiet_artifact, "{case}");
+        assert_eq!(rng, quiet_rng, "{case}");
+        for (observed, expected) in [
+            (artifact.dd, dice),
+            (artifact.to_a, armor),
+            (artifact.modifiers[OBJ_MOD_BLOWS as usize], blows),
+            (artifact.modifiers[OBJ_MOD_SHOTS as usize], shots),
+            (artifact.modifiers[OBJ_MOD_MIGHT as usize], might),
+            (artifact.modifiers[OBJ_MOD_SPEED as usize], speed),
+        ] {
+            assert_eq!(observed, expected.parse::<i32>().unwrap(), "{case}");
+        }
+        assert_eq!(
+            flag_has(&artifact.flags, OF_SIZE, OF_AGGRAVATE),
+            *aggravate == "1",
+            "{case}"
+        );
+        assert_eq!(rng.rand_value, quick.parse::<u32>().unwrap(), "{case}");
+        assert_eq!(rng.randint0(65536), next.parse::<i32>().unwrap(), "{case}");
+        cases += 1;
+    }
+    assert_eq!(cases, 11);
 }
 
 // src/obj-randart.c:add_flag:1721-1731 (static).
@@ -2108,6 +2234,7 @@ fn rollback_snapshot(artifact: &Artifact) -> Artifact {
 
 struct ArtifactDesigner<'a> {
     data: &'a GameData,
+    log_state: Option<&'a GameState>,
     player: &'a Player,
     rng: &'a mut Rng,
     messages: &'a mut Messages,
@@ -2129,7 +2256,16 @@ impl<'a> ArtifactDesigner<'a> {
         )
     }
 
-    fn power(&mut self, artifact: &Artifact) -> i32 {
+    fn power(&mut self, artifact: &Artifact, index: usize, reason: &CStr) -> i32 {
+        let log = self
+            .log_state
+            .zip(self.log.as_deref_mut())
+            .map(|(state, file)| ArtifactPowerLog {
+                state,
+                file,
+                index,
+                reason,
+            });
         artifact_power(
             self.data,
             self.player,
@@ -2137,6 +2273,7 @@ impl<'a> ArtifactDesigner<'a> {
             self.messages,
             self.bus,
             artifact,
+            log,
         )
     }
 
@@ -2202,6 +2339,11 @@ impl<'a> ArtifactDesigner<'a> {
         weights: &[i32; ARTIFACT_ABILITY_COUNT],
     ) -> Option<()> {
         let ability = choose_ability(self.rng, weights)?;
+        file_putf(
+            self.log.as_deref_mut(),
+            c"Ability chosen was number: %d\n",
+            &[Signed(ability as i64)],
+        );
         add_ability_property(
             self.data,
             self.rng,
@@ -2289,7 +2431,12 @@ impl<'a> ArtifactDesigner<'a> {
                 self.log.as_deref_mut(),
             );
             kind = Some(chosen);
-            let base_power = self.power(&artifact);
+            let base_power = self.power(&artifact, *index, c"for base item power");
+            file_putf(
+                self.log.as_deref_mut(),
+                c"Base item power %d\n",
+                &[Signed(i64::from(base_power))],
+            );
             if base_power <= target * 6 / 10 + 1 || target - base_power >= 20 {
                 break;
             }
@@ -2304,6 +2451,15 @@ impl<'a> ArtifactDesigner<'a> {
         }
         let kind = kind.expect("the base selection loop ran");
         let weights = build_freq_table(tval, self.frequencies)?;
+        if let Some(log) = self.log.as_deref_mut() {
+            for (index, &weight) in weights.iter().enumerate() {
+                file_putf(
+                    Some(log),
+                    c"Cumulative frequency of ability %d is: %d\n",
+                    &[Signed(index as i64), Signed(i64::from(weight))],
+                );
+            }
+        }
         let backup = rollback_snapshot(&artifact);
         try_supercharge(
             self.rng,
@@ -2311,9 +2467,10 @@ impl<'a> ArtifactDesigner<'a> {
             target,
             self.frequencies,
             self.baseline.total,
+            self.log.as_deref_mut(),
         );
         let limit = target * 23 / 20 + 1;
-        if self.power(&artifact) > limit {
+        if self.power(&artifact, *index, c"result of supercharge") > limit {
             artifact = backup;
             file_put(
                 self.log.as_deref_mut(),
@@ -2333,7 +2490,7 @@ impl<'a> ArtifactDesigner<'a> {
             let backup = rollback_snapshot(&artifact);
             self.add_ability(&mut artifact, kind, target, &weights)?;
             remove_contradictory(self.data, self.rng, &mut artifact);
-            power = self.power(&artifact);
+            power = self.power(&artifact, *index, c"artifact attempt");
             if power < 0 {
                 power = -power;
                 break;
@@ -2515,6 +2672,7 @@ pub fn generate_random_artifacts_with_log(
         );
         let mut designer = ArtifactDesigner {
             data: game_data,
+            log_state: state,
             player,
             rng,
             messages,
@@ -2850,7 +3008,15 @@ mod baseline_tests {
         rng.rand_value = SEED;
         let mut powers = Vec::new();
         for (index, artifact) in data.artifacts.records.iter().enumerate() {
-            let power = artifact_power(data, &player, &mut rng, &mut messages, &mut bus, artifact);
+            let power = artifact_power(
+                data,
+                &player,
+                &mut rng,
+                &mut messages,
+                &mut bus,
+                artifact,
+                None,
+            );
             powers.push(power);
             println!(
                 "artifact-baseline {label}-draw {index} {power} {}",
