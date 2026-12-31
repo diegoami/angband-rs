@@ -2718,6 +2718,135 @@ fn player_over_exertion_matches_pinned_c() {
     assert_eq!(actual.lines().count(), pinned.lines().count());
 }
 
+/// Take care of bookkeeping after moving the player with monster_swap().
+///
+/// \param p is the player that was moved.
+/// \param eval_trap will, if true, cause evaluation (possibly affecting the
+/// player) of the traps in the grid.
+/// \param is_involuntary will, if true, do appropriate actions (flush the
+/// command queue) for a move not expected by the player.
+/// Port of `src/player-util.c:player_handle_post_move:1594-1631`.
+pub fn player_handle_post_move(
+    paths: &crate::types::state::Paths,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    messages: &mut crate::types::state::Messages,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    eval_trap: bool,
+    is_involuntary: bool,
+) {
+    use crate::cave::square::{
+        square, square_isdisabledtrap, square_isplayertrap, square_isshop, square_know_pile,
+    };
+    use crate::cave::trap::hit_trap;
+    use crate::cave::view::update_view;
+    use crate::game::cmd::core::cmdq_flush;
+    use crate::game::event::{event_remove_handler_type, event_signal};
+    use crate::list::terrain::FEAT_HOME;
+    use crate::types::event::GameEventType::{
+        EVENT_ENTER_STORE, EVENT_LEAVE_STORE, EVENT_USE_STORE,
+    };
+
+    let Some(cave_id) = context.state.cave else {
+        return;
+    };
+    let grid = context.player.grid;
+    let (is_shop, feat) = {
+        let Some(cave) = context.state.chunk(cave_id) else {
+            return;
+        };
+        let is_shop = square_isshop(context.data, cave, grid);
+        let feat = square(cave, grid).map_or(0, |sq| sq.feat);
+        (is_shop, feat)
+    };
+
+    /* Handle store doors, or notice objects */
+    if is_shop {
+        if player_is_shapechanged(&context.data.shapes.records, Some(context.player)) {
+            if i32::from(feat) != FEAT_HOME {
+                crate::game::message::msg(
+                    messages,
+                    context.events,
+                    Some(c"There is a scream and the door slams shut!"),
+                    &[],
+                );
+            }
+            return;
+        }
+        disturb(
+            context.commands,
+            context.events,
+            context.state,
+            Some(context.player),
+        );
+        if is_involuntary {
+            cmdq_flush(context.commands);
+        }
+        event_signal(context.events, EVENT_ENTER_STORE);
+        event_remove_handler_type(context.events, EVENT_ENTER_STORE);
+        event_signal(context.events, EVENT_USE_STORE);
+        event_remove_handler_type(context.events, EVENT_USE_STORE);
+        event_signal(context.events, EVENT_LEAVE_STORE);
+        event_remove_handler_type(context.events, EVENT_LEAVE_STORE);
+    } else {
+        if is_involuntary {
+            cmdq_flush(context.commands);
+        }
+        square_know_pile(
+            context.data,
+            context.state,
+            context.player,
+            context.rng,
+            messages,
+            context.events,
+            cave_id,
+            grid,
+            None,
+        );
+    }
+
+    /* Discover invisible traps, set off visible ones */
+    let should_hit_trap = eval_trap
+        && context.state.chunk(cave_id).is_some_and(|cave| {
+            square_isplayertrap(cave, grid) && !square_isdisabledtrap(cave, grid)
+        });
+    if should_hit_trap {
+        hit_trap(
+            paths,
+            context,
+            messages,
+            target,
+            ui,
+            log,
+            timed_hooks,
+            grid,
+            0,
+        );
+    }
+
+    /* Update view and search */
+    update_view(
+        context.data,
+        context.state,
+        context.rng,
+        messages,
+        context.events,
+        cave_id,
+        context.player,
+    );
+    search(
+        context.data,
+        context.state,
+        context.player,
+        context.rng,
+        messages,
+        context.commands,
+        context.events,
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Win or not, know inventory, home items and history upon death, enter score
@@ -2897,28 +3026,6 @@ pub fn player_book_has_unlearned_spells(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) -> bool {
-    todo!()
-}
-/// Take care of bookkeeping after moving the player with monster_swap().
-///
-/// \param p is the player that was moved.
-/// \param eval_trap will, if true, cause evaluation (possibly affecting the
-/// player) of the traps in the grid.
-/// \param is_involuntary will, if true, do appropriate actions (flush the
-/// command queue) for a move not expected by the player.
-/// Rust ownership signature.
-/// Port of `src/player-util.c:player_handle_post_move:1594-1631`.
-pub fn player_handle_post_move(
-    paths: &crate::types::state::Paths,
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    messages: &mut crate::types::state::Messages,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
-    eval_trap: bool,
-    is_involuntary: bool,
-) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS
