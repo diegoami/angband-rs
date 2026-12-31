@@ -1737,39 +1737,114 @@ fn supercharge_diagnostics_match_pinned_c_decisions_and_rng() {
 }
 
 // src/obj-randart.c:add_flag:1721-1731 (static).
-fn add_flag(artifact: &mut Artifact, flag: i32) -> bool {
-    flag_on(&mut artifact.flags, OF_SIZE, flag)
+fn add_flag(
+    game_data: &GameData,
+    artifact: &mut Artifact,
+    flag: i32,
+    log: &mut Option<&mut AngFile>,
+) -> bool {
+    use crate::obj::properties::lookup_obj_property;
+    use crate::obj::types::OBJ_PROPERTY_FLAG;
+    use crate::types::state::VariadicArg::Text;
+
+    if !flag_on(&mut artifact.flags, OF_SIZE, flag) {
+        return false;
+    }
+    let name = lookup_obj_property(game_data, OBJ_PROPERTY_FLAG as i32, flag)
+        .and_then(|prop| prop.name.as_deref())
+        .unwrap_or(c"");
+    file_putf(
+        log.as_deref_mut(),
+        c"Adding ability: %s\n",
+        &[Text(name.into())],
+    );
+    true
 }
 
 // src/obj-randart.c:add_resist:1736-1745 (static).
-fn add_resist(artifact: &mut Artifact, element: i32) -> bool {
+fn add_resist(
+    game_data: &GameData,
+    artifact: &mut Artifact,
+    element: i32,
+    log: &mut Option<&mut AngFile>,
+) -> bool {
+    use crate::types::state::VariadicArg::Text;
+
     let level = &mut artifact.el_info[element as usize].res_level;
     if *level > 0 {
         return false;
     }
     *level = 1;
+    let name = game_data
+        .projections
+        .get(element as usize)
+        .and_then(|proj| proj.name.as_deref())
+        .unwrap_or(c"");
+    file_putf(
+        log.as_deref_mut(),
+        c"Adding resistance to %s\n",
+        &[Text(name.into())],
+    );
     true
 }
 
 // src/obj-randart.c:add_mod:1761-1818 (static).
-fn add_mod(rng: &mut Rng, artifact: &mut Artifact, modifier: i32) {
+fn add_mod(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    modifier: i32,
+    log: &mut Option<&mut AngFile>,
+) {
+    use crate::obj::properties::lookup_obj_property;
+    use crate::obj::types::OBJ_PROPERTY_MOD;
+    use crate::types::state::VariadicArg::Text;
+
+    let name = lookup_obj_property(game_data, OBJ_PROPERTY_MOD as i32, modifier)
+        .and_then(|prop| prop.name.as_deref())
+        .unwrap_or(c"");
     let value = &mut artifact.modifiers[modifier as usize];
     if *value < 0 {
         if rng.one_in_(2) {
             *value -= 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Decreasing %s by 1, new value is: %d\n",
+                &[Text(name.into()), Signed(i64::from(*value))],
+            );
         }
     } else if matches!(modifier, OBJ_MOD_BLOWS | OBJ_MOD_MIGHT | OBJ_MOD_MOVES) {
         if *value == 0 {
             *value = rng.randint1(2);
+            file_putf(
+                log.as_deref_mut(),
+                c"Adding ability: %s (%+d)\n",
+                &[Text(name.into()), Signed(i64::from(*value))],
+            );
         } else if rng.one_in_(20 * *value) {
             *value += 1;
+            file_putf(
+                log.as_deref_mut(),
+                c"Increasing %s by 1, new value is: %d\n",
+                &[Text(name.into()), Signed(i64::from(*value))],
+            );
         }
     } else if modifier == OBJ_MOD_SPEED || *value < 6 {
         if *value == 0 {
             let bonus = rng.randint0(3);
             *value = bonus + rng.randint1(3);
+            file_putf(
+                log.as_deref_mut(),
+                c"Adding ability: %s (%+d)\n",
+                &[Text(name.into()), Signed(i64::from(*value))],
+            );
         } else {
             *value += rng.randint1(2);
+            file_putf(
+                log.as_deref_mut(),
+                c"Increasing %s by 2, new value is: %d\n",
+                &[Text(name.into()), Signed(i64::from(*value))],
+            );
         }
         if modifier != OBJ_MOD_SPEED {
             *value = (*value).min(6);
@@ -1778,7 +1853,12 @@ fn add_mod(rng: &mut Rng, artifact: &mut Artifact, modifier: i32) {
 }
 
 // src/obj-randart.c:add_sustain:1831-1849 (static).
-fn add_sustain(rng: &mut Rng, artifact: &mut Artifact) {
+fn add_sustain(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    log: &mut Option<&mut AngFile>,
+) {
     const SUSTAINS: [i32; 5] = [
         OF_SUST_STR,
         OF_SUST_INT,
@@ -1792,41 +1872,59 @@ fn add_sustain(rng: &mut Rng, artifact: &mut Artifact) {
     {
         return;
     }
-    while !add_flag(artifact, SUSTAINS[rng.randint0(5) as usize]) {}
+    while !add_flag(game_data, artifact, SUSTAINS[rng.randint0(5) as usize], log) {}
 }
 
 // src/obj-randart.c:add_low_resist:1854-1873 (static).
-fn add_low_resist(rng: &mut Rng, artifact: &mut Artifact) {
+fn add_low_resist(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    log: &mut Option<&mut AngFile>,
+) {
     let mut available = (ELEM_BASE_MIN..ELEM_HIGH_MIN)
         .filter(|&element| artifact.el_info[element as usize].res_level <= 0);
     let count = available.clone().count();
     if count != 0 {
         let element = available.nth(rng.randint0(count as i32) as usize).unwrap();
-        add_resist(artifact, element);
+        add_resist(game_data, artifact, element, log);
     }
 }
 
-fn add_high_property(artifact: &mut Artifact, ability: i32) -> bool {
+fn add_high_property(
+    game_data: &GameData,
+    artifact: &mut Artifact,
+    ability: i32,
+    log: &mut Option<&mut AngFile>,
+) -> bool {
     match ability {
-        ART_IDX_GEN_RPOIS => add_resist(artifact, ELEM_POIS),
-        ART_IDX_GEN_RFEAR => add_flag(artifact, OF_PROT_FEAR),
-        ART_IDX_GEN_RLIGHT => add_resist(artifact, ELEM_LIGHT),
-        ART_IDX_GEN_RDARK => add_resist(artifact, ELEM_DARK),
-        ART_IDX_HELM_RBLIND | ART_IDX_GEN_RBLIND => add_flag(artifact, OF_PROT_BLIND),
-        ART_IDX_GEN_RCONF => add_flag(artifact, OF_PROT_CONF),
-        ART_IDX_GEN_RSOUND => add_resist(artifact, ELEM_SOUND),
-        ART_IDX_GEN_RSHARD => add_resist(artifact, ELEM_SHARD),
-        ART_IDX_GEN_RNEXUS => add_resist(artifact, ELEM_NEXUS),
-        ART_IDX_GEN_RNETHER => add_resist(artifact, ELEM_NETHER),
-        ART_IDX_GEN_RCHAOS => add_resist(artifact, ELEM_CHAOS),
-        ART_IDX_GEN_RDISEN => add_resist(artifact, ELEM_DISEN),
-        ART_IDX_GEN_PSTUN => add_flag(artifact, OF_PROT_STUN),
+        ART_IDX_GEN_RPOIS => add_resist(game_data, artifact, ELEM_POIS, log),
+        ART_IDX_GEN_RFEAR => add_flag(game_data, artifact, OF_PROT_FEAR, log),
+        ART_IDX_GEN_RLIGHT => add_resist(game_data, artifact, ELEM_LIGHT, log),
+        ART_IDX_GEN_RDARK => add_resist(game_data, artifact, ELEM_DARK, log),
+        ART_IDX_HELM_RBLIND | ART_IDX_GEN_RBLIND => {
+            add_flag(game_data, artifact, OF_PROT_BLIND, log)
+        }
+        ART_IDX_GEN_RCONF => add_flag(game_data, artifact, OF_PROT_CONF, log),
+        ART_IDX_GEN_RSOUND => add_resist(game_data, artifact, ELEM_SOUND, log),
+        ART_IDX_GEN_RSHARD => add_resist(game_data, artifact, ELEM_SHARD, log),
+        ART_IDX_GEN_RNEXUS => add_resist(game_data, artifact, ELEM_NEXUS, log),
+        ART_IDX_GEN_RNETHER => add_resist(game_data, artifact, ELEM_NETHER, log),
+        ART_IDX_GEN_RCHAOS => add_resist(game_data, artifact, ELEM_CHAOS, log),
+        ART_IDX_GEN_RDISEN => add_resist(game_data, artifact, ELEM_DISEN, log),
+        ART_IDX_GEN_PSTUN => add_flag(game_data, artifact, OF_PROT_STUN, log),
         _ => false,
     }
 }
 
 // src/obj-randart.c:add_high_resist:1879-1923 (static).
-fn add_high_resist(rng: &mut Rng, artifact: &mut Artifact, data: &ArtifactFrequencies) {
+fn add_high_resist(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    data: &ArtifactFrequencies,
+    log: &mut Option<&mut AngFile>,
+) {
     const ABILITIES: [i32; 13] = [
         ART_IDX_GEN_RPOIS,
         ART_IDX_GEN_RFEAR,
@@ -1856,7 +1954,7 @@ fn add_high_resist(rng: &mut Rng, artifact: &mut Artifact, data: &ArtifactFreque
         }
         if ABILITIES
             .get(index)
-            .is_some_and(|&ability| add_high_property(artifact, ability))
+            .is_some_and(|&ability| add_high_property(game_data, artifact, ability, log))
         {
             return;
         }
@@ -1864,18 +1962,31 @@ fn add_high_resist(rng: &mut Rng, artifact: &mut Artifact, data: &ArtifactFreque
 }
 
 // src/obj-randart.c:add_brand:1928-1957 (static).
-fn add_brand(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact) {
+fn add_brand(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    log: &mut Option<&mut AngFile>,
+) {
+    use crate::types::state::VariadicArg::Text;
+
     if !artifact.brands.is_empty() && rng.randint0(4) != 0 {
         return;
     }
     for _ in 0..MAX_TRIES {
         let pick = rng.randint1(i32::from(game_data.constants.brand_max) - 1);
         if append_brand(game_data, &mut artifact.brands, pick) {
+            let brand = &game_data.brands[pick as usize];
+            let name = brand.name.as_deref().unwrap_or(c"");
+            file_putf(
+                log.as_deref_mut(),
+                c"Adding brand: %sx%d\n",
+                &[Text(name.into()), Signed(i64::from(brand.multiplier))],
+            );
             if rng.randint0(4) != 0 {
-                let brand = &game_data.brands[pick as usize];
                 for element in ELEM_BASE_MIN..ELEM_HIGH_MIN {
                     if brand.name == game_data.projections[element as usize].name {
-                        add_resist(artifact, element);
+                        add_resist(game_data, artifact, element, log);
                     }
                 }
             }
@@ -1885,11 +1996,29 @@ fn add_brand(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact) {
 }
 
 // src/obj-randart.c:add_slay:1962-1981 (static).
-fn add_slay(game_data: &GameData, rng: &mut Rng, artifact: &mut Artifact) {
+fn add_slay(
+    game_data: &GameData,
+    rng: &mut Rng,
+    artifact: &mut Artifact,
+    log: &mut Option<&mut AngFile>,
+) {
+    use crate::types::state::VariadicArg::Text;
+
     loop {
         let selected = (0..MAX_TRIES).find_map(|_| {
             let pick = rng.randint1(i32::from(game_data.constants.slay_max) - 1);
-            append_slay(game_data, &mut artifact.slays, pick).then_some(pick as usize)
+            if append_slay(game_data, &mut artifact.slays, pick) {
+                let slay = &game_data.slays[pick as usize];
+                let name = slay.name.as_deref().unwrap_or(c"");
+                file_putf(
+                    log.as_deref_mut(),
+                    c"Adding slay: %sx%d\n",
+                    &[Text(name.into()), Signed(i64::from(slay.multiplier))],
+                );
+                Some(pick as usize)
+            } else {
+                None
+            }
         });
         if !selected.is_some_and(|pick| rng.randint0(4) != 0 && game_data.slays[pick].power < 105) {
             return;
@@ -1909,21 +2038,54 @@ fn may_increase_bonus(rng: &mut Rng, bonus: i32, to_hit: i32, high: i32, very_hi
     }
 }
 
-fn add_to_hit(rng: &mut Rng, artifact: &mut Artifact) {
+fn add_to_hit(rng: &mut Rng, artifact: &mut Artifact, log: &mut Option<&mut AngFile>) {
     if may_increase_bonus(rng, artifact.to_h, artifact.to_h, 16, 26) {
         artifact.to_h += 1 + rng.randint0(2 * HIT_INCREMENT);
+        file_putf(
+            log.as_deref_mut(),
+            c"Adding ability: extra to_h (now %+d)\n",
+            &[Signed(i64::from(artifact.to_h))],
+        );
+    } else {
+        file_putf(
+            log.as_deref_mut(),
+            c"Failed to add to-hit, value %d is too high\n",
+            &[Signed(i64::from(artifact.to_h))],
+        );
     }
 }
 
-fn add_to_dam(rng: &mut Rng, artifact: &mut Artifact) {
+fn add_to_dam(rng: &mut Rng, artifact: &mut Artifact, log: &mut Option<&mut AngFile>) {
     if may_increase_bonus(rng, artifact.to_d, artifact.to_h, 16, 26) {
         artifact.to_d += 1 + rng.randint0(2 * DAM_INCREMENT);
+        file_putf(
+            log.as_deref_mut(),
+            c"Adding ability: extra to_dam (now %+d)\n",
+            &[Signed(i64::from(artifact.to_d))],
+        );
+    } else {
+        file_putf(
+            log.as_deref_mut(),
+            c"Failed to add to-dam, value %d is too high\n",
+            &[Signed(i64::from(artifact.to_d))],
+        );
     }
 }
 
-fn add_to_ac(rng: &mut Rng, artifact: &mut Artifact) {
+fn add_to_ac(rng: &mut Rng, artifact: &mut Artifact, log: &mut Option<&mut AngFile>) {
     if may_increase_bonus(rng, artifact.to_a, artifact.to_h, 26, 36) {
         artifact.to_a += 1 + rng.randint0(2 * AC_INCREMENT);
+        file_putf(
+            log.as_deref_mut(),
+            c"Adding ability: AC bonus (new bonus is %+d)\n",
+            &[Signed(i64::from(artifact.to_a))],
+        );
+    } else {
+        file_putf(
+            log.as_deref_mut(),
+            c"Failed to add to-AC, value %d is too high\n",
+            &[Signed(i64::from(artifact.to_a))],
+        );
     }
 }
 
@@ -1934,6 +2096,7 @@ fn add_activation(
     artifact: &mut Artifact,
     target: i32,
     max_power: i32,
+    log: &mut Option<&mut AngFile>,
 ) {
     let max_effect = game_data
         .activations
@@ -1954,6 +2117,11 @@ fn add_activation(
             && 100 * power / max_effect > 50 * target / max_power
             && 100 * power / max_effect < 200 * target / max_power
         {
+            file_putf(
+                log.as_deref_mut(),
+                c"Adding activation effect %d\n",
+                &[Signed(index as i64)],
+            );
             artifact.activation = Some(ActivationId(index as i32));
             artifact.level = activation.level;
             artifact.time.base = power * 8;
@@ -1974,106 +2142,144 @@ fn add_ability_property(
     target: i32,
     baseline: &ArtifactPowerBaseline,
     frequencies: &ArtifactFrequencies,
+    log: &mut Option<&mut AngFile>,
 ) {
+    use crate::types::state::VariadicArg::Text;
+
     match ability {
-        ART_IDX_BOW_SHOTS | ART_IDX_NONWEAPON_SHOTS => add_mod(rng, artifact, OBJ_MOD_SHOTS),
-        ART_IDX_BOW_MIGHT => add_mod(rng, artifact, OBJ_MOD_MIGHT),
-        ART_IDX_WEAPON_HIT | ART_IDX_NONWEAPON_HIT => add_to_hit(rng, artifact),
-        ART_IDX_WEAPON_DAM | ART_IDX_NONWEAPON_DAM => add_to_dam(rng, artifact),
+        ART_IDX_BOW_SHOTS | ART_IDX_NONWEAPON_SHOTS => {
+            add_mod(game_data, rng, artifact, OBJ_MOD_SHOTS, log)
+        }
+        ART_IDX_BOW_MIGHT => add_mod(game_data, rng, artifact, OBJ_MOD_MIGHT, log),
+        ART_IDX_WEAPON_HIT | ART_IDX_NONWEAPON_HIT => add_to_hit(rng, artifact, log),
+        ART_IDX_WEAPON_DAM | ART_IDX_NONWEAPON_DAM => add_to_dam(rng, artifact, log),
         ART_IDX_NONWEAPON_HIT_DAM | ART_IDX_GLOVE_HIT_DAM => {
-            add_to_hit(rng, artifact);
-            add_to_dam(rng, artifact);
+            add_to_hit(rng, artifact, log);
+            add_to_dam(rng, artifact, log);
         }
         ART_IDX_WEAPON_AGGR | ART_IDX_NONWEAPON_AGGR => {
             if target > AGGR_POWER {
-                add_flag(artifact, OF_AGGRAVATE);
+                add_flag(game_data, artifact, OF_AGGRAVATE, log);
             }
         }
         ART_IDX_MELEE_BLESS => {
-            add_flag(artifact, OF_BLESSED);
+            add_flag(game_data, artifact, OF_BLESSED, log);
         }
         ART_IDX_BOW_BRAND | ART_IDX_MELEE_BRAND | ART_IDX_NONWEAPON_BRAND => {
-            add_brand(game_data, rng, artifact);
+            add_brand(game_data, rng, artifact, log);
         }
         ART_IDX_BOW_SLAY | ART_IDX_MELEE_SLAY | ART_IDX_NONWEAPON_SLAY => {
-            add_slay(game_data, rng, artifact);
+            add_slay(game_data, rng, artifact, log);
         }
         ART_IDX_MELEE_SINV | ART_IDX_HELM_SINV | ART_IDX_GEN_SINV => {
-            add_flag(artifact, OF_SEE_INVIS);
+            add_flag(game_data, artifact, OF_SEE_INVIS, log);
         }
-        ART_IDX_MELEE_BLOWS | ART_IDX_NONWEAPON_BLOWS => add_mod(rng, artifact, OBJ_MOD_BLOWS),
+        ART_IDX_MELEE_BLOWS | ART_IDX_NONWEAPON_BLOWS => {
+            add_mod(game_data, rng, artifact, OBJ_MOD_BLOWS, log)
+        }
         ART_IDX_MELEE_AC | ART_IDX_BOOT_AC | ART_IDX_GLOVE_AC | ART_IDX_HELM_AC
         | ART_IDX_SHIELD_AC | ART_IDX_CLOAK_AC | ART_IDX_ARMOR_AC | ART_IDX_GEN_AC => {
-            add_to_ac(rng, artifact)
+            add_to_ac(rng, artifact, log)
         }
-        ART_IDX_MELEE_DICE => artifact.dd += rng.randint1(2),
+        ART_IDX_MELEE_DICE => {
+            artifact.dd += rng.randint1(2);
+            file_putf(
+                log.as_deref_mut(),
+                c"Adding ability: extra damage dice (now %d dice)\n",
+                &[Signed(i64::from(artifact.dd))],
+            );
+        }
         ART_IDX_MELEE_WEIGHT | ART_IDX_ALLARMOR_WEIGHT => {
-            artifact.weight = artifact.weight * 9 / 10
+            artifact.weight = artifact.weight * 9 / 10;
+            file_putf(
+                log.as_deref_mut(),
+                c"Adding ability: lower weight (new weight is %d)\n",
+                &[Signed(i64::from(artifact.weight))],
+            );
         }
-        ART_IDX_MELEE_TUNN | ART_IDX_GEN_TUNN => add_mod(rng, artifact, OBJ_MOD_TUNNEL),
+        ART_IDX_MELEE_TUNN | ART_IDX_GEN_TUNN => {
+            add_mod(game_data, rng, artifact, OBJ_MOD_TUNNEL, log)
+        }
         ART_IDX_BOOT_FEATHER | ART_IDX_GEN_FEATHER => {
-            add_flag(artifact, OF_FEATHER);
+            add_flag(game_data, artifact, OF_FEATHER, log);
         }
         ART_IDX_BOOT_STEALTH
         | ART_IDX_CLOAK_STEALTH
         | ART_IDX_ARMOR_STEALTH
         | ART_IDX_GEN_STEALTH => {
-            add_mod(rng, artifact, OBJ_MOD_STEALTH);
+            add_mod(game_data, rng, artifact, OBJ_MOD_STEALTH, log);
         }
-        ART_IDX_BOOT_SPEED | ART_IDX_GEN_SPEED => add_mod(rng, artifact, OBJ_MOD_SPEED),
+        ART_IDX_BOOT_SPEED | ART_IDX_GEN_SPEED => {
+            add_mod(game_data, rng, artifact, OBJ_MOD_SPEED, log)
+        }
         ART_IDX_GLOVE_FA | ART_IDX_GEN_FA => {
-            add_flag(artifact, OF_FREE_ACT);
+            add_flag(game_data, artifact, OF_FREE_ACT, log);
         }
-        ART_IDX_GLOVE_DEX => add_mod(rng, artifact, OBJ_MOD_DEX),
+        ART_IDX_GLOVE_DEX => add_mod(game_data, rng, artifact, OBJ_MOD_DEX, log),
         ART_IDX_HELM_ESP | ART_IDX_GEN_ESP => {
-            add_flag(artifact, OF_TELEPATHY);
+            add_flag(game_data, artifact, OF_TELEPATHY, log);
         }
-        ART_IDX_HELM_WIS => add_mod(rng, artifact, OBJ_MOD_WIS),
-        ART_IDX_HELM_INT => add_mod(rng, artifact, OBJ_MOD_INT),
+        ART_IDX_HELM_WIS => add_mod(game_data, rng, artifact, OBJ_MOD_WIS, log),
+        ART_IDX_HELM_INT => add_mod(game_data, rng, artifact, OBJ_MOD_INT, log),
         ART_IDX_SHIELD_LRES | ART_IDX_ARMOR_LRES | ART_IDX_GEN_LRES => {
-            add_low_resist(rng, artifact)
+            add_low_resist(game_data, rng, artifact, log)
         }
         ART_IDX_ARMOR_HLIFE | ART_IDX_GEN_HLIFE => {
-            add_flag(artifact, OF_HOLD_LIFE);
+            add_flag(game_data, artifact, OF_HOLD_LIFE, log);
         }
-        ART_IDX_ARMOR_CON => add_mod(rng, artifact, OBJ_MOD_CON),
+        ART_IDX_ARMOR_CON => add_mod(game_data, rng, artifact, OBJ_MOD_CON, log),
         ART_IDX_ARMOR_ALLRES => {
             for element in ELEM_BASE_MIN..ELEM_HIGH_MIN {
-                add_resist(artifact, element);
+                add_resist(game_data, artifact, element, log);
             }
         }
-        ART_IDX_ARMOR_HRES => add_high_resist(rng, artifact, frequencies),
+        ART_IDX_ARMOR_HRES => add_high_resist(game_data, rng, artifact, frequencies, log),
         ART_IDX_GEN_STAT => {
             let modifier = OBJ_MOD_MIN_STAT + rng.randint0(STAT_MAX);
-            add_mod(rng, artifact, modifier);
+            add_mod(game_data, rng, artifact, modifier, log);
         }
-        ART_IDX_GEN_SUST => add_sustain(rng, artifact),
-        ART_IDX_GEN_SEARCH => add_mod(rng, artifact, OBJ_MOD_SEARCH),
-        ART_IDX_GEN_INFRA => add_mod(rng, artifact, OBJ_MOD_INFRA),
-        ART_IDX_GEN_IMMUNE => artifact.el_info[rng.randint0(4) as usize].res_level = 3,
+        ART_IDX_GEN_SUST => add_sustain(game_data, rng, artifact, log),
+        ART_IDX_GEN_SEARCH => add_mod(game_data, rng, artifact, OBJ_MOD_SEARCH, log),
+        ART_IDX_GEN_INFRA => add_mod(game_data, rng, artifact, OBJ_MOD_INFRA, log),
+        ART_IDX_GEN_IMMUNE => {
+            let element = rng.randint0(4) as usize;
+            artifact.el_info[element].res_level = 3;
+            let name = game_data
+                .projections
+                .get(element)
+                .and_then(|proj| proj.name.as_deref())
+                .unwrap_or(c"");
+            file_putf(
+                log.as_deref_mut(),
+                c"Adding immunity to %s\n",
+                &[Text(name.into())],
+            );
+        }
         ART_IDX_GEN_LIGHT => {
             if artifact.tval != TV_LIGHT {
                 artifact.modifiers[OBJ_MOD_LIGHT as usize] = 1;
             }
         }
         ART_IDX_GEN_SDIG => {
-            add_flag(artifact, OF_SLOW_DIGEST);
+            add_flag(game_data, artifact, OF_SLOW_DIGEST, log);
         }
         ART_IDX_GEN_REGEN => {
-            add_flag(artifact, OF_REGEN);
+            add_flag(game_data, artifact, OF_REGEN, log);
         }
         ART_IDX_BOOT_TRAP_IMM | ART_IDX_GEN_TRAP_IMM => {
-            add_flag(artifact, OF_TRAP_IMMUNE);
+            add_flag(game_data, artifact, OF_TRAP_IMMUNE, log);
         }
-        ART_IDX_GEN_DAM_RED => add_mod(rng, artifact, OBJ_MOD_DAM_RED),
-        ART_IDX_GEN_MOVES | ART_IDX_BOOT_MOVES => add_mod(rng, artifact, OBJ_MOD_MOVES),
+        ART_IDX_GEN_DAM_RED => add_mod(game_data, rng, artifact, OBJ_MOD_DAM_RED, log),
+        ART_IDX_GEN_MOVES | ART_IDX_BOOT_MOVES => {
+            add_mod(game_data, rng, artifact, OBJ_MOD_MOVES, log)
+        }
         ART_IDX_GEN_ACTIV => {
             if artifact.activation.is_none() && kind.activation.is_none() {
-                add_activation(game_data, rng, artifact, target, baseline.overall.max);
+                add_activation(game_data, rng, artifact, target, baseline.overall.max, log);
             }
         }
         _ => {
-            add_high_property(artifact, ability);
+            add_high_property(game_data, artifact, ability, log);
         }
     }
 }
@@ -2391,6 +2597,7 @@ impl<'a> ArtifactDesigner<'a> {
             target,
             self.baseline,
             self.frequencies,
+            &mut self.log,
         );
         remove_contradictory(self.data, self.rng, artifact);
         if artifact.modifiers[OBJ_MOD_WIS as usize] != 0
