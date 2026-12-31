@@ -450,6 +450,76 @@ pub fn rd_artifacts(
     Ok(true)
 }
 
+/// Port of `src/load.c:rd_monster_memory:500-545`.
+pub fn rd_monster_memory(
+    game_data: &mut crate::types::state::GameData,
+    lore: &mut crate::data::lore::LoreTable,
+    event_bus: &mut crate::types::state::EventBus,
+    save_reader: &mut crate::types::savefile::SaveReader,
+    log: &mut dyn crate::types::state::Log,
+) -> Result<bool, crate::base::util::Quit> {
+    use crate::base::bitflag::flag_has;
+    use crate::list::mon_race_flags::RF_UNIQUE;
+    use crate::mon::types::{MFLAG_SIZE, RF_SIZE};
+    use crate::mon::util::lookup_monster;
+
+    // Monster temporary flags (`load.c:506-513`).
+    let mut mflag_size = 0;
+    rd_byte(save_reader, log, Some(&mut mflag_size))?;
+    save_reader.mflag_size = mflag_size;
+
+    // Incompatible save files.
+    if usize::from(mflag_size) > MFLAG_SIZE {
+        let message = CString::new(format!("Too many ({mflag_size}) monster temporary flags!"))
+            .expect("a monster flag count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Reset maximum numbers per level (`load.c:515-521`).
+    let limit = usize::from(game_data.constants.r_max).min(game_data.monsters.records.len());
+    for race in game_data.monsters.records.iter_mut().take(limit).skip(1) {
+        race.max_num = 100;
+        if flag_has(&race.flags, RF_SIZE, RF_UNIQUE) {
+            race.max_num = 1;
+        }
+    }
+
+    let mut buf = [0u8; 128];
+    let max = buf.len() as i32;
+    rd_string(save_reader, log, &mut buf, max)?;
+    while std::ffi::CStr::from_bytes_until_nul(&buf).ok() != Some(c"No more monsters") {
+        let name = std::ffi::CStr::from_bytes_until_nul(&buf).ok();
+        let ridx = lookup_monster(&game_data.monsters.records, name).map(|r| r.ridx as usize);
+
+        // Get the kill and theft counts, skip if monster invalid (`load.c:527-530`).
+        // Reproduces C behavior where `!race` skips reading the next name string.
+        let mut nkill = 0;
+        let mut ntheft = 0;
+        rd_u16b(save_reader, log, Some(&mut nkill))?;
+        rd_u16b(save_reader, log, Some(&mut ntheft))?;
+        let Some(ridx) = ridx else {
+            continue;
+        };
+
+        // Store the kill count, ensure dead uniques stay dead (`load.c:532-535`).
+        if let Some(entry) = lore.records.get_mut(ridx) {
+            entry.pkills = nkill;
+            entry.thefts = ntheft;
+        }
+        if let Some(race) = game_data.monsters.records.get_mut(ridx) {
+            if flag_has(&race.flags, RF_SIZE, RF_UNIQUE) && nkill != 0 {
+                race.max_num = 0;
+            }
+        }
+
+        // Look for the next monster (`load.c:540-541`).
+        rd_string(save_reader, log, &mut buf, max)?;
+    }
+
+    Ok(true)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Read an object.
@@ -463,18 +533,6 @@ pub fn rd_item<'a>(
     save_reader: &'a mut crate::types::savefile::SaveReader,
     log: &'a mut dyn crate::types::state::Log,
 ) -> Option<&'a mut crate::obj::types::Object> {
-    todo!()
-}
-/// Read monster memory.
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_monster_memory:500-545`.
-pub fn rd_monster_memory(
-    game_data: &mut crate::types::state::GameData,
-    lore: &mut crate::types::state::Lore,
-    event_bus: &mut crate::types::state::EventBus,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<bool, crate::base::util::Quit> {
     todo!()
 }
 /// Read the player information
