@@ -13,9 +13,14 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::cave::cave_find_decoy;
 use crate::cave::square::{square, square_isbelievedwall, square_ispassable, square_isprojectable};
+use crate::cave::{cave_find_decoy, cave_monster};
 use crate::list::player_timed::TMD_COVERTRACKS;
+use crate::mon::types::Monster;
+use crate::obj::source::EffectSource;
+use crate::obj::types::Object;
+use crate::player::types::Player;
+use crate::types::cave::Chunk;
 use crate::types::misc::Loc;
 
 // Flags used by the path and reachability queries (`src/project.h:83-99`).
@@ -235,6 +240,25 @@ pub fn projectable(
         .is_some_and(|&end| square_ispassable(game_data, chunk, end) && end == grid2)
 }
 
+/// Find the grid from which the effect originates.
+/// Port of `src/project.c:origin_get_loc:406-429`.
+pub fn origin_get_loc(
+    player: &Player,
+    chunk: &Chunk<Object, Monster>,
+    origin: &EffectSource<'_>,
+) -> Loc {
+    let missing = Loc { x: -1, y: -1 };
+    match origin {
+        EffectSource::Monster(id) if id.0 > 0 && (id.0 as usize) < chunk.monsters.len() => {
+            // C stores an empty monster slot as a zeroed record.
+            cave_monster(chunk, i32::from(id.0)).map_or_else(Loc::default, |monster| monster.grid)
+        }
+        EffectSource::Trap(Some(trap)) => trap.grid,
+        EffectSource::Player | EffectSource::Object(_) | EffectSource::ChestTrap(_) => player.grid,
+        EffectSource::None | EffectSource::Monster(_) | EffectSource::Trap(None) => missing,
+    }
+}
+
 pub mod feat;
 pub mod mon;
 pub mod obj;
@@ -244,17 +268,6 @@ pub mod player;
 
 /// Port of `src/project.c:proj_idx_to_name:71-77`.
 pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
-    todo!()
-}
-/// Given an origin, find its coordinates and return them
-///
-/// If there is no origin, return (-1, -1)
-/// Port of `src/project.c:origin_get_loc:406-429`.
-pub fn origin_get_loc(
-    player: &crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    origin: crate::types::state::OpaqueSource,
-) -> crate::types::misc::Loc {
     todo!()
 }
 /// Generic "beam"/"bolt"/"ball" projection routine.

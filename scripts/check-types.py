@@ -1530,6 +1530,7 @@ FRAME_EXCLUSIONS = {
     "CaveBuilder": "identity of a list-dun-profiles.h builder replacing a C function pointer: the list's entries are compared by check_lists",
     "RoomBuilder": "identity of a list-rooms.h builder replacing a C function pointer: the list's entries are compared by check_lists",
     "SaveCodecState": "Rust-only per-operation state for savefile.c's statics (ARCHITECTURE section 7); no C record",
+    "ObjectMemoryWidths": "Rust-only reader state for load.c:74-79 file-provided object record widths (ARCHITECTURE section 7); no C record",
     "SaveReader": "Rust-only reader state for load.c's statics (ARCHITECTURE section 7); no C record",
     "SaveWriter": "Rust-only writer state for save.c's statics (ARCHITECTURE section 7); no C record",
     "PlayerId": "handle for the one GameState::player a melee context targets (mon/types.rs); no C record",

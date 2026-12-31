@@ -425,26 +425,110 @@ fn attribute_merge_combines_active_templates_in_order() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Do a curse effect.
 ///
 /// \param i the index into the curses array
 /// \param obj the object with the curse
 /// Port of `src/obj-curse.c:do_curse_effect:353-371`.
 pub fn do_curse_effect(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    i: i32,
-    obj: Option<&mut crate::obj::types::Object>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    curse_index: i32,
+    source: Option<crate::types::misc::ObjectRef>,
 ) -> bool {
-    todo!()
+    use crate::game::message::msgt;
+    use crate::list::message::MSG_GENERIC;
+    use crate::obj::knowledge::player_knows_curse;
+    use crate::obj::source::source_object;
+    use crate::player::util::disturb;
+    use crate::rules::effects::{effect_do, EffectChainSource, EffectInvocation};
+    use crate::types::state::VariadicArg;
+
+    let (curse_obj_id, effect_id, effect_msg) = {
+        let Some(curse) = runtime
+            .context
+            .data
+            .curses
+            .records
+            .get(curse_index as usize)
+        else {
+            return false;
+        };
+        let Some(obj_id) = curse.obj else {
+            return false;
+        };
+        let Some(obj) = runtime
+            .context
+            .data
+            .curses
+            .objects
+            .get(usize::from(obj_id.0))
+        else {
+            return false;
+        };
+        (obj_id, obj.effect, obj.effect_msg.clone())
+    };
+
+    let mut ident = false;
+    let was_aware = player_knows_curse(Some(runtime.context.player), curse_index);
+    let mut dir = runtime.context.rng.randint1(8);
+    if dir > 4 {
+        dir += 1;
+    }
+    if let Some(msg_text) = effect_msg {
+        msgt(
+            runtime.context.player,
+            runtime.messages,
+            runtime.context.events,
+            MSG_GENERIC as u32,
+            Some(c"%s"),
+            &[VariadicArg::Text(msg_text)],
+        );
+    }
+    let mut invocation = EffectInvocation {
+        origin: source_object(source),
+        object: None,
+        aware: was_aware,
+        direction: dir,
+        beam: 0,
+        boost: 0,
+    };
+    effect_do(
+        runtime,
+        EffectChainSource::Loaded(|data| &data.curses.effects),
+        effect_id,
+        &mut invocation,
+        &mut ident,
+        None,
+    );
+    if let Some(known_id) = runtime
+        .context
+        .data
+        .curses
+        .objects
+        .get(usize::from(curse_obj_id.0))
+        .and_then(|obj| obj.known)
+    {
+        if let Some(known_obj) = runtime
+            .context
+            .data
+            .curses
+            .objects
+            .get_mut(usize::from(known_id.0))
+        {
+            known_obj.effect = effect_id;
+        }
+    }
+    disturb(
+        runtime.context.commands,
+        runtime.context.events,
+        runtime.context.state,
+        Some(runtime.context.player),
+    );
+    !was_aware && ident
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Port of `src/obj-curse.h:init_curse_knowledge:25-25`.
 pub fn init_curse_knowledge() {
     todo!()

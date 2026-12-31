@@ -1,0 +1,21 @@
+mode	seed	hp	dead	cause	wands	update,redraw,notice	next_rng	messages
+0	17	500	0	old cause	-1	0,0,0	36789	0
+1	17	363	0	old cause	-1	0,64,0	64393	1	0:The lava burns you!
+2	17	411	0	old cause	-1	0,64,0	64393	1	0:The lava burns you! (89)
+3	17	500	0	old cause	-1	0,0,0	75266	0
+4	1	500	0	old cause	20	0,0,0	15736	1	0:The lava burns you!
+4	17	500	0	old cause	19	1,786432,1	94467	2	0:The lava burns you!	33:One of your Aluminium-Plated Wands (d) was destroyed!
+4	47	500	0	old cause	20	0,0,0	92069	1	0:The lava burns you!
+4	123	500	0	old cause	19	1,786432,1	65990	2	0:The lava burns you!	33:One of your Aluminium-Plated Wands (d) was destroyed!
+4	837	500	0	old cause	20	0,0,0	28909	1	0:The lava burns you!
+4	12345	500	0	old cause	20	0,0,0	48982	1	0:The lava burns you!
+5	17	478	0	old cause	-1	0,64,0	64393	1	0:The lava burns you! (22)
+6	17	-117	1	burning to a cinder in lava	-1	0,64,0	64393	2	0:The lava burns you! (137)	8:You die.
+7	17	128	0	old cause	-1	0,64,0	64393	2	0:The lava burns you! (137)	30:*** LOW HITPOINT WARNING! ***
+8	1	500	0	old cause	20	0,0,0	15736	1	0:The lava burns you!
+8	17	500	0	old cause	19	1,786432,1	94467	2	0:The lava burns you!	33:One of your Aluminium-Plated Wands (d) was destroyed!
+8	47	500	0	old cause	20	0,0,0	92069	1	0:The lava burns you!
+8	123	500	0	old cause	19	1,786432,1	65990	2	0:The lava burns you!	33:One of your Aluminium-Plated Wands (d) was destroyed!
+8	837	500	0	old cause	20	0,0,0	28909	1	0:The lava burns you!
+8	12345	500	0	old cause	20	0,0,0	48982	1	0:The lava burns you!
+9	17	318	0	old cause	-1	0,64,0	75266	1	0:The lava burns you! (182)
