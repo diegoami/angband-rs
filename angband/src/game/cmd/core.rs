@@ -1735,6 +1735,72 @@ fn command_queue_consumption_matches_the_pinned_c_ring() {
     );
 }
 
+/// Choose an effect from a list, first try the command but then prompt
+/// \param cmd is the command to use.
+/// \param arg is the name of the argument to consult in the command
+/// \param choice When the return value is CMD_OK, *choice will be set to the
+/// index in the list for the selected effect or to -2 if the user selected the
+/// random option enabled by allow_random.
+/// \param prompt Is the text for the prompt displayed when querying the user.
+/// May be NULL to use a default prompt.
+/// \param effect points to the first effect in the linked list of effects.
+/// \param count is the number of effects from which to choose.  If count is -1,
+/// all the effects in the list will be used.
+/// \param allow_random when true, present the user an additional option which
+/// will choose one of the effects at random; when false, only present the
+/// options that correspond to the effects in the list.
+/// \return CMD_OK if *choice was updated with a valid selection; otherwise
+/// return CMD_ARG_ABORTED.
+/// Port of `src/cmd-core.c:cmd_get_effect_from_list:769-800`.
+pub fn cmd_get_effect_from_list(
+    cmd: &mut QueuedCommand,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    effects: &crate::rules::effects::EffectChainSource<'_>,
+    arg: &CStr,
+    choice: &mut i32,
+    prompt: Option<&CStr>,
+    effect: Option<crate::types::misc::EffectId>,
+    mut count: i32,
+    allow_random: bool,
+) -> i32 {
+    if count == -1 {
+        let mut cursor = effect;
+        count = 0;
+        while cursor.is_some() {
+            count += 1;
+            cursor = crate::rules::info::effect_next(runtime, effects, cursor);
+        }
+    }
+
+    let mut selection = 0;
+    if cmd_get_arg_choice(cmd, arg, &mut selection) != CMD_OK
+        || ((selection != -2 || !allow_random) && (selection < 0 || selection >= count))
+    {
+        // It isn't in the command or is invalid; prompt (`cmd-core.c:788-790`).
+        let store = match effects {
+            crate::rules::effects::EffectChainSource::Loaded(table) => table(runtime.context.data),
+            crate::rules::effects::EffectChainSource::Standalone(store) => store,
+        };
+        selection = crate::game::input::get_effect_from_list(
+            runtime.ui,
+            prompt,
+            store,
+            effect,
+            count,
+            allow_random,
+        );
+    }
+
+    if (selection == -2 && allow_random) || (selection >= 0 && selection < count) {
+        // Record the selection in the command (`cmd-core.c:794-797`).
+        cmd_set_arg_choice(cmd, arg, selection);
+        *choice = selection;
+        return CMD_OK;
+    }
+
+    CMD_ARG_ABORTED
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Remove all commands from the queue and release any allocated resources.
@@ -1773,37 +1839,6 @@ pub fn cmd_get_spell(
     book_error: Option<&std::ffi::CStr>,
     spell_filter: Option<&dyn Fn(Option<&crate::player::types::Player>, i32) -> bool>,
     spell_error: Option<&std::ffi::CStr>,
-) -> i32 {
-    todo!()
-}
-/// Choose an effect from a list, first try the command but then prompt
-/// \param cmd is the command to use.
-/// \param arg is the name of the argument to consult in the command
-/// \param choice When the return value is CMD_OK, *choice will be set to the
-/// index in the list for the selected effect or to -2 if the user selected the
-/// random option enabled by allow_random.
-/// \param prompt Is the text for the prompt displayed when querying the user.
-/// May be NULL to use a default prompt.
-/// \param effect points to the first effect in the linked list of effects.
-/// \param count is the number of effects from which to choose.  If count is -1,
-/// all the effects in the list will be used.
-/// \param allow_random when true, present the user an additional option which
-/// will choose one of the effects at random; when false, only present the
-/// options that correspond to the effects in the list.
-/// \return CMD_OK if *choice was updated with a valid selection; otherwise
-/// return CMD_ARG_ABORTED.
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_get_effect_from_list:769-800`.
-pub fn cmd_get_effect_from_list(
-    cmd: &mut QueuedCommand,
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    effects: &crate::rules::effects::EffectChainSource<'_>,
-    arg: &CStr,
-    choice: &mut i32,
-    prompt: Option<&CStr>,
-    effect: Option<crate::types::misc::EffectId>,
-    count: i32,
-    allow_random: bool,
 ) -> i32 {
     todo!()
 }
