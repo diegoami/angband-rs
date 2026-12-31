@@ -4421,10 +4421,7 @@ pub fn load_archived_randarts(
     Ok(())
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Randomize the artifacts
-/// Rust ownership signature.
 /// Port of `src/obj-randart.c:do_randart:3154-3219`.
 pub fn do_randart(
     paths: &crate::types::state::Paths,
@@ -4441,6 +4438,114 @@ pub fn do_randart(
     randart_seed: u32,
     create_file: bool,
 ) -> Result<(), crate::base::util::Quit> {
-    todo!()
+    use crate::base::file::{file_close, file_open, path_build, FileMode, FileType};
+    use crate::base::form::{format as format_buf, FormatBuffer};
+    use crate::base::util::quit;
+    use crate::game::message::msg;
+    use crate::types::state::VariadicArg::{Text, Unsigned};
+
+    /* Prepare to use the Angband "simple" RNG. */
+    rng.rand_value = randart_seed;
+    rng.rand_quick = true;
+
+    /* Open the log file for writing */
+    let mut fname_buf = [0u8; 1024];
+    path_build(
+        host,
+        &mut fname_buf,
+        1024,
+        Some(paths.user.as_c_str()),
+        Some(c"randart.log"),
+    );
+    let fname = CStr::from_bytes_until_nul(&fname_buf)
+        .unwrap_or(c"")
+        .to_owned();
+    let Some(mut log_file) = file_open(host, &fname, FileMode::Write, FileType::Text) else {
+        let message = c"Error - can't open randart.log for writing.";
+        msg(messages, event_bus, Some(message), &[]);
+        return Err(Quit::Fatal(message.to_owned()));
+    };
+
+    /* Store original powers, frequencies, generate randarts, and analyze finished set */
+    generate_random_artifacts_with_log(
+        game_data,
+        player,
+        rng,
+        messages,
+        event_bus,
+        randart_seed,
+        Some((game_state, &mut log_file)),
+    );
+
+    /* Close the log file */
+    if !file_close(log_file) {
+        let message = c"Error - can't close randart.log file.";
+        msg(messages, event_bus, Some(message), &[]);
+        return Err(Quit::Fatal(message.to_owned()));
+    }
+
+    /* Write a data file if required */
+    if create_file {
+        path_build(
+            host,
+            &mut fname_buf,
+            1024,
+            Some(paths.user.as_c_str()),
+            Some(c"randart.txt"),
+        );
+        let fname = CStr::from_bytes_until_nul(&fname_buf)
+            .unwrap_or(c"")
+            .to_owned();
+        // Rule 27 / Defect 10 (#1548): upstream passes a NULL handle to
+        // file_putf/file_close and segfaults; return a fatal quit error until
+        // the owner records the final disposition.
+        let Some(mut data_file) = file_open(host, &fname, FileMode::Write, FileType::Text) else {
+            let mut fmt_buf = FormatBuffer::default();
+            let err = format_buf(
+                &mut fmt_buf,
+                Some(c"Error - can't open %s."),
+                &[Text(fname)],
+            )
+            .to_owned();
+            return Err(quit(log, Some(err.as_c_str())));
+        };
+        file_putf(
+            Some(&mut data_file),
+            c"# Artifact file for random artifacts with seed %08lx\n\n\n",
+            &[Unsigned(u64::from(randart_seed))],
+        );
+
+        /* Write individual entries */
+        let a_max = usize::from(game_data.constants.a_max);
+        for i in 1..a_max {
+            let Some(artifact) = game_data.artifacts.records.get(i).cloned() else {
+                continue;
+            };
+            write_randart_entry(
+                &mut data_file,
+                game_data,
+                messages,
+                event_bus,
+                colors,
+                hooks,
+                &artifact,
+            );
+        }
+
+        /* Close the file */
+        if !file_close(data_file) {
+            let mut fmt_buf = FormatBuffer::default();
+            let err = format_buf(
+                &mut fmt_buf,
+                Some(c"Error - can't close %s."),
+                &[Text(fname)],
+            )
+            .to_owned();
+            return Err(quit(log, Some(err.as_c_str())));
+        }
+    }
+
+    /* When done, resume use of the Angband "complex" RNG. */
+    rng.rand_quick = false;
+    Ok(())
 }
-// END GENERATED SIGNATURE STUBS
