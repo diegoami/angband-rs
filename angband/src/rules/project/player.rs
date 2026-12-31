@@ -26,6 +26,25 @@ pub fn adjust_dam(
     messages: &mut Messages,
     event_bus: &mut EventBus,
     game_state: &mut GameState,
+    p: Option<&mut Player>,
+    r#type: i32,
+    dam: i32,
+    dam_aspect: Aspect,
+    resist: i32,
+    actual: bool,
+) -> i32 {
+    adjust_dam_live(
+        game_data, rng, messages, event_bus, game_state, p, r#type, dam, dam_aspect, resist, actual,
+    )
+}
+
+/// Adjust incoming damage while allowing the caller to use the active cave in game state.
+pub(crate) fn adjust_dam_live(
+    game_data: &mut GameData,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
     mut p: Option<&mut Player>,
     r#type: i32,
     mut dam: i32,

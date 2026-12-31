@@ -38,7 +38,7 @@ use crate::mon::types::MonsterGroupType::PRIMARY_GROUP;
 use crate::mon::types::{Monster, MonsterDrop, MonsterGroupInfo, MonsterRace, MFLAG_SIZE, RF_SIZE};
 use crate::mon::util::{monster_carry, update_mon};
 use crate::obj::make::{apply_magic, copy_artifact_data, make_gold, make_object, object_prep};
-use crate::obj::pile::{floor_carry, object_delete};
+use crate::obj::pile::{floor_carry, object_copy, object_delete};
 use crate::obj::tval::tval_is_money_k;
 use crate::obj::types::{ArtifactId, DetachedObject, Object, KF_SIZE};
 use crate::obj::util::{
@@ -1099,7 +1099,102 @@ pub fn mon_create_mimicked_object(
         object
     };
     real.mimicking_m_idx = monster.0;
-    let mut object = Some(DetachedObject { real, known: None });
+    place_disguise(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        chunk,
+        monster,
+        grid,
+        DetachedObject { real, known: None },
+        carry,
+    );
+}
+
+/// Move an unknown disguise, keeping a separately remembered original if needed.
+/// Port of `src/mon-util.c:move_mimicked_object:526-565`.
+pub(crate) fn move_mimicked_object(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    chunk: ChunkId,
+    monster: MonsterId,
+    src: Loc,
+    dest: Loc,
+) {
+    let Some(arena) = game_state.chunk(chunk) else {
+        return;
+    };
+    let Some(mon) = cave_monster(arena, i32::from(monster.0)) else {
+        return;
+    };
+    let Some(race) = mon
+        .race
+        .and_then(|id| game_data.monsters.records.get(id.0 as usize))
+    else {
+        return;
+    };
+    let carry = flag_has(&race.flags, RF_SIZE, RF_MIMIC_INV);
+    let old_id = mon.mimicked_obj.expect("mimic has a disguise");
+    let old = arena.object(old_id).expect("listed disguise");
+    let mut real = Object::default();
+    object_copy(&mut real, old);
+    real.oidx = 0;
+    real.known = None;
+    let known = old.known.map(|id| {
+        let original = player
+            .cave
+            .and_then(|chunk| game_state.chunk(chunk))
+            .and_then(|memory| memory.object(id))
+            .expect("remembered disguise");
+        let mut copy = Object::default();
+        object_copy(&mut copy, original);
+        copy.oidx = 0;
+        copy.grid = Loc::default();
+        copy
+    });
+    game_state.chunk_mut(chunk).expect("mimic chunk").objects[usize::from(old_id.0)]
+        .as_mut()
+        .expect("listed disguise")
+        .mimicking_m_idx = 0;
+    place_disguise(
+        game_data,
+        game_state,
+        player,
+        rng,
+        messages,
+        event_bus,
+        chunk,
+        monster,
+        dest,
+        DetachedObject { real, known },
+        carry,
+    );
+    square_delete_object(
+        game_data, game_state, player, rng, messages, event_bus, chunk, src, old_id, true, false,
+    );
+}
+
+fn place_disguise(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    player: &mut Player,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    chunk: ChunkId,
+    monster: MonsterId,
+    grid: Loc,
+    disguise: DetachedObject,
+    carry: bool,
+) {
+    let mut object = Some(disguise);
     let placed = floor_carry(
         game_data,
         game_state,
@@ -1136,6 +1231,216 @@ pub fn mon_create_mimicked_object(
             &mut object,
         );
     }
+}
+
+#[test]
+fn moving_mimic_disguises_matches_pinned_c() {
+    use crate::base::bitflag::flag_off;
+    use crate::cave::{cave_new, object_lists_check_integrity};
+    use crate::game::message::{messages_init, messages_num};
+    use crate::list::square_flags::{SQUARE_SEEN, SQUARE_VIEW};
+    use crate::list::terrain::FEAT_FLOOR;
+    use crate::list::terrain_flags::{TF_FLOOR, TF_LOS, TF_OBJECT};
+    use crate::list::tvals::TV_WAND;
+    use crate::obj::types::{ObjectBase, ObjectBaseId, ObjectKind, OBJ_NOTICE_IMAGINED};
+    use crate::types::cave::{Feature, SQUARE_SIZE, TF_SIZE};
+    use crate::types::misc::ObjectKindId;
+    use std::fmt::Write;
+
+    const FLOOR: u8 = 1;
+    const MEMORY: u8 = 2;
+    const CARRY: u8 = 4;
+    const FORGET: u8 = 8;
+    const PEER: u8 = 16;
+    const SRC: Loc = Loc { x: 4, y: 4 };
+    const DEST: Loc = Loc { x: 5, y: 4 };
+    const MONSTER: MonsterId = MonsterId(7);
+
+    fn item(remembered: bool, mimic: i16) -> Option<DetachedObject> {
+        let object = Object {
+            kind: Some(ObjectKindId(1)),
+            tval: TV_WAND as u8,
+            number: 1,
+            pval: 4,
+            held_m_idx: MONSTER.0,
+            ..Object::default()
+        };
+        let known = remembered.then(|| {
+            let mut known = Object::default();
+            object_copy(&mut known, &object);
+            known
+        });
+        Some(DetachedObject {
+            real: Object {
+                mimicking_m_idx: mimic,
+                ..object
+            },
+            known,
+        })
+    }
+
+    let mut trace = String::new();
+    for (scenario, flags) in [
+        ("floor", FLOOR | PEER),
+        ("remembered", FLOOR | MEMORY),
+        ("inventory", CARRY),
+        ("discard", 0),
+        ("unobserved", FLOOR | FORGET),
+    ] {
+        let mut data = GameData {
+            features: vec![Feature::default(); FEAT_FLOOR as usize + 1],
+            ..GameData::default()
+        };
+        data.constants.floor_size = 2;
+        data.constants.level_monster_max = 8;
+        data.constants.ordinary_kind_max = 3;
+        data.object_bases.push(ObjectBase {
+            max_stack: 20,
+            ..ObjectBase::default()
+        });
+        data.object_kinds.records = vec![
+            ObjectKind::default(),
+            ObjectKind {
+                kidx: 1,
+                tval: TV_WAND,
+                base: Some(ObjectBaseId(0)),
+                aware: true,
+                ..ObjectKind::default()
+            },
+        ];
+        for flag in [TF_LOS, TF_OBJECT, TF_FLOOR] {
+            flag_on(&mut data.features[FEAT_FLOOR as usize].flags, TF_SIZE, flag);
+        }
+        let mut race = MonsterRace::default();
+        if flags & CARRY != 0 {
+            flag_on(&mut race.flags, RF_SIZE, RF_MIMIC_INV);
+        }
+        data.monsters.records = vec![race];
+        let mut state = GameState::default();
+        let chunk = cave_new(&data, &mut state, 9, 9).unwrap();
+        let memory = cave_new(&data, &mut state, 9, 9).unwrap();
+        state.cave = Some(chunk);
+        let mut player = Player {
+            cave: Some(memory),
+            obj_k: Some(Box::default()),
+            ..Player::default()
+        };
+        player.opts.opt[crate::list::options::OPT_BIRTH_STACKING as usize] = true;
+        let mut events = EventBus::default();
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut rng = Rng::default();
+        let cave = state.chunk_mut(chunk).unwrap();
+        let index = MONSTER.0 as usize;
+        cave.monsters[index] = Some(Monster {
+            midx: i32::from(MONSTER.0),
+            grid: SRC,
+            race: Some(MonsterRaceId(0)),
+            ..Monster::default()
+        });
+        let src = &mut cave.squares[SRC.y as usize][SRC.x as usize];
+        src.feat = FEAT_FLOOR as u8;
+        if flags & MEMORY != 0 {
+            for flag in [SQUARE_VIEW, SQUARE_SEEN] {
+                flag_on(&mut src.info, SQUARE_SIZE, flag);
+            }
+        }
+        if flags & FLOOR != 0 {
+            cave.squares[DEST.y as usize][DEST.x as usize].feat = FEAT_FLOOR as u8;
+        }
+        assert!(floor_carry(
+            &mut data,
+            &mut state,
+            &mut player,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            chunk,
+            SRC,
+            &mut item(flags & FORGET == 0, MONSTER.0),
+            None,
+        ));
+        let cave = state.chunk_mut(chunk).unwrap();
+        let original_id = square_object(cave, SRC).unwrap();
+        cave.monsters[index].as_mut().unwrap().mimicked_obj = Some(original_id);
+        player.upkeep.object = Some(ObjectRef {
+            container: ObjectContainer::Chunk,
+            id: original_id,
+        });
+        let source_info = &mut cave.squares[SRC.y as usize][SRC.x as usize].info;
+        for flag in [SQUARE_VIEW, SQUARE_SEEN] {
+            flag_off(source_info, SQUARE_SIZE, flag);
+        }
+        if flags & PEER != 0 {
+            assert!(floor_carry(
+                &mut data,
+                &mut state,
+                &mut player,
+                &mut rng,
+                &mut messages,
+                &mut events,
+                chunk,
+                DEST,
+                &mut item(true, 0),
+                None,
+            ));
+        }
+
+        move_mimicked_object(
+            &mut data,
+            &mut state,
+            &mut player,
+            &mut rng,
+            &mut messages,
+            &mut events,
+            chunk,
+            MONSTER,
+            SRC,
+            DEST,
+        );
+        object_lists_check_integrity(&state, &player, chunk, Some(memory));
+        let cave = state.chunk(chunk).unwrap();
+        let remembered = state.chunk(memory).unwrap();
+        let monster = cave.monsters[index].as_ref().unwrap();
+        let slot_id = |id: Option<ObjectId>| id.map_or(0, |id| id.0);
+        writeln!(
+            trace,
+            "mimic-move {scenario} summary {} {} {} {} {} {} {} {}",
+            slot_id(monster.mimicked_obj),
+            slot_id(monster.held_obj),
+            u8::from(square_object(cave, SRC).is_none()),
+            slot_id(square_object(cave, DEST)),
+            slot_id(square_object(remembered, SRC)),
+            slot_id(player.upkeep.object.map(|item| item.id)),
+            rng.rand_value,
+            messages_num(&messages),
+        )
+        .unwrap();
+        for slot in 1..=3 {
+            let id = ObjectId(slot);
+            let real = cave.object(id);
+            let known = remembered.object(id);
+            writeln!(
+                trace,
+                "mimic-move {scenario} slot {slot} {} {} {} {} {} {} {} {} {} {}",
+                u8::from(real.is_some()),
+                real.map_or(0, |item| item.mimicking_m_idx),
+                real.map_or(0, |item| item.held_m_idx),
+                real.map_or(0, |item| item.grid.x),
+                real.map_or(0, |item| item.grid.y),
+                u8::from(known.is_some()),
+                known.map_or(0, |item| item.held_m_idx),
+                known.map_or(0, |item| item.grid.x),
+                known.map_or(0, |item| item.grid.y),
+                u8::from(known.is_some_and(|item| item.notice & OBJ_NOTICE_IMAGINED as u8 != 0)),
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        trace,
+        include_str!("../../../parity/tests/fixtures/move-mimic-disguise.txt")
+    );
 }
 
 #[test]
