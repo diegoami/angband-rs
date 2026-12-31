@@ -278,6 +278,144 @@ fn saved_rng_and_message_blocks_match_the_pinned_c_decoders() {
     }
 }
 
+/// Reset the loaded quest definitions and overlay the saved levels and progress.
+/// Port of `src/load.c:rd_quests:623-645`.
+pub fn rd_quests(
+    game_data: &crate::types::state::GameData,
+    player: &mut Player,
+    event_bus: &mut crate::types::state::EventBus,
+    save_reader: &mut SaveReader,
+    log: &mut dyn Log,
+) -> Result<bool, Quit> {
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    let count = usize::from(count);
+    // The parser records the number of loaded definitions in quest_max.
+    if count > game_data.quests.len() {
+        let message = std::ffi::CString::new(format!("Too many ({count}) quests!"))
+            .expect("a quest count contains no NUL");
+        super::savefile::note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    crate::player::quest::player_quests_reset(game_data, player);
+    for quest in &mut player.quests[..count] {
+        let mut progress = 0;
+        rd_byte(save_reader, log, Some(&mut quest.level))?;
+        rd_u16b(save_reader, log, Some(&mut progress))?;
+        quest.cur_num = i32::from(progress);
+    }
+    Ok(true)
+}
+
+/// Port of `src/load.c:rd_object_memory:548-619`.
+pub fn rd_object_memory(
+    game_data: &mut crate::types::state::GameData,
+    player: &mut crate::player::types::Player,
+    event_bus: &mut crate::types::state::EventBus,
+    save_reader: &mut crate::types::savefile::SaveReader,
+    log: &mut dyn crate::types::state::Log,
+) -> Result<bool, crate::base::util::Quit> {
+    use crate::obj::ignore::{kind_ignore_when_aware, kind_ignore_when_unaware};
+    use crate::obj::types::{ELEM_MAX, OBJ_MOD_MAX, OF_SIZE};
+
+    // Object Memory (`load.c:553-558`).
+    let mut count = 0;
+    rd_u16b(save_reader, log, Some(&mut count))?;
+    if count > game_data.constants.k_max {
+        let message = CString::new(format!("Too many ({count}) object kinds!"))
+            .expect("an object kind count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Object flags (`load.c:560-565`).
+    let mut flag_bytes = 0;
+    rd_byte(save_reader, log, Some(&mut flag_bytes))?;
+    save_reader.object_memory.flag_bytes = flag_bytes;
+    if usize::from(flag_bytes) > OF_SIZE {
+        let message = CString::new(format!("Too many ({flag_bytes}) object flags!"))
+            .expect("an object flag count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Object modifiers (`load.c:567-573`).
+    let mut modifiers = 0;
+    rd_byte(save_reader, log, Some(&mut modifiers))?;
+    save_reader.object_memory.modifiers = modifiers;
+    if usize::from(modifiers) > OBJ_MOD_MAX {
+        let message = CString::new(format!("Too many ({modifiers}) object modifiers allowed!"))
+            .expect("an object modifier count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Elements (`load.c:575-580`).
+    let mut elements = 0;
+    rd_byte(save_reader, log, Some(&mut elements))?;
+    save_reader.object_memory.elements = elements;
+    if usize::from(elements) > ELEM_MAX {
+        let message = CString::new(format!("Too many ({elements}) elements allowed!"))
+            .expect("an element count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Brands (`load.c:582-587`).
+    let mut brands = 0;
+    rd_byte(save_reader, log, Some(&mut brands))?;
+    save_reader.object_memory.brands = brands;
+    if brands > game_data.constants.brand_max {
+        let message = CString::new(format!("Too many ({brands}) brands allowed!"))
+            .expect("a brand count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Slays (`load.c:589-594`).
+    let mut slays = 0;
+    rd_byte(save_reader, log, Some(&mut slays))?;
+    save_reader.object_memory.slays = slays;
+    if slays > game_data.constants.slay_max {
+        let message = CString::new(format!("Too many ({slays}) slays allowed!"))
+            .expect("a slay count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Curses (`load.c:596-601`).
+    let mut curses = 0;
+    rd_byte(save_reader, log, Some(&mut curses))?;
+    save_reader.object_memory.curses = curses;
+    if curses > game_data.constants.curse_max {
+        let message = CString::new(format!("Too many ({curses}) curses allowed!"))
+            .expect("a curse count contains no NUL");
+        note(event_bus, Some(&message));
+        return Ok(false);
+    }
+
+    // Read the kind knowledge (`load.c:603-616`).
+    let count = usize::from(count);
+    for kind in &mut game_data.object_kinds.records[..count] {
+        let mut flags = 0;
+        rd_byte(save_reader, log, Some(&mut flags))?;
+
+        kind.aware = (flags & 0x01) != 0;
+        kind.tried = (flags & 0x02) != 0;
+        kind.everseen = (flags & 0x08) != 0;
+
+        if (flags & 0x04) != 0 {
+            kind_ignore_when_aware(player, Some(kind));
+        }
+        if (flags & 0x10) != 0 {
+            kind_ignore_when_unaware(player, Some(kind));
+        }
+    }
+
+    Ok(true)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Read an object.
@@ -298,28 +436,6 @@ pub fn rd_item<'a>(
 pub fn rd_monster_memory(
     game_data: &mut crate::types::state::GameData,
     lore: &mut crate::types::state::Lore,
-    event_bus: &mut crate::types::state::EventBus,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<bool, crate::base::util::Quit> {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_object_memory:548-619`.
-pub fn rd_object_memory(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    event_bus: &mut crate::types::state::EventBus,
-    save_reader: &mut crate::types::savefile::SaveReader,
-    log: &mut dyn crate::types::state::Log,
-) -> Result<bool, crate::base::util::Quit> {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/load.c:rd_quests:623-645`.
-pub fn rd_quests(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
     event_bus: &mut crate::types::state::EventBus,
     save_reader: &mut crate::types::savefile::SaveReader,
     log: &mut dyn crate::types::state::Log,
