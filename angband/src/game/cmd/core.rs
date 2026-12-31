@@ -7,9 +7,11 @@
 
 use std::ffi::{CStr, CString};
 
+use crate::game::input::get_rep_dir;
 use crate::list::player_timed::{TMD_BLOODLUST, TMD_COMMAND};
 use crate::player::timed::PlayerTimedContext;
 use crate::player::util::player_attack_random_monster;
+use crate::types::cave::DIR_NONE;
 use crate::types::cmd::{CmdCode, CmdContext};
 use crate::types::misc::{Errr, Loc, ObjectContainer, ObjectRef};
 
@@ -21,6 +23,7 @@ const PR_STATE: u32 = 0x0000_8000;
 const CMD_OK: i32 = 0;
 const CMD_ARG_NOT_PRESENT: i32 = -1;
 const CMD_ARG_WRONG_TYPE: i32 = -2;
+const CMD_ARG_ABORTED: i32 = -3;
 
 /// A typed queued argument from `src/cmd-core.h:cmd_arg_data`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -606,6 +609,30 @@ pub fn cmd_get_arg_direction(cmd: &QueuedCommand, arg: &CStr, dir: &mut i32) -> 
         CommandArgumentValue::Direction(direction) => Some(*direction),
         _ => None,
     })
+}
+
+/// Get a direction, first from command or prompt otherwise.
+/// Port of `src/cmd-core.c:cmd_get_direction:897-914`.
+pub fn cmd_get_direction(
+    player: &mut crate::player::types::Player,
+    command_queue: &mut crate::types::state::CommandQueue,
+    game_state: &mut crate::types::state::GameState,
+    ui: &mut dyn crate::types::state::Ui,
+    slot: CommandSlot,
+    arg: &CStr,
+    dir: &mut i32,
+    allow_5: bool,
+) -> i32 {
+    let command = command_queue.command_in_slot_mut(slot);
+    if cmd_get_arg_direction(command, arg, dir) == CMD_OK && *dir != DIR_NONE {
+        return CMD_OK;
+    }
+    if get_rep_dir(ui, Some(dir), allow_5) {
+        cmd_set_arg_direction(command, arg, *dir);
+        return CMD_OK;
+    }
+    cmd_cancel_repeat(player, command_queue, game_state);
+    CMD_ARG_ABORTED
 }
 
 /// Set the named item argument.
@@ -1792,21 +1819,6 @@ pub fn cmd_get_string(
     initial: Option<&std::ffi::CStr>,
     title: Option<&std::ffi::CStr>,
     prompt: Option<&std::ffi::CStr>,
-) -> i32 {
-    todo!()
-}
-/// Get a direction, first from command or prompt otherwise
-/// Rust ownership signature.
-/// Port of `src/cmd-core.c:cmd_get_direction:897-914`.
-pub fn cmd_get_direction(
-    player: &mut crate::player::types::Player,
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    slot: CommandSlot,
-    arg: &CStr,
-    dir: &mut i32,
-    allow_5: bool,
 ) -> i32 {
     todo!()
 }
