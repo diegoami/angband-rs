@@ -977,16 +977,9 @@ pub fn effect_do(
     completed
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Port of `src/effects.c:effect_info:103-109`.
-pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
-    todo!()
-}
 /// Perform a single effect with a simple dice string and parameters
 /// Calling with ident a valid pointer will (depending on effect) give success
 /// information; ident = NULL will ignore this
-/// Rust ownership signature.
 /// Port of `src/effects.c:effect_simple:522-558`.
 pub fn effect_simple(
     runtime: &mut EffectRuntime<'_, '_>,
@@ -1000,6 +993,58 @@ pub fn effect_simple(
     x: i32,
     ident: Option<&mut bool>,
 ) {
+    use crate::base::dice::{dice_new, dice_parse_string};
+    use crate::game::input::get_aim_dir;
+    use crate::types::cave::DIR_TARGET;
+
+    let mut dir = DIR_TARGET;
+    let mut dummy_ident = false;
+
+    /* Set all the values */
+    let mut dice = dice_new();
+    dice_parse_string(Some(&mut dice), dice_string);
+    let mut store = EffectStore::default();
+    let dice_id = store.insert_dice(dice);
+    let effect_id = store.insert_effect(Effect {
+        index: index as u16,
+        dice: Some(dice_id),
+        subtype,
+        radius,
+        other,
+        y,
+        x,
+        ..Effect::default()
+    });
+
+    /* Direction if needed */
+    if effect_aim(&store, effect_id) {
+        get_aim_dir(runtime.ui, Some(&mut dir));
+    }
+
+    /* Do the effect */
+    let ident_ref = ident.unwrap_or(&mut dummy_ident);
+    let mut invocation = EffectInvocation {
+        origin,
+        object: None,
+        aware: true,
+        direction: dir,
+        beam: 0,
+        boost: 0,
+    };
+    effect_do(
+        runtime,
+        EffectChainSource::Standalone(&store),
+        effect_id,
+        &mut invocation,
+        ident_ref,
+        None,
+    );
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
+
+/// Port of `src/effects.c:effect_info:103-109`.
+pub fn effect_info(effect: Option<&crate::obj::types::Effect>) -> Option<&std::ffi::CStr> {
     todo!()
 }
 /// Returns N which is the 1 in N chance for recharging to fail.
