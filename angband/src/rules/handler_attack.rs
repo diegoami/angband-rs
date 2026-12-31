@@ -708,6 +708,681 @@ pub fn effect_handler_destruction(
     true
 }
 
+/// Induce an earthquake of the radius context->radius centred on the instigator.
+///
+/// This will turn some walls into floors and some floors into walls.
+///
+/// The player will take damage and jump into a safe grid if possible,
+/// otherwise, he will tunnel through the rubble instantaneously.
+///
+/// Monsters will take damage, and jump into a safe grid if possible,
+/// otherwise they will be buried in the rubble, disappearing from
+/// the level in the same way that they do when banished.
+///
+/// Note that players and monsters (except eaters of walls and passers
+/// through walls) will never occupy the same grid as a wall (or door).
+/// Port of `src/effect-handler-attack.c:effect_handler_EARTHQUAKE:1291-1612`.
+pub fn effect_handler_earthquake(
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    radius: i32,
+    subtype: i32,
+    ident: &mut bool,
+) -> bool {
+    use crate::base::bitflag::{flag_has, flag_off};
+    use crate::base::form::strnfmt;
+    use crate::base::types::loc_sum;
+    use crate::cave::map::square_light_spot;
+    use crate::cave::square::{
+        square_changeable, square_earthquake, square_excise_pile, square_forget,
+        square_in_bounds_fully, square_isbright, square_isempty, square_isopen, square_iswarded,
+    };
+    use crate::cave::trap::square_remove_all_traps;
+    use crate::cave::view::distance;
+    use crate::cave::{cave_monster, DDGRID_DDD};
+    use crate::game::input::get_aim_dir;
+    use crate::list::mon_message::{MON_MSG_QUAKE_DEATH, MON_MSG_QUAKE_HURT};
+    use crate::list::mon_race_flags::{RF_KILL_WALL, RF_NEVER_MOVE, RF_PASS_WALL};
+    use crate::list::options::OPT_SHOW_DAMAGE;
+    use crate::list::player_timed::TMD_STUN;
+    use crate::list::square_flags::{SQUARE_GLOW, SQUARE_ROOM, SQUARE_SEEN, SQUARE_VAULT};
+    use crate::mon::make::delete_monster;
+    use crate::mon::msg::{add_monster_message, add_monster_message_show_damage};
+    use crate::mon::util::{monster_swap, monster_wake, MonsterTransition};
+    use crate::obj::source::EffectSource;
+    use crate::player::timed::player_inc_timed;
+    use crate::player::util::{player_apply_damage_reduction, player_handle_post_move, take_hit};
+    use crate::rules::project::origin_get_loc;
+    use crate::rules::target::{target_get, target_okay};
+    use crate::types::cave::{DIR_TARGET, SQUARE_SIZE};
+    use crate::types::misc::{Loc, MonsterId, RF_SIZE};
+    use crate::types::state::VariadicArg;
+    use std::ffi::CString;
+
+    const PU_UPDATE_VIEW: u32 = 0x0000_0020;
+    const PU_MONSTERS: u32 = 0x0000_0040;
+    const PR_HEALTH: u32 = 0x0000_0080;
+    const PR_MONLIST: u32 = 0x0080_0000;
+    const PR_ITEMLIST: u32 = 0x0100_0000;
+
+    let mut r = radius;
+    let targeted = subtype != 0;
+    let pgrid = runtime.context.player.grid;
+    let mut safe_grid = Loc { x: 0, y: 0 };
+    let mut safe_grids: i32;
+    let mut damage = 0;
+    let mut hurt = false;
+    let display_dam = matches!(origin, EffectSource::Player)
+        && runtime.context.player.opts.opt[OPT_SHOW_DAMAGE as usize];
+    let mut map = [[false; 32]; 32];
+
+    let Some(cave_id) = runtime.context.state.cave else {
+        *ident = true;
+        return true;
+    };
+    let p_cave_id = runtime.context.player.cave;
+
+    let mut centre = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .map_or(Loc::default(), |cave| {
+            origin_get_loc(runtime.context.player, cave, origin)
+        });
+
+    *ident = true;
+
+    /* Sometimes ask for a target */
+    if targeted {
+        let mut dir = DIR_TARGET;
+        if !get_aim_dir(runtime.ui, Some(&mut dir)) {
+            return false;
+        }
+        if dir == DIR_TARGET
+            && target_okay(
+                runtime.context.data,
+                runtime.context.player,
+                runtime.context.state,
+                cave_id,
+                runtime.target,
+            )
+        {
+            target_get(runtime.target, Some(&mut centre));
+        }
+    }
+
+    if runtime.context.player.depth != 0
+        && (!runtime.context.player.upkeep.arena_level
+            || matches!(origin, EffectSource::Monster(_)))
+    {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"The ground shakes!  The ceiling caves in!"),
+            &[],
+        );
+    } else {
+        /* No effect in town or arena */
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"The ground shakes for a moment."),
+            &[],
+        );
+        return true;
+    }
+
+    /* Paranoia -- Enforce maximum range */
+    if r > 15 {
+        r = 15;
+    }
+
+    /* Check around the epicenter */
+    for oy in -r..=r {
+        for ox in -r..=r {
+            let offset = Loc { x: ox, y: oy };
+            let grid = loc_sum(centre, offset);
+
+            /* Skip illegal grids */
+            let in_bounds = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_in_bounds_fully(c, grid));
+            if !in_bounds {
+                continue;
+            }
+
+            /* Skip distant grids */
+            if distance(centre, grid) > r {
+                continue;
+            }
+
+            /* Lose room and vault */
+            let is_bright = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_isbright(runtime.context.data, c, grid));
+            if let Some(sq) = runtime
+                .context
+                .state
+                .chunk_mut(cave_id)
+                .and_then(|c| c.squares.get_mut(grid.y as usize))
+                .and_then(|row| row.get_mut(grid.x as usize))
+            {
+                flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_ROOM);
+                flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_VAULT);
+
+                /* Forget completely */
+                if !is_bright {
+                    flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_GLOW);
+                }
+                flag_off(&mut sq.info, SQUARE_SIZE, SQUARE_SEEN);
+            }
+            square_forget(runtime.context.state, runtime.context.player, cave_id, grid);
+            if let Some(known_id) = p_cave_id {
+                square_remove_all_traps(
+                    runtime.context.state,
+                    runtime.context.player,
+                    runtime.context.events,
+                    known_id,
+                    grid,
+                );
+            }
+            square_light_spot(
+                runtime.context.state,
+                runtime.context.player,
+                runtime.context.events,
+                cave_id,
+                grid,
+            );
+
+            /* Skip the epicenter */
+            if offset.x == 0 && offset.y == 0 {
+                continue;
+            }
+
+            /* Skip most grids */
+            if runtime.context.rng.randint0(100) < 85 {
+                continue;
+            }
+
+            /* Damage this grid */
+            map[(16 + grid.y - centre.y) as usize][(16 + grid.x - centre.x) as usize] = true;
+
+            /* Take note of player damage */
+            if grid == pgrid {
+                hurt = true;
+            }
+        }
+    }
+
+    /* First, determine the effects on the player (if necessary) */
+    if hurt {
+        let mut dam_text = [0u8; 32];
+        let dam_text_len = dam_text.len();
+        safe_grids = 0;
+
+        /* Check around the player */
+        for dir in DDGRID_DDD.iter().take(8) {
+            let grid = loc_sum(pgrid, *dir);
+
+            /* Skip non-empty grids - allow pushing into traps and webs */
+            let is_open = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_isopen(runtime.context.data, c, grid));
+            if !is_open {
+                continue;
+            }
+
+            /* Important -- Skip grids marked for damage */
+            if map[(16 + grid.y - centre.y) as usize][(16 + grid.x - centre.x) as usize] {
+                continue;
+            }
+
+            /* Count "safe" grids, apply the randomizer */
+            safe_grids += 1;
+            if safe_grids > 1 && runtime.context.rng.randint0(safe_grids) != 0 {
+                continue;
+            }
+
+            /* Save the safe location */
+            safe_grid = grid;
+        }
+
+        /* Random message */
+        match runtime.context.rng.randint1(3) {
+            1 => {
+                msg(
+                    runtime.messages,
+                    runtime.context.events,
+                    Some(c"The cave ceiling collapses on you!"),
+                    &[],
+                );
+            }
+            2 => {
+                msg(
+                    runtime.messages,
+                    runtime.context.events,
+                    Some(c"The cave floor twists in an unnatural way!"),
+                    &[],
+                );
+            }
+            _ => {
+                msg(
+                    runtime.messages,
+                    runtime.context.events,
+                    Some(c"The cave quakes!"),
+                    &[],
+                );
+                msg(
+                    runtime.messages,
+                    runtime.context.events,
+                    Some(c"You are pummeled with debris!"),
+                    &[],
+                );
+            }
+        }
+
+        /* Hurt the player a lot */
+        if safe_grids == 0 {
+            damage = player_apply_damage_reduction(Some(runtime.context.player), 300);
+            if damage > 0 && runtime.context.player.opts.opt[OPT_SHOW_DAMAGE as usize] {
+                strnfmt(
+                    &mut dam_text,
+                    dam_text_len,
+                    Some(c" (%d)"),
+                    &[VariadicArg::Signed(i64::from(damage))],
+                );
+            }
+            let suffix =
+                CString::from(std::ffi::CStr::from_bytes_until_nul(&dam_text).unwrap_or(c""));
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"You are severely crushed!%s"),
+                &[VariadicArg::Text(suffix)],
+            );
+        } else {
+            let hurt_msg = match runtime.context.rng.randint1(3) {
+                1 => {
+                    damage = 0;
+                    c"You nimbly dodge the blast!"
+                }
+                2 => {
+                    damage = damroll(runtime.context.rng, 10, 4);
+                    let stun = runtime.context.rng.randint1(50);
+                    player_inc_timed(
+                        runtime.context,
+                        runtime.timed_hooks,
+                        TMD_STUN,
+                        stun,
+                        true,
+                        true,
+                        true,
+                    );
+                    c"You are bashed by rubble!"
+                }
+                _ => {
+                    damage = damroll(runtime.context.rng, 10, 4);
+                    let stun = runtime.context.rng.randint1(50);
+                    player_inc_timed(
+                        runtime.context,
+                        runtime.timed_hooks,
+                        TMD_STUN,
+                        stun,
+                        true,
+                        true,
+                        true,
+                    );
+                    c"You are crushed between the floor and ceiling!"
+                }
+            };
+
+            damage = player_apply_damage_reduction(Some(runtime.context.player), damage);
+            if damage > 0 && runtime.context.player.opts.opt[OPT_SHOW_DAMAGE as usize] {
+                strnfmt(
+                    &mut dam_text,
+                    dam_text_len,
+                    Some(c" (%d)"),
+                    &[VariadicArg::Signed(i64::from(damage))],
+                );
+            }
+            let suffix =
+                CString::from(std::ffi::CStr::from_bytes_until_nul(&dam_text).unwrap_or(c""));
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"%s%s"),
+                &[
+                    VariadicArg::Text(CString::from(hurt_msg)),
+                    VariadicArg::Text(suffix),
+                ],
+            );
+
+            /* Move player */
+            monster_swap(
+                runtime.paths,
+                runtime.context,
+                runtime.messages,
+                runtime.target,
+                runtime.ui,
+                runtime.log,
+                runtime.timed_hooks,
+                pgrid,
+                safe_grid,
+            );
+            player_handle_post_move(
+                runtime.paths,
+                runtime.context,
+                runtime.messages,
+                runtime.target,
+                runtime.ui,
+                runtime.log,
+                runtime.timed_hooks,
+                true,
+                true,
+            );
+        }
+    }
+
+    /* Examine the quaked region */
+    for oy in -r..=r {
+        for ox in -r..=r {
+            let offset = Loc { x: ox, y: oy };
+            let grid = loc_sum(centre, offset);
+
+            /* Skip unaffected grids */
+            let ry = 16 + grid.y - centre.y;
+            let rx = 16 + grid.x - centre.x;
+            if !(0..32).contains(&ry) || !(0..32).contains(&rx) || !map[ry as usize][rx as usize] {
+                continue;
+            }
+
+            /* Process monsters */
+            let mon_idx = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .and_then(|c| c.squares.get(grid.y as usize))
+                .and_then(|row| row.get(grid.x as usize))
+                .map_or(0, |sq| sq.mon);
+            if mon_idx > 0 {
+                let (can_exist, never_move) = {
+                    let Some(cave) = runtime.context.state.chunk(cave_id) else {
+                        continue;
+                    };
+                    let Some(mon) = cave_monster(cave, i32::from(mon_idx)) else {
+                        continue;
+                    };
+                    let Some(race) = mon
+                        .race
+                        .and_then(|id| runtime.context.data.monsters.records.get(id.0 as usize))
+                    else {
+                        continue;
+                    };
+                    let can_exist = flag_has(&race.flags, RF_SIZE, RF_KILL_WALL)
+                        || flag_has(&race.flags, RF_SIZE, RF_PASS_WALL);
+                    let never_move = flag_has(&race.flags, RF_SIZE, RF_NEVER_MOVE);
+                    (can_exist, never_move)
+                };
+
+                /* Most monsters cannot co-exist with rock */
+                if !can_exist {
+                    safe_grids = 0;
+
+                    /* Monster can move to escape the wall */
+                    if !never_move {
+                        for dir in DDGRID_DDD.iter().take(8) {
+                            let safe = loc_sum(grid, *dir);
+
+                            /* Skip non-empty grids */
+                            let is_empty = runtime
+                                .context
+                                .state
+                                .chunk(cave_id)
+                                .is_some_and(|c| square_isempty(runtime.context.data, c, safe));
+                            if !is_empty {
+                                continue;
+                            }
+
+                            /* No safety on glyph of warding */
+                            let is_warded =
+                                runtime.context.state.chunk(cave_id).is_some_and(|c| {
+                                    square_iswarded(runtime.context.data, c, safe)
+                                });
+                            if is_warded {
+                                continue;
+                            }
+
+                            /* Important -- Skip quake grids */
+                            let sy = 16 + safe.y - centre.y;
+                            let sx = 16 + safe.x - centre.x;
+                            if (0..32).contains(&sy)
+                                && (0..32).contains(&sx)
+                                && map[sy as usize][sx as usize]
+                            {
+                                continue;
+                            }
+
+                            /* Count safe grids, apply the randomizer */
+                            safe_grids += 1;
+                            if safe_grids > 1 && runtime.context.rng.randint0(safe_grids) != 0 {
+                                continue;
+                            }
+
+                            /* Save the safe grid */
+                            safe_grid = safe;
+                        }
+                    }
+
+                    let mon_hp = runtime
+                        .context
+                        .state
+                        .chunk(cave_id)
+                        .and_then(|c| cave_monster(c, i32::from(mon_idx)))
+                        .map_or(0, |m| m.hp);
+                    let m_dam = if safe_grids != 0 {
+                        damroll(runtime.context.rng, 4, 8)
+                    } else {
+                        i32::from(mon_hp) + 1
+                    };
+
+                    /* Monster is certainly awake, not thinking about player */
+                    {
+                        let mut transition = MonsterTransition {
+                            data: runtime.context.data,
+                            player: runtime.context.player,
+                            rng: runtime.context.rng,
+                            events: runtime.context.events,
+                            state: runtime.context.state,
+                            chunk: cave_id,
+                            monster: MonsterId(mon_idx),
+                            panel_contains: runtime.panel_contains,
+                            relocate: runtime.relocate,
+                        };
+                        monster_wake(&mut transition, runtime.log, false, 0);
+                    }
+
+                    /* Apply damage directly */
+                    let new_hp = {
+                        let Some(cave) = runtime.context.state.chunk_mut(cave_id) else {
+                            continue;
+                        };
+                        let Some(mon) = cave
+                            .monsters
+                            .get_mut(mon_idx as usize)
+                            .and_then(|m| m.as_mut())
+                        else {
+                            continue;
+                        };
+                        mon.hp = mon.hp.wrapping_sub(m_dam as i16);
+                        mon.hp
+                    };
+
+                    let msg_code = if new_hp < 0 {
+                        MON_MSG_QUAKE_DEATH
+                    } else {
+                        MON_MSG_QUAKE_HURT
+                    };
+                    let state = &mut *runtime.context.state;
+                    let mon_opt = state
+                        .chunks
+                        .get(cave_id.0)
+                        .and_then(|c| c.as_ref())
+                        .and_then(|c| cave_monster(c, i32::from(mon_idx)));
+                    if let Some(mon_copy) = mon_opt {
+                        let in_panel = (runtime.panel_contains)(mon_copy.grid);
+                        if display_dam {
+                            add_monster_message_show_damage(
+                                &mut runtime.context.player.upkeep,
+                                &mut state.monster_messages,
+                                cave_id,
+                                mon_copy,
+                                in_panel,
+                                msg_code,
+                                false,
+                                m_dam,
+                            );
+                        } else {
+                            add_monster_message(
+                                &mut runtime.context.player.upkeep,
+                                &mut state.monster_messages,
+                                cave_id,
+                                mon_copy,
+                                in_panel,
+                                msg_code,
+                                false,
+                            );
+                        }
+                    }
+
+                    if new_hp < 0 {
+                        delete_monster(
+                            runtime.paths,
+                            runtime.context.data,
+                            runtime.context.player,
+                            runtime.context.rng,
+                            runtime.messages,
+                            runtime.context.commands,
+                            runtime.context.events,
+                            runtime.target,
+                            runtime.context.state,
+                            runtime.ui,
+                            runtime.log,
+                            cave_id,
+                            grid,
+                        );
+                    } else if safe_grids != 0 {
+                        monster_swap(
+                            runtime.paths,
+                            runtime.context,
+                            runtime.messages,
+                            runtime.target,
+                            runtime.ui,
+                            runtime.log,
+                            runtime.timed_hooks,
+                            grid,
+                            safe_grid,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /* Important -- no wall on player */
+    if (runtime.context.player.grid.x - centre.x).abs() <= 15
+        && (runtime.context.player.grid.y - centre.y).abs() <= 15
+    {
+        map[(16 + runtime.context.player.grid.y - centre.y) as usize]
+            [(16 + runtime.context.player.grid.x - centre.x) as usize] = false;
+    }
+
+    /* Examine the quaked region and damage marked grids if possible */
+    for oy in -r..=r {
+        for ox in -r..=r {
+            let offset = Loc { x: ox, y: oy };
+            let grid = loc_sum(centre, offset);
+
+            /* Ignore invalid grids */
+            let in_bounds = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .is_some_and(|c| square_in_bounds_fully(c, grid));
+            if !in_bounds {
+                continue;
+            }
+
+            /* Note unaffected grids for light changes, etc. */
+            if !map[(16 + grid.y - centre.y) as usize][(16 + grid.x - centre.x) as usize] {
+                square_light_spot(
+                    runtime.context.state,
+                    runtime.context.player,
+                    runtime.context.events,
+                    cave_id,
+                    grid,
+                );
+            } else {
+                let changeable = runtime
+                    .context
+                    .state
+                    .chunk(cave_id)
+                    .is_some_and(|c| square_changeable(runtime.context.data, c, grid));
+                if changeable {
+                    square_excise_pile(
+                        runtime.context.state,
+                        runtime.context.player,
+                        cave_id,
+                        grid,
+                    );
+                    square_earthquake(
+                        runtime.context.data,
+                        runtime.context.player,
+                        runtime.context.rng,
+                        runtime.messages,
+                        runtime.context.events,
+                        runtime.context.state,
+                        cave_id,
+                        grid,
+                    );
+                }
+            }
+        }
+    }
+
+    /*
+     * Apply damage to player; done here so messages are ordered properly
+     * if the player dies.
+     */
+    take_hit(
+        runtime.context.rng,
+        runtime.messages,
+        runtime.context.commands,
+        runtime.context.events,
+        runtime.context.state,
+        runtime.ui,
+        runtime.context.player,
+        damage,
+        c"an earthquake",
+    );
+
+    /* Fully update the visuals */
+    runtime.context.player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+
+    /* Update the health bar */
+    runtime.context.player.upkeep.redraw |= PR_HEALTH;
+
+    /* Window stuff */
+    runtime.context.player.upkeep.redraw |= PR_MONLIST | PR_ITEMLIST;
+
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Cast a bolt spell
@@ -1308,30 +1983,6 @@ pub fn effect_handler_project_los_aware(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Induce an earthquake of the radius context->radius centred on the instigator.
-///
-/// This will turn some walls into floors and some floors into walls.
-///
-/// The player will take damage and jump into a safe grid if possible,
-/// otherwise, he will tunnel through the rubble instantaneously.
-///
-/// Monsters will take damage, and jump into a safe grid if possible,
-/// otherwise they will be buried in the rubble, disappearing from
-/// the level in the same way that they do when banished.
-///
-/// Note that players and monsters (except eaters of walls and passers
-/// through walls) will never occupy the same grid as a wall (or door).
-/// Rust ownership signature.
-/// Port of `src/effect-handler-attack.c:effect_handler_EARTHQUAKE:1291-1612`.
-pub fn effect_handler_earthquake(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    radius: i32,
-    subtype: i32,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
