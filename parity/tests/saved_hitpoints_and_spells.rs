@@ -77,6 +77,7 @@ fn saved_hitpoints_and_spells_match_pinned_c_on_complete_and_short_blocks() {
                 buffer_pos: 0,
                 buffer_check: u32::MAX - 100,
             },
+            ..SaveReader::default()
         };
         let mut game_data = GameData::default();
         game_data.classes.records.push(PlayerClass {
