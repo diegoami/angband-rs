@@ -1731,10 +1731,64 @@ pub fn make_ranged_throw(
     ranged_attack_result(context, messages, missile, None, grid)
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Apply blow after effects.
+/// Port of `src/player-attack.c:blow_after_effects:683-697`.
+fn blow_after_effects(
+    paths: &crate::types::state::Paths,
+    context: &mut crate::player::timed::PlayerTimedContext<'_>,
+    messages: &mut crate::types::state::Messages,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn crate::types::state::Log,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    panel_contains: &dyn Fn(crate::types::misc::Loc) -> bool,
+    relocate: &mut crate::mon::util::ShapeRelocation<'_>,
+    grid: crate::types::misc::Loc,
+    quake: bool,
+) -> bool {
+    use crate::cave::square::square_monster;
+    use crate::list::effects::EF_EARTHQUAKE;
+    use crate::obj::source::source_player;
+    use crate::rules::effects::{effect_simple, EffectRuntime};
+
+    if quake {
+        let mut runtime = EffectRuntime {
+            paths,
+            context,
+            messages,
+            target,
+            ui,
+            log,
+            timed_hooks,
+            panel_contains,
+            relocate,
+        };
+        effect_simple(
+            &mut runtime,
+            EF_EARTHQUAKE,
+            source_player(),
+            Some(c"0"),
+            0,
+            10,
+            0,
+            0,
+            0,
+            None,
+        );
+
+        let cave_id = runtime.context.state.cave;
+        let still_there = cave_id
+            .and_then(|id| runtime.context.state.chunk(id))
+            .is_some_and(|cave| square_monster(cave, grid).is_some());
+        if !still_there {
+            return true;
+        }
+    }
+
+    false
+}
 
 /// Attack the monster at the given location with a single blow.
-/// Rust ownership signature.
 /// Port of `src/player-attack.c:py_attack_real:717-891`.
 pub fn py_attack_real(
     paths: &crate::types::state::Paths,
@@ -1749,15 +1803,515 @@ pub fn py_attack_real(
     grid: crate::types::misc::Loc,
     fear: &mut bool,
 ) -> bool {
-    todo!()
+    use crate::base::util::my_strcpy;
+    use crate::cave::square::square_monster;
+    use crate::game::message::{msg, msgt};
+    use crate::list::effects::EF_HEAL_HP;
+    use crate::list::message::{
+        MSG_AFRAID, MSG_HIT, MSG_HIT_GOOD, MSG_HIT_GREAT, MSG_HIT_HI_GREAT, MSG_HIT_HI_SUPERB,
+        MSG_HIT_SUPERB, MSG_MISS,
+    };
+    use crate::list::mon_timed::MON_TMD_HOLD;
+    use crate::list::object_flags::{OF_AFRAID, OF_IMPACT};
+    use crate::list::options::{OPT_BIRTH_PERCENT_DAMAGE, OPT_SHOW_DAMAGE};
+    use crate::list::player_timed::{TMD_ATT_VAMP, TMD_BLOODLUST};
+    use crate::mon::desc::{monster_desc, MDESC_IND_HID, MDESC_OBJE, MDESC_PRO_HID};
+    const MDESC_TARG: i32 = MDESC_OBJE | MDESC_IND_HID | MDESC_PRO_HID;
+    use crate::mon::predicate::{monster_is_living, monster_is_visible};
+    use crate::mon::timed::{mon_clear_timed, MON_TMD_FLG_NOTIFY};
+    use crate::mon::util::{mon_take_hit, monster_wake, MonsterTransition};
+    use crate::obj::gear::{equipped_item_by_slot_name, slot_object};
+    use crate::obj::knowledge::{equip_learn_flag, equip_learn_on_melee_attack};
+    use crate::obj::slays::{improve_attack_modifier, learn_brand_slay_from_melee};
+    use crate::obj::source::source_player;
+    use crate::obj::util::{object_to_hit, object_weight_one};
+    use crate::player::calcs::{health_track, monster_race_track};
+    use crate::player::util::{
+        player_is_shapechanged, player_of_has, player_over_exert, PY_EXERT_CON, PY_EXERT_SCRAMBLE,
+    };
+    use crate::rules::effects::{effect_simple, EffectRuntime};
+    use crate::types::misc::{MonsterId, ObjectContainer, ObjectRef};
+    use crate::types::state::VariadicArg;
+    use std::ffi::{CStr, CString};
+
+    const MELEE_HIT_TYPES: &[(u32, Option<&CStr>)] = &[
+        (MSG_MISS as u32, None),
+        (MSG_HIT as u32, None),
+        (MSG_HIT_GOOD as u32, Some(c"It was a good hit!")),
+        (MSG_HIT_GREAT as u32, Some(c"It was a great hit!")),
+        (MSG_HIT_SUPERB as u32, Some(c"It was a superb hit!")),
+        (MSG_HIT_HI_GREAT as u32, Some(c"It was a *GREAT* hit!")),
+        (MSG_HIT_HI_SUPERB as u32, Some(c"It was a *SUPERB* hit!")),
+    ];
+
+    let Some(cave_id) = context.state.cave else {
+        return false;
+    };
+    let Some(mon_idx) = context
+        .state
+        .chunk(cave_id)
+        .and_then(|cave| square_monster(cave, grid))
+        .map(|mon| mon.midx)
+    else {
+        return false;
+    };
+    let mon_id = MonsterId(mon_idx as i16);
+
+    /* The weapon used */
+    let weapon_id =
+        equipped_item_by_slot_name(&context.data.bodies.slots, context.player, c"weapon");
+
+    /* Default to punching */
+    let mut verb = [0u8; 20];
+    let verb_len = verb.len();
+    my_strcpy(&mut verb, c"punch", verb_len);
+
+    /* Extract monster name (or "it") */
+    let mut m_name = [0u8; 80];
+    let m_name_len = m_name.len();
+    let (visible, mon_race, mon_ac) = {
+        let Some(cave) = context.state.chunk(cave_id) else {
+            return false;
+        };
+        let Some(mon) = square_monster(cave, grid) else {
+            return false;
+        };
+        let in_panel = panel_contains(mon.grid);
+        monster_desc(
+            &context.data.monsters.records,
+            in_panel,
+            &mut m_name,
+            m_name_len,
+            Some(mon),
+            MDESC_TARG,
+        );
+        let ac = mon
+            .race
+            .and_then(|id| context.data.monsters.records.get(id.0 as usize))
+            .map_or(0, |r| r.ac);
+        (monster_is_visible(Some(mon)), mon.race, ac)
+    };
+    let m_name_cstr = CString::from(CStr::from_bytes_until_nul(&m_name).unwrap_or(c""));
+
+    /* Auto-Recall and track if possible and visible */
+    if visible {
+        monster_race_track(&mut context.player.upkeep, mon_race);
+        health_track(&mut context.player.upkeep, Some(mon_id));
+    }
+
+    /* Handle player fear (only for invisible monsters) */
+    if player_of_has(Some(context.player), OF_AFRAID) {
+        equip_learn_flag(
+            context.data,
+            context.state,
+            messages,
+            context.events,
+            context.player,
+            OF_AFRAID,
+        );
+        msgt(
+            context.player,
+            messages,
+            context.events,
+            MSG_AFRAID as u32,
+            Some(c"You are too afraid to attack %s!"),
+            &[VariadicArg::Text(m_name_cstr)],
+        );
+        return false;
+    }
+
+    /* Disturb the monster */
+    {
+        let mut transition = MonsterTransition {
+            data: context.data,
+            player: context.player,
+            rng: context.rng,
+            events: context.events,
+            state: context.state,
+            chunk: cave_id,
+            monster: mon_id,
+            panel_contains,
+            relocate,
+        };
+        monster_wake(&mut transition, log, false, 100);
+        mon_clear_timed(&mut transition, log, MON_TMD_HOLD, MON_TMD_FLG_NOTIFY);
+    }
+
+    /* See if the player hit */
+    let hit_chance = {
+        let Some(cave) = context.state.chunk(cave_id) else {
+            return false;
+        };
+        let Some(mon) = square_monster(cave, grid) else {
+            return false;
+        };
+        let weapon = weapon_id.and_then(|id| context.player.gear_object(id));
+        chance_of_melee_hit(context.data, context.player, weapon, mon)
+    };
+    let success = test_hit(context.rng, hit_chance, mon_ac);
+
+    /* If a miss, skip this hit */
+    if !success {
+        msgt(
+            context.player,
+            messages,
+            context.events,
+            MSG_MISS as u32,
+            Some(c"You miss %s."),
+            &[VariadicArg::Text(m_name_cstr)],
+        );
+
+        /* Small chance of bloodlust side-effects */
+        if context.player.timed[TMD_BLOODLUST as usize] != 0 && context.rng.one_in_(50) {
+            msg(messages, context.events, Some(c"You feel strange..."), &[]);
+            player_over_exert(context, timed_hooks, ui, PY_EXERT_SCRAMBLE, 20, 20);
+        }
+
+        return false;
+    }
+
+    let weight = if let Some(wid) = weapon_id {
+        let obj = context.player.gear_object(wid);
+        my_strcpy(&mut verb, c"hit", verb_len);
+        i32::from(object_weight_one(context.data, obj))
+    } else {
+        0
+    };
+
+    /* Best attack from all slays or brands on all non-launcher equipment */
+    let mut b = 0i32;
+    let mut s = 0i32;
+    {
+        let Some(cave) = context.state.chunk(cave_id) else {
+            return false;
+        };
+        let mon = square_monster(cave, grid);
+        let body_count = context.data.bodies.slots.len();
+        for j in 2..body_count {
+            let obj_local = slot_object(&context.data.bodies.slots, context.player, j as i32)
+                .and_then(|id| context.player.gear_object(id));
+            if obj_local.is_some() {
+                improve_attack_modifier(
+                    context.data,
+                    Some(context.player),
+                    obj_local,
+                    mon,
+                    Some(&mut b),
+                    Some(&mut s),
+                    &mut verb,
+                    false,
+                );
+            }
+        }
+        /* Get the best attack from all slays or brands - weapon or temporary */
+        if let Some(wid) = weapon_id {
+            let weapon = context.player.gear_object(wid);
+            improve_attack_modifier(
+                context.data,
+                Some(context.player),
+                weapon,
+                mon,
+                Some(&mut b),
+                Some(&mut s),
+                &mut verb,
+                false,
+            );
+        }
+        improve_attack_modifier(
+            context.data,
+            Some(context.player),
+            None,
+            mon,
+            Some(&mut b),
+            Some(&mut s),
+            &mut verb,
+            false,
+        );
+    }
+
+    /* Get the damage */
+    let mut msg_type = MSG_HIT as u32;
+    let percent_damage = context.player.opts.opt[OPT_BIRTH_PERCENT_DAMAGE as usize];
+    let mut dmg = {
+        let Some(cave) = context.state.chunk(cave_id) else {
+            return false;
+        };
+        let Some(mon) = square_monster(cave, grid) else {
+            return false;
+        };
+        let weapon = weapon_id.and_then(|id| context.player.gear_object(id));
+        if !percent_damage {
+            let base = melee_damage(
+                context.data,
+                context.rng,
+                mon,
+                weapon,
+                b as usize,
+                s as usize,
+            );
+            if let Some(w) = weapon {
+                let (crit_dmg, crit_msg) = critical_melee(
+                    &context.data.constants,
+                    context.rng,
+                    context.player,
+                    mon,
+                    weight,
+                    object_to_hit(context.data, Some(w)),
+                    base,
+                );
+                msg_type = crit_msg;
+                crit_dmg
+            } else {
+                base
+            }
+        } else {
+            o_melee_damage(
+                context.data,
+                context.rng,
+                context.player,
+                mon,
+                weapon,
+                b as usize,
+                s as usize,
+                &mut msg_type,
+            )
+        }
+    };
+
+    /* Splash damage and earthquakes */
+    let mut do_quake = false;
+    if player_of_has(Some(context.player), OF_IMPACT) && dmg > 50 {
+        do_quake = true;
+        equip_learn_flag(
+            context.data,
+            context.state,
+            messages,
+            context.events,
+            context.player,
+            OF_IMPACT,
+        );
+    }
+
+    /* Learn by use */
+    equip_learn_on_melee_attack(
+        context.data,
+        context.state,
+        messages,
+        context.events,
+        context.player,
+    );
+    let weapon_loc = weapon_id.map(|id| {
+        ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        })
+    });
+    learn_brand_slay_from_melee(
+        context.data,
+        context.state,
+        messages,
+        context.events,
+        context.player,
+        weapon_loc,
+        cave_id,
+        mon_id,
+    );
+
+    /* Apply the player damage bonuses */
+    if !percent_damage {
+        dmg += player_damage_bonus(&context.player.state);
+    }
+
+    /* Substitute shape-specific blows for shapechanged players */
+    if player_is_shapechanged(&context.data.shapes.records, Some(context.player)) {
+        if let Some(shape) = context
+            .player
+            .shape
+            .and_then(|id| context.data.shapes.records.get(usize::try_from(id.0).ok()?))
+        {
+            if shape.num_blows > 0 {
+                let mut choice = context.rng.randint0(shape.num_blows);
+                let mut blow_id = shape.blows;
+                while choice > 0 {
+                    choice -= 1;
+                    let Some(id) = blow_id else {
+                        break;
+                    };
+                    blow_id = context.data.shapes.blows.get(id.0).and_then(|b| b.next);
+                }
+                if let Some(name) = blow_id
+                    .and_then(|id| context.data.shapes.blows.get(id.0))
+                    .and_then(|blow| blow.name.as_deref())
+                {
+                    my_strcpy(&mut verb, name, verb_len);
+                }
+            }
+        }
+    }
+
+    /* No negative damage; change verb if no damage done */
+    if dmg <= 0 {
+        dmg = 0;
+        msg_type = MSG_MISS as u32;
+        my_strcpy(&mut verb, c"fail to harm", verb_len);
+    }
+
+    let verb_cstr = CString::from(CStr::from_bytes_until_nul(&verb).unwrap_or(c""));
+    let show_damage = context.player.opts.opt[OPT_SHOW_DAMAGE as usize];
+    for &(entry_type, entry_text) in MELEE_HIT_TYPES {
+        if msg_type != entry_type {
+            continue;
+        }
+        let dmg_text = if show_damage {
+            CString::new(format!(" ({dmg})")).unwrap_or_default()
+        } else {
+            CString::default()
+        };
+        if let Some(extra) = entry_text {
+            msgt(
+                context.player,
+                messages,
+                context.events,
+                msg_type,
+                Some(c"You %s %s%s. %s"),
+                &[
+                    VariadicArg::Text(verb_cstr.clone()),
+                    VariadicArg::Text(m_name_cstr.clone()),
+                    VariadicArg::Text(dmg_text),
+                    VariadicArg::Text(CString::from(extra)),
+                ],
+            );
+        } else {
+            msgt(
+                context.player,
+                messages,
+                context.events,
+                msg_type,
+                Some(c"You %s %s%s."),
+                &[
+                    VariadicArg::Text(verb_cstr.clone()),
+                    VariadicArg::Text(m_name_cstr.clone()),
+                    VariadicArg::Text(dmg_text),
+                ],
+            );
+        }
+    }
+
+    /* Pre-damage side effects */
+    let (drain, is_living) = {
+        let mut transition = MonsterTransition {
+            data: context.data,
+            player: context.player,
+            rng: context.rng,
+            events: context.events,
+            state: context.state,
+            chunk: cave_id,
+            monster: mon_id,
+            panel_contains,
+            relocate,
+        };
+        blow_side_effects(&mut transition, context.commands, timed_hooks, log);
+        let mon_hp = transition.monster().map_or(0, |m| i32::from(m.hp));
+        let living = monster_is_living(&transition.data.monsters.records, transition.monster());
+        (mon_hp.min(dmg), living)
+    };
+
+    /* Damage, check for hp drain, fear and death */
+    let mut stop = {
+        let mut transition = MonsterTransition {
+            data: context.data,
+            player: context.player,
+            rng: context.rng,
+            events: context.events,
+            state: context.state,
+            chunk: cave_id,
+            monster: mon_id,
+            panel_contains,
+            relocate,
+        };
+        mon_take_hit(
+            &mut transition,
+            paths,
+            messages,
+            context.commands,
+            target,
+            ui,
+            log,
+            timed_hooks,
+            dmg,
+            fear,
+            None,
+        )
+    };
+
+    /* Small chance of bloodlust side-effects */
+    if context.player.timed[TMD_BLOODLUST as usize] != 0 && context.rng.one_in_(50) {
+        msg(
+            messages,
+            context.events,
+            Some(c"You feel something give way!"),
+            &[],
+        );
+        player_over_exert(context, timed_hooks, ui, PY_EXERT_CON, 20, 0);
+    }
+
+    if !stop && context.player.timed[TMD_ATT_VAMP as usize] != 0 && is_living {
+        let dice_str = CString::new(format!("{drain}")).unwrap_or_default();
+        let mut runtime = EffectRuntime {
+            paths,
+            context,
+            messages,
+            target,
+            ui,
+            log,
+            timed_hooks,
+            panel_contains,
+            relocate,
+        };
+        effect_simple(
+            &mut runtime,
+            EF_HEAL_HP,
+            source_player(),
+            Some(&dice_str),
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+        );
+    }
+
+    if stop {
+        *fear = false;
+    }
+
+    /* Post-damage effects */
+    if blow_after_effects(
+        paths,
+        context,
+        messages,
+        target,
+        ui,
+        log,
+        timed_hooks,
+        panel_contains,
+        relocate,
+        grid,
+        do_quake,
+    ) {
+        stop = true;
+    }
+
+    stop
 }
+
 /// Attack the monster at the given location
 ///
 /// We get blows until energy drops below that required for another blow, or
 /// until the target monster dies. Each blow is handled by py_attack_real().
 /// We don't allow @ to spend more than 1 turn's worth of energy,
 /// to avoid slower monsters getting double moves.
-/// Rust ownership signature.
 /// Port of `src/player-attack.c:py_attack:988-1026`.
 pub fn py_attack(
     paths: &crate::types::state::Paths,
@@ -1771,8 +2325,127 @@ pub fn py_attack(
     relocate: &mut crate::mon::util::ShapeRelocation<'_>,
     grid: crate::types::misc::Loc,
 ) {
-    todo!()
+    use crate::base::bitflag::flag_has;
+    use crate::cave::square::square_monster;
+    use crate::list::mon_message::MON_MSG_FLEE_IN_TERROR;
+    use crate::list::player_flags::{PF_COMBAT_REGEN, PF_SHIELD_BASH};
+    use crate::mon::msg::add_monster_message;
+    use crate::mon::predicate::monster_is_visible;
+    use crate::mon::util::MonsterTransition;
+    use crate::player::util::{disturb, player_adjust_mana_precise};
+    use crate::types::misc::{MonsterId, PF_SIZE};
+
+    let move_energy = i32::from(context.data.constants.move_energy);
+    let avail_energy = i32::from(context.player.energy).min(move_energy);
+    let num_blows = context.player.state.num_blows;
+    let blow_energy = 100 * move_energy / num_blows;
+    let mut slain = false;
+    let mut fear = false;
+
+    let Some(cave_id) = context.state.cave else {
+        return;
+    };
+    let Some((mon_id, mon_visible)) = context
+        .state
+        .chunk(cave_id)
+        .and_then(|cave| square_monster(cave, grid))
+        .map(|mon| (MonsterId(mon.midx as i16), monster_is_visible(Some(mon))))
+    else {
+        return;
+    };
+
+    /* Disturb the player */
+    disturb(
+        context.commands,
+        context.events,
+        context.state,
+        Some(context.player),
+    );
+
+    /* Initialize the energy used */
+    context.player.upkeep.energy_use = 0;
+
+    /* Reward BGs with 5% of max SPs, min 1/2 point */
+    if flag_has(&context.player.state.pflags, PF_SIZE, PF_COMBAT_REGEN) {
+        let sp_gain = (i32::from(context.player.msp).max(10) * 16384) / 5;
+        player_adjust_mana_precise(Some(context.player), sp_gain);
+    }
+
+    /* Player attempts a shield bash if they can, and if monster is visible
+     * and not too pathetic */
+    if flag_has(&context.player.state.pflags, PF_SIZE, PF_SHIELD_BASH) && mon_visible {
+        let mut transition = MonsterTransition {
+            data: context.data,
+            player: context.player,
+            rng: context.rng,
+            events: context.events,
+            state: context.state,
+            chunk: cave_id,
+            monster: mon_id,
+            panel_contains,
+            relocate,
+        };
+        if attempt_shield_bash(
+            &mut transition,
+            paths,
+            messages,
+            context.commands,
+            target,
+            ui,
+            log,
+            timed_hooks,
+            &mut fear,
+        ) {
+            return;
+        }
+    }
+
+    /* Attack until the next attack would exceed energy available or
+     * a full turn or until the enemy dies. We limit energy use
+     * to avoid giving monsters a possible double move. */
+    while avail_energy - context.player.upkeep.energy_use >= blow_energy && !slain {
+        slain = py_attack_real(
+            paths,
+            context,
+            messages,
+            target,
+            ui,
+            log,
+            timed_hooks,
+            panel_contains,
+            relocate,
+            grid,
+            &mut fear,
+        );
+        context.player.upkeep.energy_use =
+            context.player.upkeep.energy_use.wrapping_add(blow_energy);
+    }
+
+    /* Hack - delay fear messages */
+    if fear {
+        let state = &mut *context.state;
+        let mon_opt = state
+            .chunks
+            .get(cave_id.0)
+            .and_then(|c| c.as_ref())
+            .and_then(|cave| square_monster(cave, grid))
+            .filter(|mon| monster_is_visible(Some(mon)));
+        if let Some(mon) = mon_opt {
+            add_monster_message(
+                &mut context.player.upkeep,
+                &mut state.monster_messages,
+                cave_id,
+                mon,
+                panel_contains(mon.grid),
+                MON_MSG_FLEE_IN_TERROR,
+                true,
+            );
+        }
+    }
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Fire an object from the quiver, pack or floor at a target.
 /// Port of `src/player-attack.c:do_cmd_fire:1308-1356`.
 pub fn do_cmd_fire(
