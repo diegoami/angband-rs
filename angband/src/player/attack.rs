@@ -7,16 +7,28 @@
 
 use crate::base::bitflag::flag_has;
 use crate::base::rand::{damroll, random_chance_check, RandomChance};
+use crate::base::util::my_strcpy;
+use crate::cave::square::{square, square_monster};
 use crate::list::message::{MSG_HIT, MSG_SHOOT_HIT};
 use crate::list::object_flags::OF_EXPLODE;
+use crate::list::options::OPT_BIRTH_PERCENT_DAMAGE;
 use crate::mon::types::Monster;
-use crate::obj::slays::get_monster_brand_multiplier;
+use crate::obj::gear::equipped_item_by_slot_name;
+use crate::obj::knowledge::missile_learn_on_ranged_attack;
+use crate::obj::slays::{
+    get_monster_brand_multiplier, improve_attack_modifier, learn_brand_slay_from_launch,
+    learn_brand_slay_from_throw,
+};
 use crate::obj::tval::tval_is_ammo;
-use crate::obj::types::{Object, OF_SIZE};
+use crate::obj::types::{Object, ObjectLocation, OF_SIZE};
 use crate::obj::util::{obj_is_throwing, object_to_dam, object_to_hit, object_weight_one};
+use crate::player::timed::PlayerTimedContext;
 use crate::player::types::{Player, SKILL_TO_HIT_BOW, SKILL_TO_HIT_MELEE, SKILL_TO_HIT_THROW};
-use crate::types::misc::{AngbandConstants, CriticalLevel, OCriticalLevel, StrBuf};
-use crate::types::state::{GameData, Rng};
+use crate::types::misc::{
+    AngbandConstants, CriticalLevel, Loc, MonsterId, OCriticalLevel, ObjectContainer, ObjectId,
+    ObjectRef, StrBuf,
+};
+use crate::types::state::{GameData, Messages, Rng};
 
 /// Outcome of firing or throwing a missile at a monster.
 /// The hit verb owns the 20-byte buffer used by the C helpers.
@@ -1545,6 +1557,180 @@ fn shield_bash_matches_pinned_c_messages_timers_and_rng() {
     assert_eq!(rows.next(), None);
 }
 
+fn missed_ranged_attack() -> RangedAttackResult {
+    let mut hit_verb = StrBuf::default();
+    my_strcpy(&mut hit_verb.0, c"hits", 20);
+    RangedAttackResult {
+        success: false,
+        damage: 0,
+        message_type: 0,
+        hit_verb,
+    }
+}
+
+fn ranged_attack_result(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    missile_ref: ObjectRef,
+    launcher_id: Option<ObjectId>,
+    grid: Loc,
+) -> RangedAttackResult {
+    let mut result = missed_ranged_attack();
+    let Some(cave) = context.state.cave else {
+        return result;
+    };
+    let Some(level) = context.state.chunk(cave) else {
+        return result;
+    };
+    let Some(monster) = square_monster(level, grid) else {
+        return result;
+    };
+    let Some(race) = monster
+        .race
+        .and_then(|race| context.data.monsters.records.get(race.0 as usize))
+    else {
+        return result;
+    };
+    let Some(target_square) = square(level, grid) else {
+        return result;
+    };
+    let target = MonsterId(target_square.mon);
+    let missile = match missile_ref.container {
+        ObjectContainer::Gear => context.player.gear_object(missile_ref.id),
+        ObjectContainer::Chunk => level.object(missile_ref.id),
+        _ => None,
+    };
+    let Some(missile) = missile else {
+        return result;
+    };
+    let launcher = launcher_id.and_then(|id| context.player.gear_object(id));
+    if launcher_id.is_some() && launcher.is_none() {
+        return result;
+    }
+
+    let chance = chance_of_missile_hit(context.data, context.player, missile, launcher, monster);
+    if !test_hit(context.rng, chance, race.ac) {
+        return result;
+    }
+    result.success = true;
+
+    let mut brand = 0;
+    let mut slay = 0;
+    for item in std::iter::once(missile).chain(launcher) {
+        improve_attack_modifier(
+            context.data,
+            Some(context.player),
+            Some(item),
+            Some(monster),
+            Some(&mut brand),
+            Some(&mut slay),
+            &mut result.hit_verb.0,
+            true,
+        );
+    }
+    if context.player.opts.opt[OPT_BIRTH_PERCENT_DAMAGE as usize] {
+        result.damage = o_ranged_damage(
+            context.data,
+            context.rng,
+            context.player,
+            monster,
+            missile,
+            launcher,
+            brand as usize,
+            slay as usize,
+            &mut result.message_type,
+        );
+    } else {
+        let damage = ranged_damage(
+            context.data,
+            context.rng,
+            context.player,
+            monster,
+            missile,
+            launcher,
+            brand as usize,
+            slay as usize,
+        );
+        (result.damage, result.message_type) = critical_shot(
+            &context.data.constants,
+            context.rng,
+            context.player,
+            monster,
+            i32::from(object_weight_one(context.data, Some(missile))),
+            object_to_hit(context.data, Some(missile)),
+            damage,
+            launcher.is_some(),
+        );
+    }
+    if let Some(id) = launcher_id {
+        let launcher = ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        };
+        missile_learn_on_ranged_attack(
+            context.data,
+            context.state,
+            messages,
+            context.events,
+            context.player,
+            ObjectLocation::Listed(launcher),
+        );
+        learn_brand_slay_from_launch(
+            context.data,
+            context.state,
+            messages,
+            context.events,
+            context.player,
+            ObjectLocation::Listed(missile_ref),
+            ObjectLocation::Listed(launcher),
+            cave,
+            target,
+        );
+    } else {
+        if flag_has(&missile.flags, OF_SIZE, OF_EXPLODE) {
+            result.damage *= 3;
+        }
+        learn_brand_slay_from_throw(
+            context.data,
+            context.state,
+            messages,
+            context.events,
+            context.player,
+            ObjectLocation::Listed(missile_ref),
+            cave,
+            target,
+        );
+    }
+    result
+}
+
+/// Roll a shot from the equipped launcher against the monster at the grid.
+/// Port of `src/player-attack.c:make_ranged_shot:1229-1262`.
+pub fn make_ranged_shot(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    missile: ObjectRef,
+    grid: Loc,
+) -> RangedAttackResult {
+    let Some(launcher) =
+        equipped_item_by_slot_name(&context.data.bodies.slots, context.player, c"shooting")
+    else {
+        return missed_ranged_attack();
+    };
+    ranged_attack_result(context, messages, missile, Some(launcher), grid)
+}
+
+/// Roll a throw against the monster at the grid, including direct explosion damage.
+/// Port of `src/player-attack.c:make_ranged_throw:1268-1302`.
+pub fn make_ranged_throw(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    missile: ObjectRef,
+    grid: Loc,
+) -> RangedAttackResult {
+    ranged_attack_result(context, messages, missile, None, grid)
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Attack the monster at the given location with a single blow.
@@ -1585,28 +1771,6 @@ pub fn py_attack(
     relocate: &mut crate::mon::util::ShapeRelocation<'_>,
     grid: crate::types::misc::Loc,
 ) {
-    todo!()
-}
-/// Helper function used with ranged_helper by do_cmd_fire.
-/// Rust ownership signature.
-/// Port of `src/player-attack.c:make_ranged_shot:1229-1262`.
-pub fn make_ranged_shot(
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    messages: &mut crate::types::state::Messages,
-    missile: crate::types::misc::ObjectRef,
-    grid: crate::types::misc::Loc,
-) -> RangedAttackResult {
-    todo!()
-}
-/// Helper function used with ranged_helper by do_cmd_throw.
-/// Rust ownership signature.
-/// Port of `src/player-attack.c:make_ranged_throw:1268-1302`.
-pub fn make_ranged_throw(
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    messages: &mut crate::types::state::Messages,
-    missile: crate::types::misc::ObjectRef,
-    grid: crate::types::misc::Loc,
-) -> RangedAttackResult {
     todo!()
 }
 /// Fire an object from the quiver, pack or floor at a target.
