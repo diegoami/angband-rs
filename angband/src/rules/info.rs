@@ -705,7 +705,6 @@ pub fn effect_get_menu_name(
 }
 /// Returns a pointer to the next effect in the effect stack, skipping over
 /// all the sub-effects from random or select effects
-/// Rust ownership signature.
 /// Port of `src/effects-info.c:effect_next:721-735`.
 pub fn effect_next(
     runtime: &mut EffectRuntime<'_, '_>,
