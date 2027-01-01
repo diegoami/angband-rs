@@ -1164,44 +1164,32 @@ pub fn effect_handler_timed_set(
 /// Extend a (positive or negative) player status condition.
 /// If context->other is set, increase by that amount if the player already
 /// has the status
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_TIMED_INC:576-640`.
 pub fn effect_handler_timed_inc(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: crate::types::misc::RandomValue,
+    subtype: i32,
+    other: i32,
+    aware: bool,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
 /// Extend a (positive or negative) player status condition unresistably.
 /// If context->other is set, increase by that amount if the player already
 /// has the status
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_TIMED_INC_NO_RES:647-662`.
 pub fn effect_handler_timed_inc_no_res(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: crate::types::misc::RandomValue,
+    subtype: i32,
+    other: i32,
+    aware: bool,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1283,18 +1271,13 @@ pub fn effect_handler_web(
     todo!()
 }
 /// Drain a stat temporarily.  The stat index is context->subtype.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_DRAIN_STAT:803-846`.
 pub fn effect_handler_drain_stat(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    value: crate::types::misc::RandomValue,
+    subtype: i32,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1366,32 +1349,23 @@ pub fn effect_handler_gain_exp(
     todo!()
 }
 /// Drain some light from the player's light source, if possible
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_DRAIN_LIGHT:928-951`.
 pub fn effect_handler_drain_light(
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    value: crate::types::misc::RandomValue,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
 /// Drain mana from the player, healing the caster.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_DRAIN_MANA:956-1027`.
 pub fn effect_handler_drain_mana(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: crate::types::misc::RandomValue,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1984,35 +1958,19 @@ pub fn effect_handler_teleport_level(
 /// The rubble effect
 ///
 /// This causes rubble to fall into empty squares.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_RUBBLE:2952-3002`.
 pub fn effect_handler_rubble(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_GRANITE:3004-3014`.
 pub fn effect_handler_granite(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
 ) -> bool {
     todo!()
 }
