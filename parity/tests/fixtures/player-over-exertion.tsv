@@ -1,0 +1,242 @@
+C	negative	255	-1	9	17	80	0
+R	80	13	0	1	0	0	17		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+C	zero	255	0	9	17	80	0
+R	80	13	0	1	0	0	17		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+C	no-flags	0	100	9	17	80	0
+R	80	13	0	1	0	0	17		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+C	constitution-low	1	49	9	20	80	0
+E	30
+R	80	13	0	1	1	16	143664818		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	14	20	4
+M	0	You have damaged your health!	!
+C	constitution-high	1	100	9	17	80	0
+E	30
+R	80	13	0	1	1	16	3232257911		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	14	20	4
+M	0	You have damaged your health!	!
+C	constitution-permanent	1	100	9	20	80	0
+E	30
+R	80	13	0	1	1	16	143664818		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	14	18	4
+M	0	You have damaged your health!	!
+C	faint-free-action	2	100	9	17	80	2
+E	30
+E	30
+E	35
+R	80	13	0	1	0	271472	3232257911		!
+T	7	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	You faint from the effort!	!
+M	58	You are paralysed!	!
+C	scramble	4	100	9	17	80	0
+E	30
+E	35
+R	80	13	0	1	0	271376	3009438466		!
+T	0	7	0	0	0	0
+S	0	13	18	2
+S	1	15	20	4
+S	2	14	19	3
+S	3	12	17	1
+S	4	11	16	0
+M	152	Your body starts to scramble...	!
+C	cut	8	100	9	17	80	0
+E	30
+E	30
+E	35
+R	80	13	0	1	0	271472	3232257911		!
+T	0	0	7	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	Wounds appear on your body!	!
+M	77	You have been given a graze.	!
+C	confusion	16	100	9	17	80	0
+E	30
+E	35
+R	80	13	0	1	0	271472	3232257911		!
+T	0	0	0	7	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	55	You are confused!	!
+C	confusion-protected	16	100	9	17	80	4
+R	80	13	0	1	0	0	3232257911		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+C	hallucination	32	100	9	17	80	0
+E	30
+E	35
+R	80	13	0	1	0	25502832	3232257911		!
+T	0	0	0	0	7	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	59	You feel drugged!	!
+C	slowing	64	100	9	17	80	2
+E	30
+E	30
+E	35
+R	80	13	0	1	0	271472	3232257911		!
+T	0	0	0	0	0	7
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	You feel suddenly lethargic.	!
+M	61	You feel yourself moving slower!	!
+C	hp	128	100	27	17	80	0
+E	30
+E	35
+R	59	13	0	1	0	64	3232257911		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	You cry out in sudden pain!	!
+C	hp-visible-percent	128	100	27	17	80	17
+E	30
+E	35
+R	66	13	0	1	0	64	3232257911		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	You cry out in sudden pain! (14)	!
+C	hp-absorbed	128	100	27	17	80	9
+E	30
+R	80	13	0	1	0	0	3232257911		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	You cry out in sudden pain!	!
+C	hp-invulnerable	128	100	27	17	80	33
+E	30
+R	80	13	0	1	0	0	3232257911		!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	You cry out in sudden pain!	!
+C	hp-lethal	128	100	27	17	0	1
+E	30
+E	35
+E	30
+R	-21	13	1	0	0	64	3232257911	over-exertion	!
+T	0	0	0	0	0	0
+S	0	11	16	0
+S	1	12	17	1
+S	2	13	18	2
+S	3	14	19	3
+S	4	15	20	4
+M	0	You cry out in sudden pain! (21)	!
+M	8	You die.	!
+C	all	255	100	17	2026	80	1
+E	30
+E	30
+E	30
+E	35
+E	30
+E	35
+E	30
+E	30
+E	35
+E	30
+E	35
+E	30
+E	35
+E	30
+E	30
+E	35
+E	30
+E	35
+R	70	13	0	1	0	25502832	2367829953		!
+T	10	8	11	8	12	9
+S	0	12	17	1
+S	1	14	19	3
+S	2	11	16	0
+S	3	14	18	4
+S	4	13	18	2
+M	0	You have damaged your health!	!
+M	0	You faint from the effort!	!
+M	58	You are paralysed!	!
+M	152	Your body starts to scramble...	!
+M	0	Wounds appear on your body!	!
+M	77	You have been given a light cut.	!
+M	55	You are confused!	!
+M	59	You feel drugged!	!
+M	0	You feel suddenly lethargic.	!
+M	61	You feel yourself moving slower!	!
+M	0	You cry out in sudden pain! (10)	!
+C	partial	255	41	17	65535	80	1
+E	30
+E	30
+E	35
+E	30
+E	35
+R	80	13	0	1	0	25502768	3677975753		!
+T	0	8	0	0	14	0
+S	0	14	19	3
+S	1	11	16	0
+S	2	14	20	4
+S	3	13	18	2
+S	4	12	17	1
+M	0	You have damaged your health!	!
+M	152	Your body starts to scramble...	!
+M	59	You feel drugged!	!
