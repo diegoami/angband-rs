@@ -116,10 +116,10 @@ fn steal(mode: i32, paths: &Paths, character: &mut StockCharacter) -> String {
     character.state.cave = Some(cave);
     character.player.cave = Some(known);
     let chunk = character.state.chunk_mut(cave).unwrap();
-    for y in 0..SIDE {
-        for x in 0..SIDE {
+    for (y, row) in chunk.squares.iter_mut().enumerate() {
+        for (x, square) in row.iter_mut().enumerate() {
             let edge = y == 0 || x == 0 || y == SIDE - 1 || x == SIDE - 1;
-            chunk.squares[y][x].feat = if edge { FEAT_PERM } else { FEAT_FLOOR } as u8;
+            square.feat = if edge { FEAT_PERM } else { FEAT_FLOOR } as u8;
         }
     }
     chunk.depth = 1;
