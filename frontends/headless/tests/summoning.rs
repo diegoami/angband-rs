@@ -197,14 +197,14 @@ fn run(mode: i32, paths: &Paths, character: &mut StockCharacter) -> String {
 
     let chunk = character.state.chunk(cave).unwrap();
     let mut row = format!("{mode}\t{}\t{}\t", u8::from(ident), chunk.mon_max);
-    for index in 1..usize::from(chunk.mon_max) {
+    for slot in chunk.monsters[..usize::from(chunk.mon_max)].iter().skip(1) {
         let Some(Monster {
             race: Some(race),
             grid,
             energy,
             m_timed,
             ..
-        }) = &chunk.monsters[index]
+        }) = slot
         else {
             continue;
         };
