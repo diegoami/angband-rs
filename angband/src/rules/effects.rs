@@ -7,7 +7,7 @@
 
 use super::project::proj_name_to_idx;
 use super::target::target_get_monster;
-use crate::base::dice::{dice_roll, Dice};
+use crate::base::dice::{dice_random_value_with, dice_roll, Dice};
 use crate::base::rand::damroll;
 use crate::base::util::my_stricmp;
 use crate::cave::cave_monster;
@@ -698,7 +698,6 @@ pub fn effect_do(
     ident: &mut bool,
     mut command: Option<&mut crate::game::cmd::core::QueuedCommand>,
 ) -> bool {
-    use crate::base::dice::dice_roll;
     use crate::game::cmd::core::cmd_get_effect_from_list;
     const CMD_OK: i32 = 0;
     use crate::game::input::get_effect_from_list;
@@ -780,7 +779,8 @@ pub fn effect_do(
         if let Some(dice_id) = dice {
             let store = effect_store_for(runtime.context.data, &chain);
             if let Some(d) = store.dice(dice_id) {
-                choice_count = dice_roll(runtime.context.rng, d, Some(&mut value));
+                let d = d.clone();
+                choice_count = roll_effect_dice(runtime, &d, &mut value);
             }
         }
 
@@ -892,7 +892,8 @@ pub fn effect_do(
             if let Some(dice_id) = dice {
                 let store = effect_store_for(runtime.context.data, &chain);
                 if let Some(d) = store.dice(dice_id) {
-                    let _ = dice_roll(runtime.context.rng, d, Some(&mut value));
+                    let d = d.clone();
+                    roll_effect_dice(runtime, &d, &mut value);
                 }
             }
         }
@@ -1077,6 +1078,21 @@ pub fn effect_do(
     }
 
     completed
+}
+
+/// Roll an effect's dice, resolving its named bases against the live game.
+/// Port of `src/z-dice.c:dice_roll:579-592`.
+fn roll_effect_dice(
+    runtime: &mut EffectRuntime<'_, '_>,
+    dice: &Dice,
+    value: &mut RandomValue,
+) -> i32 {
+    *value = dice_random_value_with(dice, |name| {
+        live_effect_value_base(runtime.context, runtime.target, None, name)
+            .expect("a known dice base")
+    });
+    let rolled = damroll(runtime.context.rng, value.dice, value.sides);
+    value.base.wrapping_add(rolled)
 }
 
 /// The listed item an effect is used from, which its projection spares.

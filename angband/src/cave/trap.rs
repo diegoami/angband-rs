@@ -7,6 +7,8 @@
 
 use crate::base::bitflag::{flag_has, flag_off, flag_on};
 use crate::base::rand::randcalc;
+use crate::base::util::Log;
+use crate::cave::cave_new;
 use crate::cave::map::{square_light_spot, square_note_spot};
 use crate::cave::square::{
     feat_is_floor, feat_is_trap_holding, square, square_in_bounds, square_iscloseddoor,
@@ -14,17 +16,34 @@ use crate::cave::square::{
     square_object, square_trap,
 };
 use crate::game::message::msg;
+use crate::game::paths::Paths;
+use crate::list::object_flags::{OF_MAX, OF_TRAP_IMMUNE};
 use crate::list::options::OPT_BIRTH_LEVELS_PERSIST;
 use crate::list::square_flags::SQUARE_TRAP;
 use crate::list::trap_flags::TRF_VISIBLE;
+use crate::list::trap_flags::{TRF_DELAY, TRF_ONETIME, TRF_PIT, TRF_SAVE_ARMOR, TRF_SAVE_THROW};
 use crate::list::trap_flags::{TRF_DOWN, TRF_FLOOR, TRF_TRAP};
+use crate::mon::attack::check_hit;
 use crate::mon::types::Monster;
+use crate::mon::util::monster_swap;
+use crate::obj::knowledge::equip_learn_flag;
+use crate::obj::source::source_trap;
 use crate::obj::types::Object;
 use crate::player::quest::is_quest;
+use crate::player::timed::{PlayerTimedContext, PlayerTimedHooks};
+use crate::player::types::SKILL_SAVE;
 use crate::player::types::{ChunkId, Player, SKILL_SEARCH};
+use crate::player::util::{
+    disturb, dungeon_change_level, dungeon_get_next_level, player_handle_post_move,
+    player_is_trapsafe, player_of_has,
+};
+use crate::rules::effects::{effect_do, EffectChainSource, EffectInvocation, EffectRuntime};
 use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Aspect, Loc, TrapKindId, TRF_SIZE};
+use crate::types::misc::{MonsterId, OF_SIZE};
 use crate::types::state::{EventBus, GameData, GameState, Messages, Rng, VariadicArg};
+use crate::types::state::{Stores, Ui};
+use crate::types::target::Target;
 use crate::types::trap::{Trap, TrapKind};
 
 /// Find a trap kind based on its short description
@@ -737,6 +756,294 @@ fn single_trap_removal_matches_pinned_c() {
     }
 }
 
+/// Set off the traps of a grid.
+///
+/// `delayed` selects delayed (1) or immediate (0) traps, or all of them (-1).
+/// The C asks the display which grids are on the panel; every grid counts as on
+/// it here, as the C does without a hook.
+/// Rust ownership signature.
+/// Port of `src/trap.c:hit_trap:537-654`.
+pub fn hit_trap(
+    paths: &Paths,
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    target: &mut Target,
+    ui: &mut dyn Ui,
+    log: &mut dyn Log,
+    timed_hooks: &mut dyn PlayerTimedHooks,
+    grid: Loc,
+    delayed: i32,
+) {
+    let cave_id = context.state.cave.expect("the active dungeon");
+
+    // Look at the traps in this grid, by position: the list changes under us
+    let mut index = 0;
+    while let Some(trap) = copy_trap(context.state, cave_id, grid, index) {
+        let kind_id = trap.kind.expect("a trap of a kind").0 as usize;
+        let kind = context.data.traps.records[kind_id].clone();
+        let has = |flag| flag_has(&kind.flags, TRF_SIZE, flag);
+
+        // Require that the trap be capable of affecting the character
+        if !has(TRF_TRAP)
+            || trap.timeout != 0
+            || (delayed != i32::from(has(TRF_DELAY)) && delayed != -1)
+        {
+            index += 1;
+            continue;
+        }
+
+        if player_is_trapsafe(Some(context.player)) {
+            // Trap immune player learns the rune
+            if player_of_has(Some(context.player), OF_TRAP_IMMUNE) {
+                equip_learn_flag(
+                    context.data,
+                    context.state,
+                    messages,
+                    context.events,
+                    context.player,
+                    OF_TRAP_IMMUNE,
+                );
+            }
+            // Trap becomes visible
+            reveal_trap(context.state, cave_id, grid, index);
+            index += 1;
+            continue;
+        }
+
+        // Disturb the player
+        disturb(
+            context.commands,
+            context.events,
+            context.state,
+            Some(context.player),
+        );
+
+        // Give a message
+        trap_message(messages, context.events, kind.msg.as_deref());
+
+        // Test for save due to flag
+        let mut saved = false;
+        for flag in (1..OF_MAX).filter(|&flag| flag_has(&kind.save_flags, OF_SIZE, flag)) {
+            if player_of_has(Some(context.player), flag) {
+                saved = true;
+                equip_learn_flag(
+                    context.data,
+                    context.state,
+                    messages,
+                    context.events,
+                    context.player,
+                    flag,
+                );
+            }
+        }
+
+        // Test for save due to armor
+        if has(TRF_SAVE_ARMOR) && !trap_check_hit(context, messages, 125) {
+            saved = true;
+        }
+
+        // Test for save due to saving throw
+        if has(TRF_SAVE_THROW)
+            && context.rng.randint0(100) < context.player.state.skills[SKILL_SAVE]
+        {
+            saved = true;
+        }
+
+        // Save, or fire off the trap
+        if saved {
+            trap_message(messages, context.events, kind.msg_good.as_deref());
+        } else {
+            trap_message(messages, context.events, kind.msg_bad.as_deref());
+            let mut ident = false;
+            let mut run = |context: &mut PlayerTimedContext<'_>,
+                           text: Option<&std::ffi::CStr>,
+                           effect,
+                           ident: &mut bool| {
+                trap_message(messages, context.events, text);
+                let panel_contains = |_| true;
+                let mut relocate =
+                    |_: &mut GameData,
+                     _: &mut Player,
+                     _: &mut Rng,
+                     _: &mut EventBus,
+                     _: &mut GameState,
+                     _: ChunkId,
+                     _: MonsterId,
+                     _: Loc| { panic!("a trap relocated a monster") };
+                effect_do(
+                    &mut EffectRuntime {
+                        paths,
+                        context,
+                        messages,
+                        target,
+                        ui,
+                        log,
+                        timed_hooks,
+                        panel_contains: &panel_contains,
+                        relocate: &mut relocate,
+                    },
+                    EffectChainSource::Loaded(|data| &data.traps.effects),
+                    effect,
+                    &mut EffectInvocation {
+                        origin: source_trap(Some(&trap)),
+                        object: None,
+                        aware: false,
+                        direction: 0,
+                        beam: 0,
+                        boost: 0,
+                    },
+                    ident,
+                    None,
+                );
+            };
+            run(context, None, kind.effect, &mut ident);
+
+            // The trap may have gone or the player may be dead
+            if gone(context, cave_id, grid) {
+                break;
+            }
+
+            // Do any extra effects
+            if kind.effect_xtra.is_some() && context.rng.one_in_(2) {
+                run(
+                    context,
+                    kind.msg_xtra.as_deref(),
+                    kind.effect_xtra,
+                    &mut ident,
+                );
+
+                if gone(context, cave_id, grid) {
+                    break;
+                }
+            }
+        }
+
+        // Some traps drop you a dungeon level
+        if has(TRF_DOWN) {
+            let depth = i32::from(context.player.depth);
+            let next = dungeon_get_next_level(context.data, Some(context.player), depth, 1);
+            let mut daycount = context.state.daycount;
+            dungeon_change_level(
+                context.data,
+                context.state,
+                context.player,
+                context.rng,
+                messages,
+                context.events,
+                log,
+                &mut daycount,
+                next,
+            )
+            .expect("store maintenance");
+            context.state.daycount = daycount;
+        }
+
+        // Some traps drop you onto them
+        if has(TRF_PIT) && context.player.grid != trap.grid {
+            let from = context.player.grid;
+            monster_swap(
+                paths,
+                context,
+                messages,
+                target,
+                ui,
+                log,
+                timed_hooks,
+                from,
+                trap.grid,
+            );
+            // Don't retrigger the trap, but handle the other side effects of an
+            // involuntary move
+            player_handle_post_move(
+                paths,
+                context,
+                messages,
+                target,
+                ui,
+                log,
+                timed_hooks,
+                false,
+                true,
+            );
+        }
+
+        // Some traps disappear after activating, all have a chance to
+        if has(TRF_ONETIME) || context.rng.one_in_(3) {
+            // The C asserts success, which its release build does not check
+            if !square_remove_trap(
+                context.state,
+                context.player,
+                context.events,
+                cave_id,
+                grid,
+                index,
+                false,
+            ) {
+                index += 1;
+            }
+        } else {
+            // Trap becomes visible
+            reveal_trap(context.state, cave_id, grid, index);
+            index += 1;
+        }
+    }
+
+    // Update the player's view
+    square_memorize_traps(context.state, context.player, context.events, cave_id, grid);
+    if square_isseen(level(context.state, cave_id), grid) {
+        square_light_spot(context.state, context.player, context.events, cave_id, grid);
+    }
+}
+
+/// A copy of the trap at a position of the grid's list, without the rest of it.
+fn copy_trap(state: &GameState, c: ChunkId, grid: Loc, index: usize) -> Option<Trap> {
+    trap_at(level(state, c), grid, index).map(|trap| Trap {
+        next: None,
+        ..trap.clone()
+    })
+}
+
+fn reveal_trap(state: &mut GameState, c: ChunkId, grid: Loc, index: usize) {
+    let trap = trap_at_mut(level_mut(state, c), grid, index).expect("the trap being handled");
+    flag_on(&mut trap.flags, TRF_SIZE, TRF_VISIBLE);
+}
+
+fn gone(context: &PlayerTimedContext<'_>, c: ChunkId, grid: Loc) -> bool {
+    context.player.is_dead || square_trap(level(context.state, c), grid).is_none()
+}
+
+fn trap_message(messages: &mut Messages, events: &mut EventBus, text: Option<&std::ffi::CStr>) {
+    if let Some(text) = text {
+        msg(
+            messages,
+            events,
+            Some(c"%s"),
+            &[VariadicArg::Text(text.to_owned())],
+        );
+    }
+}
+
+/// `check_hit` for the player. It takes a chunk it does not read.
+fn trap_check_hit(
+    context: &mut PlayerTimedContext<'_>,
+    messages: &mut Messages,
+    to_hit: i32,
+) -> bool {
+    let mut scratch = GameState::default();
+    let unused = cave_new(context.data, &mut scratch, 1, 1).expect("a scratch chunk");
+    check_hit(
+        context.data,
+        level(&scratch, unused),
+        &mut Stores,
+        context.rng,
+        messages,
+        context.events,
+        context.state,
+        Some(context.player),
+        to_hit,
+    )
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Remove all traps with the given flag.
@@ -752,22 +1059,6 @@ pub fn square_remove_all_traps_with_flag(
     grid: crate::types::misc::Loc,
     flag: i32,
 ) -> bool {
-    todo!()
-}
-/// Hit a trap.
-/// Rust ownership signature.
-/// Port of `src/trap.c:hit_trap:537-654`.
-pub fn hit_trap(
-    paths: &crate::types::state::Paths,
-    context: &mut crate::player::timed::PlayerTimedContext<'_>,
-    messages: &mut crate::types::state::Messages,
-    target: &mut crate::types::target::Target,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
-    grid: crate::types::misc::Loc,
-    delayed: i32,
-) {
     todo!()
 }
 /// Port of `src/trap.h:wipe_trap_list:106-106`.
