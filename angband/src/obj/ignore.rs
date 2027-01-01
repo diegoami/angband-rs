@@ -889,12 +889,54 @@ pub fn ego_ignore_clear(
     player.upkeep.notice |= PN_IGNORE;
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Put a rune autoinscription on all available objects
+/// Put a rune autoinscription on all available objects.
 /// Rust ownership signature.
 /// Port of `src/obj-ignore.c:rune_autoinscribe:193-212`.
 pub fn rune_autoinscribe(game_data: &GameData, game_state: &mut GameState, p: &mut Player, i: i32) {
-    todo!()
+    // Check the player knows the rune
+    let Ok(rune) = usize::try_from(i) else {
+        return;
+    };
+    if !player_knows_rune(game_data, game_state, p, rune) {
+        return;
+    }
+    let inscription = rune_note(game_state, rune);
+
+    // Autoinscribe each object on the ground
+    if let Some(cave) = game_state.cave {
+        let mut next = game_state
+            .chunk(cave)
+            .and_then(|chunk| square_object(chunk, p.grid));
+        while let Some(id) = next {
+            let Some(obj) = game_state.chunk(cave).and_then(|chunk| chunk.object(id)) else {
+                break;
+            };
+            next = obj.next;
+            if object_has_rune(game_data, game_state, obj, i) {
+                let mut note = obj.note;
+                rune_add_autoinscription(&mut game_state.quarks, &mut note, inscription);
+                let chunk = game_state.chunk_mut(cave).expect("the active dungeon");
+                slots::get_mut(&mut chunk.objects, usize::from(id.0))
+                    .expect("the floor object")
+                    .note = note;
+            }
+        }
+    }
+
+    // Autoinscribe each object in the inventory
+    let mut next = p.gear;
+    while let Some(id) = next {
+        let Some(obj) = p.gear_object(id) else {
+            break;
+        };
+        next = obj.next;
+        if object_has_rune(game_data, game_state, obj, i) {
+            let mut note = obj.note;
+            rune_add_autoinscription(&mut game_state.quarks, &mut note, inscription);
+            p.gear_object_and_known_mut(id)
+                .expect("the carried item")
+                .0
+                .note = note;
+        }
+    }
 }
-// END GENERATED SIGNATURE STUBS
