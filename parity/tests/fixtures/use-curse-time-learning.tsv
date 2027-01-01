@@ -1,0 +1,18 @@
+mode	learned_flags	weapon_known_flags	used_known_flags	vulnerability	impair_mana	weapon_known_vulnerability	weapon_known_impair_mana	exp	level	aware	known_effect	update	redraw	notice	next_rng	messages
+0	00001ce037	0000000010	0000000000	0	0	0	0	0	1	1	1	0	0	0	18402	0
+1	00003ce237	0000200210	0000000000	0	0	0	0	0	1	1	1	0	0	2	18402	4	128:1:You have learned the rune of aggravation.	0:1:You notice your Dagger aggravating things around you.	128:1:You have learned the rune of impaired hitpoint recovery.	0:1:You feel your Dagger is slowing your recovery.
+2	00005ce237	0000000010	0000000000	1	1	15	11	0	1	1	1	0	0	0	18402	6	128:1:You have learned the rune of vulnerability curse.	0:1:You notice your Dagger aggravating things around you.	128:1:You have learned the rune of aggravation.	128:1:You have learned the rune of impair mana recovery curse.	0:1:You feel your Dagger is slowing your mana recovery.	128:1:You have learned the rune of impaired mana recovery.
+3	00005ce237	0000000010	0000000000	1	1	15	11	0	1	1	1	0	0	0	18402	4	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of aggravation.	128:1:You have learned the rune of impair mana recovery curse.	128:1:You have learned the rune of impaired mana recovery.
+4	000a7ce637	0000000010	0000000000	0	0	0	0	0	1	1	1	0	0	0	18402	0
+5	00081ce037	0000000010	0000000000	0	0	0	0	0	1	1	1	0	0	0	18402	1	128:1:You have learned the rune of regeneration.
+6	00001ce037	0000000010	0000000000	0	0	0	0	0	1	1	1	0	0	0	18402	0
+7	00003ce237	0000200210	0000000000	0	0	0	0	0	1	1	1	0	0	2	18402	2	128:1:You have learned the rune of impaired hitpoint recovery.	0:1:You feel your Dagger is slowing your recovery.
+10	00001ce037	0000000010	0000000000	1	0	15	0	0	1	1	1	0	0	0	18402	1	128:1:You have learned the rune of vulnerability curse.
+11	00001ce037	0000000010	0000000000	1	0	15	0	0	1	1	1	0	0	0	18402	1	128:1:You have learned the rune of vulnerability curse.
+12	00001ce037	0000000010	0000000000	1	0	0	0	0	1	1	1	0	0	0	18402	1	128:1:You have learned the rune of vulnerability curse.
+20	00001ce037	0000000010	0000000000	0	0	0	0	0	1	1	1	0	0	2	18402	0
+21	00001ce037	0000000010	0000000000	0	0	0	0	0	1	1	1	0	0	2	18402	0
+22	00001ce037	0000000010	0000000000	0	0	0	0	40	3	1	1	0	0	2	18402	2	7:1:Welcome to level 3.	7:1:Welcome to level 2.
+23	00001ce037	0000000010	0000000000	0	0	0	0	40	3	1	1	0	0	2	18402	2	7:1:Welcome to level 3.	7:1:Welcome to level 2.
+24	00001ce037	0000000010	0000000000	0	0	0	0	2	1	1	1	0	0	2	18402	0
+25	00001ce037	0000000010	0000000000	0	0	0	0	2	1	1	1	0	0	2	18402	0
