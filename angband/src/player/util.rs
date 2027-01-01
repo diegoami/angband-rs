@@ -43,7 +43,19 @@ use crate::types::state::{
 };
 use crate::types::target::Target;
 use crate::ui::input::get_char;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
+
+use crate::base::util::my_strcpy;
+use crate::game::score::{enter_score, ScoreDate};
+use crate::list::terrain::FEAT_HOME;
+use crate::obj::knowledge::{learn_all_runes, object_flavor_aware};
+use crate::obj::types::ObjectLocation;
+use crate::player::calcs::{handle_stuff, PlayerDisplay};
+use crate::player::history::history_unmask_unknown;
+use crate::types::misc::{ObjectContainer, ObjectRef};
+use crate::types::score::WINNING_HOW;
+use crate::types::state::Paths;
+use crate::types::store::StoreId;
 
 /// Conditional rest modes (`src/player-util.h:51-56`).
 pub const REST_COMPLETE: i16 = -2;
@@ -3511,25 +3523,86 @@ fn resume_shape_prompt_follows_the_c() {
     assert_eq!(vamp.upkeep.len(), 2);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Win or not, know inventory, home items and history upon death, enter score
+/// Win or not, know inventory, home items and history upon death, enter score.
+///
+/// The caller supplies the time of death the C reads from the clock.
 /// Rust ownership signature.
 /// Port of `src/player-util.c:death_knowledge:281-318`.
 pub fn death_knowledge(
-    paths: &crate::types::state::Paths,
+    paths: &Paths,
     game_data: &mut GameData,
     game_state: &mut GameState,
     rng: &mut crate::types::state::Rng,
     messages: &mut Messages,
     command_queue: &mut CommandQueue,
     event_bus: &mut EventBus,
-    display: &crate::player::calcs::PlayerDisplay<'_>,
+    display: &PlayerDisplay<'_>,
     p: &mut Player,
-    build_id: &std::ffi::CStr,
+    build_id: &CStr,
     player_uid: u32,
-    death_time: Option<crate::game::score::ScoreDate>,
+    death_time: Option<ScoreDate>,
 ) {
-    todo!()
+    let home = usize::from(game_data.features[FEAT_HOME as usize].shopnum - 1);
+
+    // Retire in the town in a good state
+    if p.total_winner != 0 {
+        p.depth = 0;
+        let how = CString::new(WINNING_HOW).expect("a score reason holds no NUL");
+        let size = p.died_from.0.len();
+        my_strcpy(&mut p.died_from.0, &how, size);
+        p.exp = p.max_exp;
+        p.lev = p.max_lev;
+        p.au += 10_000_000;
+    }
+
+    learn_all_runes(game_data, game_state, messages, event_bus, p);
+    let mut next = p.gear;
+    while let Some(id) = next {
+        let target = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        object_flavor_aware(game_data, game_state, event_bus, p, target);
+        let (obj, known) = p.gear_object_and_known_mut(id).expect("a carried item");
+        next = obj.next;
+        let known = known.expect("the item's known record");
+        known.effect = obj.effect;
+        known.activation = obj.activation;
+    }
+
+    let mut next = game_state.stores[home].stock;
+    while let Some(id) = next {
+        let target = ObjectLocation::Stock {
+            store: StoreId(home),
+            id,
+        };
+        object_flavor_aware(game_data, game_state, event_bus, p, target);
+        let (obj, known) = game_state.stores[home]
+            .stock_object_and_known_mut(id)
+            .expect("a home item");
+        next = obj.next;
+        let known = known.expect("the item's known record");
+        known.effect = obj.effect;
+        known.activation = obj.activation;
+    }
+
+    history_unmask_unknown(Some(p));
+
+    // Enter the score
+    enter_score(
+        paths, game_data, messages, event_bus, game_state, build_id, player_uid, p, death_time,
+    );
+
+    // Recalculate bonuses
+    p.upkeep.update |= PU_BONUS;
+    handle_stuff(
+        game_data,
+        game_state,
+        rng,
+        messages,
+        command_queue,
+        event_bus,
+        display,
+        p,
+    );
 }
-// END GENERATED SIGNATURE STUBS
