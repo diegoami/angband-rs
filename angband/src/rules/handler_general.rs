@@ -5,9 +5,12 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::bitflag::flag_has;
 use crate::base::rand::damroll;
 use crate::base::util::Log;
+use crate::cave::map::expose_to_sun;
 use crate::cave::map::square_light_spot;
+use crate::cave::square::{square_destroy_decoy, square_isempty, square_set_feat};
 use crate::cave::square::{
     square_forget, square_hasgoldvein, square_in_bounds_fully, square_memorize,
 };
@@ -16,23 +19,47 @@ use crate::cave::square::{
     square_isplayertrap, square_isshop, square_iswarded, square_iswebbed,
 };
 use crate::cave::view::distance;
+use crate::cave::{cave_find_decoy, count_neighbors, DDGRID_DDD};
 use crate::cave::{cave_monster, cave_monster_max};
-use crate::game::message::msg;
+use crate::game::message::{msg, msgt};
+use crate::game::world::is_daytime;
+use crate::list::message::MSG_DRAIN_STAT;
 use crate::list::mon_timed::MON_TMD_SLEEP;
+use crate::list::mon_timed::{
+    MON_TMD_CONF, MON_TMD_DISEN, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_SLOW, MON_TMD_STUN,
+};
+use crate::list::object_flags::OF_NO_FUEL;
+use crate::list::options::OPT_SHOW_DAMAGE;
+use crate::list::player_flags::PF_NO_MANA;
+use crate::list::player_timed::{
+    TMD_AFRAID, TMD_AMNESIA, TMD_BLIND, TMD_CONFUSED, TMD_PARALYZED, TMD_SLOW,
+};
 use crate::list::stats::STAT_COUNT;
+use crate::list::terrain::{FEAT_GRANITE, FEAT_PASS_RUBBLE, FEAT_RUBBLE};
+use crate::mon::desc::{monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_PRO_HID};
+use crate::mon::predicate::monster_is_visible;
+use crate::mon::timed::mon_inc_timed;
 use crate::mon::types::Monster;
+use crate::mon::util::update_smart_learn;
 use crate::mon::util::{monster_wake, MonsterTransition, ShapeRelocation};
+use crate::obj::gear::{slot_by_name, slot_object};
+use crate::obj::knowledge::equip_learn_flag;
 use crate::obj::properties::lookup_obj_property;
+use crate::obj::properties::sustain_flag;
 use crate::obj::source::EffectSource;
 use crate::obj::types::{Object, OBJ_PROPERTY_STAT};
 use crate::player::calcs::{update_stuff, PlayerDisplay};
+use crate::player::player_stat_dec;
+use crate::player::timed::player_inc_timed;
 use crate::player::timed::PlayerTimedContext;
+use crate::player::util::{player_apply_damage_reduction, player_of_has, take_hit};
 use crate::rules::effects::EffectRuntime;
 use crate::rules::project::origin_get_loc;
 use crate::types::cave::Chunk;
+use crate::types::misc::OF_SIZE;
 use crate::types::misc::{Loc, MonsterId, RandomValue};
 use crate::types::state::{GameData, GameState, Messages, Rng, VariadicArg};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 
 const PU_BONUS: u32 = 0x0000_0001; // src/player-calcs.h
 
@@ -1065,6 +1092,547 @@ pub fn effect_handler_teleport(
     true
 }
 
+/// Player upkeep requests these effects make (`src/player-calcs.h`).
+const PU_UPDATE_VIEW: u32 = 0x0000_0020;
+const PU_MONSTERS: u32 = 0x0000_0040;
+const PR_MANA: u32 = 0x0000_0080;
+const PR_HEALTH: u32 = 0x0000_0200;
+const PR_EQUIP: u32 = 0x0008_0000;
+const PR_MONLIST: u32 = 0x0080_0000;
+const PR_ITEMLIST: u32 = 0x0100_0000;
+/// `src/mon-desc.h`: MDESC_STANDARD.
+const MDESC_STANDARD: i32 = MDESC_CAPITAL | MDESC_IND_HID | MDESC_PRO_HID | MDESC_COMMA;
+
+/// Drain some light from the player's light source, if possible.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_DRAIN_LIGHT:1837-1860`.
+pub fn effect_handler_drain_light(
+    runtime: &mut EffectRuntime<'_, '_>,
+    value: RandomValue,
+    ident: &mut bool,
+) -> bool {
+    let context = &mut *runtime.context;
+    let drain = effect_calculate_value(context.rng, context.state, value, 0, false);
+    let blind = context.player.timed[TMD_BLIND as usize] != 0;
+    let light_slot = slot_by_name(&context.data.bodies.slots, context.player, c"light");
+    let Some(id) = slot_object(&context.data.bodies.slots, context.player, light_slot) else {
+        return true;
+    };
+    let (obj, _) = context
+        .player
+        .gear_object_and_known_mut(id)
+        .expect("the equipped light");
+    if !flag_has(&obj.flags, OF_SIZE, OF_NO_FUEL) && obj.timeout > 0 {
+        // Reduce fuel
+        obj.timeout = (i32::from(obj.timeout) - drain) as i16;
+        if obj.timeout < 1 {
+            obj.timeout = 1;
+        }
+
+        // Notice
+        if !blind {
+            msg(
+                runtime.messages,
+                context.events,
+                Some(c"Your light dims."),
+                &[],
+            );
+            *ident = true;
+        }
+
+        // Redraw stuff
+        context.player.upkeep.redraw |= PR_EQUIP;
+    }
+    true
+}
+
+/// Drain mana from the player, healing the caster.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_DRAIN_MANA:1866-1937`.
+pub fn effect_handler_drain_mana(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    ident: &mut bool,
+) -> bool {
+    let mut drain =
+        effect_calculate_value(runtime.context.rng, runtime.context.state, value, 0, false);
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    let monster = match origin {
+        EffectSource::Trap(_) => None,
+        EffectSource::Monster(id) => Some(*id),
+        _ => panic!("only a monster or a trap drains mana"),
+    };
+    let cave = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .expect("the active dungeon");
+    let t_mon = monster_target_monster(cave, origin);
+    let decoy = cave_find_decoy(cave);
+    *ident = true;
+
+    // Get the monster name (or "it")
+    let mut m_name = [0; 80];
+    if let Some(id) = monster {
+        let mon = cave_monster(cave, i32::from(id.0));
+        let in_panel = mon.is_some_and(|mon| (runtime.panel_contains)(mon.grid));
+        monster_desc(
+            &runtime.context.data.monsters.records,
+            in_panel,
+            &mut m_name,
+            80,
+            mon,
+            MDESC_STANDARD,
+        );
+    }
+
+    // Target is another monster - disenchant it
+    if let Some(target) = t_mon {
+        mon_inc_timed(
+            &mut MonsterTransition {
+                data: runtime.context.data,
+                player: runtime.context.player,
+                rng: runtime.context.rng,
+                events: runtime.context.events,
+                state: runtime.context.state,
+                chunk: cave_id,
+                monster: target,
+                panel_contains: runtime.panel_contains,
+                relocate: runtime.relocate,
+            },
+            runtime.log,
+            MON_TMD_DISEN,
+            drain.max(0),
+            0,
+            false,
+        );
+        return true;
+    }
+
+    // Target was a decoy - destroy it
+    if decoy.y != 0 && decoy.x != 0 {
+        square_destroy_decoy(
+            runtime.context.data,
+            runtime.context.state,
+            runtime.context.player,
+            runtime.messages,
+            runtime.context.events,
+            cave_id,
+            decoy,
+        );
+        return true;
+    }
+
+    // The player has no mana
+    if runtime.context.player.csp == 0 {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"The draining fails."),
+            &[],
+        );
+        if let Some(id) = monster {
+            update_smart_learn(
+                runtime.context.data,
+                runtime.context.state,
+                runtime.context.rng,
+                runtime.messages,
+                runtime.context.events,
+                runtime.context.player,
+                cave_id,
+                id,
+                0,
+                PF_NO_MANA,
+                -1,
+            );
+        }
+        return true;
+    }
+
+    // Drain the given amount if the player has that much, or all of it
+    let player = &mut *runtime.context.player;
+    if drain >= i32::from(player.csp) {
+        drain = i32::from(player.csp);
+        player.csp = 0;
+        player.csp_frac = 0;
+    } else {
+        player.csp = (i32::from(player.csp) - drain) as i16;
+    }
+
+    // Heal the monster
+    if let Some(id) = monster {
+        let cave = runtime
+            .context
+            .state
+            .chunk_mut(cave_id)
+            .expect("the active dungeon");
+        let index = usize::try_from(id.0).expect("a live monster slot");
+        let mon = cave.monsters[index].as_mut().expect("the draining monster");
+        if mon.hp < mon.maxhp {
+            mon.hp = (i32::from(mon.hp) + 6 * drain).min(i32::from(mon.maxhp)) as i16;
+
+            // Redraw (later) if needed
+            let tracked = player.upkeep.health_who == Some(id);
+            if tracked {
+                player.upkeep.redraw |= PR_HEALTH;
+            }
+
+            // Special message
+            if monster_is_visible(Some(mon)) {
+                let name = CStr::from_bytes_until_nul(&m_name).expect("a terminated name");
+                msg(
+                    runtime.messages,
+                    runtime.context.events,
+                    Some(c"%s appears healthier."),
+                    &[VariadicArg::Text(name.to_owned())],
+                );
+            }
+        }
+    }
+
+    // Redraw mana
+    player.upkeep.redraw |= PR_MANA;
+    true
+}
+
+/// Drain a stat temporarily. The stat index is the effect's subtype.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_DRAIN_STAT:711-753`.
+pub fn effect_handler_drain_stat(
+    runtime: &mut EffectRuntime<'_, '_>,
+    value: RandomValue,
+    subtype: i32,
+    ident: &mut bool,
+) -> bool {
+    let flag = sustain_flag(subtype);
+
+    // Bounds check
+    if flag < 0 {
+        return false;
+    }
+
+    // ID
+    *ident = true;
+
+    let context = &mut *runtime.context;
+    let stat_name = |data: &GameData| {
+        desc_stat(data, subtype, false)
+            .expect("a loaded stat property")
+            .clone()
+    };
+
+    // Sustain
+    if player_of_has(Some(context.player), flag) {
+        // Notice effect
+        equip_learn_flag(
+            context.data,
+            context.state,
+            runtime.messages,
+            context.events,
+            context.player,
+            flag,
+        );
+
+        // Message
+        msg(
+            runtime.messages,
+            context.events,
+            Some(c"You feel very %s for a moment, but the feeling passes."),
+            &[VariadicArg::Text(stat_name(context.data))],
+        );
+        return true;
+    }
+
+    // Attempt to reduce the stat
+    if player_stat_dec(Some(context.player), subtype, false) {
+        let dam = effect_calculate_value(context.rng, context.state, value, 0, false);
+        let dam = player_apply_damage_reduction(Some(context.player), dam);
+
+        // Notice effect
+        equip_learn_flag(
+            context.data,
+            context.state,
+            runtime.messages,
+            context.events,
+            context.player,
+            flag,
+        );
+
+        // Message
+        let dam_text = if dam > 0 && context.player.opts.opt[OPT_SHOW_DAMAGE as usize] {
+            CString::new(format!(" ({dam})")).expect("digits hold no NUL")
+        } else {
+            CString::default()
+        };
+        msgt(
+            context.player,
+            runtime.messages,
+            context.events,
+            MSG_DRAIN_STAT as u32,
+            Some(c"You feel very %s.%s"),
+            &[
+                VariadicArg::Text(stat_name(context.data)),
+                VariadicArg::Text(dam_text),
+            ],
+        );
+        take_hit(
+            context.rng,
+            runtime.messages,
+            context.commands,
+            context.events,
+            context.state,
+            runtime.ui,
+            context.player,
+            dam,
+            c"stat drain",
+        );
+    }
+
+    true
+}
+
+/// Create a granite wall on the grid of the trap which caused the effect.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_GRANITE:3611-3621`.
+pub fn effect_handler_granite(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+) -> bool {
+    let EffectSource::Trap(Some(trap)) = origin else {
+        panic!("only a trap raises granite");
+    };
+    let grid = trap.grid;
+    let context = &mut *runtime.context;
+    let cave_id = context.state.cave.expect("the active dungeon");
+    square_set_feat(
+        context.data,
+        context.player,
+        context.rng,
+        runtime.messages,
+        context.events,
+        context.state,
+        cave_id,
+        grid,
+        FEAT_GRANITE,
+    );
+    let daytime = is_daytime(context.data, context.state);
+    let cave = context
+        .state
+        .chunk_mut(cave_id)
+        .expect("the active dungeon");
+    if cave.depth == 0 {
+        expose_to_sun(context.data, cave, grid, daytime);
+    }
+
+    context.player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+    context.player.upkeep.redraw |= PR_MONLIST | PR_ITEMLIST;
+    true
+}
+
+/// Cause up to three grids around the player to fill with rubble.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_RUBBLE:3555-3605`.
+pub fn effect_handler_rubble(runtime: &mut EffectRuntime<'_, '_>, ident: &mut bool) -> bool {
+    let context = &mut *runtime.context;
+    let cave_id = context.state.cave.expect("the active dungeon");
+
+    // First work out how many grids to fill, limited to those available
+    let mut rubble_grids = context.rng.randint1(3);
+    let cave = context.state.chunk(cave_id).expect("the active dungeon");
+    let open_grids = count_neighbors(
+        None,
+        cave,
+        context.player.grid,
+        &|c, grid| square_isempty(context.data, c, grid),
+        false,
+    );
+    rubble_grids = rubble_grids.min(open_grids);
+
+    // Avoid infinite loops
+    let mut iterations = 0;
+    while rubble_grids > 0 && iterations < 10 {
+        // Look around the player
+        for offset in DDGRID_DDD.iter().take(8) {
+            // Extract adjacent (legal) location
+            let grid = Loc {
+                x: context.player.grid.x + offset.x,
+                y: context.player.grid.y + offset.y,
+            };
+            let cave = context.state.chunk(cave_id).expect("the active dungeon");
+            if !square_in_bounds_fully(cave, grid) || !square_isempty(context.data, cave, grid) {
+                continue;
+            }
+
+            if context.rng.one_in_(3) {
+                let feat = if context.rng.one_in_(2) {
+                    FEAT_PASS_RUBBLE
+                } else {
+                    FEAT_RUBBLE
+                };
+                square_set_feat(
+                    context.data,
+                    context.player,
+                    context.rng,
+                    runtime.messages,
+                    context.events,
+                    context.state,
+                    cave_id,
+                    grid,
+                    feat,
+                );
+                let daytime = is_daytime(context.data, context.state);
+                let cave = context
+                    .state
+                    .chunk_mut(cave_id)
+                    .expect("the active dungeon");
+                if cave.depth == 0 {
+                    expose_to_sun(context.data, cave, grid, daytime);
+                }
+                rubble_grids -= 1;
+            }
+        }
+        iterations += 1;
+    }
+
+    *ident = true;
+
+    // Fully update the visuals
+    context.player.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+
+    // Redraw monster list
+    context.player.upkeep.redraw |= PR_MONLIST | PR_ITEMLIST;
+    true
+}
+
+/// Raise a player timer. `extension` replaces the amount for an active timer.
+fn raise_player_timer(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    amount: i32,
+    subtype: i32,
+    extension: i32,
+    aware: bool,
+    check: bool,
+) {
+    let active = runtime.context.player.timed[subtype as usize] != 0;
+    let amount = if !active || extension == 0 {
+        amount.max(0)
+    } else {
+        extension
+    };
+    let can_disturb = !matches!(origin, EffectSource::Player) || !aware;
+    // The timed transition reports through the game state's messages.
+    std::mem::swap(&mut runtime.context.state.messages, runtime.messages);
+    player_inc_timed(
+        runtime.context,
+        runtime.timed_hooks,
+        subtype,
+        amount,
+        true,
+        can_disturb,
+        check,
+    );
+    std::mem::swap(&mut runtime.context.state.messages, runtime.messages);
+}
+
+/// Extend a player timer, or a monster's when one targets another.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_TIMED_INC:600-663`.
+pub fn effect_handler_timed_inc(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    subtype: i32,
+    other: i32,
+    aware: bool,
+    ident: &mut bool,
+) -> bool {
+    let amount =
+        effect_calculate_value(runtime.context.rng, runtime.context.state, value, 0, false);
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    let cave = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .expect("the active dungeon");
+    let t_mon = monster_target_monster(cave, origin);
+    let decoy = cave_find_decoy(cave);
+    let monster_turn = cave.mon_current > 0;
+    *ident = true;
+
+    // Destroy decoy if it's a monster attack
+    if monster_turn && decoy.y != 0 && decoy.x != 0 {
+        square_destroy_decoy(
+            runtime.context.data,
+            runtime.context.state,
+            runtime.context.player,
+            runtime.messages,
+            runtime.context.events,
+            cave_id,
+            decoy,
+        );
+        return true;
+    }
+
+    // Check for monster targeting another monster
+    if let Some(target) = t_mon {
+        // Will do until monster and player timed effects are fused
+        let effect = match subtype {
+            TMD_CONFUSED => Some(MON_TMD_CONF),
+            TMD_SLOW => Some(MON_TMD_SLOW),
+            TMD_PARALYZED => Some(MON_TMD_HOLD),
+            TMD_BLIND => Some(MON_TMD_STUN),
+            TMD_AFRAID => Some(MON_TMD_FEAR),
+            TMD_AMNESIA => Some(MON_TMD_SLEEP),
+            _ => None,
+        };
+        if let Some(effect) = effect {
+            mon_inc_timed(
+                &mut MonsterTransition {
+                    data: runtime.context.data,
+                    player: runtime.context.player,
+                    rng: runtime.context.rng,
+                    events: runtime.context.events,
+                    state: runtime.context.state,
+                    chunk: cave_id,
+                    monster: target,
+                    panel_contains: runtime.panel_contains,
+                    relocate: runtime.relocate,
+                },
+                runtime.log,
+                effect,
+                amount.max(0),
+                0,
+                false,
+            );
+        }
+        return true;
+    }
+
+    raise_player_timer(runtime, origin, amount, subtype, other, aware, true);
+    true
+}
+
+/// Extend a player timer which no resistance stops.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_TIMED_INC_NO_RES:668-682`.
+pub fn effect_handler_timed_inc_no_res(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    subtype: i32,
+    other: i32,
+    aware: bool,
+    ident: &mut bool,
+) -> bool {
+    let amount =
+        effect_calculate_value(runtime.context.rng, runtime.context.state, value, 0, false);
+    raise_player_timer(runtime, origin, amount, subtype, other, aware, false);
+    *ident = true;
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Selects items that have at least one removable curse.
@@ -1161,38 +1729,6 @@ pub fn effect_handler_timed_set(
 ) -> bool {
     todo!()
 }
-/// Extend a (positive or negative) player status condition.
-/// If context->other is set, increase by that amount if the player already
-/// has the status
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_TIMED_INC:576-640`.
-pub fn effect_handler_timed_inc(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: crate::types::misc::RandomValue,
-    subtype: i32,
-    other: i32,
-    aware: bool,
-    ident: &mut bool,
-) -> bool {
-    todo!()
-}
-/// Extend a (positive or negative) player status condition unresistably.
-/// If context->other is set, increase by that amount if the player already
-/// has the status
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_TIMED_INC_NO_RES:647-662`.
-pub fn effect_handler_timed_inc_no_res(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: crate::types::misc::RandomValue,
-    subtype: i32,
-    other: i32,
-    aware: bool,
-    ident: &mut bool,
-) -> bool {
-    todo!()
-}
 /// Extend a (positive or negative) monster status condition.
 /// Port of `src/effect-handler-general.c:effect_handler_MON_TIMED_INC:667-680`.
 pub fn effect_handler_mon_timed_inc(
@@ -1270,17 +1806,6 @@ pub fn effect_handler_web(
 ) -> bool {
     todo!()
 }
-/// Drain a stat temporarily.  The stat index is context->subtype.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_DRAIN_STAT:803-846`.
-pub fn effect_handler_drain_stat(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    value: crate::types::misc::RandomValue,
-    subtype: i32,
-    ident: &mut bool,
-) -> bool {
-    todo!()
-}
 /// Lose a stat point permanently, in a stat other than the one specified
 /// in context->subtype.
 /// Port of `src/effect-handler-general.c:effect_handler_LOSE_RANDOM_STAT:852-869`.
@@ -1345,27 +1870,6 @@ pub fn effect_handler_gain_exp(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Drain some light from the player's light source, if possible
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_DRAIN_LIGHT:928-951`.
-pub fn effect_handler_drain_light(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    value: crate::types::misc::RandomValue,
-    ident: &mut bool,
-) -> bool {
-    todo!()
-}
-/// Drain mana from the player, healing the caster.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_DRAIN_MANA:956-1027`.
-pub fn effect_handler_drain_mana(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: crate::types::misc::RandomValue,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1952,25 +2456,6 @@ pub fn effect_handler_teleport_level(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// The rubble effect
-///
-/// This causes rubble to fall into empty squares.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_RUBBLE:2952-3002`.
-pub fn effect_handler_rubble(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    ident: &mut bool,
-) -> bool {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_GRANITE:3004-3014`.
-pub fn effect_handler_granite(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
 ) -> bool {
     todo!()
 }

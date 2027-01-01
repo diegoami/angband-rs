@@ -704,8 +704,10 @@ pub fn effect_do(
     use crate::game::input::get_effect_from_list;
     use crate::game::message::msg;
     use crate::list::effects::{
-        EF_CLEAR_VALUE, EF_DAMAGE, EF_DESTRUCTION, EF_DETECT_ORE, EF_EARTHQUAKE, EF_HEAL_HP,
-        EF_RANDOM, EF_RESTORE_STAT, EF_SELECT, EF_SET_VALUE, EF_TELEPORT, EF_WAKE,
+        EF_CLEAR_VALUE, EF_DAMAGE, EF_DESTRUCTION, EF_DETECT_ORE, EF_DRAIN_LIGHT, EF_DRAIN_MANA,
+        EF_DRAIN_STAT, EF_EARTHQUAKE, EF_GRANITE, EF_HEAL_HP, EF_RANDOM, EF_RESTORE_STAT,
+        EF_RUBBLE, EF_SELECT, EF_SET_VALUE, EF_TELEPORT, EF_TIMED_INC, EF_TIMED_INC_NO_RES,
+        EF_WAKE,
     };
     use crate::player::calcs::PlayerDisplay;
     use crate::rules::handler_attack::{
@@ -713,8 +715,11 @@ pub fn effect_do(
         effect_handler_heal_hp,
     };
     use crate::rules::handler_general::{
-        effect_handler_clear_value, effect_handler_detect_ore, effect_handler_restore_stat,
-        effect_handler_set_value, effect_handler_teleport, effect_handler_wake,
+        effect_handler_clear_value, effect_handler_detect_ore, effect_handler_drain_light,
+        effect_handler_drain_mana, effect_handler_drain_stat, effect_handler_granite,
+        effect_handler_restore_stat, effect_handler_rubble, effect_handler_set_value,
+        effect_handler_teleport, effect_handler_timed_inc, effect_handler_timed_inc_no_res,
+        effect_handler_wake,
     };
     use crate::types::misc::RandomValue;
 
@@ -726,11 +731,22 @@ pub fn effect_do(
         let mut choice_count = 0;
         let mut leftover = 1;
 
-        let (valid, mut index, mut dice, mut next, mut subtype, mut radius, mut y, mut x, mut text) = {
+        let (
+            valid,
+            mut index,
+            mut dice,
+            mut next,
+            mut subtype,
+            mut radius,
+            mut other,
+            mut y,
+            mut x,
+            mut text,
+        ) = {
             let store = effect_store_for(runtime.context.data, &chain);
             let eff = current.and_then(|id| store.effect(id));
             if !effect_valid(eff) {
-                (false, 0, None, None, 0, 0, 0, 0, None)
+                (false, 0, None, None, 0, 0, 0, 0, 0, None)
             } else {
                 let eff = eff.expect("validated effect");
                 (
@@ -740,6 +756,7 @@ pub fn effect_do(
                     eff.next,
                     eff.subtype,
                     eff.radius,
+                    eff.other,
                     eff.y,
                     eff.x,
                     eff.msg.clone(),
@@ -861,6 +878,7 @@ pub fn effect_do(
                     next = eff.next;
                     subtype = eff.subtype;
                     radius = eff.radius;
+                    other = eff.other;
                     y = eff.y;
                     x = eff.x;
                     text = eff.msg.clone();
@@ -939,6 +957,34 @@ pub fn effect_do(
                 &invocation.origin,
                 radius,
                 subtype,
+                ident,
+            )),
+            EF_DRAIN_LIGHT => Some(effect_handler_drain_light(runtime, value, ident)),
+            EF_DRAIN_MANA => Some(effect_handler_drain_mana(
+                runtime,
+                &invocation.origin,
+                value,
+                ident,
+            )),
+            EF_DRAIN_STAT => Some(effect_handler_drain_stat(runtime, value, subtype, ident)),
+            EF_GRANITE => Some(effect_handler_granite(runtime, &invocation.origin)),
+            EF_RUBBLE => Some(effect_handler_rubble(runtime, ident)),
+            EF_TIMED_INC => Some(effect_handler_timed_inc(
+                runtime,
+                &invocation.origin,
+                value,
+                subtype,
+                other,
+                invocation.aware,
+                ident,
+            )),
+            EF_TIMED_INC_NO_RES => Some(effect_handler_timed_inc_no_res(
+                runtime,
+                &invocation.origin,
+                value,
+                subtype,
+                other,
+                invocation.aware,
                 ident,
             )),
             EF_SET_VALUE => Some(effect_handler_set_value(
