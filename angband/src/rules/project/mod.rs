@@ -288,11 +288,6 @@ pub fn origin_get_loc(
     }
 }
 
-pub mod feat;
-pub mod mon;
-pub mod obj;
-pub mod player;
-
 /// Generic projection of a bolt, beam, ball or arc.
 ///
 /// Returns true if anything was noticed. `obj` is the item in use, which the
@@ -774,6 +769,11 @@ fn update_player(runtime: &mut EffectRuntime<'_, '_>) {
         context.player,
     );
 }
+
+pub mod feat;
+pub mod mon;
+pub mod obj;
+pub mod player;
 
 // BEGIN GENERATED SIGNATURE STUBS
 
