@@ -101,6 +101,8 @@ pub struct GameState {
     pub quarks: Quarks,
     /// Rune records and their autoinscriptions (`obj-knowledge.c:64-65`).
     pub runes: Vec<Rune>,
+    /// Effect-chain value retained by `SET_VALUE` until `CLEAR_VALUE`.
+    pub effect_value_override: i32,
     pub ignore_policy: IgnorePolicy,
     pub messages: Messages,
     pub monster_messages: MonsterMessageQueue,
@@ -132,6 +134,8 @@ pub struct GameState {
     /// `square_set_feat` maintains the character's map only then
     /// (`cave-square.c:1255`).
     pub character_dungeon: bool,
+    /// Whether the current character has been saved.
+    pub character_saved: bool,
     /// Turns in the current rest (`src/player-util.c:player_turns_rested`).
     pub player_turns_rested: i32,
     /// Whether the next rest request consumes an interruption

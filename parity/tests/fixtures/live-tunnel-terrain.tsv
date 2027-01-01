@@ -1,0 +1,29 @@
+case	operation	live	known	seen	sound	result	live_after	known_after	live_count	floor_count	update	redraw	events	message_count	message
+missing memory cave	test	21	-1	0	1	0	21	-1	1	0	1	2	m	1	You see nothing there.
+unknown granite	test	21	0	0	1	0	21	0	1	0	1	2	m	1	You see nothing there.
+unknown permanent rock	test	22	0	0	1	0	22	0	1	0	1	2	m	1	You see nothing there.
+known permanent rock	test	22	22	0	1	0	22	22	1	0	1	2	m	1	This seems to be permanent rock.
+permanent rock remembered as granite	test	22	21	0	1	0	22	22	1	0	1	16777218	mr	1	This seems to be permanent rock.
+permanent rock remembered as floor	test	22	1	0	1	0	22	22	1	0	1	16777218	mr	1	This seems to be permanent rock.
+permanent rock remembered as door	test	22	2	0	1	0	22	22	1	0	1	16777218	mr	1	This seems to be permanent rock.
+known floor	test	1	1	0	1	0	1	1	1	1	1	2	m	1	You see nothing there to tunnel.
+floor remembered as granite	test	1	21	0	1	0	1	0	1	1	1	16777218	mr	1	You see nothing there to tunnel.
+floor remembered as permanent rock	test	1	22	0	1	0	1	22	1	1	1	2	m	1	You see nothing there to tunnel.
+open door remembered as closed	test	3	2	1	1	0	3	0	1	0	1	16777218	mr	1	You see nothing there to tunnel.
+lava remembered as rubble	test	23	16	0	1	0	23	0	1	0	1	16777218	mr	1	You see nothing there to tunnel.
+granite remembered as floor	test	21	1	0	1	1	21	1	1	0	1	2	-	0	-
+closed door remembered as open	test	2	3	0	1	1	2	3	1	0	1	2	-	0	-
+known secret door	test	15	15	0	1	1	15	15	1	0	1	2	-	0	-
+known passable rubble	test	24	24	0	1	1	24	24	1	0	1	2	-	0	-
+reject floor	remove	1	21	0	1	0	1	21	1	1	1	2	-	0	-
+reject open door	remove	3	2	0	1	0	3	2	1	0	1	2	-	0	-
+reject permanent rock	remove	22	22	0	1	0	22	22	1	0	1	2	-	0	-
+reject lava	remove	23	23	0	1	0	23	23	1	0	1	2	-	0	-
+remove unseen granite	remove	21	21	0	1	1	1	0	0	1	97	16777218	sr	0	-
+remove seen granite	remove	21	21	1	1	1	1	1	0	1	97	16777218	sr	0	-
+remove granite quietly	remove	21	21	0	0	1	1	0	0	1	97	16777218	r	0	-
+remove unseen secret door	remove	15	21	0	1	1	1	0	0	1	97	16777218	sr	0	-
+remove seen closed door	remove	2	2	1	1	1	1	1	0	1	97	16777218	sr	0	-
+remove unknown closed door	remove	2	0	0	1	1	1	0	0	1	97	16777218	sr	0	-
+remove seen passable rubble	remove	24	24	1	1	1	1	1	0	1	97	16777218	sr	0	-
+remove unseen quartz vein	remove	20	20	0	1	1	1	0	0	1	97	16777218	sr	0	-

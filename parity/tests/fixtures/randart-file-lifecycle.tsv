@@ -1,0 +1,9 @@
+case	seed	prefix	operation	archive_name	input_archive	input_active	before	after	archive	active
+activate-zero	0	-	activate	randart_00000000.txt	seed-zero	-	1	0	-	seed-zero
+activate-replace	10	person-	activate	person-randart_0000000a.txt	seed-ten	stale	1	0	-	seed-ten
+activate-missing	171	person-	activate	person-randart_000000ab.txt	-	keep-active	0	0	-	keep-active
+deactivate-high	4294967295	person-	deactivate	person-randart_ffffffff.txt	-	seed-max	0	1	seed-max	-
+deactivate-replace	10		deactivate	randart_0000000a.txt	stale	current	1	1	current	-
+deactivate-missing	160	-	deactivate	randart_000000a0.txt	keep-archive	-	1	1	keep-archive	-
+activate-other-seed	11	-	activate	randart_0000000b.txt	-	-	0	0	-	-
+round-trip	0	-	round-trip	randart_00000000.txt	seed-zero	-	1	1	seed-zero	-

@@ -1,0 +1,19 @@
+case	depth	turn	equipped	is_light	timeout	blind	no_fuel	burns_out	remaining	worn	known	equip_count	weight	notice	update	redraw	flushes	messages	message
+daylight	0	99	1	1	41	0	0	0	41	1	1	1	3	128	130	128	0	0	
+night-start	0	100	1	1	41	0	0	0	40	1	1	1	3	128	130	524416	1	1	Your light is growing faint.
+next-day	0	200	1	1	41	0	0	0	41	1	1	1	3	128	130	128	0	0	
+dungeon	2	1	1	1	21	0	0	0	20	1	1	1	3	128	130	524416	1	1	Your light is growing faint.
+unequipped	2	1	0	1	41	0	0	0	41	0	1	0	3	128	130	128	0	0	
+non-light	2	1	1	0	41	0	0	0	41	1	1	1	3	128	130	128	0	0	
+no-fuel	2	1	1	1	1	0	1	1	1	1	1	1	3	128	130	128	0	0	
+unlit	2	1	1	1	0	0	0	1	0	1	1	1	3	128	130	128	0	0	
+negative-timeout	2	1	1	1	-3	0	0	0	-3	1	1	1	3	128	130	128	0	0	
+above-hundred	2	1	1	1	102	0	0	0	101	1	1	1	3	128	130	128	0	0	
+hundred	2	1	1	1	101	0	0	0	100	1	1	1	3	128	130	524416	0	0	
+below-hundred	2	1	1	1	100	0	0	0	99	1	1	1	3	128	130	524416	0	0	
+above-warning	2	1	1	1	61	0	0	0	60	1	1	1	3	128	130	524416	0	0	
+between-warnings	2	1	1	1	40	0	0	0	39	1	1	1	3	128	130	524416	0	0	
+blind-warning	2	1	1	1	41	1	0	0	40	1	1	1	3	128	130	524416	0	0	
+blind-last-tick	2	1	1	1	1	1	0	1	1	1	1	1	3	128	130	524416	0	0	
+lamp-out	2	1	1	1	1	0	0	0	0	1	1	1	3	128	130	524416	1	1	Your light has gone out!
+torch-out	2	1	1	1	1	0	0	1	-1	0	0	0	0	129	131	786560	1	1	Your light has gone out!
