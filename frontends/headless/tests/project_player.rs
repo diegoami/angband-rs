@@ -228,9 +228,9 @@ fn run(typ: i32, variant: i32, seed: u32, paths: &Paths, character: &mut StockCh
         write!(row, "{}:{},", player.stat_cur[stat], player.stat_max[stat]).unwrap();
     }
     row.push('\t');
-    for i in 0..TMD_MAX as usize {
-        if player.timed[i] != 0 {
-            write!(row, "{i}={},", player.timed[i]).unwrap();
+    for (i, &duration) in player.timed.iter().take(TMD_MAX as usize).enumerate() {
+        if duration != 0 {
+            write!(row, "{i}={duration},").unwrap();
         }
     }
     row.push('\t');
