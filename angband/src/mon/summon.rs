@@ -316,22 +316,10 @@ pub fn summon_fallback_type(game_data: &crate::types::state::GameData, summon_ty
 /// monsters, making this function much faster and more reliable.
 ///
 /// Note that this function may not succeed, though this is very rare.
+/// Rust ownership signature.
 /// Port of `src/mon-summon.c:summon_specific:402-483`.
 pub fn summon_specific(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
     grid: crate::types::misc::Loc,
     lev: i32,
     r#type: i32,

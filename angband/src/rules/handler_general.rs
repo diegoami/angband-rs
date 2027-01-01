@@ -2326,23 +2326,15 @@ pub fn effect_handler_acquire(
     todo!()
 }
 /// Summon context->value monsters of context->subtype type.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-general.c:effect_handler_SUMMON:2254-2341`.
 pub fn effect_handler_summon(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: crate::types::misc::RandomValue,
+    subtype: i32,
+    other: i32,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }

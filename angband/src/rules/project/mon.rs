@@ -11,21 +11,10 @@
 ///
 /// Monsters and players can be pushed past monsters or players weaker than
 /// they are.
+/// Rust ownership signature.
 /// Port of `src/project-mon.c:thrust_away:87-236`.
 pub fn thrust_away(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
     centre: crate::types::misc::Loc,
     target: crate::types::misc::Loc,
     grids_away: i32,
@@ -96,32 +85,19 @@ pub fn thrust_away(
 /// happens by taking into account: blindness, line-of-sight, and illumination.
 ///
 /// Effects on grids which are memorized but not in view are also seen.
+/// Rust ownership signature.
 /// Port of `src/project-mon.c:project_m:1365-1514`.
 pub fn project_m(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    origin: crate::types::state::OpaqueSource,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
     centre: crate::types::misc::Loc,
     r: i32,
     grid: crate::types::misc::Loc,
     dam: i32,
     typ: i32,
     flg: i32,
-    did_hit: Option<&mut bool>,
-    was_obvious: Option<&mut bool>,
+    did_hit: &mut bool,
+    was_obvious: &mut bool,
 ) {
     todo!()
 }

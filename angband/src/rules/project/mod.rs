@@ -413,24 +413,11 @@ pub fn proj_idx_to_name<'a>(r#type: i32) -> Option<&'a std::ffi::CStr> {
 /// Note that we must call "handle_stuff()" after affecting terrain features
 /// in the blast radius, in case the illumination of the grid was changed,
 /// and "update_view()" and "update_monsters()" need to be called.
+/// Rust ownership signature.
 /// Port of `src/project.c:project:576-1047`.
 pub fn project(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    origin: crate::types::state::OpaqueSource,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
     rad: i32,
     finish: crate::types::misc::Loc,
     dam: i32,
@@ -438,7 +425,7 @@ pub fn project(
     flg: i32,
     degrees_of_arc: i32,
     diameter_of_source: u8,
-    obj: Option<&crate::obj::types::Object>,
+    obj: Option<crate::types::misc::ObjectRef>,
 ) -> bool {
     todo!()
 }

@@ -119,26 +119,18 @@ pub(crate) fn adjust_dam_live(
 /// monster breathes at the player and hits a wall instead.
 ///
 /// We assume the player is aware of some effect, and always return "true".
+/// Rust ownership signature.
 /// Port of `src/project-player.c:project_p:795-932`.
 pub fn project_p(
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    origin: crate::types::state::OpaqueSource,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
     centre: crate::types::misc::Loc,
     r: i32,
     grid: crate::types::misc::Loc,
     dam: i32,
     typ: i32,
     power: i32,
-    self_arg: bool,
+    to_self: bool,
 ) -> bool {
     todo!()
 }
