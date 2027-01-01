@@ -21,7 +21,7 @@ use crate::cave::square::{
 use crate::cave::view::distance;
 use crate::cave::{cave_find_decoy, count_neighbors, DDGRID_DDD};
 use crate::cave::{cave_monster, cave_monster_max};
-use crate::game::message::{msg, msgt};
+use crate::game::message::{msg, msgt, sound};
 use crate::game::world::is_daytime;
 use crate::list::message::MSG_DRAIN_STAT;
 use crate::list::mon_timed::MON_TMD_SLEEP;
@@ -38,6 +38,9 @@ use crate::list::stats::STAT_COUNT;
 use crate::list::terrain::{FEAT_GRANITE, FEAT_PASS_RUBBLE, FEAT_RUBBLE};
 use crate::mon::desc::{monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_PRO_HID};
 use crate::mon::predicate::monster_is_visible;
+use crate::mon::summon::{
+    summon_fallback_type, summon_message_type, summon_name_to_idx, summon_specific,
+};
 use crate::mon::timed::mon_inc_timed;
 use crate::mon::types::Monster;
 use crate::mon::util::update_smart_learn;
@@ -1633,6 +1636,112 @@ pub fn effect_handler_timed_inc_no_res(
     true
 }
 
+/// Summon monsters near the summoner or the player.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_SUMMON:1862-1949`.
+pub fn effect_handler_summon(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    subtype: i32,
+    other: i32,
+    ident: &mut bool,
+) -> bool {
+    let mut summon_max =
+        effect_calculate_value(runtime.context.rng, runtime.context.state, value, 0, false);
+    let message_type = summon_message_type(runtime.context.data, subtype);
+    let fallback = summon_fallback_type(runtime.context.data, subtype);
+    let mut count = 0;
+
+    sound(runtime.context.player, runtime.context.events, message_type);
+
+    // No summoning in arena levels
+    if runtime.context.player.upkeep.arena_level {
+        return true;
+    }
+
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    // Monster summon
+    if let EffectSource::Monster(id) = origin {
+        let chunk = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .expect("the active dungeon");
+        let mon = cave_monster(chunk, i32::from(id.0)).expect("the summoner");
+        let grid = mon.grid;
+        let race =
+            &runtime.context.data.monsters.records[mon.race.expect("a live summoner").0 as usize];
+        let (rlev, base) = (race.level, race.base);
+
+        // Set the kin_base if necessary
+        if subtype == summon_name_to_idx(&runtime.context.data.summons.records, Some(c"KIN")) {
+            runtime.context.state.kin_base = base;
+        }
+
+        // Continue summoning until we reach the current dungeon level
+        let mut val = 0;
+        let mut summon_of = |runtime: &mut EffectRuntime<'_, '_>, kind: i32| {
+            let mut attempts = 0;
+            while val < i32::from(runtime.context.player.depth) * rlev && attempts < summon_max {
+                let level = summon_specific(runtime, grid, rlev + other, kind, false, false);
+                val += level * level;
+                // Count the attempt in case no monsters were available
+                attempts += 1;
+                if val > 0 {
+                    count += 1;
+                }
+            }
+            count
+        };
+        // If the summon failed and there's a fallback type, use that
+        if summon_of(runtime, subtype) == 0 && fallback >= 0 {
+            summon_of(runtime, fallback);
+        }
+
+        // Summoner failed
+        if count == 0 {
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"But nothing comes."),
+                &[],
+            );
+        }
+    } else {
+        // If not a monster summon, it's simple
+        while summon_max != 0 {
+            let call = runtime.context.rng.one_in_(4);
+            let grid = runtime.context.player.grid;
+            let level = i32::from(runtime.context.player.depth) + other;
+            count += summon_specific(runtime, grid, level, subtype, true, call);
+            summon_max -= 1;
+        }
+    }
+
+    // Identify
+    *ident = true;
+
+    // Message for the blind
+    if count != 0 && runtime.context.player.timed[TMD_BLIND as usize] != 0 {
+        let what = if count > 1 {
+            c"many things"
+        } else {
+            c"something"
+        };
+        msgt(
+            runtime.context.player,
+            runtime.messages,
+            runtime.context.events,
+            message_type as u32,
+            Some(c"You hear %s appear nearby."),
+            &[VariadicArg::Text(what.to_owned())],
+        );
+    }
+
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Selects items that have at least one removable curse.
@@ -2322,19 +2431,6 @@ pub fn effect_handler_acquire(
     game_state: &mut crate::types::state::GameState,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Summon context->value monsters of context->subtype type.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-general.c:effect_handler_SUMMON:2254-2341`.
-pub fn effect_handler_summon(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: crate::types::misc::RandomValue,
-    subtype: i32,
-    other: i32,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
