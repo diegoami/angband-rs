@@ -738,6 +738,7 @@ fn single_trap_removal_matches_pinned_c() {
 }
 
 // BEGIN GENERATED SIGNATURE STUBS
+
 /// Remove all traps with the given flag.
 ///
 /// Return true if traps were removed.
