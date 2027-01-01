@@ -24,7 +24,7 @@ use crate::player::stat_name_to_idx;
 use crate::player::timed::{timed_name_to_idx, PlayerTimedContext};
 use crate::player::types::PlayerShape;
 use crate::player::util::shape_name_to_idx;
-use crate::types::misc::{EffectId, Loc, MonsterRaceId, RandomValue};
+use crate::types::misc::{EffectId, Loc, MonsterRaceId, ObjectRef, RandomValue};
 use crate::types::state::{EventBus, GameData, Messages, Ui};
 use crate::types::target::Target;
 use std::ffi::CStr;
@@ -704,15 +704,17 @@ pub fn effect_do(
     use crate::game::input::get_effect_from_list;
     use crate::game::message::msg;
     use crate::list::effects::{
-        EF_CLEAR_VALUE, EF_DAMAGE, EF_DESTRUCTION, EF_DETECT_ORE, EF_DISENCHANT, EF_DRAIN_LIGHT,
-        EF_DRAIN_MANA, EF_DRAIN_STAT, EF_EARTHQUAKE, EF_GRANITE, EF_HEAL_HP, EF_RANDOM,
-        EF_RESTORE_STAT, EF_RUBBLE, EF_SELECT, EF_SET_VALUE, EF_SUMMON, EF_TELEPORT,
-        EF_TELEPORT_LEVEL, EF_TELEPORT_TO, EF_TIMED_INC, EF_TIMED_INC_NO_RES, EF_WAKE,
+        EF_BALL, EF_CLEAR_VALUE, EF_DAMAGE, EF_DESTRUCTION, EF_DETECT_ORE, EF_DISENCHANT,
+        EF_DRAIN_LIGHT, EF_DRAIN_MANA, EF_DRAIN_STAT, EF_EARTHQUAKE, EF_GRANITE, EF_HEAL_HP,
+        EF_PROJECT_LOS, EF_RANDOM, EF_RESTORE_STAT, EF_RUBBLE, EF_SELECT, EF_SET_VALUE, EF_SPOT,
+        EF_SUMMON, EF_TELEPORT, EF_TELEPORT_LEVEL, EF_TELEPORT_TO, EF_TIMED_INC,
+        EF_TIMED_INC_NO_RES, EF_WAKE,
     };
     use crate::player::calcs::PlayerDisplay;
     use crate::rules::handler_attack::{
-        effect_handler_damage, effect_handler_destruction, effect_handler_earthquake,
-        effect_handler_heal_hp,
+        effect_handler_ball, effect_handler_damage, effect_handler_destruction,
+        effect_handler_earthquake, effect_handler_heal_hp, effect_handler_project_los,
+        effect_handler_spot,
     };
     use crate::rules::handler_general::{
         effect_handler_clear_value, effect_handler_detect_ore, effect_handler_disenchant,
@@ -988,6 +990,37 @@ pub fn effect_do(
                 invocation.aware,
                 ident,
             )),
+            EF_BALL => Some(effect_handler_ball(
+                runtime,
+                &invocation.origin,
+                value,
+                invocation.boost,
+                subtype,
+                radius,
+                other,
+                invocation.direction,
+                used_object(invocation.object.as_ref()),
+                ident,
+            )),
+            EF_SPOT => Some(effect_handler_spot(
+                runtime,
+                &invocation.origin,
+                value,
+                subtype,
+                radius,
+                other,
+                ident,
+            )),
+            EF_PROJECT_LOS => Some(effect_handler_project_los(
+                runtime,
+                &invocation.origin,
+                value,
+                invocation.boost,
+                subtype,
+                other,
+                used_object(invocation.object.as_ref()),
+                ident,
+            )),
             EF_TELEPORT_TO => Some(effect_handler_teleport_to(
                 runtime,
                 &invocation.origin,
@@ -1044,6 +1077,14 @@ pub fn effect_do(
     }
 
     completed
+}
+
+/// The listed item an effect is used from, which its projection spares.
+fn used_object(object: Option<&ObjectLocation<'_>>) -> Option<ObjectRef> {
+    match object {
+        Some(ObjectLocation::Listed(target)) => Some(*target),
+        _ => None,
+    }
 }
 
 /// Perform a single effect with a simple dice string and parameters
