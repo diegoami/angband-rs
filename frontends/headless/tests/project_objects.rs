@@ -109,7 +109,7 @@ fn pile(row: &mut String, label: &str, objects: &[Option<Object>], mut next: Opt
             obj.tval,
             obj.number,
             obj.pval,
-            u8::from(i32::from(obj.notice) & i32::from(OBJ_NOTICE_IMAGINED) != 0)
+            u8::from(i32::from(obj.notice) & OBJ_NOTICE_IMAGINED != 0)
         )
         .unwrap();
     }
@@ -305,7 +305,7 @@ fn run(mode: usize, paths: &Paths, character: &mut StockCharacter) -> String {
                 row,
                 ",{i}:{}:{}",
                 obj.tval,
-                u8::from(i32::from(obj.notice) & i32::from(OBJ_NOTICE_IMAGINED) != 0)
+                u8::from(i32::from(obj.notice) & OBJ_NOTICE_IMAGINED != 0)
             )
             .unwrap();
         }
