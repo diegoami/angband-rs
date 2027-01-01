@@ -3055,17 +3055,15 @@ pub fn equip_learn_on_melee_attack(
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Learn a curse
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:player_learn_curse:1435-1442`.
 pub fn player_learn_curse(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    curse: Option<&mut crate::obj::types::Curse>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    curse_index: usize,
 ) {
     todo!()
 }
@@ -3092,16 +3090,14 @@ pub fn object_learn_on_use(
 /// Learn things that would be noticed in time.
 ///
 /// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:equip_learn_after_time:2179-2234`.
 pub fn equip_learn_after_time(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
     todo!()
 }
