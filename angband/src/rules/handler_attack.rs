@@ -1660,24 +1660,16 @@ pub fn effect_handler_touch_aware(
 /// Project from the player's grid at the player, with full intensity out to
 /// its radius
 /// Affect the player (even when player-cast), grids, objects, and monsters
+/// Rust ownership signature.
 /// Port of `src/effect-handler-attack.c:effect_handler_SPOT:545-564`.
 pub fn effect_handler_spot(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: crate::types::misc::RandomValue,
+    subtype: i32,
+    radius: i32,
+    other: i32,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1709,24 +1701,18 @@ pub fn effect_handler_sphere(
 /// Stop if we hit a monster or the player, act as a ball
 /// Allow target mode to pass over monsters
 /// Affect grids, objects, and monsters
+/// Rust ownership signature.
 /// Port of `src/effect-handler-attack.c:effect_handler_BALL:594-673`.
 pub fn effect_handler_ball(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: crate::types::misc::RandomValue,
+    subtype: i32,
+    radius: i32,
+    other: i32,
+    direction: i32,
+    obj: Option<crate::types::misc::ObjectRef>,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1940,24 +1926,16 @@ pub fn effect_handler_star_ball(
 /// set, the effect damage boost is applied.  This is a hack - NRM
 ///
 /// Note that affected monsters are NOT auto-tracked by this usage.
+/// Rust ownership signature.
 /// Port of `src/effect-handler-attack.c:effect_handler_PROJECT_LOS:1088-1117`.
 pub fn effect_handler_project_los(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
+    value: crate::types::misc::RandomValue,
+    subtype: i32,
+    other: i32,
+    obj: Option<crate::types::misc::ObjectRef>,
+    ident: &mut bool,
 ) -> bool {
     todo!()
 }

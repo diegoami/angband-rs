@@ -25,9 +25,11 @@
 /// happens by taking into account: blindness, line-of-sight, and illumination.
 ///
 /// Effects on grids which are memorized but not in view are also seen.
+/// Rust ownership signature.
 /// Port of `src/project-feat.c:project_f:708-729`.
 pub fn project_f(
-    origin: crate::types::state::OpaqueSource,
+    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
+    origin: &crate::obj::source::EffectSource<'_>,
     centre: crate::types::misc::Loc,
     r: i32,
     grid: crate::types::misc::Loc,
