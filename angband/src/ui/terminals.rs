@@ -36,6 +36,8 @@ pub struct Terminals {
     pub layout: TerminalLayout,
     pub windows: [Option<Box<Term>>; ANGBAND_TERM_MAX],
     pub active: Option<TerminalId>,
+    /// The display flags in force in each window (`ui-term.c:301`).
+    pub window_flags: [u32; ANGBAND_TERM_MAX],
     /// A frontend event pump can enqueue events and signal a disconnect.
     pub input_hook: Option<fn(&mut Terminals, i32, i32) -> Errr>,
     /// Drain pending input without asking the frontend for further events.
