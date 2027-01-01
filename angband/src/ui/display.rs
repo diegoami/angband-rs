@@ -75,7 +75,7 @@ pub fn terrain_status(data: &GameData, state: &GameState, player: &Player) -> (C
 
 /// Frontend callback selected by a subwindow's display flags.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SubwindowRenderer {
+pub enum SubwindowRenderer {
     Inventory,
     Equipment,
     BasicPlayer,
@@ -409,12 +409,16 @@ pub fn toggle_inven_equip(
 }
 /// Called with an array of the new flags for all the subwindows, in order
 /// to set them to the new values, with a chance to perform housekeeping.
+/// Rust ownership signature.
 /// Port of `src/ui-display.c:subwindows_set_flags:2382-2394`.
 pub fn subwindows_set_flags(
-    game_state: &crate::types::state::GameState,
+    event_bus: &mut EventBus,
     terminals: &mut crate::types::state::Terminals,
-    new_flags: &mut [u32],
-    n_subwindows: usize,
+    new_flags: &[u32],
+    resolve_binding: &mut dyn FnMut(
+        TerminalId,
+        SubwindowRenderer,
+    ) -> (EventHandler, Option<HostDataId>),
 ) {
     todo!()
 }
