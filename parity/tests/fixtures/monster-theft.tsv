@@ -1,0 +1,12 @@
+0	100	0	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim	thief	listed	0	1	20,20	0	81898	1	0:1:You can find nothing to steal from something.
+1	100	1	pack,25:1,16:1,9:1,26:1,19:1,28:4,19:2	victim	thief	listed	95	0	20,20	0	18402	1	0:1:You have 4 Rations of Food (a).
+2	150	1	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim	thief	listed	95	0	20,20	0	18402	1	0:1:You steal treasure worth 50 gold pieces.
+3	100	1	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim	thief	listed,1:28:2	95	0	20,20	0	81898	1	0:1:You drop 2 Rations of Food {ignore}.
+4	100	1	pack,25:1,16:1,9:1,26:1,19:1,28:4,19:2	victim	thief	listed	77	0	20,20	0	95874	1	0:1:You have 4 Rations of Food (a).
+5	100	0	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim,1:28:2:1	thief	listed,1:28:2	0	1	20,20	0	81898	1	0:1:Someone cries out in anger!
+6	100	1	pack,25:1,16:1,9:1,26:1,19:1,28:4,19:2	victim	thief	listed	95	0	11,8	0	27950	2	0:1:You vanish into the shadows!	0:1:You have 4 Rations of Food (a).
+7	100	1	pack,25:1,16:1,9:1,26:1,19:1,28:4,19:2	victim	thief	listed	95	0	20,20	0	18402	1	0:1:You have 4 Rations of Food (a).
+10	100	0	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim	thief	listed	100	0	20,20	0	18402	1	0:1:Someone tries to steal something from something, but fails.
+11	100	0	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim	thief,1:28:2:2	listed,1:28:2	100	0	20,20	0	18402	1	0:1:Someone steals something from something!
+12	100	0	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim	thief,2:28:3:2	listed,2:28:3	100	0	20,20	0	18402	1	0:1:Someone steals something from something!
+13	100	0	pack,25:1,16:1,9:1,26:1,19:1,28:2,19:2	victim,1:28:2:1	thief	listed,1:28:2	100	0	20,20	0	18402	1	0:1:Someone tries to steal something from something, but fails.

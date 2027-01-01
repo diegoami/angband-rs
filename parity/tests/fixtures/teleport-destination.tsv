@@ -1,0 +1,26 @@
+case	feature	occupant	object	first trap	second trap	reveal	square flag	player	monster
+floor	1	0	0	-	-	0	0	1	1
+object	1	0	1	-	-	0	0	1	1
+player occupied	1	-1	0	-	-	0	0	0	0
+monster occupied	1	1	0	-	-	0	0	0	0
+granite	21	0	0	-	-	0	0	0	0
+closed door	2	0	0	-	-	0	0	0	0
+open door	3	0	0	-	-	0	0	1	1
+broken door	4	0	0	-	-	0	0	1	1
+rubble	16	0	0	-	-	0	0	0	0
+passable rubble	24	0	0	-	-	0	0	1	1
+up stairs	5	0	0	-	-	0	0	1	1
+down stairs	6	0	0	-	-	0	0	1	1
+magma with buried ore	19	0	0	-	-	0	0	0	0
+lava	23	0	0	-	-	0	0	0	0
+shop	7	0	0	-	-	0	0	0	0
+home	14	0	0	-	-	0	0	0	0
+vault floor	1	0	0	-	-	0	3	1	1
+no-teleport floor	1	0	0	-	-	0	15	1	1
+hidden player trap	1	0	0	trap door	-	0	0	0	1
+visible player trap	1	0	0	trap door	-	1	0	0	1
+ward	1	0	0	glyph of warding	-	0	0	1	0
+web	1	0	0	web	-	0	0	0	0
+decoy	1	0	0	decoy	-	0	0	1	1
+decoy then web	1	0	0	decoy	web	0	0	0	0
+ward then player trap	1	0	0	glyph of warding	trap door	0	0	0	0

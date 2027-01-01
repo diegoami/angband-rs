@@ -132,6 +132,7 @@ Regenerate with `python3 scripts/backlog.py modules --write`.
 | `angband/src/rules/handler_attack.rs` | `src/effect-handler-attack.c` (P8.3) |
 | `angband/src/rules/handler_general.rs` | `src/effect-handler-general.c` (P8.2); `src/effect-handler.h` (P8.2); `src/tests/effects/destruction.c` (P8.2); `src/tests/effects/earthquake.c` (P8.2); `src/tests/game/mage.c` (P8.2) |
 | `angband/src/rules/info.rs` | `src/effects-info.c` (T5.12) |
+| `angband/src/rules/project/feat.rs` | `src/project-feat.c` (T6.467) |
 | `angband/src/rules/project/mod.rs` | `src/project.c` (T3.18, P6.2, T6.3) |
 | `angband/src/rules/store.rs` | `src/store.c` (T6.78, P8.10) |
 | `angband/src/rules/target.rs` | `src/target.c` (T7.8, P8.12); `src/target.h` (P8.12) |
