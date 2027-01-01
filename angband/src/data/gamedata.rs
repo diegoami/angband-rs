@@ -101,10 +101,12 @@ pub struct GameState {
     pub quarks: Quarks,
     /// Rune records and their autoinscriptions (`obj-knowledge.c:64-65`).
     pub runes: Vec<Rune>,
-    /// Days of store turnover not yet applied (`game-world.c:42`, `daycount`).
-    pub daycount: u16,
     /// Effect-chain value retained by `SET_VALUE` until `CLEAR_VALUE`.
     pub effect_value_override: i32,
+    /// Days of store turnover not yet applied (`game-world.c:42`).
+    pub daycount: u16,
+    /// The base a summoning monster's kin must share (`mon-summon.c:31`).
+    pub kin_base: Option<crate::types::misc::MonsterBaseId>,
     pub ignore_policy: IgnorePolicy,
     pub messages: Messages,
     pub monster_messages: MonsterMessageQueue,
