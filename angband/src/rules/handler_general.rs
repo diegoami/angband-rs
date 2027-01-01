@@ -6,10 +6,14 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::base::bitflag::flag_off;
 use crate::base::rand::damroll;
+use crate::base::types::rand_loc;
 use crate::base::util::Log;
 use crate::cave::map::expose_to_sun;
 use crate::cave::map::square_light_spot;
+use crate::cave::square::square_isno_teleport;
+use crate::cave::square::square_isvault;
 use crate::cave::square::{square_destroy_decoy, square_isempty, square_set_feat};
 use crate::cave::square::{
     square_forget, square_hasgoldvein, square_in_bounds_fully, square_memorize,
@@ -19,46 +23,81 @@ use crate::cave::square::{
     square_isplayertrap, square_isshop, square_iswarded, square_iswebbed,
 };
 use crate::cave::view::distance;
+use crate::cave::DDX;
+use crate::cave::DDY;
 use crate::cave::{cave_find_decoy, count_neighbors, DDGRID_DDD};
 use crate::cave::{cave_monster, cave_monster_max};
+use crate::game::cmd::core::cmdq_flush;
+use crate::game::input::get_aim_dir;
 use crate::game::message::{msg, msgt, sound};
 use crate::game::world::is_daytime;
+use crate::list::elements::ELEM_NEXUS;
+use crate::list::equip_slots::EQUIP_AMULET;
+use crate::list::equip_slots::EQUIP_BOW;
+use crate::list::equip_slots::EQUIP_LIGHT;
+use crate::list::equip_slots::EQUIP_RING;
+use crate::list::equip_slots::EQUIP_WEAPON;
 use crate::list::message::MSG_DRAIN_STAT;
+use crate::list::message::MSG_TELEPORT;
+use crate::list::message::MSG_TPLEVEL;
+use crate::list::mon_message::MON_MSG_DISAPPEAR;
 use crate::list::mon_timed::MON_TMD_SLEEP;
 use crate::list::mon_timed::{
     MON_TMD_CONF, MON_TMD_DISEN, MON_TMD_FEAR, MON_TMD_HOLD, MON_TMD_SLOW, MON_TMD_STUN,
 };
 use crate::list::object_flags::OF_NO_FUEL;
+use crate::list::object_flags::OF_NO_TELEPORT;
+use crate::list::options::OPT_BIRTH_FORCE_DESCEND;
 use crate::list::options::OPT_SHOW_DAMAGE;
 use crate::list::player_flags::PF_NO_MANA;
 use crate::list::player_timed::{
     TMD_AFRAID, TMD_AMNESIA, TMD_BLIND, TMD_CONFUSED, TMD_PARALYZED, TMD_SLOW,
 };
+use crate::list::square_flags::SQUARE_PROJECT;
 use crate::list::stats::STAT_COUNT;
 use crate::list::terrain::{FEAT_GRANITE, FEAT_PASS_RUBBLE, FEAT_RUBBLE};
 use crate::mon::desc::{monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_PRO_HID};
+use crate::mon::make::delete_monster_idx;
+use crate::mon::msg::add_monster_message;
+use crate::mon::predicate::monster_is_decoyed;
 use crate::mon::predicate::monster_is_visible;
 use crate::mon::summon::{
     summon_fallback_type, summon_message_type, summon_name_to_idx, summon_specific,
 };
 use crate::mon::timed::mon_inc_timed;
 use crate::mon::types::Monster;
+use crate::mon::util::monster_swap;
 use crate::mon::util::update_smart_learn;
 use crate::mon::util::{monster_wake, MonsterTransition, ShapeRelocation};
+use crate::obj::desc::object_desc;
+use crate::obj::desc::ODESC_BASE;
+use crate::obj::gear::gear_to_label;
+use crate::obj::gear::slot_type_is;
 use crate::obj::gear::{slot_by_name, slot_object};
 use crate::obj::knowledge::equip_learn_flag;
 use crate::obj::properties::lookup_obj_property;
 use crate::obj::properties::sustain_flag;
 use crate::obj::source::EffectSource;
 use crate::obj::types::{Object, OBJ_PROPERTY_STAT};
+use crate::player::calcs::handle_stuff;
 use crate::player::calcs::{update_stuff, PlayerDisplay};
 use crate::player::player_stat_dec;
+use crate::player::quest::is_quest;
 use crate::player::timed::player_inc_timed;
 use crate::player::timed::PlayerTimedContext;
+use crate::player::util::dungeon_change_level;
+use crate::player::util::dungeon_get_next_level;
+use crate::player::util::player_handle_post_move;
+use crate::player::util::player_resists;
 use crate::player::util::{player_apply_damage_reduction, player_of_has, take_hit};
 use crate::rules::effects::EffectRuntime;
 use crate::rules::project::origin_get_loc;
+use crate::rules::target::target_get;
+use crate::rules::target::target_okay;
+use crate::rules::target::target_set_location;
 use crate::types::cave::Chunk;
+use crate::types::cave::DIR_TARGET;
+use crate::types::cave::SQUARE_SIZE;
 use crate::types::misc::OF_SIZE;
 use crate::types::misc::{Loc, MonsterId, RandomValue};
 use crate::types::state::{GameData, GameState, Messages, Rng, VariadicArg};
@@ -1742,6 +1781,612 @@ pub fn effect_handler_summon(
     true
 }
 
+/// Teleport the player or a monster to a grid, or next to it.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_TELEPORT_TO:2558-2690`.
+pub fn effect_handler_teleport_to(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    subtype: i32,
+    y: i32,
+    x: i32,
+    ident: &mut bool,
+) -> bool {
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    let cave = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .expect("the active dungeon");
+    let t_mon = monster_target_monster(cave, origin);
+    let mut dis = 0;
+    let mut ctr = 0;
+    let mut dim_door = false;
+    let mut player_moves = false;
+
+    *ident = true;
+
+    // No teleporting in arena levels
+    if runtime.context.player.upkeep.arena_level {
+        return true;
+    }
+
+    let mon_grid = match origin {
+        EffectSource::Monster(id) => Some(
+            cave_monster(cave, i32::from(id.0))
+                .expect("the casting monster")
+                .grid,
+        ),
+        _ => None,
+    };
+    let decoyed = match origin {
+        EffectSource::Monster(id) => monster_is_decoyed(
+            runtime.context.data,
+            cave,
+            cave_monster(cave, i32::from(id.0)),
+        ),
+        _ => false,
+    };
+
+    // Where are we coming from?
+    let start = if let Some(target) = t_mon {
+        // Monster being teleported
+        cave_monster(cave, i32::from(target.0))
+            .expect("the target monster")
+            .grid
+    } else if subtype != 0 {
+        let Some(grid) = mon_grid else {
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"Bug: TELEPORT_TO:SELF effect used that is not cast by a monster."),
+                &[],
+            );
+            return true;
+        };
+        // Monster teleporting to the player
+        grid
+    } else {
+        // Targeted decoys get destroyed
+        if decoyed {
+            let decoy = cave_find_decoy(cave);
+            square_destroy_decoy(
+                runtime.context.data,
+                runtime.context.state,
+                runtime.context.player,
+                runtime.messages,
+                runtime.context.events,
+                cave_id,
+                decoy,
+            );
+            return true;
+        }
+
+        // Player being teleported
+        player_moves = true;
+        let start = runtime.context.player.grid;
+
+        // Check for a no teleport grid
+        if square_isno_teleport(cave, start) {
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"Teleportation forbidden!"),
+                &[],
+            );
+            return true;
+        }
+
+        // Check for a no teleport curse
+        if player_of_has(Some(runtime.context.player), OF_NO_TELEPORT) {
+            equip_learn_flag(
+                runtime.context.data,
+                runtime.context.state,
+                runtime.messages,
+                runtime.context.events,
+                runtime.context.player,
+                OF_NO_TELEPORT,
+            );
+            msg(
+                runtime.messages,
+                runtime.context.events,
+                Some(c"Teleportation forbidden!"),
+                &[],
+            );
+            return true;
+        }
+        start
+    };
+
+    // Where are we going?
+    let aim = if y != 0 && x != 0 {
+        // Effect was given co-ordinates
+        Loc { x, y }
+    } else if let Some(grid) = mon_grid {
+        // Spell cast by monster
+        if subtype != 0 {
+            // Monster teleporting to player
+            dis = 2;
+            runtime.context.player.grid
+        } else {
+            // Player being teleported to monster
+            grid
+        }
+    } else {
+        // Player choice
+        let mut dir = DIR_TARGET;
+        loop {
+            if !get_aim_dir(runtime.ui, Some(&mut dir)) {
+                return false;
+            }
+            if dir != DIR_TARGET
+                || target_okay(
+                    runtime.context.data,
+                    runtime.context.player,
+                    runtime.context.state,
+                    cave_id,
+                    runtime.target,
+                )
+            {
+                break;
+            }
+        }
+        let mut aim = Loc::default();
+        if dir == DIR_TARGET {
+            target_get(runtime.target, Some(&mut aim));
+        } else {
+            aim = Loc {
+                x: start.x + i32::from(DDX[dir as usize]),
+                y: start.y + i32::from(DDY[dir as usize]),
+            };
+        }
+
+        // Randomise the landing a bit if it's a vault
+        let cave = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .expect("the active dungeon");
+        if square_isvault(cave, aim) {
+            dis = 10;
+        }
+        dim_door = true;
+        aim
+    };
+
+    // Find a usable location
+    let land = loop {
+        // Pick a nearby legal location
+        let land = loop {
+            let land = rand_loc(runtime.context.rng, aim, dis, dis);
+            let cave = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .expect("the active dungeon");
+            if square_in_bounds_fully(cave, land) {
+                break land;
+            }
+        };
+
+        let cave = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .expect("the active dungeon");
+        if has_teleport_destination_prereqs(runtime.context.data, cave, land, player_moves) {
+            break land;
+        }
+
+        // Occasionally advance the distance
+        ctr += 1;
+        if ctr > 4 * dis * dis + 4 * dis + 1 {
+            ctr = 0;
+            dis += 1;
+        }
+    };
+
+    // Sound
+    sound(runtime.context.player, runtime.context.events, MSG_TELEPORT);
+
+    // Move player or monster
+    monster_swap(
+        runtime.paths,
+        runtime.context,
+        runtime.messages,
+        runtime.target,
+        runtime.ui,
+        runtime.log,
+        runtime.timed_hooks,
+        start,
+        land,
+    );
+    if player_moves {
+        player_handle_post_move(
+            runtime.paths,
+            runtime.context,
+            runtime.messages,
+            runtime.target,
+            runtime.ui,
+            runtime.log,
+            runtime.timed_hooks,
+            true,
+            matches!(origin, EffectSource::Monster(_)),
+        );
+    }
+
+    let cave = runtime
+        .context
+        .state
+        .chunk_mut(cave_id)
+        .expect("the active dungeon");
+    // Cancel target if necessary
+    if dim_door {
+        target_set_location(cave, runtime.target, 0, 0);
+    }
+
+    // Clear any projection marker to prevent double processing
+    flag_off(
+        &mut cave.squares[land.y as usize][land.x as usize].info,
+        SQUARE_SIZE,
+        SQUARE_PROJECT,
+    );
+
+    // Lots of updates after monster_swap
+    let map_is_visible = || true;
+    let display = PlayerDisplay {
+        character_generated: true,
+        map_is_visible: &map_is_visible,
+    };
+    handle_stuff(
+        runtime.context.data,
+        runtime.context.state,
+        runtime.context.rng,
+        runtime.messages,
+        runtime.context.commands,
+        runtime.context.events,
+        &display,
+        runtime.context.player,
+    );
+    true
+}
+
+/// Teleport the player one level up or down, or remove a targeted monster.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_TELEPORT_LEVEL:2696-2797`.
+pub fn effect_handler_teleport_level(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    ident: &mut bool,
+) -> bool {
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    let max_depth = i32::from(runtime.context.player.max_depth);
+    let mut target_depth = dungeon_get_next_level(
+        runtime.context.data,
+        Some(runtime.context.player),
+        max_depth,
+        1,
+    );
+    let cave = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .expect("the active dungeon");
+    let t_mon = monster_target_monster(cave, origin);
+    let decoy = cave_find_decoy(cave);
+    let grid = runtime.context.player.grid;
+    let no_teleport_grid = square_isno_teleport(cave, grid);
+
+    *ident = true;
+
+    // No teleporting in arena levels
+    if runtime.context.player.upkeep.arena_level {
+        return true;
+    }
+
+    // Check for monster targeting another monster
+    if let Some(target) = t_mon {
+        // Monster is just gone
+        let state = &mut *runtime.context.state;
+        if let Some(mon) = state
+            .chunks
+            .get(cave_id.0)
+            .and_then(|c| c.as_ref())
+            .and_then(|cave| cave_monster(cave, i32::from(target.0)))
+        {
+            add_monster_message(
+                &mut runtime.context.player.upkeep,
+                &mut state.monster_messages,
+                cave_id,
+                mon,
+                (runtime.panel_contains)(mon.grid),
+                MON_MSG_DISAPPEAR,
+                false,
+            );
+        }
+        delete_monster_idx(
+            runtime.paths,
+            runtime.context.data,
+            runtime.context.player,
+            runtime.context.rng,
+            runtime.messages,
+            runtime.context.commands,
+            runtime.context.events,
+            runtime.target,
+            runtime.context.state,
+            runtime.ui,
+            runtime.log,
+            cave_id,
+            target,
+        );
+        return true;
+    }
+
+    // Targeted decoys get destroyed
+    if decoy.y != 0 && decoy.x != 0 {
+        square_destroy_decoy(
+            runtime.context.data,
+            runtime.context.state,
+            runtime.context.player,
+            runtime.messages,
+            runtime.context.events,
+            cave_id,
+            decoy,
+        );
+        return true;
+    }
+
+    // Check for a no teleport grid
+    if no_teleport_grid {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"Teleportation forbidden!"),
+            &[],
+        );
+        return true;
+    }
+
+    // Check for a no teleport curse
+    if player_of_has(Some(runtime.context.player), OF_NO_TELEPORT) {
+        equip_learn_flag(
+            runtime.context.data,
+            runtime.context.state,
+            runtime.messages,
+            runtime.context.events,
+            runtime.context.player,
+            OF_NO_TELEPORT,
+        );
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"Teleportation forbidden!"),
+            &[],
+        );
+        return true;
+    }
+
+    // Resist hostile teleport
+    if matches!(origin, EffectSource::Monster(_))
+        && player_resists(Some(runtime.context.player), ELEM_NEXUS)
+    {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"You resist the effect!"),
+            &[],
+        );
+        return true;
+    }
+
+    let data = &mut *runtime.context.data;
+    let player = &mut *runtime.context.player;
+    let depth = i32::from(player.depth);
+    let force_descend = player.opts.opt[OPT_BIRTH_FORCE_DESCEND as usize];
+    let mut up = !(force_descend || depth == 0);
+    let mut down = true;
+
+    // No forcing player down to quest levels if they can't leave
+    if !up && is_quest(data, Some(player), target_depth) {
+        down = false;
+    }
+
+    // Can't leave quest levels or go down deeper than the dungeon
+    if is_quest(data, Some(player), depth) || depth >= i32::from(data.constants.max_depth) - 1 {
+        down = false;
+    }
+
+    // Determine up/down if not already done
+    if up && down {
+        if runtime.context.rng.randint0(100) < 50 {
+            up = false;
+        } else {
+            down = false;
+        }
+    }
+
+    if !up && !down {
+        msg(
+            runtime.messages,
+            runtime.context.events,
+            Some(c"Nothing happens."),
+            &[],
+        );
+        return true;
+    }
+
+    // Now change level. The command queue is flushed so the character does not
+    // lose an action on first entering the new level.
+    let text = if up {
+        c"You rise up through the ceiling."
+    } else {
+        c"You sink through the floor."
+    };
+    msgt(
+        runtime.context.player,
+        runtime.messages,
+        runtime.context.events,
+        MSG_TPLEVEL as u32,
+        Some(text),
+        &[],
+    );
+    cmdq_flush(runtime.context.commands);
+    let (from, step) = if up {
+        (depth, -1)
+    } else if force_descend {
+        (max_depth, 1)
+    } else {
+        (depth, 1)
+    };
+    target_depth = dungeon_get_next_level(
+        runtime.context.data,
+        Some(runtime.context.player),
+        from,
+        step,
+    );
+    let mut daycount = runtime.context.state.daycount;
+    dungeon_change_level(
+        runtime.context.data,
+        runtime.context.state,
+        runtime.context.player,
+        runtime.context.rng,
+        runtime.messages,
+        runtime.context.events,
+        runtime.log,
+        &mut daycount,
+        target_depth,
+    )
+    .expect("store upkeep on the way to town");
+    runtime.context.state.daycount = daycount;
+    true
+}
+
+/// Disenchant a random item the player has equipped.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-general.c:effect_handler_DISENCHANT:2016-2112`.
+pub fn effect_handler_disenchant(runtime: &mut EffectRuntime<'_, '_>, ident: &mut bool) -> bool {
+    let context = &mut *runtime.context;
+    let slots = &context.data.bodies.slots;
+    let body_count = i32::from(context.player.body.count);
+    let is =
+        |slot: i32, kind: i32| slot_type_is(context.data, slots, Some(context.player), slot, kind);
+    // Ignore rings, amulets and lights
+    let open =
+        |slot: i32| !is(slot, EQUIP_RING) && !is(slot, EQUIP_AMULET) && !is(slot, EQUIP_LIGHT);
+
+    // Count slots
+    let mut count = (0..body_count).filter(|&slot| open(slot)).count() as i32;
+
+    // Pick one at random
+    let mut chosen = -1;
+    for slot in (0..body_count).rev() {
+        if !open(slot) {
+            continue;
+        }
+        let pick = context.rng.one_in_(count);
+        count -= 1;
+        if pick {
+            chosen = slot;
+            break;
+        }
+    }
+    let weapon = chosen >= 0 && (is(chosen, EQUIP_WEAPON) || is(chosen, EQUIP_BOW));
+
+    // Notice
+    *ident = true;
+
+    // No item, nothing happens
+    let Some(id) = slot_object(slots, context.player, chosen) else {
+        return true;
+    };
+
+    // Nothing to disenchant
+    let obj = context.player.gear_object(id).expect("equipped gear");
+    if obj.to_h <= 0 && obj.to_d <= 0 && obj.to_a <= 0 {
+        return true;
+    }
+    let artifact = obj.artifact.is_some();
+    let single = obj.number == 1;
+
+    // Describe the object
+    let known = obj
+        .known
+        .and_then(|known| context.player.known_gear_slots[usize::from(known.0)].as_ref());
+    let mut o_name = [0; 80];
+    object_desc(
+        context.data,
+        context.state,
+        &mut o_name,
+        80,
+        Some(obj),
+        known,
+        ODESC_BASE,
+        Some(context.player),
+    );
+    let o_name = CStr::from_bytes_until_nul(&o_name)
+        .expect("a terminated object name")
+        .to_owned();
+    let label = i64::from(gear_to_label(context.data, context.player, id) as u8);
+
+    // Artifacts have a 60% chance to resist
+    if artifact && context.rng.randint0(100) < 60 {
+        msg(
+            runtime.messages,
+            context.events,
+            Some(c"Your %s (%c) resist%s disenchantment!"),
+            &[
+                VariadicArg::Text(o_name),
+                VariadicArg::Signed(label),
+                VariadicArg::Text(if single { c"s" } else { c"" }.to_owned()),
+            ],
+        );
+        return true;
+    }
+
+    // Apply disenchantment, depending on which kind of equipment
+    let rng = &mut *context.rng;
+    let mut wear = |value: &mut i16| {
+        if *value > 0 {
+            *value -= 1;
+        }
+        if *value > 5 && rng.randint0(100) < 20 {
+            *value -= 1;
+        }
+    };
+    let (obj, known) = context
+        .player
+        .gear_object_and_known_mut(id)
+        .expect("equipped gear");
+    let known = known.expect("the item's known record");
+    if weapon {
+        wear(&mut obj.to_h);
+        known.to_h = obj.to_h;
+        wear(&mut obj.to_d);
+        known.to_d = obj.to_d;
+    } else {
+        wear(&mut obj.to_a);
+        known.to_a = obj.to_a;
+    }
+
+    msg(
+        runtime.messages,
+        context.events,
+        Some(c"Your %s (%c) %s disenchanted!"),
+        &[
+            VariadicArg::Text(o_name),
+            VariadicArg::Signed(label),
+            VariadicArg::Text(if single { c"was" } else { c"were" }.to_owned()),
+        ],
+    );
+
+    // Recalculate bonuses
+    context.player.upkeep.update |= PU_BONUS;
+
+    // Window stuff
+    context.player.upkeep.redraw |= PR_EQUIP;
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Selects items that have at least one removable curse.
@@ -2368,19 +3013,6 @@ pub fn effect_handler_create_stairs(
 ) -> bool {
     todo!()
 }
-/// Apply disenchantment to the player's stuff.
-/// Port of `src/effect-handler-general.c:effect_handler_DISENCHANT:2016-2100`.
-pub fn effect_handler_disenchant(
-    game_data: &crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
 /// Enchant an item (in the inventory or on the floor)
 /// Note that armour, to hit or to dam is controlled by context->subtype
 ///
@@ -2494,55 +3126,6 @@ pub fn effect_handler_probe(
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
     ui: &mut dyn crate::types::state::Ui,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Teleport player or target monster to a grid near the given location
-/// Setting context->y and context->x treats them as y and x coordinates
-/// Setting context->subtype allows monsters to teleport toward the player.
-///
-/// This function is slightly obsessive about correctness.
-/// This function allows teleporting into vaults (!)
-/// Port of `src/effect-handler-general.c:effect_handler_TELEPORT_TO:2716-2842`.
-pub fn effect_handler_teleport_to(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Teleport the player one level up or down (random when legal)
-/// Port of `src/effect-handler-general.c:effect_handler_TELEPORT_LEVEL:2847-2945`.
-pub fn effect_handler_teleport_level(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    target: &mut crate::types::target::Target,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
 ) -> bool {
     todo!()
