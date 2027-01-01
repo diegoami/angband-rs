@@ -8,6 +8,7 @@
 use crate::base::bitflag::{
     flag_count, flag_has, flag_inter, flag_next, flag_off, flag_on, FLAG_END, FLAG_START,
 };
+use crate::cave::delist_object;
 use crate::cave::map::square_light_spot;
 use crate::cave::square::{
     square, square_allowslos, square_forget, square_in_bounds, square_is_monster_walkable,
@@ -18,37 +19,55 @@ use crate::cave::{
     square::square_monster,
     view::{distance, los},
 };
-use crate::game::message::msgt;
+use crate::game::message::{msg, msgt};
+use crate::list::effects::{EF_TELEPORT, EF_WAKE};
 use crate::list::message::MSG_GENERIC;
 use crate::list::mon_race_flags::{
     RF_COLD_BLOOD, RF_EMPTY_MIND, RF_INVISIBLE, RF_SMART, RF_STUPID, RF_WEIRD_MIND,
 };
 use crate::list::mon_temp_flags::{MFLAG_MARK, MFLAG_VIEW, MFLAG_VISIBLE};
-use crate::list::mon_timed::MON_TMD_COMMAND;
+use crate::list::mon_timed::{MON_TMD_COMMAND, MON_TMD_SLEEP};
 use crate::list::object_flags::{OF_SEE_INVIS, OF_TELEPATHY};
 use crate::list::options::{OPT_BIRTH_AI_LEARN, OPT_DISTURB_NEAR};
 use crate::list::player_timed::TMD_BLIND;
+use crate::list::player_timed::{TMD_ATT_RUN, TMD_CONFUSED, TMD_IMAGE};
 use crate::list::square_flags::SQUARE_SEEN;
-use crate::mon::desc::{monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_PRO_HID};
+use crate::list::stats::STAT_DEX;
+use crate::mon::desc::{
+    monster_desc, MDESC_CAPITAL, MDESC_COMMA, MDESC_IND_HID, MDESC_OBJE, MDESC_PRO_HID,
+};
 use crate::mon::lore::{get_lore, lore_learn_flag, lore_record_sighting};
 use crate::mon::make::{get_mon_num, get_mon_num_prep};
 use crate::mon::predicate::{
     monster_is_camouflaged, monster_is_esp_detectable, monster_is_in_view, monster_is_invisible,
     monster_is_mimicking, monster_is_obvious, monster_is_smart, monster_is_stupid,
-    monster_is_visible, monster_passes_walls,
+    monster_is_unique, monster_is_visible, monster_passes_walls,
 };
 use crate::mon::spell::{create_mon_spell_mask, monster_spell_by_index, RST_NONE, RST_SUMMON};
 use crate::mon::summon::{select_shape, summon_name_to_idx};
+use crate::mon::timed::{mon_dec_timed, MON_TMD_FLG_NOTIFY};
 use crate::mon::types::{
     Monster, MonsterBase, MonsterRace, SummonId, ELEM_MAX, MFLAG_SIZE, OF_SIZE, PF_SIZE, RF_SIZE,
     RSF_SIZE,
 };
+use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
+use crate::obj::gear::{inven_carry, inven_carry_okay};
 use crate::obj::ignore::ignore_item_ok;
 use crate::obj::knowledge::{equip_learn_element, equip_learn_flag};
+use crate::obj::knowledge::{object_grab, object_see};
+use crate::obj::pile::{drop_near, object_delete, pile_excise};
 use crate::obj::pile::{object_absorb, object_mergeable, pile_insert};
+use crate::obj::slays::react_to_slay;
+use crate::obj::source::{source_monster, source_player, EffectSource};
+use crate::obj::tval::tval_is_money;
 use crate::obj::types::{DetachedObject, Object, ObjectLocation};
+use crate::obj::util::object_weight_one;
+use crate::player::calcs::ADJ_DEX_TH;
+use crate::player::timed::{player_clear_timed, PlayerTimedContext};
+use crate::player::types::SKILL_STEALTH;
 use crate::player::types::{ChunkId, Player};
 use crate::player::util::{disturb, player_of_has};
+use crate::rules::effects::{effect_simple, EffectRuntime};
 use crate::rules::project::{project_path, PROJECT_NONE};
 use crate::types::cave::{Chunk, SQUARE_SIZE};
 use crate::types::misc::{Loc, MonsterId, MonsterRaceId, ObjectContainer, ObjectId, ObjectRef};
@@ -56,6 +75,7 @@ use crate::types::slots::{self, LinkCursor};
 use crate::types::state::{
     CommandQueue, EventBus, GameData, GameState, Log, Messages, Paths, Rng, VariadicArg,
 };
+use std::ffi::{CStr, CString};
 
 const PR_HEALTH: u32 = 0x0000_0200;
 const PR_MONLIST: u32 = 0x0080_0000;
@@ -4366,12 +4386,88 @@ fn creature_position_swap_matches_pinned_c() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+// `src/player-calcs.h`.
+const PR_GOLD: u32 = 0x0000_0100;
+// `src/mon-desc.h`: MDESC_STANDARD and MDESC_TARG.
+const MDESC_STANDARD: i32 = MDESC_CAPITAL | MDESC_IND_HID | MDESC_PRO_HID | MDESC_COMMA;
+const MDESC_TARG: i32 = MDESC_OBJE | MDESC_IND_HID | MDESC_PRO_HID;
 
-/// Player or monster midx steals an item from a monster
+/// Take an item a monster holds off its pile and out of both object lists.
+fn take_held_object(
+    state: &mut GameState,
+    player: &Player,
+    cave: ChunkId,
+    holder: MonsterId,
+    id: ObjectId,
+) -> DetachedObject {
+    excise_held_object(state, cave, holder, id);
+    // The remembered record goes first: the level's list keeps a remembered item.
+    let known = player
+        .cave
+        .and_then(|known| delist_object(state, player, known, id));
+    let real = delist_object(state, player, cave, id).expect("a listed held item");
+    DetachedObject { real, known }
+}
+
+/// Unlink an item from its holder, leaving it listed on the level.
+fn excise_held_object(state: &mut GameState, cave: ChunkId, holder: MonsterId, id: ObjectId) {
+    let chunk = state.chunk_mut(cave).expect("the active dungeon");
+    let monster = chunk.monsters[holder.0 as usize]
+        .as_mut()
+        .expect("the holder");
+    chunk.objects[usize::from(id.0)]
+        .as_mut()
+        .expect("a held item")
+        .held_m_idx = 0;
+    pile_excise(&mut chunk.objects, &mut monster.held_obj, id);
+}
+
+fn theft_object_name(
+    data: &mut GameData,
+    state: &GameState,
+    player: &Player,
+    object: &Object,
+    known: Option<&Object>,
+) -> CString {
+    let mut name = [0; 80];
+    object_desc(
+        data,
+        state,
+        &mut name,
+        80,
+        Some(object),
+        known,
+        ODESC_PREFIX | ODESC_FULL,
+        Some(player),
+    );
+    CStr::from_bytes_until_nul(&name)
+        .expect("a terminated object name")
+        .to_owned()
+}
+
+fn theft_monster_name(transition: &MonsterTransition<'_>, id: MonsterId, mode: i32) -> CString {
+    let chunk = transition
+        .state
+        .chunk(transition.chunk)
+        .expect("the active dungeon");
+    let monster = cave_monster(chunk, i32::from(id.0)).expect("a live monster");
+    let mut name = [0; 80];
+    monster_desc(
+        &transition.data.monsters.records,
+        (transition.panel_contains)(monster.grid),
+        &mut name,
+        80,
+        Some(monster),
+        mode,
+    );
+    CStr::from_bytes_until_nul(&name)
+        .expect("a terminated monster name")
+        .to_owned()
+}
+
+/// Steal an item from a monster.
 ///
-/// \param mon Monster stolen from
-/// \param midx Index of the thief
+/// The victim is the transition's monster. Without a thief the player steals.
 /// Rust ownership signature.
 /// Port of `src/mon-util.c:steal_monster_item:1424-1565`.
 pub fn steal_monster_item(
@@ -4385,6 +4481,405 @@ pub fn steal_monster_item(
     timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
     thief: Option<MonsterId>,
 ) {
-    todo!()
+    let cave = transition.chunk;
+    let victim = transition.monster;
+    let obj = get_random_monster_object(
+        transition.data,
+        transition.rng,
+        transition.state.chunk(cave).expect("the active dungeon"),
+        victim,
+    );
+    let mon = transition.monster().expect("the monster stolen from");
+    let race_id = mon.race.expect("a live monster");
+    let mspeed = i32::from(mon.mspeed);
+    let asleep = mon.m_timed[MON_TMD_SLEEP as usize] != 0;
+    // Get the target monster name (or "it")
+    let m_name = theft_monster_name(transition, victim, MDESC_TARG);
+
+    let Some(thief) = thief else {
+        // Base monster protection and player stealing skill
+        let unique = monster_is_unique(&transition.data.monsters.records, transition.monster());
+        let level = transition.data.monsters.records[race_id.0 as usize].level;
+        let mut guard =
+            (level * if unique { 4 } else { 3 }) / 4 + mspeed - transition.player.state.speed;
+        let dex = transition.player.state.stat_ind[STAT_DEX as usize] as usize;
+        let mut steal_skill = transition.player.state.skills[SKILL_STEALTH] + ADJ_DEX_TH[dex];
+
+        // No object
+        let Some(id) = obj else {
+            msg(
+                messages,
+                transition.events,
+                Some(c"You can find nothing to steal from %s."),
+                &[VariadicArg::Text(m_name)],
+            );
+            if transition.rng.one_in_(3) {
+                // Monster notices
+                monster_wake(transition, log, false, 100);
+            }
+            return;
+        };
+
+        // Penalize some status conditions
+        if [TMD_BLIND, TMD_CONFUSED, TMD_IMAGE]
+            .iter()
+            .any(|&effect| transition.player.timed[effect as usize] != 0)
+        {
+            steal_skill /= 4;
+        }
+        if asleep {
+            guard /= 2;
+        }
+
+        // Monster base reaction, plus allowance for item weight
+        let mut monster_reaction = guard / 2 + transition.rng.randint1(guard.max(1));
+        let object = transition
+            .state
+            .chunk(cave)
+            .and_then(|chunk| chunk.object(id))
+            .expect("the chosen item");
+        monster_reaction += i32::from(object.number)
+            * i32::from(object_weight_one(transition.data, Some(object)))
+            / 20;
+        let money = tval_is_money(Some(object));
+        let pval = i32::from(object.pval);
+        let own_drop = object.origin_race == Some(race_id);
+
+        // Try and steal
+        if monster_reaction < steal_skill {
+            // Success!
+            let wake = 35 - transition.player.state.skills[SKILL_STEALTH];
+
+            // Track thefts from the monster's own drop without wrapping the
+            // counter around.
+            if own_drop {
+                let lore = get_lore(&mut transition.state.lore, race_id).expect("monster lore");
+                lore.thefts = lore.thefts.saturating_add(1);
+            }
+
+            excise_held_object(transition.state, cave, victim, id);
+            if money {
+                msg(
+                    messages,
+                    transition.events,
+                    Some(c"You steal treasure worth %d gold pieces."),
+                    &[VariadicArg::Signed(i64::from(pval))],
+                );
+                transition.player.au = transition.player.au.wrapping_add(pval);
+                transition.player.upkeep.redraw |= PR_GOLD;
+                let known = transition.player.cave.expect("the player's chunk");
+                let [actual, remembered] = transition
+                    .state
+                    .chunk_pair_mut(cave, known)
+                    .expect("the level and its memory");
+                object_delete(
+                    ObjectContainer::Chunk,
+                    &mut transition.player.upkeep.object,
+                    &mut actual.objects,
+                    Some(&mut remembered.objects),
+                    &mut Some(id),
+                );
+            } else {
+                object_grab(
+                    transition.data,
+                    transition.state,
+                    transition.rng,
+                    messages,
+                    transition.events,
+                    transition.player,
+                    id,
+                );
+                let known = transition.player.cave.and_then(|known| {
+                    delist_object(transition.state, transition.player, known, id)
+                });
+                let real = delist_object(transition.state, transition.player, cave, id)
+                    .expect("the stolen item");
+                // Drop immediately if ignored, or if inventory already full to
+                // prevent pack overflow
+                let drop = ignore_item_ok(
+                    transition.data,
+                    transition.state,
+                    Some(transition.player),
+                    Some(&real),
+                    known.as_ref(),
+                ) || !inven_carry_okay(
+                    transition.data,
+                    &transition.state.quarks,
+                    messages,
+                    transition.events,
+                    transition.player,
+                    &real,
+                    known.as_ref(),
+                );
+                let name = drop.then(|| {
+                    theft_object_name(
+                        transition.data,
+                        transition.state,
+                        transition.player,
+                        &real,
+                        known.as_ref(),
+                    )
+                });
+                let mut stolen = Some(DetachedObject { real, known });
+                if let Some(name) = name {
+                    let grid = transition.player.grid;
+                    drop_near(
+                        transition.data,
+                        transition.state,
+                        transition.player,
+                        transition.rng,
+                        messages,
+                        transition.events,
+                        cave,
+                        &mut stolen,
+                        0,
+                        grid,
+                        true,
+                        true,
+                    );
+                    msg(
+                        messages,
+                        transition.events,
+                        Some(c"You drop %s."),
+                        &[VariadicArg::Text(name)],
+                    );
+                } else {
+                    inven_carry(
+                        transition.data,
+                        transition.state,
+                        messages,
+                        transition.events,
+                        transition.player,
+                        &mut stolen,
+                        true,
+                        true,
+                    );
+                }
+            }
+
+            // Monster wakes a little
+            mon_dec_timed(transition, log, MON_TMD_SLEEP, wake, MON_TMD_FLG_NOTIFY);
+        } else if monster_reaction / 2 < steal_skill {
+            // Decent attempt, at least
+            object_see(
+                transition.data,
+                transition.state,
+                cave,
+                transition.player,
+                id,
+            );
+            let o_name = if money {
+                c"treasure".to_owned()
+            } else {
+                let chunk = transition.state.chunk(cave).expect("the active dungeon");
+                let object = chunk.object(id).expect("the chosen item");
+                let known = object.known.and_then(|known| {
+                    transition
+                        .player
+                        .cave
+                        .and_then(|c| transition.state.chunk(c))
+                        .and_then(|chunk| chunk.object(known))
+                });
+                theft_object_name(
+                    transition.data,
+                    transition.state,
+                    transition.player,
+                    object,
+                    known,
+                )
+            };
+            msg(
+                messages,
+                transition.events,
+                Some(c"You fail to steal %s from %s."),
+                &[VariadicArg::Text(o_name), VariadicArg::Text(m_name)],
+            );
+            // Monster wakes, may notice
+            monster_wake(transition, log, true, 50);
+        } else {
+            // Bungled it
+            monster_wake(transition, log, true, 100);
+            let name = theft_monster_name(transition, victim, MDESC_STANDARD);
+            msg(
+                messages,
+                transition.events,
+                Some(c"%s cries out in anger!"),
+                &[VariadicArg::Text(name)],
+            );
+            theft_effect(
+                transition,
+                paths,
+                messages,
+                command_queue,
+                target,
+                ui,
+                log,
+                timed_hooks,
+                EF_WAKE,
+                source_monster(victim),
+                c"",
+            );
+        }
+
+        // Player hit and run
+        if transition.player.timed[TMD_ATT_RUN as usize] != 0 {
+            msg(
+                messages,
+                transition.events,
+                Some(c"You vanish into the shadows!"),
+                &[],
+            );
+            theft_effect(
+                transition,
+                paths,
+                messages,
+                command_queue,
+                target,
+                ui,
+                log,
+                timed_hooks,
+                EF_TELEPORT,
+                source_player(),
+                c"20",
+            );
+            // The timer's upkeep reports through the game state's messages.
+            std::mem::swap(&mut transition.state.messages, messages);
+            player_clear_timed(
+                &mut PlayerTimedContext {
+                    data: transition.data,
+                    state: transition.state,
+                    player: transition.player,
+                    rng: transition.rng,
+                    commands: command_queue,
+                    events: transition.events,
+                },
+                timed_hooks,
+                TMD_ATT_RUN,
+                false,
+                false,
+            );
+            std::mem::swap(&mut transition.state.messages, messages);
+        }
+        return;
+    };
+
+    // Get the thief details
+    let t_name = theft_monster_name(transition, thief, MDESC_STANDARD);
+
+    // Try to steal
+    let chunk = transition.state.chunk(cave).expect("the active dungeon");
+    let stolen = obj.filter(|&id| {
+        !react_to_slay(
+            transition.data,
+            chunk.object(id),
+            cave_monster(chunk, i32::from(thief.0)),
+        )
+    });
+    let Some(id) = stolen else {
+        msg(
+            messages,
+            transition.events,
+            Some(c"%s tries to steal something from %s, but fails."),
+            &[VariadicArg::Text(t_name), VariadicArg::Text(m_name)],
+        );
+        return;
+    };
+    msg(
+        messages,
+        transition.events,
+        Some(c"%s steals something from %s!"),
+        &[VariadicArg::Text(t_name), VariadicArg::Text(m_name)],
+    );
+
+    // Steal and carry. The C keeps a listed item in its slot, so only a merge
+    // with the thief's own stack takes it out of the object lists.
+    let chunk = transition.state.chunk(cave).expect("the active dungeon");
+    let item = chunk.object(id).expect("the chosen item");
+    let holder = cave_monster(chunk, i32::from(thief.0)).expect("the thief");
+    let mut held = LinkCursor::new(holder.held_obj);
+    let mut merges = false;
+    while let Some(entry) = held.advance(|id| chunk.object(id), |obj| obj.next) {
+        let (_, stack) = entry.expect("held pile link must name a listed object");
+        // src/obj-pile.h:object_stack_t
+        const OSTACK_MONSTER: u32 = 0x08;
+        merges |= object_mergeable(
+            transition.data,
+            transition.player,
+            stack,
+            None,
+            item,
+            None,
+            OSTACK_MONSTER,
+        );
+    }
+    if merges {
+        let mut stolen = Some(take_held_object(
+            transition.state,
+            transition.player,
+            cave,
+            victim,
+            id,
+        ));
+        monster_carry(
+            transition.data,
+            transition.player,
+            messages,
+            transition.events,
+            transition.state,
+            cave,
+            thief,
+            &mut stolen,
+        );
+    } else {
+        excise_held_object(transition.state, cave, victim, id);
+        let chunk = transition
+            .state
+            .chunk_mut(cave)
+            .expect("the active dungeon");
+        let holder = chunk.monsters[thief.0 as usize]
+            .as_mut()
+            .expect("the thief");
+        let object = chunk.objects[usize::from(id.0)]
+            .as_mut()
+            .expect("the stolen item");
+        object.grid = Loc::default();
+        object.held_m_idx = thief.0;
+        pile_insert(&mut chunk.objects, &mut holder.held_obj, id);
+    }
 }
-// END GENERATED SIGNATURE STUBS
+
+/// Run one of the effects a theft sets off.
+fn theft_effect(
+    transition: &mut MonsterTransition<'_>,
+    paths: &Paths,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    target: &mut crate::types::target::Target,
+    ui: &mut dyn crate::types::state::Ui,
+    log: &mut dyn Log,
+    timed_hooks: &mut dyn crate::player::timed::PlayerTimedHooks,
+    index: i32,
+    origin: EffectSource<'static>,
+    dice: &CStr,
+) {
+    let mut context = PlayerTimedContext {
+        data: transition.data,
+        state: transition.state,
+        player: transition.player,
+        rng: transition.rng,
+        commands: command_queue,
+        events: transition.events,
+    };
+    let mut runtime = EffectRuntime {
+        paths,
+        context: &mut context,
+        messages,
+        target,
+        ui,
+        log,
+        timed_hooks,
+        panel_contains: transition.panel_contains,
+        relocate: &mut *transition.relocate,
+    };
+    effect_simple(&mut runtime, index, origin, Some(dice), 0, 0, 0, 0, 0, None);
+}
