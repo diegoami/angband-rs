@@ -177,8 +177,9 @@ fn describe(row: &mut String, character: &mut StockCharacter, cave: ChunkId) {
         chunk.mon_cnt,
     )
     .unwrap();
-    for i in 1..usize::from(chunk.mon_max) {
-        let Some(mon) = chunk.monsters[i].as_ref() else {
+    let listed = chunk.monsters.iter().enumerate();
+    for (i, mon) in listed.take(usize::from(chunk.mon_max)).skip(1) {
+        let Some(mon) = mon.as_ref() else {
             continue;
         };
         let Some(race) = mon.race else {
