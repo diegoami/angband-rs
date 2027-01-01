@@ -5,6 +5,8 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::game::event::event_add_handler;
+use crate::ui::birth::ui_init_birthstate_handlers;
 use std::ffi::{CStr, CString};
 
 use crate::base::bitflag::flag_has;
@@ -272,6 +274,90 @@ fn subwindow_subscriptions_match_pinned_c_event_delivery() {
     );
 }
 
+/// Register the frontend's display lifecycle transitions, then birth's.
+/// Rust ownership signature.
+/// Port of `src/ui-display.c:init_display:2910-2922`.
+pub fn init_display(
+    event_bus: &mut EventBus,
+    handlers: &DisplayLifecycleHandlers,
+    user: Option<HostDataId>,
+) {
+    use GameEventType::*;
+    for (event, handler) in [
+        (EVENT_ENTER_INIT, handlers.enter_init),
+        (EVENT_LEAVE_INIT, handlers.leave_init),
+        (EVENT_ENTER_GAME, handlers.enter_game),
+        (EVENT_LEAVE_GAME, handlers.leave_game),
+        (EVENT_ENTER_WORLD, handlers.enter_world),
+        (EVENT_LEAVE_WORLD, handlers.leave_world),
+    ] {
+        event_add_handler(event_bus, event, handler, user);
+    }
+    ui_init_birthstate_handlers(event_bus, &handlers.birth, user);
+}
+
+#[cfg(test)]
+#[test]
+fn display_lifecycle_registers_every_transition() {
+    use crate::game::event::event_signal;
+    use crate::types::event::GameEventData;
+    use std::sync::Mutex;
+    use GameEventType::*;
+
+    static SEEN: Mutex<Vec<(u8, i32, usize)>> = Mutex::new(Vec::new());
+    fn record<const HANDLER: u8>(
+        event: GameEventType,
+        _data: Option<&mut GameEventData>,
+        user: Option<HostDataId>,
+    ) {
+        SEEN.lock()
+            .unwrap()
+            .push((HANDLER, event as i32, user.expect("the host").0));
+    }
+    let handlers = DisplayLifecycleHandlers {
+        enter_init: record::<0>,
+        leave_init: record::<1>,
+        enter_game: record::<2>,
+        leave_game: record::<3>,
+        enter_world: record::<4>,
+        leave_world: record::<5>,
+        birth: BirthStateHandlers {
+            enter: record::<6>,
+            leave: record::<7>,
+        },
+    };
+    let events = [
+        EVENT_ENTER_INIT,
+        EVENT_LEAVE_INIT,
+        EVENT_ENTER_GAME,
+        EVENT_LEAVE_GAME,
+        EVENT_ENTER_WORLD,
+        EVENT_LEAVE_WORLD,
+        EVENT_ENTER_BIRTH,
+        EVENT_LEAVE_BIRTH,
+    ];
+    let mut bus = EventBus::default();
+    init_display(&mut bus, &handlers, Some(HostDataId(3)));
+    for event in events.into_iter().chain([EVENT_INVENTORY]) {
+        event_signal(&mut bus, event);
+    }
+    let expected: Vec<_> = events
+        .iter()
+        .enumerate()
+        .map(|(handler, &event)| (handler as u8, event as i32, 3))
+        .collect();
+    assert_eq!(std::mem::take(&mut *SEEN.lock().unwrap()), expected);
+
+    // Registering again delivers to both registrations.
+    init_display(&mut bus, &handlers, Some(HostDataId(4)));
+    event_signal(&mut bus, EVENT_ENTER_BIRTH);
+    let enter = EVENT_ENTER_BIRTH as i32;
+    assert_eq!(
+        std::mem::take(&mut *SEEN.lock().unwrap()),
+        [(6, enter, 4), (6, enter, 3)]
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Converts stat num into a six-char (right justified) string
@@ -333,15 +419,6 @@ pub fn subwindows_set_flags(
         TerminalId,
         SubwindowRenderer,
     ) -> (EventHandler, Option<HostDataId>),
-) {
-    todo!()
-}
-/// Rust ownership signature.
-/// Port of `src/ui-display.c:init_display:2910-2922`.
-pub fn init_display(
-    event_bus: &mut crate::types::state::EventBus,
-    handlers: &DisplayLifecycleHandlers,
-    user: Option<crate::types::misc::HostDataId>,
 ) {
     todo!()
 }
