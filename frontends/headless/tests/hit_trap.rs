@@ -1,4 +1,4 @@
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::fmt::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -163,9 +163,9 @@ fn run(kind: usize, case: i32, paths: &Paths, character: &mut StockCharacter) ->
         "{kind}\t{case}\t{}\t{}\t{},{}\t",
         player.chp, player.depth, player.grid.x, player.grid.y
     );
-    for effect in 0..TMD_MAX as usize {
-        if player.timed[effect] != 0 {
-            write!(row, "{effect}={},", player.timed[effect]).unwrap();
+    for (effect, &duration) in player.timed.iter().take(TMD_MAX as usize).enumerate() {
+        if duration != 0 {
+            write!(row, "{effect}={duration},").unwrap();
         }
     }
     row.push('\t');
