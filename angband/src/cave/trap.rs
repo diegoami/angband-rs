@@ -614,17 +614,14 @@ pub fn square_set_trap_timeout(
     disabled
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// Remove one trap from a grid.
+/// Remove the trap at a position of the grid's list.
 ///
-/// \param c is the chunk to modify.
-/// \param grid is the grid to modify.
-/// \param trap is the trap to remove.
-/// \param memorize will, if true, update the player's memory when necessary.
-/// Otherwise, the caller must assume responsibilty for updating the player's
-/// memory.
-/// \return true if the trap was removed; otherwise return false.
+/// Return true if the trap was removed. `memorize` updates the player's memory
+/// of a seen grid.
+///
+/// The C advances by the sought trap's link instead of the cursor's
+/// (docs/DEFECTS.md 7): only the first trap is ever removed, the last of several
+/// returns false, and any other never returns. This keeps all three.
 /// Rust ownership signature.
 /// Port of `src/trap.c:square_remove_trap:136-172`.
 pub fn square_remove_trap(
@@ -636,8 +633,111 @@ pub fn square_remove_trap(
     trap_index: usize,
     memorize: bool,
 ) -> bool {
-    todo!()
+    let chunk = level_mut(game_state, c);
+    let head = &mut chunk.squares[grid.y as usize][grid.x as usize].trap;
+    if head.is_none() {
+        return false;
+    }
+    if trap_index != 0 {
+        let mut trap = head.as_deref();
+        for _ in 0..trap_index {
+            trap = trap.expect("a trap of this grid").next.as_deref();
+        }
+        if trap.expect("a trap of this grid").next.is_some() {
+            // The cursor stays on the sought trap's successor for ever.
+            loop {
+                std::hint::spin_loop();
+            }
+        }
+        return false;
+    }
+    let removed = head.take().expect("the first trap");
+    debug_assert!(removed.grid == grid);
+    *head = removed.next;
+    if head.is_none() {
+        /* There are no more traps here. */
+        sqinfo_off(chunk, grid, SQUARE_TRAP);
+    }
+
+    /* Refresh grids that the character can see */
+    if let Some(cave) = game_state.cave {
+        if memorize && square_isseen(level(game_state, cave), grid) {
+            square_memorize_traps(game_state, player, event_bus, cave, grid);
+            square_light_spot(game_state, player, event_bus, cave, grid);
+        }
+    }
+    true
 }
+
+#[cfg(test)]
+#[test]
+fn single_trap_removal_matches_pinned_c() {
+    use std::fmt::Write;
+
+    let rows = include_str!("../../../parity/tests/fixtures/square-remove-trap-defect.tsv");
+    for row in rows.lines().skip(1) {
+        let mode: usize = row.split('\t').next().unwrap().parse().unwrap();
+        // The list from its head, and the position of the trap the C is given.
+        let (indices, target): (&[u8], usize) = match mode {
+            0 => (&[], 0),
+            1 => (&[1], 0),
+            2 => (&[1, 3], 0),
+            3 => (&[1, 3], 1),
+            // The C never returns for the middle trap, and neither does this.
+            _ => {
+                assert_eq!(row, "4\ttimeout");
+                continue;
+            }
+        };
+        let grid = Loc { x: 1, y: 1 };
+        let mut state = GameState::default();
+        let c = crate::cave::cave_new(&GameData::default(), &mut state, 3, 3).unwrap();
+        let chunk = level_mut(&mut state, c);
+        chunk.squares[1][1].trap = indices.iter().rev().fold(None, |next, &t_idx| {
+            Some(Box::new(Trap {
+                t_idx,
+                kind: None,
+                next,
+                grid,
+                power: 0,
+                timeout: 0,
+                flags: [0; TRF_SIZE],
+            }))
+        });
+        if !indices.is_empty() {
+            sqinfo_on(chunk, grid, SQUARE_TRAP);
+        }
+        let removed = square_remove_trap(
+            &mut state,
+            &mut Player::default(),
+            &mut EventBus::default(),
+            c,
+            grid,
+            target,
+            false,
+        );
+        let chunk = level(&state, c);
+        let marked = flag_has(&chunk.squares[1][1].info, SQUARE_SIZE, SQUARE_TRAP);
+        let mut remaining = String::new();
+        let mut trap = chunk.squares[1][1].trap.as_deref();
+        while let Some(current) = trap {
+            write!(remaining, "{},", current.t_idx).unwrap();
+            trap = current.next.as_deref();
+        }
+        let remaining = match remaining.trim_end_matches(',') {
+            "" => "-",
+            list => list,
+        };
+        let actual = format!(
+            "{mode}\t{}\t{}\t{remaining}",
+            u8::from(removed),
+            u8::from(marked)
+        );
+        assert_eq!(actual, row);
+    }
+}
+
+// BEGIN GENERATED SIGNATURE STUBS
 /// Remove all traps with the given flag.
 ///
 /// Return true if traps were removed.
