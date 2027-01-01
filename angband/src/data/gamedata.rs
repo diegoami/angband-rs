@@ -101,6 +101,8 @@ pub struct GameState {
     pub quarks: Quarks,
     /// Rune records and their autoinscriptions (`obj-knowledge.c:64-65`).
     pub runes: Vec<Rune>,
+    /// Days of store turnover not yet applied (`game-world.c:42`, `daycount`).
+    pub daycount: u16,
     /// Effect-chain value retained by `SET_VALUE` until `CLEAR_VALUE`.
     pub effect_value_override: i32,
     pub ignore_policy: IgnorePolicy,
