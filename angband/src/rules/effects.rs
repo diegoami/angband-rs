@@ -706,8 +706,8 @@ pub fn effect_do(
     use crate::list::effects::{
         EF_CLEAR_VALUE, EF_DAMAGE, EF_DESTRUCTION, EF_DETECT_ORE, EF_DISENCHANT, EF_DRAIN_LIGHT,
         EF_DRAIN_MANA, EF_DRAIN_STAT, EF_EARTHQUAKE, EF_GRANITE, EF_HEAL_HP, EF_RANDOM,
-        EF_RESTORE_STAT, EF_RUBBLE, EF_SELECT, EF_SET_VALUE, EF_TELEPORT, EF_TELEPORT_LEVEL,
-        EF_TELEPORT_TO, EF_TIMED_INC, EF_TIMED_INC_NO_RES, EF_WAKE,
+        EF_RESTORE_STAT, EF_RUBBLE, EF_SELECT, EF_SET_VALUE, EF_SUMMON, EF_TELEPORT,
+        EF_TELEPORT_LEVEL, EF_TELEPORT_TO, EF_TIMED_INC, EF_TIMED_INC_NO_RES, EF_WAKE,
     };
     use crate::player::calcs::PlayerDisplay;
     use crate::rules::handler_attack::{
@@ -718,9 +718,9 @@ pub fn effect_do(
         effect_handler_clear_value, effect_handler_detect_ore, effect_handler_disenchant,
         effect_handler_drain_light, effect_handler_drain_mana, effect_handler_drain_stat,
         effect_handler_granite, effect_handler_restore_stat, effect_handler_rubble,
-        effect_handler_set_value, effect_handler_teleport, effect_handler_teleport_level,
-        effect_handler_teleport_to, effect_handler_timed_inc, effect_handler_timed_inc_no_res,
-        effect_handler_wake,
+        effect_handler_set_value, effect_handler_summon, effect_handler_teleport,
+        effect_handler_teleport_level, effect_handler_teleport_to, effect_handler_timed_inc,
+        effect_handler_timed_inc_no_res, effect_handler_wake,
     };
     use crate::types::misc::RandomValue;
 
@@ -1002,6 +1002,14 @@ pub fn effect_do(
                 ident,
             )),
             EF_DISENCHANT => Some(effect_handler_disenchant(runtime, ident)),
+            EF_SUMMON => Some(effect_handler_summon(
+                runtime,
+                &invocation.origin,
+                value,
+                subtype,
+                other,
+                ident,
+            )),
             EF_SET_VALUE => Some(effect_handler_set_value(
                 runtime.context.rng,
                 runtime.context.state,

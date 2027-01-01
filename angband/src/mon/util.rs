@@ -3426,7 +3426,8 @@ fn player_kill_monster(
         player_over_exert(context, timed_hooks, ui, PY_EXERT_HALLU, 5, 10);
         std::mem::swap(messages, &mut transition.state.messages);
     }
-    if visible || unique {
+    // The C asks again here: a level gained from the kill refreshes what is seen.
+    if monster_is_visible(transition.monster()) || unique {
         let index = race_id.0 as usize;
         let mut lore = std::mem::take(&mut transition.state.lore.records[index]);
         lore_record_player_victory(
