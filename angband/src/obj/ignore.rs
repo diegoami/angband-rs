@@ -822,39 +822,79 @@ pub fn autoinscribe_pack(
 /// Host confirmation for taking off and dropping an equipped ignored item.
 pub type ConfirmDrop<'a> = dyn FnMut(&GameData, &GameState, &Player, ObjectId, &CStr) -> bool + 'a;
 
+/// Ignore the flavor of an object
+/// Port of `src/obj-ignore.c:object_ignore_flavor_of:370-376`.
+pub fn object_ignore_flavor_of(game_data: &mut GameData, obj: Option<&Object>) {
+    let Some(obj) = obj else {
+        return;
+    };
+    let Some(kind_id) = obj.kind else {
+        return;
+    };
+    let Some(kind) = game_data.object_kinds.records.get_mut(kind_id.0 as usize) else {
+        return;
+    };
+    if kind.aware {
+        kind.ignore |= IGNORE_IF_AWARE;
+    } else {
+        kind.ignore |= IGNORE_IF_UNAWARE;
+    }
+}
+
+/// Ignore an object's ego item in its ignore category.
+/// Port of `src/obj-ignore.c:ego_ignore:525-530`.
+pub fn ego_ignore(
+    game_data: &GameData,
+    player: &mut Player,
+    game_state: &mut GameState,
+    obj: Option<&Object>,
+) {
+    let Some(obj) = obj else {
+        return;
+    };
+    let e_idx = obj.ego.expect("object has an ego item").0 as usize;
+    let itype = ignore_type_of(game_data, Some(obj)).0 as usize;
+    if let Some(ignored) = game_state
+        .ignore_policy
+        .ego_ignores
+        .get_mut(e_idx)
+        .and_then(|row| row.get_mut(itype))
+    {
+        *ignored = true;
+    }
+    player.upkeep.notice |= PN_IGNORE;
+}
+
+/// Clear ignoring an object's ego item in its ignore category.
+/// Port of `src/obj-ignore.c:ego_ignore_clear:532-537`.
+pub fn ego_ignore_clear(
+    game_data: &GameData,
+    player: &mut Player,
+    game_state: &mut GameState,
+    obj: Option<&Object>,
+) {
+    let Some(obj) = obj else {
+        return;
+    };
+    let e_idx = obj.ego.expect("object has an ego item").0 as usize;
+    let itype = ignore_type_of(game_data, Some(obj)).0 as usize;
+    if let Some(ignored) = game_state
+        .ignore_policy
+        .ego_ignores
+        .get_mut(e_idx)
+        .and_then(|row| row.get_mut(itype))
+    {
+        *ignored = false;
+    }
+    player.upkeep.notice |= PN_IGNORE;
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Put a rune autoinscription on all available objects
+/// Rust ownership signature.
 /// Port of `src/obj-ignore.c:rune_autoinscribe:193-212`.
-pub fn rune_autoinscribe(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    i: i32,
-) {
-    todo!()
-}
-/// Ignore the flavor of an object
-/// Port of `src/obj-ignore.c:object_ignore_flavor_of:370-376`.
-pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
-    todo!()
-}
-/// Port of `src/obj-ignore.c:ego_ignore:525-530`.
-pub fn ego_ignore(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
-    todo!()
-}
-/// Port of `src/obj-ignore.c:ego_ignore_clear:532-537`.
-pub fn ego_ignore_clear(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
+pub fn rune_autoinscribe(game_data: &GameData, game_state: &mut GameState, p: &mut Player, i: i32) {
     todo!()
 }
 // END GENERATED SIGNATURE STUBS

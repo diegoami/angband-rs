@@ -229,13 +229,13 @@ fn dexterity_protection_matches_the_pinned_table() {
 }
 
 // src/player-calcs.c:adj_str_td:272-312.
-const ADJ_STR_TD: [i32; 38] = [
+pub(super) const ADJ_STR_TD: [i32; 38] = [
     -2, -2, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10,
     11, 12, 13, 14, 15, 16, 18, 20,
 ];
 
 // src/player-calcs.c:adj_dex_th:318-358.
-const ADJ_DEX_TH: [i32; 38] = [
+pub(super) const ADJ_DEX_TH: [i32; 38] = [
     -3, -2, -2, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 5, 6, 7, 8, 9, 9,
     10, 11, 12, 13, 14, 15, 15, 15,
 ];
