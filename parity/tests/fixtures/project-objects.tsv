@@ -1,0 +1,18 @@
+0	1	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0	known,2:26:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,2:26:0,3:23:0,4:28:0	-1	18402	1	33:1:The Scroll titled "did contero" burns up!
+1	1	floor,4:28:2:0:0,3:23:1:7:0,1:25:1:0:0	known,1:25:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,1:25:0,3:23:0,4:28:0	-1	18402	1	33:1:The Icky Green Potion shatters!
+2	1	floor,4:28:2:0:0,2:26:1:0:0,1:25:1:0:0	known,1:25:1:0:0,2:26:1:0:0,4:28:2:0:0	remembered,1:25:0,2:26:0,4:28:0	-1	18402	1	33:1:The Aluminium-Plated Wand is destroyed!
+3	1	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0	known,2:26:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,2:26:0,3:23:0,4:28:0	-1	18402	1	33:1:The Scroll titled "did contero" melts!
+4	1	floor,4:28:2:0:0,2:26:1:0:0	known,2:26:1:0:0,4:28:2:0:0	remembered,2:26:0,4:28:0	-1	18402	2	33:1:The Scroll titled "did contero" burns up!	33:1:The Aluminium-Plated Wand is destroyed!
+5	1	floor,4:28:2:0:0,3:23:1:7:0	known,3:23:1:0:0,4:28:2:0:0	remembered,3:23:0,4:28:0	-1	18402	2	33:1:The Scroll titled "did contero" burns up!	33:1:The Icky Green Potion shatters!
+6	1	floor	known	remembered	-1	18402	4	33:1:The Scroll titled "did contero" is destroyed!	33:1:The Icky Green Potion is destroyed!	33:1:The Aluminium-Plated Wand is destroyed!	33:1:The Rations of Food are destroyed!
+7	0	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0,1:25:1:0:0	known,1:25:1:0:0,2:26:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,1:25:0,2:26:0,3:23:0,4:28:0	-1	18402	0
+8	1	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0,1:25:1:0:0	known,1:25:1:0:0,2:26:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,1:25:0,2:26:0,3:23:0,4:28:0	-1	18402	1	0:1:The Scroll titled "did contero" is unaffected!
+9	0	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0	known,4:28:2:0:0,3:23:1:0:0,2:26:1:0:0,1:25:1:0:1	remembered,1:25:1,2:26:0,3:23:0,4:28:0	-1	18402	0
+10	0	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0	known,2:26:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,2:26:0,3:23:0,4:28:0	-1	18402	0
+11	1	floor,1:1:1:-5:0	known,1:1:1:-5:0	remembered,1:1:0	-1	18402	1	0:1:Click!
+12	1	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0	known,2:26:1:0:0,3:23:1:7:0,4:28:2:0:0	remembered,2:26:0,3:23:0,4:28:0	-1	18402	1	33:1:The Scroll titled "did contero" burns up!
+13	1	floor	known	remembered,2:35:0	0	18402	1	0:1:The 0 gold pieces worth of copper was really a monster!
+14	0	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0,1:25:1:0:0	known,1:25:1:0:0,2:26:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,1:25:0,2:26:0,3:23:0,4:28:0	-1	18402	0
+15	1	floor,4:28:2:0:0,3:23:1:7:0,2:26:1:0:0	known,2:26:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,2:26:0,3:23:0,4:28:0	-1	18402	1	33:1:The Scroll titled "did contero" burns up!
+16	1	floor,4:28:2:0:0,3:23:1:7:0,1:25:1:0:0	known,1:25:1:0:0,3:23:1:0:0,4:28:2:0:0	remembered,1:25:0,3:23:0,4:28:0	-1	18402	1	33:1:The Icky Green Potion shatters!
+17	0	floor,1:1:1:-5:0	known,1:1:1:0:0	remembered,1:1:0	-1	18402	0

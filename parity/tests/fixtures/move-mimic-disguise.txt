@@ -1,0 +1,20 @@
+mimic-move floor summary 3 0 1 3 0 0 0 0
+mimic-move floor slot 1 1 0 0 0 0 1 0 0 0 1
+mimic-move floor slot 2 1 0 0 5 4 1 0 0 0 0
+mimic-move floor slot 3 1 7 0 5 4 1 0 0 0 0
+mimic-move remembered summary 2 0 1 2 1 0 0 0
+mimic-move remembered slot 1 1 0 0 0 0 1 0 4 4 1
+mimic-move remembered slot 2 1 7 0 5 4 1 0 0 0 0
+mimic-move remembered slot 3 0 0 0 0 0 0 0 0 0 0
+mimic-move inventory summary 0 2 1 0 0 0 0 0
+mimic-move inventory slot 1 1 0 0 0 0 1 0 0 0 1
+mimic-move inventory slot 2 1 0 7 0 0 1 0 0 0 0
+mimic-move inventory slot 3 0 0 0 0 0 0 0 0 0 0
+mimic-move discard summary 0 0 1 0 0 0 0 0
+mimic-move discard slot 1 1 0 0 0 0 1 0 0 0 1
+mimic-move discard slot 2 0 0 0 0 0 0 0 0 0 0
+mimic-move discard slot 3 0 0 0 0 0 0 0 0 0 0
+mimic-move unobserved summary 2 0 1 2 0 0 0 0
+mimic-move unobserved slot 1 0 0 0 0 0 0 0 0 0 0
+mimic-move unobserved slot 2 1 7 0 5 4 0 0 0 0 0
+mimic-move unobserved slot 3 0 0 0 0 0 0 0 0 0 0

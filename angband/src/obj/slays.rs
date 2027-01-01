@@ -10,11 +10,20 @@ use std::cmp::Ordering;
 
 use crate::base::bitflag::flag_has;
 use crate::base::util::{my_strcat, my_strcpy};
+use crate::cave::cave_monster;
 use crate::list::options::OPT_BIRTH_PERCENT_DAMAGE;
+use crate::mon::lore::{get_lore, lore_learn_flag};
+use crate::mon::predicate::monster_is_visible;
 use crate::mon::types::{Monster, MonsterRace, RF_SIZE};
-use crate::obj::types::{Brand, Object, Slay};
-use crate::player::types::Player;
-use crate::types::state::GameData;
+use crate::obj::gear::slot_object;
+use crate::obj::knowledge::{
+    player_knows_brand, player_knows_slay, player_learn_brand, player_learn_slay,
+};
+use crate::obj::tval::{tval_is_launcher, tval_is_weapon};
+use crate::obj::types::{Brand, Object, ObjectLocation, Slay};
+use crate::player::types::{ChunkId, Player};
+use crate::types::misc::{MonsterId, MonsterRaceId, ObjectContainer};
+use crate::types::state::{EventBus, GameData, GameState, Messages};
 
 fn slay_target_matches(left: &Slay, right: &Slay) -> bool {
     left.race_flag == right.race_flag && left.base == right.base
@@ -324,77 +333,218 @@ pub fn react_to_slay(game_data: &GameData, obj: Option<&Object>, mon: Option<&Mo
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+fn attack_object<'a>(
+    state: &'a GameState,
+    player: &'a Player,
+    location: &'a ObjectLocation<'_>,
+) -> Option<&'a Object> {
+    match location {
+        ObjectLocation::Listed(target) => match target.container {
+            ObjectContainer::Chunk => state.chunk(state.cave?)?.object(target.id),
+            ObjectContainer::Gear => player.gear_object(target.id),
+            _ => None,
+        },
+        ObjectLocation::Stock { store, id } => state.stores.get(store.0)?.stock_object(*id),
+        ObjectLocation::Detached(item) => item.as_ref().map(|item| &item.real),
+    }
+}
 
-/// Learn about object and monster properties related to slays and brands from
-/// a melee attack.
-///
-/// \param p is the player learning from the experience.
-/// \param weapon is the equipped weapon used in the attack; this is a parameter
-/// to allow for the possibility of dual-wielding or body types with multiple
-/// equipped weapons.  May be NULL for an unarmed attack.
-/// \param mon is the monster being attacked.
+fn attack_has_modifier(
+    data: &GameData,
+    state: &GameState,
+    player: &Player,
+    direct: [Option<&ObjectLocation<'_>>; 2],
+    melee: bool,
+    index: usize,
+    modifiers: fn(&Object) -> &[bool],
+) -> bool {
+    let has_modifier = |item: &Object| modifiers(item).get(index) == Some(&true);
+    direct
+        .into_iter()
+        .flatten()
+        .filter_map(|location| attack_object(state, player, location))
+        .any(has_modifier)
+        || (melee
+            && (0..i32::from(player.body.count))
+                .filter_map(|slot| slot_object(&data.bodies.slots, player, slot))
+                .filter_map(|id| player.gear_object(id))
+                .any(|item| {
+                    has_modifier(item)
+                        && !tval_is_weapon(Some(item))
+                        && !tval_is_launcher(Some(item))
+                }))
+}
+
+fn remember_attack_flag(
+    data: &GameData,
+    state: &mut GameState,
+    player: &mut Player,
+    race: MonsterRaceId,
+    flag: i32,
+) {
+    if flag != 0 {
+        lore_learn_flag(
+            &data.constants,
+            get_lore(&mut state.lore, race),
+            Some(player),
+            data.monsters.records.get(race.0 as usize),
+            flag,
+        );
+    }
+}
+
+/// Port of `src/obj-slays.c:learn_brand_slay_helper:463-584`.
+fn learn_brand_slay_helper(
+    data: &mut GameData,
+    state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    player: &mut Player,
+    direct: [Option<&ObjectLocation<'_>>; 2],
+    melee: bool,
+    chunk: ChunkId,
+    monster: MonsterId,
+) {
+    let Some(target) = state
+        .chunk(chunk)
+        .and_then(|chunk| cave_monster(chunk, i32::from(monster.0)))
+    else {
+        return;
+    };
+    let Some(race) = target.race else {
+        return;
+    };
+    let race_index = race.0 as usize;
+    if data.monsters.records.get(race_index).is_none() {
+        return;
+    }
+    let visible = monster_is_visible(Some(target));
+
+    for index in 1..data.brands.len() {
+        let learn = attack_has_modifier(data, state, player, direct, melee, index, |item| {
+            &item.brands
+        });
+        let index = index as i32;
+        if !(learn || melee && player_has_temporary_brand(data, Some(player), index)) {
+            continue;
+        }
+
+        let brand = &data.brands[index as usize];
+        let resist = brand.resist_flag;
+        let vuln = brand.vuln_flag;
+        if resist == 0 || !flag_has(&data.monsters.records[race_index].flags, RF_SIZE, resist) {
+            if learn {
+                player_learn_brand(data, messages, events, state, Some(player), index);
+            }
+            if visible {
+                remember_attack_flag(data, state, player, race, resist);
+                remember_attack_flag(data, state, player, race, vuln);
+            }
+        } else if visible && player_knows_brand(Some(player), index) {
+            remember_attack_flag(data, state, player, race, resist);
+        }
+    }
+
+    if !visible {
+        return;
+    }
+    for index in 1..data.slays.len() {
+        let learn = attack_has_modifier(data, state, player, direct, melee, index, |item| {
+            &item.slays
+        });
+        let index = index as i32;
+        if !(learn || melee && player_has_temporary_slay(data, Some(player), index)) {
+            continue;
+        }
+
+        let slay = &data.slays[index as usize];
+        let flag = slay.race_flag;
+        let applies = react_to_specific_slay(data, slay, &data.monsters.records[race_index]);
+        if applies || player_knows_slay(Some(player), index) {
+            remember_attack_flag(data, state, player, race, flag);
+        }
+        if applies && learn {
+            player_learn_slay(data, messages, events, state, Some(player), index);
+        }
+    }
+}
+
+/// Learn from a melee weapon, other equipment, and active timed effects.
+/// An unarmed attack can still learn from the latter two sources.
 /// Port of `src/obj-slays.c:learn_brand_slay_from_melee:597-601`.
 pub fn learn_brand_slay_from_melee(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    weapon: Option<&mut crate::obj::types::Object>,
-    mon: Option<&crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: &mut Player,
+    weapon: Option<ObjectLocation<'_>>,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
-    todo!()
+    learn_brand_slay_helper(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        player,
+        [weapon.as_ref(), None],
+        true,
+        chunk,
+        monster,
+    );
 }
-/// Learn about object and monster properties related to slays and brands
-/// from a ranged attack with a missile launcher.
-///
-/// \param p is the player learning from the experience.
-/// \param missile is the missile used in the attack.  Must not be NULL.
-/// \param launcher is the launcher used in the attack; this is a parameter
-/// to allow for body types with multiple equipped launchers.  Must not be NULL.
-/// \param mon is the monster being attacked.
+
+/// Learn from the ammunition and launcher used in a shot.
 /// Port of `src/obj-slays.c:learn_brand_slay_from_launch:614-619`.
 pub fn learn_brand_slay_from_launch(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    missile: Option<&mut crate::obj::types::Object>,
-    launcher: Option<&mut crate::obj::types::Object>,
-    mon: Option<&crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: &mut Player,
+    missile: ObjectLocation<'_>,
+    launcher: ObjectLocation<'_>,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
-    todo!()
+    learn_brand_slay_helper(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        player,
+        [Some(&missile), Some(&launcher)],
+        false,
+        chunk,
+        monster,
+    );
 }
-/// Learn about object and monster properties related to slays and brands
-/// from a ranged attack with a thrown object.
-///
-/// \param p is the player learning from the experience.
-/// \param missile is the thrown object used in the attack.  Must not be NULL.
-/// \param mon is the monster being attacked.
+
+/// Learn from the object used in a throw.
 /// Port of `src/obj-slays.c:learn_brand_slay_from_throw:630-635`.
 pub fn learn_brand_slay_from_throw(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    missile: Option<&mut crate::obj::types::Object>,
-    mon: Option<&crate::mon::types::Monster>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    player: &mut Player,
+    missile: ObjectLocation<'_>,
+    chunk: ChunkId,
+    monster: MonsterId,
 ) {
-    todo!()
+    learn_brand_slay_helper(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        player,
+        [Some(&missile), None],
+        false,
+        chunk,
+        monster,
+    );
 }
-// END GENERATED SIGNATURE STUBS
+
+#[cfg(test)]
+mod tests;
