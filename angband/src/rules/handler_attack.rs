@@ -5,6 +5,23 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::cave::view::los;
+use crate::cave::{cave_find_decoy, cave_monster, cave_monster_max, DDGRID};
+use crate::list::mon_timed::MON_TMD_CONF;
+use crate::mon::predicate::{monster_is_decoyed, monster_is_powerful};
+use crate::mon::timed::monster_effect_level;
+use crate::obj::source::{source_player, EffectSource};
+use crate::rules::effects::EffectRuntime;
+use crate::rules::handler_general::{effect_calculate_value, monster_target_monster};
+use crate::rules::project::{
+    origin_get_loc, project, PROJECT_GRID, PROJECT_HIDE, PROJECT_ITEM, PROJECT_JUMP, PROJECT_KILL,
+    PROJECT_PLAY, PROJECT_SELF, PROJECT_STOP, PROJECT_THRU,
+};
+use crate::rules::target::{target_get, target_okay};
+use crate::types::cave::DIR_TARGET;
+use crate::types::misc::{Loc, ObjectRef};
+// `src/mon-timed.h:31`.
+const CONF_RANDOM_CHANCE: i32 = 40;
 use crate::base::rand::{damroll, Rng};
 use crate::game::message::{msg, Messages};
 use crate::player::types::Player;
@@ -1383,6 +1400,216 @@ pub fn effect_handler_earthquake(
     true
 }
 
+/// Cast a ball spell: stop at a monster or wall and explode. The radius grows
+/// with the player's level when `other` is given.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-attack.c:effect_handler_BALL:760-839`.
+pub fn effect_handler_ball(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    boost: i32,
+    subtype: i32,
+    radius: i32,
+    other: i32,
+    direction: i32,
+    obj: Option<ObjectRef>,
+    ident: &mut bool,
+) -> bool {
+    let dam = effect_calculate_value(
+        runtime.context.rng,
+        runtime.context.state,
+        value,
+        boost,
+        true,
+    );
+    let mut rad = if radius != 0 { radius } else { 2 };
+    let mut target = Loc { x: -1, y: -1 };
+    let mut flg = PROJECT_THRU | PROJECT_STOP | PROJECT_GRID | PROJECT_ITEM | PROJECT_KILL;
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+
+    // Player or monster?
+    match origin {
+        EffectSource::Monster(id) => {
+            let chunk = runtime
+                .context
+                .state
+                .chunk(cave_id)
+                .expect("the active dungeon");
+            let mon = cave_monster(chunk, i32::from(id.0)).expect("the casting monster");
+            let t_mon = monster_target_monster(chunk, origin);
+            let mut accuracy = 100;
+            for _ in 0..monster_effect_level(Some(mon), MON_TMD_CONF) {
+                accuracy *= 100 - CONF_RANDOM_CHANCE;
+                accuracy /= 100;
+            }
+            // Powerful monster
+            if monster_is_powerful(&runtime.context.data.monsters.records, Some(mon)) {
+                rad += 1;
+            }
+            flg |= PROJECT_PLAY;
+            flg &= !(PROJECT_STOP | PROJECT_THRU);
+
+            if runtime.context.rng.randint1(100) > accuracy {
+                // Confused direction
+                let dir = runtime.context.rng.randint1(9);
+                let offset = DDGRID[dir as usize];
+                target = Loc {
+                    x: mon.grid.x + offset.x,
+                    y: mon.grid.y + offset.y,
+                };
+            } else if let Some(t_mon) = t_mon {
+                target = cave_monster(chunk, i32::from(t_mon.0))
+                    .expect("the targeted monster")
+                    .grid;
+            } else if monster_is_decoyed(runtime.context.data, chunk, Some(mon)) {
+                target = cave_find_decoy(chunk);
+            } else {
+                target = runtime.context.player.grid;
+            }
+        }
+        EffectSource::Trap(Some(trap)) => {
+            flg |= PROJECT_PLAY;
+            target = trap.grid;
+        }
+        EffectSource::Player => {
+            // Ask for a target if no direction given
+            let context = &*runtime.context;
+            if direction == DIR_TARGET
+                && target_okay(
+                    context.data,
+                    context.player,
+                    context.state,
+                    cave_id,
+                    runtime.target,
+                )
+            {
+                flg &= !(PROJECT_STOP | PROJECT_THRU);
+                target_get(runtime.target, Some(&mut target));
+            } else {
+                let offset = DDGRID[direction as usize];
+                target = Loc {
+                    x: context.player.grid.x + offset.x,
+                    y: context.player.grid.y + offset.y,
+                };
+            }
+            if other != 0 {
+                rad += i32::from(runtime.context.player.lev) / other;
+            }
+        }
+        _ => {}
+    }
+
+    // Aim at the target, explode
+    if project(runtime, origin, rad, target, dam, subtype, flg, 0, 0, obj) {
+        *ident = true;
+    }
+    true
+}
+
+/// Project from the player's grid at the player, with the same damage in every
+/// grid of the radius.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-attack.c:effect_handler_SPOT:846-865`.
+pub fn effect_handler_spot(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    subtype: i32,
+    radius: i32,
+    other: i32,
+    ident: &mut bool,
+) -> bool {
+    let pgrid = runtime.context.player.grid;
+    let dam = effect_calculate_value(runtime.context.rng, runtime.context.state, value, 0, false);
+    let mut rad = radius;
+    let flg =
+        PROJECT_STOP | PROJECT_PLAY | PROJECT_GRID | PROJECT_ITEM | PROJECT_KILL | PROJECT_SELF;
+
+    // Handle increasing radius with player level
+    if other != 0 && matches!(origin, EffectSource::Player) {
+        rad += i32::from(runtime.context.player.lev) / other;
+    }
+
+    // Aim at the target, explode
+    if project(
+        runtime, origin, rad, pgrid, dam, subtype, flg, 0, rad as u8, None,
+    ) {
+        *ident = true;
+    }
+    true
+}
+
+/// Apply a projection to every monster in line of sight of the origin.
+/// Rust ownership signature.
+/// Port of `src/effect-handler-attack.c:effect_handler_PROJECT_LOS:1190-1219`.
+pub fn effect_handler_project_los(
+    runtime: &mut EffectRuntime<'_, '_>,
+    origin: &EffectSource<'_>,
+    value: RandomValue,
+    boost: i32,
+    subtype: i32,
+    other: i32,
+    obj: Option<ObjectRef>,
+    ident: &mut bool,
+) -> bool {
+    let dam = effect_calculate_value(
+        runtime.context.rng,
+        runtime.context.state,
+        value,
+        boost,
+        other != 0,
+    );
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    let chunk = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .expect("the active dungeon");
+    let from = origin_get_loc(runtime.context.player, chunk, origin);
+    let flg = PROJECT_JUMP | PROJECT_KILL | PROJECT_HIDE;
+
+    // Affect all (nearby) monsters
+    let mut index = 1;
+    loop {
+        let chunk = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .expect("the active dungeon");
+        if index >= cave_monster_max(chunk) {
+            break;
+        }
+        let current = index;
+        index += 1;
+
+        // Skip dead monsters, the caster and those out of sight
+        let Some(mon) = cave_monster(chunk, current).filter(|mon| mon.race.is_some()) else {
+            continue;
+        };
+        if mon.midx == chunk.mon_current || !los(runtime.context.data, chunk, from, mon.grid) {
+            continue;
+        }
+
+        // Jump directly to the monster
+        let grid = mon.grid;
+        project(
+            runtime,
+            &source_player(),
+            0,
+            grid,
+            dam,
+            subtype,
+            flg,
+            0,
+            0,
+            obj,
+        );
+        *ident = true;
+    }
+    true
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Cast a bolt spell
@@ -1657,22 +1884,6 @@ pub fn effect_handler_touch_aware(
 ) -> bool {
     todo!()
 }
-/// Project from the player's grid at the player, with full intensity out to
-/// its radius
-/// Affect the player (even when player-cast), grids, objects, and monsters
-/// Rust ownership signature.
-/// Port of `src/effect-handler-attack.c:effect_handler_SPOT:545-564`.
-pub fn effect_handler_spot(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: crate::types::misc::RandomValue,
-    subtype: i32,
-    radius: i32,
-    other: i32,
-    ident: &mut bool,
-) -> bool {
-    todo!()
-}
 /// Project from the player's grid, act as a ball, with full intensity out as
 /// far as the given diameter
 /// Affect grids, objects, and monsters
@@ -1694,25 +1905,6 @@ pub fn effect_handler_sphere(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Cast a ball spell
-/// Stop if we hit a monster or the player, act as a ball
-/// Allow target mode to pass over monsters
-/// Affect grids, objects, and monsters
-/// Rust ownership signature.
-/// Port of `src/effect-handler-attack.c:effect_handler_BALL:594-673`.
-pub fn effect_handler_ball(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: crate::types::misc::RandomValue,
-    subtype: i32,
-    radius: i32,
-    other: i32,
-    direction: i32,
-    obj: Option<crate::types::misc::ObjectRef>,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
@@ -1919,23 +2111,6 @@ pub fn effect_handler_star_ball(
     ui: &mut dyn crate::types::state::Ui,
     log: &mut dyn crate::types::state::Log,
     context: Option<&mut crate::types::state::OpaqueEffectHandlerContextT>,
-) -> bool {
-    todo!()
-}
-/// Apply a "project()" directly to all viewable monsters.  If context->other is
-/// set, the effect damage boost is applied.  This is a hack - NRM
-///
-/// Note that affected monsters are NOT auto-tracked by this usage.
-/// Rust ownership signature.
-/// Port of `src/effect-handler-attack.c:effect_handler_PROJECT_LOS:1088-1117`.
-pub fn effect_handler_project_los(
-    runtime: &mut crate::rules::effects::EffectRuntime<'_, '_>,
-    origin: &crate::obj::source::EffectSource<'_>,
-    value: crate::types::misc::RandomValue,
-    subtype: i32,
-    other: i32,
-    obj: Option<crate::types::misc::ObjectRef>,
-    ident: &mut bool,
 ) -> bool {
     todo!()
 }
