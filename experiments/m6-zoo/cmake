@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+if [[ "${1:-}" == -S ]]; then
+    exec /usr/bin/cmake "$@" -DORACLE_UPSTREAM_TESTS=ON \
+        "-DCMAKE_PROJECT_INCLUDE=$ZOO_PILOT_TOOLS/add-spoiler.cmake"
+fi
+exec /usr/bin/cmake "$@"
