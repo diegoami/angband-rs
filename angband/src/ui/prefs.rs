@@ -22,6 +22,7 @@ use crate::game::event::event_signal;
 use crate::game::message::msg;
 use crate::list::terrain::FEAT_COUNT;
 use crate::mon::util::{lookup_monster, lookup_monster_base};
+use crate::obj::ignore::set_kind_autoinscription;
 use crate::obj::tval::tval_find_idx;
 use crate::obj::util::{lookup_kind, lookup_sval};
 use crate::rules::project::proj_name_to_idx;
@@ -837,6 +838,44 @@ fn keymap_preference_files_match_pinned_c_mappings() {
     }
 }
 
+/// Record a kind's autoinscription from a preference line.
+/// Port of `src/ui-prefs.c:parse_prefs_inscribe:930-952`.
+fn parse_prefs_inscribe(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let tval = tval_find_idx(Some(parser_getsym(parser, log, c"tval")?));
+    if tval < 0 {
+        return Ok(ParserError::UnrecognisedTval);
+    }
+    let sval_name = parser_getsym(parser, log, c"sval")?.to_owned();
+    let sval = lookup_sval(
+        &state(parser).context.data.object_kinds.records,
+        tval,
+        Some(&sval_name),
+    );
+    if sval < 0 {
+        return Ok(ParserError::UnrecognisedSval);
+    }
+    let text = parser_getstr(parser, log, c"text")?.to_owned();
+    let context = &mut state(parser).context;
+    let Some(kidx) = lookup_kind(
+        &context.data.object_kinds.records,
+        context.messages,
+        context.events,
+        tval,
+        sval,
+    )
+    .map(|kind| kind.kidx) else {
+        return Ok(ParserError::UnrecognisedSval);
+    };
+    set_kind_autoinscription(context.data, context.quarks, kidx as i16, Some(&text), true);
+    Ok(ParserError::None)
+}
+
 /// Read one subwindow flag, retaining the window's participation in the file.
 /// Port of `src/ui-prefs.c:parse_prefs_window:1054-1083`.
 fn parse_prefs_window(
@@ -1012,6 +1051,11 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         c"keymap-input int mode str key",
         parse_prefs_keymap_input,
+    );
+    parser_reg(
+        &mut parser,
+        c"inscribe sym tval sym sval str text",
+        parse_prefs_inscribe,
     );
     parser_reg(
         &mut parser,
