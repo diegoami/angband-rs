@@ -1,0 +1,64 @@
+name: M6 fixed-input Zoo pilot
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  paired-replay:
+    if: github.event.pull_request.head.ref == 'experiment/m6-zoo-pilot' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 16563df0d3945d5b258fbc0267a60b53f5a0c304
+          path: candidate
+      - uses: ./.github/actions/ci-container
+      - name: Build and compare both arms
+        shell: bash ci/gha-shell.sh {0}
+        run: |
+          export ZOO_PILOT_TOOLS="$PWD/experiments/m6-zoo"
+          export PATH="$ZOO_PILOT_TOOLS:$PATH"
+          cd candidate
+          ci/check-toolchain.sh --tools
+          cat /etc/angband-rs-ci-apt-source
+          JOBS=2 BUILD_NAME=zoo-oracle CFLAGS=-DUSE_SPOIL harness/build.sh
+          cargo build -p angband-headless
+          python3 "$ZOO_PILOT_TOOLS/compare.py" . build/zoo-oracle target/debug/angband-headless build/zoo-paired
+      - name: Re-capture M6 reference evidence twice
+        if: success() || failure()
+        shell: bash ci/gha-shell.sh {0}
+        run: |
+          cd candidate
+          test -f build/zoo-oracle/BUILD_ID
+          cmake --build build/zoo-oracle --target oracle-test-player-calc-inventory -j2
+          mkdir -p build/recapture/first build/recapture/second
+          cp build/zoo-oracle/BUILD_ID build/recapture/ORACLE_BUILD_ID
+          cat /etc/angband-rs-ci-apt-source > build/recapture/APT_SOURCE
+          for repeat in first second; do
+            output="build/recapture/$repeat"
+            fixture=frontends/headless/tests/fixtures
+            python3 "$fixture/capture-stock-player-dumps.py" build/zoo-oracle/game/angband > "$output/stock-player-dumps.tsv"
+            python3 "$fixture/capture-stock-birth-dumps.py" build/zoo-oracle > "$output/stock-birth-dumps.tsv"
+            fixture=parity/tests/fixtures
+            python3 "$fixture/capture-extended-monster-spoiler.py" build/zoo-oracle/game/angband > "$output/extended-monster-spoiler.tsv"
+            for name in player-birth project-feat project-monster project-objects project-player project-root projection-damage-adjustment summoning; do
+              python3 "$fixture/capture-$name.py" build/zoo-oracle > "$output/$name.tsv"
+            done
+          done
+          diff -r build/recapture/first build/recapture/second
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m6-paired-replay-and-references
+          path: |
+            candidate/build/zoo-paired/
+            candidate/build/recapture/
+            candidate/build/zoo-oracle/BUILD_ID
+          if-no-files-found: warn
