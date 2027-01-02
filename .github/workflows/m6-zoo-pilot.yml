@@ -53,6 +53,10 @@ jobs:
             done
           done
           diff -r build/recapture/first build/recapture/second
+          cat build/recapture/ORACLE_BUILD_ID
+          sha256sum build/zoo-oracle/unit-tests/player/calc-inventory
+          cat build/zoo-paired/report.json
+          python3 ../experiments/m6-zoo/compare-recaptures.py build/recapture/first
       - uses: actions/upload-artifact@v4
         if: always()
         with:
