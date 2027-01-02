@@ -259,13 +259,24 @@ pub fn add_autoinscription(
     inscription: Option<&CStr>,
     aware: bool,
 ) -> i32 {
+    set_kind_autoinscription(game_data, &mut game_state.quarks, kind, inscription, aware)
+}
+
+/// Apply a kind note using the caller's borrow of the game's quark table.
+pub(crate) fn set_kind_autoinscription(
+    game_data: &mut GameData,
+    quarks: &mut Quarks,
+    kind: i16,
+    inscription: Option<&CStr>,
+    aware: bool,
+) -> i32 {
     let Some(inscription) = inscription else {
         return remove_autoinscription(game_data, kind);
     };
     let Some(kind) = objkind_byid(game_data, i32::from(kind)) else {
         return 0;
     };
-    let note = quark_add(&mut game_state.quarks, inscription);
+    let note = quark_add(quarks, inscription);
     if aware {
         kind.note_aware = note;
     } else {

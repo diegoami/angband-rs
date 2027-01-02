@@ -48,6 +48,7 @@ impl Fixture {
         VisualPreferenceContext {
             paths: &self.paths,
             data: &mut self.data,
+            quarks: &mut self.state.quarks,
             visuals: &mut self.visuals,
             messages: &mut self.state.messages,
             events: &mut self.events,
