@@ -1383,6 +1383,22 @@ def rust_path_stubs():
     return stubs
 
 
+# The path exceptions the owner approved, beyond M5's: the function, its owner,
+# the milestone its line names, and the milestones the exception covers.
+PATH_DEFERRALS = {
+    # 2027-01-02: savefile loading waits for M9's block loaders (T6.475).
+    ("src/savefile.c", "savefile_load"): ("P9.8", "M6", ("M6", "M7", "M8")),
+}
+
+
+def path_exception_covers(node, exception, milestone):
+    """Whether a stub's exception exempts it at this milestone."""
+    deferral = PATH_DEFERRALS.get(node)
+    if deferral and exception == deferral[1]:
+        return milestone in deferral[2]
+    return exception == milestone
+
+
 def path_stub_owners(items, stubs, errors):
     """Load per-function ownership and any milestone-specific exception."""
     path = os.path.join(ROOT, "backlog", "object-path-stubs.txt")
@@ -1405,7 +1421,12 @@ def path_stub_owners(items, stubs, errors):
             if not owner or not owner["issue"] or owner["status"] in {"broken", "merged", "dropped"}:
                 errors.append(f"{source}: {citation} needs a filed, open owner, found {task_id}")
                 continue
-            if exception and (exception[0] != "M5" or task_id not in {"T5.19", "T5.20"}):
+            deferral = PATH_DEFERRALS.get(node)
+            approved = exception and (
+                (exception[0] == "M5" and task_id in {"T5.19", "T5.20"})
+                or (deferral and (task_id, exception[0]) == deferral[:2])
+            )
+            if exception and not approved:
                 errors.append(f"{source}: {citation} has an unapproved path exception")
                 continue
             if node in owners:
@@ -1441,7 +1462,7 @@ def audit_rust_path(items, milestone, seen, declared, verbose, errors):
             task, issue, exception = owner
             label += f" -> {task} (#{issue})"
         if on_path:
-            if owner and exception == milestone:
+            if owner and path_exception_covers(node, exception, milestone):
                 reached.append(f"  deferred Rust stub on path: {label}")
             else:
                 reached.append(f"  missing Rust implementation on path: {label}")
@@ -1545,6 +1566,14 @@ def cmd_path(args):
     ported = sorted(n for n in seen if claimed(n))
     declared = sorted(n for n in seen if not claimed(n) and declared_not_ported(n))
     unclaimed = sorted(n for n in seen if not claimed(n) and not declared_not_ported(n))
+    # A function the owner deferred is accounted for, and reported as such.
+    exceptions = path_stub_owners(items, rust_path_stubs(), []) if through >= 5 else {}
+    deferred = [n for n in unclaimed
+                if n in exceptions and path_exception_covers(n, exceptions[n][2], args.milestone)]
+    unclaimed = [n for n in unclaimed if n not in deferred]
+    for f, n in deferred:
+        task, number, _ = exceptions[(f, n)]
+        print("  deferred by the owner: %s:%s -> %s (#%s)" % (f, n, task, number))
     by_file = {}
     for f, n in unclaimed:
         by_file.setdefault(f, []).append(n)

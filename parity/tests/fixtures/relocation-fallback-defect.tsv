@@ -1,0 +1,5 @@
+seed	fallback_x	fallback_y	outcome	player_x	player_y
+0	0	0	returned	2	2
+1	1	1	returned	2	2
+2	1	4	timeout	-	-
+4	4	1	timeout	-	-

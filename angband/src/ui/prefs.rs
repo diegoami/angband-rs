@@ -33,6 +33,7 @@ use crate::ui::keymap::{keymap_add, Keymaps, KEYMAP_MODE_COUNT};
 use crate::ui::types::{Keypress, PrefsData, UiEventType, ANGBAND_TERM_MAX};
 use std::ffi::CString;
 
+use crate::base::quark::Quarks;
 use crate::base::util::{Log, Quit, TextHooks};
 use crate::data::parser::ParserError;
 use crate::list::projections::PROJ_MAX;
@@ -58,6 +59,7 @@ pub struct VisualGlyph {
 pub struct VisualPreferences {
     pub colors: Colors,
     pub keymaps: Keymaps,
+    pub renderers: Vec<crate::ui::types::RendererAppearance>,
     pub monsters: Vec<VisualGlyph>,
     pub objects: Vec<VisualGlyph>,
     pub features: [Vec<VisualGlyph>; LIGHTING_COUNT],
@@ -71,6 +73,7 @@ impl Default for VisualPreferences {
         Self {
             colors: Colors::default(),
             keymaps: Keymaps::default(),
+            renderers: Vec::new(),
             monsters: Vec::new(),
             objects: Vec::new(),
             features: Default::default(),
@@ -93,6 +96,7 @@ pub struct PreferenceVariables<'a> {
 pub struct VisualPreferenceContext<'a> {
     pub paths: &'a Paths,
     pub data: &'a mut GameData,
+    pub quarks: &'a mut Quarks,
     pub visuals: &'a mut VisualPreferences,
     pub messages: &'a mut Messages,
     pub events: &'a mut EventBus,
@@ -579,6 +583,7 @@ fn message_preference_commands_match_pinned_c_colors() {
     let mut context = VisualPreferenceContext {
         paths: &Paths::default(),
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut messages,
         events: &mut EventBus::default(),
@@ -628,6 +633,7 @@ fn headless_sound_preference_syntax_matches_pinned_c() {
     let mut context = VisualPreferenceContext {
         paths: &Paths::default(),
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut Messages::default(),
         events: &mut EventBus::default(),
@@ -667,6 +673,7 @@ fn rgb_preferences_match_pinned_c_palette() {
     let mut context = VisualPreferenceContext {
         paths: &Paths::default(),
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut Messages::default(),
         events: &mut EventBus::default(),
@@ -762,6 +769,7 @@ fn keymap_preference_files_match_pinned_c_mappings() {
     let mut context = VisualPreferenceContext {
         paths: &paths,
         data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut Messages::default(),
         events: &mut EventBus::default(),
@@ -1227,6 +1235,79 @@ pub fn textui_prefs_free(visuals: &mut VisualPreferences) {
     visuals.flavors = Vec::new();
 }
 
+/// Write the current glyphs for terrain features.
+/// Port of `src/ui-prefs.c:dump_features:239-274`.
+pub fn dump_features(
+    game_data: &GameData,
+    visuals: &VisualPreferences,
+    fff: Option<&mut crate::base::file::AngFile>,
+) {
+    use crate::base::file::file_putf;
+    use crate::cave::get_feat_code_name;
+    use VariadicArg::{Signed, Text};
+
+    let Some(file) = fff else {
+        return;
+    };
+    // Lighting planes are indexed in the order of src/cave.h:137-144.
+    let lighting_names = [c"los", c"torch", c"lit", c"dark"];
+    for (index, feature) in game_data.features.iter().take(FEAT_COUNT).enumerate() {
+        let Some(name) = feature.name.as_deref() else {
+            continue;
+        };
+        if feature.mimic.is_some() {
+            continue;
+        }
+        file_putf(Some(file), c"# Terrain: %s\n", &[Text(name.to_owned())]);
+        let code = get_feat_code_name(index as i32).expect("terrain feature code");
+        for (lighting, glyphs) in lighting_names.into_iter().zip(&visuals.features) {
+            let glyph = glyphs[index];
+            file_putf(
+                Some(file),
+                c"feat:%s:%s:%d:%d\n",
+                &[
+                    Text(code.to_owned()),
+                    Text(lighting.to_owned()),
+                    Signed(i64::from(glyph.attr)),
+                    Signed(i64::from(glyph.ch)),
+                ],
+            );
+        }
+    }
+}
+
+/// Write the current glyphs in the loaded flavor list's order.
+/// Port of `src/ui-prefs.c:dump_flavors:279-290`.
+pub fn dump_flavors(
+    game_data: &GameData,
+    visuals: &VisualPreferences,
+    fff: Option<&mut crate::base::file::AngFile>,
+) {
+    use crate::base::file::file_putf;
+    use VariadicArg::{Pointer, Signed, Text};
+
+    let Some(file) = fff else {
+        return;
+    };
+    let mut next = game_data.flavors.head;
+    while let Some(id) = next {
+        let flavor = &game_data.flavors.records[id.0 as usize];
+        let glyph = visuals.flavors[flavor.fidx as usize];
+        let description = flavor.text.clone().map_or(Pointer(0), Text);
+        file_putf(Some(file), c"# Item flavor: %s\n", &[description]);
+        file_putf(
+            Some(file),
+            c"flavor:%d:%d:%d\n\n",
+            &[
+                Signed(i64::from(flavor.fidx)),
+                Signed(i64::from(glyph.attr)),
+                Signed(i64::from(glyph.ch)),
+            ],
+        );
+        next = flavor.next;
+    }
+}
+
 #[test]
 fn glyph_cleanup_preserves_configured_keymaps() {
     use crate::ui::keymap::{keymap_add, keymap_find};
@@ -1281,23 +1362,6 @@ pub fn dump_autoinscriptions(
     game_data: &mut crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
     f: Option<&mut crate::base::file::AngFile>,
-) {
-    todo!()
-}
-/// Dump features
-/// Port of `src/ui-prefs.c:dump_features:239-274`.
-pub fn dump_features(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::base::file::AngFile>,
-) {
-    todo!()
-}
-/// Dump flavors
-/// Port of `src/ui-prefs.c:dump_flavors:279-290`.
-pub fn dump_flavors(
-    game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }

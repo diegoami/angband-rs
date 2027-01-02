@@ -250,6 +250,21 @@ src/obj-info.c:declared_entry T6.6
         self.assertEqual(result, 1)
         self.assertIn("src/obj-info.c:later needs a filed, open owner", text)
         self.assertIn("src/obj-info.c:declared_entry is no longer a stub", text)
+    def test_the_savefile_deferral_covers_m6_to_m8_and_nothing_else(self):
+        node = ("src/savefile.c", "savefile_load")
+        for milestone, covered in (("M5", False), ("M6", True), ("M8", True), ("M9", False)):
+            self.assertEqual(backlog.path_exception_covers(node, "M6", milestone), covered)
+        other = ("src/savefile.c", "savefile_save")
+        self.assertFalse(backlog.path_exception_covers(other, "M6", "M7"))
+
+    def test_an_unapproved_m6_exception_is_refused(self):
+        items = self.setup_claimed_stubs()
+        write(self.root, "backlog/object-path-stubs.txt", """src/obj-info.c:pending T6.6 M6
+""")
+        result, text = self.run_path(items, milestone="M6")
+        self.assertEqual(result, 1)
+        self.assertIn("src/obj-info.c:pending has an unapproved path exception", text)
+
 
 if __name__ == "__main__":
     unittest.main()

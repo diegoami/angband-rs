@@ -5,6 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::obj::tval::tval_is_chest;
 use std::ffi::CStr;
 
 use crate::obj::types::Object;
@@ -95,18 +96,22 @@ fn trapped_chest_matches_the_pinned_mask_range() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Determine if a chest is locked or trapped
 /// Port of `src/obj-chest.c:is_locked_chest:343-350`.
 pub fn is_locked_chest(obj: Option<&crate::obj::types::Object>) -> bool {
-    todo!()
+    // Disarmed or opened chests are not locked
+    obj.is_some_and(|obj| tval_is_chest(Some(obj)) && obj.pval > 0)
 }
+
 /// Unlock a chest
 /// Port of `src/obj-chest.c:unlock_chest:414-417`.
 pub fn unlock_chest(obj: Option<&mut crate::obj::types::Object>) {
-    todo!()
+    let obj = obj.expect("a chest to unlock");
+    obj.pval = obj.pval.wrapping_neg();
 }
+
+// BEGIN GENERATED SIGNATURE STUBS
+
 /// Determine if a grid contains a chest matching the query type, and
 /// return a pointer to the first such chest
 /// Port of `src/obj-chest.c:chest_check:423-452`.

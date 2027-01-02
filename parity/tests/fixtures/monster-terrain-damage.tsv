@@ -1,0 +1,48 @@
+harmless	0	0	40	4	0	0	7	1	1	0	0	0	0	0	-	-
+fire-immune	0	0	40	4	0	0	7	1	1	0	0	0	0	0	-	-
+cold-immune	0	0	149	0	0	0	7	1	1	0	2802067423	8388608	4	1	The Lumen catches fire!	-
+survival	0	0	119	0	10	0	7	1	1	1	3554416254	8389120	4	1	The Lumen catches fire!	-
+lethal	0	1	0	0	0	0	0	0	0	0	3554416254	25166336	4	1	The Lumen disintegrates!	-
+unique	0	0	0	0	56	0	7	1	1	0	229283573	8388608	4	1	Lumen catches fire!	-
+arena	0	0	0	0	56	0	7	1	1	0	229283573	8388608	4	1	The Lumen catches fire!	-
+shape-death	0	1	0	0	0	0	0	0	0	0	3554416254	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+harmless	17	0	40	4	0	0	7	1	1	0	17	0	0	0	-	-
+fire-immune	17	0	40	4	0	0	7	1	1	0	17	0	0	0	-	-
+cold-immune	17	0	113	0	28	0	7	1	1	0	3009438466	8388608	4	1	The Lumen catches fire!	-
+survival	17	0	83	0	10	0	7	1	1	1	3232257911	8389120	4	1	The Lumen catches fire!	-
+lethal	17	1	0	0	0	0	0	0	0	0	3232257911	25166336	4	1	The Lumen disintegrates!	-
+unique	17	0	0	0	63	0	7	1	1	0	3009438466	8388608	4	1	Lumen catches fire!	-
+arena	17	0	0	0	63	0	7	1	1	0	3009438466	8388608	4	1	The Lumen catches fire!	-
+shape-death	17	1	0	0	0	0	0	0	0	0	3232257911	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+harmless	91	0	40	4	0	0	7	1	1	0	91	0	0	0	-	-
+fire-immune	91	0	40	4	0	0	7	1	1	0	91	0	0	0	-	-
+cold-immune	91	0	111	0	29	0	7	1	1	0	3489612964	8388608	4	1	The Lumen catches fire!	-
+survival	91	0	81	0	10	0	7	1	1	1	61405649	8389120	4	1	The Lumen catches fire!	-
+lethal	91	1	0	0	0	0	0	0	0	0	61405649	25166336	4	1	The Lumen disintegrates!	-
+unique	91	0	0	0	64	0	7	1	1	0	3489612964	8388608	4	1	Lumen catches fire!	-
+arena	91	0	0	0	64	0	7	1	1	0	3489612964	8388608	4	1	The Lumen catches fire!	-
+shape-death	91	1	0	0	0	0	0	0	0	0	61405649	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+harmless	1234	0	40	4	0	0	7	1	1	0	1234	0	0	0	-	-
+fire-immune	1234	0	40	4	0	0	7	1	1	0	1234	0	0	0	-	-
+cold-immune	1234	0	144	0	0	0	7	1	1	0	85706841	8388608	4	1	The Lumen catches fire!	-
+survival	1234	0	114	0	10	0	7	1	1	1	128476320	8389120	4	1	The Lumen catches fire!	-
+lethal	1234	1	0	0	0	0	0	0	0	0	128476320	25166336	4	1	The Lumen disintegrates!	-
+unique	1234	0	0	0	64	0	7	1	1	0	3709390079	8388608	4	1	Lumen catches fire!	-
+arena	1234	0	0	0	64	0	7	1	1	0	3709390079	8388608	4	1	The Lumen catches fire!	-
+shape-death	1234	1	0	0	0	0	0	0	0	0	128476320	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+harmless	100000	0	40	4	0	0	7	1	1	0	100000	0	0	0	-	-
+fire-immune	100000	0	40	4	0	0	7	1	1	0	100000	0	0	0	-	-
+cold-immune	100000	0	128	0	0	0	7	1	1	0	2199246591	8388608	4	1	The Lumen catches fire!	-
+survival	100000	0	98	0	10	0	7	1	1	1	817401374	8389120	4	1	The Lumen catches fire!	-
+lethal	100000	1	0	0	0	0	0	0	0	0	817401374	25166336	4	1	The Lumen disintegrates!	-
+unique	100000	0	0	0	56	0	7	1	1	0	109357845	8388608	4	1	Lumen catches fire!	-
+arena	100000	0	0	0	56	0	7	1	1	0	109357845	8388608	4	1	The Lumen catches fire!	-
+shape-death	100000	1	0	0	0	0	0	0	0	0	817401374	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+harmless	4294967295	0	40	4	0	0	7	1	1	0	4294967295	0	0	0	-	-
+fire-immune	4294967295	0	40	4	0	0	7	1	1	0	4294967295	0	0	0	-	-
+cold-immune	4294967295	0	75	0	0	0	7	1	1	0	3898514715	8388608	4	1	The Lumen catches fire!	-
+survival	4294967295	0	45	0	10	0	7	1	1	1	288979989	8389120	4	1	The Lumen catches fire!	-
+lethal	4294967295	1	0	0	0	0	0	0	0	0	288979989	25166336	4	1	The Lumen disintegrates!	-
+unique	4294967295	0	0	0	57	0	7	1	1	0	571035320	8388608	4	1	Lumen catches fire!	-
+arena	4294967295	0	0	0	57	0	7	1	1	0	571035320	8388608	4	1	The Lumen catches fire!	-
+shape-death	4294967295	1	0	0	0	0	0	0	0	0	288979989	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!

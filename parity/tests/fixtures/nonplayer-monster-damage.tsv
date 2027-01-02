@@ -1,0 +1,54 @@
+lethal	0	1	0	0	0	0	0	0	0	0	12345	25166336	4	1	The Lumen disintegrates!	-
+exact	0	0	0	0	64	0	7	1	1	1	3596950572	8389120	4	1	The Lumen catches fire!	-
+unique	0	0	0	0	64	0	7	1	1	0	3596950572	8388608	4	1	Lumen catches fire!	-
+arena	0	0	0	0	64	0	7	1	1	0	3596950572	8388608	4	1	The Lumen catches fire!	-
+camouflaged	0	0	10	0	10	0	7	1	1	0	12345	8388608	0	0	-	-
+pain	0	0	32	0	0	0	7	1	1	0	3554416254	8388608	4	1	The Lumen winces.	-
+zero	0	0	40	0	0	0	7	1	1	0	12345	8388608	0	0	-	-
+already-afraid	0	0	14	0	5	0	7	1	1	0	12345	8388608	4	1	The Lumen catches fire!	-
+shape-death	0	1	0	0	0	0	0	0	0	0	12345	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+lethal	17	1	0	0	0	0	0	0	0	0	1579902326	25166336	4	1	The Lumen disintegrates!	-
+exact	17	0	0	0	62	0	7	1	1	1	2765327437	8389120	4	1	The Lumen catches fire!	-
+unique	17	0	0	0	62	0	7	1	1	0	2765327437	8388608	4	1	Lumen catches fire!	-
+arena	17	0	0	0	62	0	7	1	1	0	2765327437	8388608	4	1	The Lumen catches fire!	-
+camouflaged	17	0	10	0	10	0	7	1	1	0	1579902326	8388608	0	0	-	-
+pain	17	0	32	0	0	0	7	1	1	0	3232257911	8388608	4	1	The Lumen winces.	-
+zero	17	0	40	0	0	0	7	1	1	0	1579902326	8388608	0	0	-	-
+already-afraid	17	0	14	0	5	0	7	1	1	0	1579902326	8388608	4	1	The Lumen catches fire!	-
+shape-death	17	1	0	0	0	0	0	0	0	0	1579902326	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+lethal	91	1	0	0	0	0	0	0	0	0	1635651832	25166336	4	1	The Lumen disintegrates!	-
+exact	91	0	0	0	60	0	7	1	1	1	1924417335	8389120	4	1	The Lumen catches fire!	-
+unique	91	0	0	0	60	0	7	1	1	0	1924417335	8388608	4	1	Lumen catches fire!	-
+arena	91	0	0	0	60	0	7	1	1	0	1924417335	8388608	4	1	The Lumen catches fire!	-
+camouflaged	91	0	10	0	10	0	7	1	1	0	1635651832	8388608	0	0	-	-
+pain	91	0	32	0	0	0	7	1	1	0	61405649	8388608	4	1	The Lumen winces.	-
+zero	91	0	40	0	0	0	7	1	1	0	1635651832	8388608	0	0	-	-
+already-afraid	91	0	14	0	5	0	7	1	1	0	1635651832	8388608	4	1	The Lumen catches fire!	-
+shape-death	91	1	0	0	0	0	0	0	0	0	1635651832	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+lethal	1234	1	0	0	0	0	0	0	0	0	233191843	25166336	4	1	The Lumen disintegrates!	-
+exact	1234	0	0	0	57	0	7	1	1	1	833985566	8389120	4	1	The Lumen catches fire!	-
+unique	1234	0	0	0	57	0	7	1	1	0	833985566	8388608	4	1	Lumen catches fire!	-
+arena	1234	0	0	0	57	0	7	1	1	0	833985566	8388608	4	1	The Lumen catches fire!	-
+camouflaged	1234	0	10	0	10	0	7	1	1	0	233191843	8388608	0	0	-	-
+pain	1234	0	32	0	0	0	7	1	1	0	128476320	8388608	4	1	The Lumen winces.	-
+zero	1234	0	40	0	0	0	7	1	1	0	233191843	8388608	0	0	-	-
+already-afraid	1234	0	14	0	5	0	7	1	1	0	233191843	8388608	4	1	The Lumen catches fire!	-
+shape-death	1234	1	0	0	0	0	0	0	0	0	233191843	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+lethal	100000	1	0	0	0	0	0	0	0	0	929776217	25166336	4	1	The Lumen disintegrates!	-
+exact	100000	0	0	0	61	0	7	1	1	1	2148035788	8389120	4	1	The Lumen catches fire!	-
+unique	100000	0	0	0	61	0	7	1	1	0	2148035788	8388608	4	1	Lumen catches fire!	-
+arena	100000	0	0	0	61	0	7	1	1	0	2148035788	8388608	4	1	The Lumen catches fire!	-
+camouflaged	100000	0	10	0	10	0	7	1	1	0	929776217	8388608	0	0	-	-
+pain	100000	0	32	0	0	0	7	1	1	0	817401374	8388608	4	1	The Lumen winces.	-
+zero	100000	0	40	0	0	0	7	1	1	0	929776217	8388608	0	0	-	-
+already-afraid	100000	0	14	0	5	0	7	1	1	0	929776217	8388608	4	1	The Lumen catches fire!	-
+shape-death	100000	1	0	0	0	0	0	0	0	0	929776217	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!
+lethal	4294967295	1	0	0	0	0	0	0	0	0	3191464396	25166336	4	1	The Lumen disintegrates!	-
+exact	4294967295	0	0	0	65	0	7	1	1	1	3898514715	8389120	4	1	The Lumen catches fire!	-
+unique	4294967295	0	0	0	65	0	7	1	1	0	3898514715	8388608	4	1	Lumen catches fire!	-
+arena	4294967295	0	0	0	65	0	7	1	1	0	3898514715	8388608	4	1	The Lumen catches fire!	-
+camouflaged	4294967295	0	10	0	10	0	7	1	1	0	3191464396	8388608	0	0	-	-
+pain	4294967295	0	32	0	0	0	7	1	1	0	288979989	8388608	4	1	The Lumen winces.	-
+zero	4294967295	0	40	0	0	0	7	1	1	0	3191464396	8388608	0	0	-	-
+already-afraid	4294967295	0	14	0	5	0	7	1	1	0	3191464396	8388608	4	1	The Lumen catches fire!	-
+shape-death	4294967295	1	0	0	0	0	0	0	0	0	3191464396	25166336	4	2	The Original disintegrates!	The Lumen shimmers and changes!

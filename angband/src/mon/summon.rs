@@ -6,10 +6,24 @@
 )]
 
 use crate::base::bitflag::flag_has;
+use crate::cave::square::square_allows_summon;
+use crate::cave::view::los;
+use crate::cave::{cave_monster, cave_monster_max, scatter_ext};
 use crate::data::summon::SummonTable;
+use crate::game::world::turn_energy;
 use crate::list::mon_race_flags::RF_UNIQUE;
+use crate::list::mon_timed::MON_TMD_HOLD;
+use crate::list::origins::ORIGIN_DROP_SUMMON;
+use crate::mon::group::summon_group;
+use crate::mon::make::place_new_monster;
 use crate::mon::make::{get_mon_num, get_mon_num_prep};
+use crate::mon::types::{Monster, MonsterGroupInfo, MonsterGroupRole};
 use crate::mon::types::{MonsterRace, SummonId, RF_SIZE};
+use crate::mon::util::{monster_swap, monster_wake, MonsterTransition};
+use crate::obj::types::Object;
+use crate::rules::effects::EffectRuntime;
+use crate::types::cave::Chunk;
+use crate::types::misc::{Loc, MonsterId};
 use crate::types::misc::{MonsterBaseId, MonsterRaceId};
 use crate::types::state::{GameData, GameState, Rng};
 
@@ -285,59 +299,272 @@ fn summon_shape_selection_matches_pinned_c_filters_and_draws() {
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// The message type for a particular summon
 /// Port of `src/mon-summon.c:summon_message_type:242-245`.
-pub fn summon_message_type(game_data: &crate::types::state::GameData, summon_type: i32) -> i32 {
-    todo!()
+pub fn summon_message_type(game_data: &GameData, summon_type: i32) -> i32 {
+    game_data.summons.records[summon_type as usize].message_type
 }
+
 /// The fallback type for a particular summon
 /// Port of `src/mon-summon.c:summon_fallback_type:250-253`.
-pub fn summon_fallback_type(game_data: &crate::types::state::GameData, summon_type: i32) -> i32 {
-    todo!()
+pub fn summon_fallback_type(game_data: &GameData, summon_type: i32) -> i32 {
+    game_data.summons.records[summon_type as usize].fallback
 }
-/// Places a monster (of the specified "type") near the given
-/// location.  Return the siummoned monster's level iff a monster was
-/// actually summoned.
+
+/// Check to see if the monster can be called to the grid.
+/// Port of `src/mon-summon.c:can_call_monster:311-323`.
+fn can_call_monster(
+    game_data: &GameData,
+    chunk: &Chunk<Object, Monster>,
+    summon: SummonId,
+    kin_base: Option<MonsterBaseId>,
+    grid: Loc,
+    index: i32,
+) -> Option<Loc> {
+    // Skip dead monsters
+    let mon = cave_monster(chunk, index)?;
+    let race = &game_data.monsters.records[mon.race?.0 as usize];
+    // Only consider callable monsters, out of the summoner's line of sight
+    (summon_specific_okay(&game_data.summons, summon, kin_base, race)
+        && !los(game_data, chunk, grid, mon.grid))
+    .then_some(mon.grid)
+}
+
+/// Call a monster from the level and move it to the desired spot.
+/// Port of `src/mon-summon.c:call_monster:329-380`.
+fn call_monster(runtime: &mut EffectRuntime<'_, '_>, summon: SummonId, grid: Loc) -> i32 {
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    let kin_base = runtime.context.state.kin_base;
+    let chunk = runtime
+        .context
+        .state
+        .chunk(cave_id)
+        .expect("the active dungeon");
+    let callable: Vec<(i32, Loc)> = (1..cave_monster_max(chunk))
+        .filter_map(|index| {
+            can_call_monster(runtime.context.data, chunk, summon, kin_base, grid, index)
+                .map(|from| (index, from))
+        })
+        .collect();
+
+    // There were no good monsters on the level
+    if callable.is_empty() {
+        return 0;
+    }
+
+    // Pick one. The C never draws the last of them.
+    let choice = runtime.context.rng.randint0(callable.len() as i32 - 1);
+    let (index, from) = callable[choice as usize];
+
+    // Swap the monster
+    monster_swap(
+        runtime.paths,
+        runtime.context,
+        runtime.messages,
+        runtime.target,
+        runtime.ui,
+        runtime.log,
+        runtime.timed_hooks,
+        from,
+        grid,
+    );
+
+    // Wake it up, make it aware
+    let id = MonsterId(index as i16);
+    monster_wake(
+        &mut MonsterTransition {
+            data: runtime.context.data,
+            player: runtime.context.player,
+            rng: runtime.context.rng,
+            events: runtime.context.events,
+            state: runtime.context.state,
+            chunk: cave_id,
+            monster: id,
+            panel_contains: runtime.panel_contains,
+            relocate: runtime.relocate,
+        },
+        runtime.log,
+        false,
+        100,
+    );
+
+    // Set its energy to 0
+    let chunk = runtime
+        .context
+        .state
+        .chunk_mut(cave_id)
+        .expect("the active dungeon");
+    let mon = chunk.monsters[index as usize]
+        .as_mut()
+        .expect("the called monster");
+    mon.energy = 0;
+    let race = mon.race.expect("a live monster");
+    runtime.context.data.monsters.records[race.0 as usize].level
+}
+
+/// Place a monster of the summon type near the grid. Returns the level of the
+/// monster, or zero if none was summoned.
 ///
-/// We will attempt to place the monster up to 10 times before giving up.
-///
-/// This function takes the "monster level"
-/// of the summoning monster as a parameter, and use that, along with
-/// the current dungeon level, to help determine the level of the
-/// desired monster.  Note that this is an upper bound, and also
-/// tends to "prefer" monsters of that level.  Currently, we use
-/// the average of the dungeon and monster levels, and then add
-/// five to allow slight increases in monster power.
-///
-/// Note that we use the new "monster allocation table" creation code
-/// to restrict the "get_mon_num()" function to the set of "legal"
-/// monsters, making this function much faster and more reliable.
-///
-/// Note that this function may not succeed, though this is very rare.
+/// `lev` is the summoner's level, which with the dungeon level bounds the
+/// desired monster. Seasonal monsters, which the C allows at Christmas by the
+/// host clock, are never summoned.
+/// Rust ownership signature.
 /// Port of `src/mon-summon.c:summon_specific:402-483`.
 pub fn summon_specific(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    player: &mut crate::player::types::Player,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    artifact_upkeep: &mut crate::types::state::ArtifactUpkeep,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    grid: crate::types::misc::Loc,
+    runtime: &mut EffectRuntime<'_, '_>,
+    grid: Loc,
     lev: i32,
     r#type: i32,
     delay: bool,
     call: bool,
 ) -> i32 {
-    todo!()
+    let cave_id = runtime.context.state.cave.expect("the active dungeon");
+    let summon = SummonId(r#type as _);
+
+    // Look for a location, allow up to 4 squares away
+    let mut near = [grid];
+    let mut found = false;
+    for d in 1..5 {
+        let data = &*runtime.context.data;
+        let chunk = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .expect("the active dungeon");
+        let allows = |c: &Chunk<Object, Monster>, grid| square_allows_summon(data, c, grid);
+        if scatter_ext(
+            data,
+            runtime.context.rng,
+            chunk,
+            &mut near,
+            1,
+            grid,
+            d,
+            true,
+            Some(&allows),
+        ) > 0
+        {
+            found = true;
+            break;
+        }
+    }
+    // Failure
+    if !found {
+        return 0;
+    }
+    let near = near[0];
+
+    // Use the new calling scheme if requested
+    let summons = &runtime.context.data.summons.records;
+    if call
+        && r#type != summon_name_to_idx(summons, Some(c"UNIQUE"))
+        && r#type != summon_name_to_idx(summons, Some(c"WRAITH"))
+    {
+        return call_monster(runtime, summon, near);
+    }
+
+    // Pick a monster, using the level calculation
+    let depth = i32::from(runtime.context.player.depth);
+    let kin_base = runtime.context.state.kin_base;
+    let data = &*runtime.context.data;
+    let filter = |race: &MonsterRace| summon_specific_okay(&data.summons, summon, kin_base, race);
+    get_mon_num_prep(data, runtime.context.state, Some(&filter));
+    let race = get_mon_num(
+        data,
+        runtime.context.rng,
+        runtime.context.state,
+        (depth + lev) / 2 + 5,
+        depth,
+        false,
+    );
+    get_mon_num_prep(data, runtime.context.state, None);
+    // Handle failure
+    let Some(race) = race else {
+        return 0;
+    };
+
+    // Put summons in the group of any summoner
+    let mut info = MonsterGroupInfo {
+        index: 0,
+        role: MonsterGroupRole::default(),
+    };
+    let chunk = runtime
+        .context
+        .state
+        .chunk_mut(cave_id)
+        .expect("the active dungeon");
+    if chunk.mon_current > 0 {
+        let summoner = MonsterId(chunk.mon_current as i16);
+        let group = summon_group(runtime.context.data, chunk, summoner).expect("a summon group");
+        info.index = i32::from(group.0);
+        info.role = MonsterGroupRole::MON_GROUP_SUMMON;
+    }
+
+    // Attempt to place the monster (awake, don't allow groups)
+    if !place_new_monster(
+        runtime.paths,
+        runtime.context.data,
+        runtime.context.player,
+        runtime.context.rng,
+        runtime.messages,
+        runtime.context.commands,
+        runtime.context.events,
+        runtime.context.state,
+        runtime.log,
+        cave_id,
+        near,
+        race,
+        false,
+        false,
+        info,
+        ORIGIN_DROP_SUMMON as u8,
+        false,
+    ) {
+        return 0;
+    }
+
+    // Success, return the level of the monster
+    let level = runtime.context.data.monsters.records[race.0 as usize].level;
+    // If delay, try to let the player act before the summoned monsters,
+    // including holding faster monsters for the required number of turns
+    if delay {
+        let player_energy = turn_energy(runtime.context.data, runtime.context.player.state.speed);
+        let move_energy = i32::from(runtime.context.data.constants.move_energy);
+        let chunk = runtime
+            .context
+            .state
+            .chunk(cave_id)
+            .expect("the active dungeon");
+        let index = square_monster_index(chunk, near);
+        let speed = chunk.monsters[index]
+            .as_ref()
+            .expect("the summoned monster")
+            .mspeed;
+        let monster_energy = turn_energy(runtime.context.data, i32::from(speed));
+        // The player's turns to move from zero energy less the monster's,
+        // rounded up to be safe.
+        let turns =
+            (move_energy * (monster_energy - player_energy) + monster_energy * player_energy - 1)
+                / (monster_energy * player_energy);
+        let chunk = runtime
+            .context
+            .state
+            .chunk_mut(cave_id)
+            .expect("the active dungeon");
+        let mon = chunk.monsters[index]
+            .as_mut()
+            .expect("the summoned monster");
+        mon.energy = 0;
+        if turns > 0 {
+            // Set the timer directly to avoid resistance
+            mon.m_timed[MON_TMD_HOLD as usize] = turns.min(32767) as i16;
+        }
+    }
+
+    level
 }
-// END GENERATED SIGNATURE STUBS
+
+fn square_monster_index(chunk: &Chunk<Object, Monster>, grid: Loc) -> usize {
+    usize::try_from(chunk.squares[grid.y as usize][grid.x as usize].mon)
+        .expect("a monster on the grid")
+}
