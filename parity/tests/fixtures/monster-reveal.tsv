@@ -1,0 +1,10 @@
+case	camo	disguise	known	seen	keep	memory	light	final_camo	learned	linked_mimic	floor_item	live_original	remembered_floor	remembered_original	held_count	held_known	visible	everseen	update	redraw	maps	messages	message
+already-aware	0	0	0	0	0	1	2	0	0	0	0	0	0	0	0	0	0	0	0	16777216	1	0	
+hidden-no-item	1	0	0	0	0	1	0	0	1	0	0	0	0	0	0	0	0	0	0	25165824	1	0	
+light-no-item	1	0	0	0	0	1	2	0	1	0	0	0	0	0	0	0	0	0	96	25165824	1	0	
+no-memory	1	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	0	0	0	25165824	0	0	
+seen-remove	1	1	1	1	0	1	0	0	1	0	0	0	0	0	0	0	1	1	0	25165824	2	1	The Test lamp was really a monster!
+seen-keep	1	1	1	1	1	1	2	0	1	0	0	0	0	0	1	1	1	1	96	25165824	2	1	The Test lamp was really a monster!
+unseen-remove	1	1	1	0	0	1	0	0	1	0	0	1	1	1	0	0	0	1	0	25165824	1	0	
+unseen-keep	1	1	1	0	1	1	2	0	1	0	0	1	1	1	1	1	0	1	96	25165824	1	0	
+unseen-unremembered	1	1	0	0	1	1	0	0	1	0	0	0	0	0	1	0	0	0	0	25165824	1	0	
