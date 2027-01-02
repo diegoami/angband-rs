@@ -398,7 +398,7 @@ Open: 3 items, about 9 lane-days.
 | T6.466 | task | 0 | types | 1h | — | merged | [#1614](https://github.com/diegoami/angband-rs/issues/1614) Type the projection and summoning inputs |
 | T6.473 | task | 0 | types | 1h | — | merged | [#1616](https://github.com/diegoami/angband-rs/issues/1616) Hold the day count and summoner kin in the game state |
 | T6.475 | task | 0 | process | 1h | — | merged | [#1637](https://github.com/diegoami/angband-rs/issues/1637) Record the deferral of savefile loading on the M6 path audit |
-| T6.479 | task | 0 | process | 2h | — | in progress | [#1652](https://github.com/diegoami/angband-rs/issues/1652) Qualify M6 evidence and archive the independent review |
+| T6.479 | task | 0 | process | 2h | — | merged | [#1652](https://github.com/diegoami/angband-rs/issues/1652) Qualify M6 evidence and archive the independent review |
 | T6.84 | task | 0 | types | 1h | T4.6 | merged | [#861](https://github.com/diegoami/angband-rs/issues/861) Give town rectangle helpers access to the generation chunk |
 | T6.89 | task | 0 | world | 2h | T4.3 | merged | [#870](https://github.com/diegoami/angband-rs/issues/870) Locate town lots and test their terrain |
 | T6.90 | task | 0 | world | 2h | T3.8 | merged | [#877](https://github.com/diegoami/angband-rs/issues/877) Look up level generation profiles in the loaded order |
@@ -789,7 +789,7 @@ Open: 3 items, about 9 lane-days.
 | T6.184 | task | 33 | game | 3h | T1.19, T5.121, T6.163 | merged | [#1062](https://github.com/diegoami/angband-rs/issues/1062) Port inventory elemental damage |
 | T6.188 | task | 33 | object | 2h | T6.117, T6.163, T6.189 | merged | [#1072](https://github.com/diegoami/angband-rs/issues/1072) Port acid damage to worn armour |
 | T6.371 | task | 33 | types | 1h | T6.320, T6.369 | merged | [#1380](https://github.com/diegoami/angband-rs/issues/1380) Type frontend effect selection prompts |
-| T6.478 | task | 33 | rules | 1h | T6.440, T6.479 | in progress | [#1651](https://github.com/diegoami/angband-rs/issues/1651) Correct earthquake health redraw and cover the trap path |
+| T6.478 | task | 33 | rules | 1h | T6.440, T6.479 | merged | [#1651](https://github.com/diegoami/angband-rs/issues/1651) Correct earthquake health redraw and cover the trap path |
 | T6.176 | task | 34 | monster | 2h | T6.170, T6.108 | merged | [#1047](https://github.com/diegoami/angband-rs/issues/1047) Render monster toughness and player hit chance lore |
 | T6.195 | task | 34 | monster | 3h | T6.106, T6.108, T6.117, T6.66, T6.188 | merged | [#1086](https://github.com/diegoami/angband-rs/issues/1086) Port monster hit checks and defending-equipment knowledge |
 | T6.197 | task | 34 | world | 2h | T6.142, T6.171 | merged | [#1090](https://github.com/diegoami/angband-rs/issues/1090) Port native persistent staircase selection |
@@ -842,7 +842,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 2 items, about 0 lane-days.
+Open: 0 items, about 0 lane-days.
 
 ## M7. The dungeon generates
 
