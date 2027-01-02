@@ -96,6 +96,7 @@ fn run(kind: usize, case: i32, paths: &Paths, character: &mut StockCharacter) ->
         y: 20,
     };
     let record = &character.data.traps.records[kind];
+    let earthquake = record.desc.as_deref() == Some(c"earthquake trap");
     let trap = Trap {
         t_idx: kind as u8,
         kind: Some(TrapKindId(kind as u16)),
@@ -148,6 +149,16 @@ fn run(kind: usize, case: i32, paths: &Paths, character: &mut StockCharacter) ->
         grid,
         if case == 5 { 0 } else { -1 },
     );
+    if earthquake && case == 1 {
+        // player-calcs.h:58,60 and effect-handler-attack.c:1606.
+        const PR_MANA: u32 = 0x0080;
+        const PR_HEALTH: u32 = 0x0200;
+        assert_eq!(
+            character.player.upkeep.redraw & (PR_HEALTH | PR_MANA),
+            PR_HEALTH,
+            "earthquake trap redraws the health bar"
+        );
+    }
     let mut queue = std::mem::take(&mut character.state.monster_messages);
     show_monster_messages(
         &character.data,
