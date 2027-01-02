@@ -92,7 +92,7 @@ fn equipment_slot_count_is_body_data_not_a_global_constant() {
 fn saved_record_sizes_are_deliberate_regression_pins() {
     // The Rust player owns the rune knowledge and upkeep boxes (T2.24)
     // plus the gear slot vectors (T5.2) and private quest records (T6.67).
-    assert_eq!(size_of::<Player>(), 1312);
+    assert_eq!(size_of::<Player>(), 1304);
     assert_eq!(size_of::<PlayerState>(), 288);
     assert_eq!(size_of::<PlayerUpkeep>(), 176);
     assert_eq!(size_of::<PlayerRace>(), 248);

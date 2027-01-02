@@ -39,7 +39,7 @@ fn reset_matches_the_pinned_per_life_state() {
     player.lev = 21;
     player.upkeep.total_weight = 90;
     player.timed[TMD_FAST as usize] = 15;
-    player.history = Some("old profile".to_owned());
+    player.history = Some(c"old profile".to_owned());
     player.quests[0].cur_num = 7;
 
     data.object_kinds.records[1].tried = true;

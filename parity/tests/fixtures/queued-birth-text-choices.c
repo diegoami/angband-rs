@@ -31,6 +31,7 @@ int main(void)
         { "utf8-name", "Ma\xc3\xaf" "a", false },
         { "split-utf8-name", "012345678901234567890123456789" "\xc3\xa9", false },
         { "byte-name", "A\xff" "B", false },
+        { "byte-history", "A\xff" "B", true },
         { "ordinary-history", "Kept a lantern.\nCrossed the river.", true },
         { "empty-history", "", true },
         { "null-history", NULL, true },

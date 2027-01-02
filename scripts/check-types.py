@@ -466,6 +466,7 @@ FN_POINTER_RECORDS = {
 # src/mon-init.c:102-196,289-386,769-928,1374-1381,1470-1485,1591-1621,1685-1718,1995-2004;
 # src/mon-summon.c:63-71,130-142).
 C_STRING_FIELDS = {
+    "Player": {"history"},
     "ClassSpell": {"name", "text"},
     "PlayerClass": {"name", "title"},
     "Activation": {"name", "message", "desc"},

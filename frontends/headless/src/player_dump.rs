@@ -269,7 +269,13 @@ pub fn write_player_dump(
     out.write_all(br#","died_from":"#)?;
     text(out, &player.died_from.0)?;
     out.write_all(br#","history":"#)?;
-    text(out, player.history.as_deref().map_or(b"", str::as_bytes))?;
+    text(
+        out,
+        player
+            .history
+            .as_deref()
+            .map_or(b"", |history| history.to_bytes()),
+    )?;
     out.write_all(br#","race":"#)?;
     c_text(out, race.name.as_deref())?;
     out.write_all(br#","class":"#)?;

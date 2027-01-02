@@ -100,7 +100,7 @@ fn synthetic_player_matches_the_oracles_complete_dump() {
         spell_order: vec![0, 99],
         full_name: fixed("Fixture \"A\""),
         died_from: fixed("none\\yet"),
-        history: Some("Fixture\né".to_owned()),
+        history: Some(CString::new("Fixture\né").unwrap()),
         quests: vec![
             Quest {
                 index: 4,
