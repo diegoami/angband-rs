@@ -16,7 +16,7 @@ Run on `77c59b3f` in a cloud container, not the CI container. [CI on the same co
 | `python3 scripts/backlog.py check`, `cnames`, `coverage` (with `--engine-root engine/angband`), `pins` | pass |
 | `python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband` | pass: 0 unclaimed, 1 deferred |
 
-The vectors were compared with the committed C references. Four numeric character vectors carry the pinned GCC 13.3.0 build identity. The birth, terminal and lore captures cited below used GCC 14.2.0 and lack `REFERENCE` records. The projection and summoning captures lack an identified build. [Re-capture in the pinned CI image](https://github.com/diegoami/angband-rs/issues/1650).
+The vectors were compared with the committed C references. Four numeric character vectors carry the pinned GCC 13.3.0 build identity. The birth, terminal and lore captures cited below used GCC 14.2.0 and lack `REFERENCE` records. The projection and summoning captures lack an identified build. The [pinned CI re-capture](https://github.com/diegoami/angband-rs/actions/runs/53298278607) ran each of the 11 fixture recipes twice on GCC 13.3.0 and reproduced the committed bytes. The [headless](../../frontends/headless/tests/fixtures/REFERENCE) and [parity](../../parity/tests/fixtures/REFERENCE) receipts record the build and fixture digests.
 
 ## The exit criterion
 
