@@ -1,6 +1,32 @@
-# M6 gate audit
+# M6 exit report: monsters and the character
 
-The stock character replay and extended monster spoiler match their pinned C captures. The M6 call-path gate remains open. This report records the two completed output comparisons and the call-path audit on verified main [`6580f3ef`](https://github.com/diegoami/angband-rs/commit/6580f3efe8b4113a0e79ca035b29781f8fac9030). [Main push CI 52499475412](https://github.com/diegoami/angband-rs/actions/runs/52499475412)
+The M6 exit criterion in [PLAN](../../PLAN.md) holds on `main` [`77c59b3f`](https://github.com/diegoami/angband-rs/commit/77c59b3fc522fd840e2df603a73c546f9db854c3), with one exception the owner approved: savefile loading waits for M9. The milestone is ready for review. Acceptance is the owner's.
+
+## The gate
+
+Run on `77c59b3f` in a cloud container, not the CI container. [CI on the same commit](https://github.com/diegoami/angband-rs/actions/runs/53244077584) passed all six jobs, including the oracle job, which builds the pinned C and runs every upstream test.
+
+| Command | Result |
+| --- | --- |
+| `cargo fmt --all --check` | pass |
+| `cargo clippy --workspace --all-targets -- -D warnings` | pass |
+| `cargo test --workspace` | 895 passed, 0 failed, 0 ignored |
+| `python3 -m unittest discover -s scripts/tests -p 'test_*.py'` | pass |
+| `python3 scripts/check-types.py`, `check-draw-order.py` | pass |
+| `python3 scripts/backlog.py check`, `cnames`, `coverage` (with `--engine-root engine/angband`), `pins` | pass |
+| `python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband` | pass: 0 unclaimed, 1 deferred |
+
+The vectors were compared with the committed C references, not captured again.
+
+## The exit criterion
+
+| Requirement | Evidence |
+| --- | --- |
+| Every race and class at five seeds is born identical (`dump-player`) | `stock_birth`: every birth dump and every terminal dump matches the pinned C bytes |
+| The lore spoiler is byte-identical | `extended_monster_spoiler` matches the committed C manifest |
+| Description, state, monster-making and path vectors are identical | `cargo test`: see *Vectors and suites* |
+| The named upstream suites are ported | 14 of 14: see *Vectors and suites* |
+| The M7 tasks are filed | 11 open tasks, T7.0 to T7.10 |
 
 ## Character birth and monster lore
 
@@ -17,7 +43,7 @@ The stock character replay and extended monster spoiler match their pinned C cap
 
 `vec-state` matches 495 cases. `vec-monmake` matches 40 seeded placement cases with its drop policy disabled. Dedicated placement and deletion tests exercise drops and disguises with the normal generator. The 32 `vec-monutil` cases and 20 synthetic `vec-mondesc` cases also match, within the inputs and outputs recorded by the fixtures. [M6 capture recipes](../../parity/reference/character/README.md)
 
-The stock C rerun used the pinned test sources after normal initialization, with a scratch user directory. All 76 cases in the 14 named suites passed. The Rust evidence column identifies the scope actually executed.
+The earlier stock C rerun used the pinned test sources after normal initialization, with a scratch user directory. All 76 cases in the 14 named suites passed. The Rust evidence column identifies the scope actually executed.
 
 | C suite | C cases | Rust evidence |
 | --- | ---: | --- |
@@ -40,51 +66,55 @@ The six-file cave directory matches the frozen oracle and includes all ten `vec-
 
 ## Call paths
 
-The broad M6 audit starts at the cumulative claimed C functions through M6. The smaller traces cover the vector entry points, stock birth acceptance, normal level entry, and the extended spoiler. The static walk follows alternate branches and does not resolve every indirect call. A claim records implementation ownership. Reachable Rust placeholders are counted separately.
-
 | Trace | Entries | Reachable | Claimed | Declared exclusions | Unclaimed | Reachable Rust placeholders |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Broad M6 audit | 3,278 | 3,407 | 3,261 | 23 | 123 | 171 |
-| Seven numeric and synthetic vector entry points | 7 | 443 | 437 | 6 | 0 | 0 |
-| Stock birth acceptance and extended monster spoiler | 2 | 676 | 670 | 6 | 0 | 7 |
+| Broad M6 audit | 3,622 | 3,627 | 3,603 | 23 | 0 | 1 (deferred) |
+| Seven vector entry points | 7 | 443 | 437 | 6 | 0 | 0 |
+| Stock birth acceptance and extended monster spoiler | 2 | 676 | 670 | 6 | 0 | 0 |
 | Normal level entry | 1 | 393 | 387 | 6 | 0 | 0 |
 | Extended monster spoiler | 1 | 237 | 232 | 5 | 0 | 0 |
+| Stock store reset | 1 | 257 | 252 | 5 | 0 | 0 |
 
-```sh
-python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband --verbose
-python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband \
-  --entry player_generate,calc_bonuses,get_mon_num,pick_and_place_monster,monster_desc,lore_append_flavor,find_path --verbose
-python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband \
-  --entry do_cmd_accept_character,spoil_mon_info --verbose
-python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband \
-  --entry on_new_level --verbose
-python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband \
-  --entry spoil_mon_info --verbose
-```
+The [initial inventory](M6-path-inventory.md) and the earlier audit recorded 123 unclaimed functions and 171 placeholders.
 
-The broad trace includes stock store initialization, combat, command dispatch, saves and frontends. The repository excludes `run_step` from the default trace through M8 because its full movement command belongs to M9. The original audit lifted that skip for a separate diagnostic and reported 75 unclaimed functions and 57 placeholders. The frozen cave replay tests running through the empty-floor callback. [Initial M6 inventory](M6-path-inventory.md)
+The one deferral is `savefile.c:savefile_load`. On 2027-01-02 the owner deferred it to M9, whose package P9.8 ports the 13 block loaders it calls. The audit accepts this for M6 to M8 and fails on it again at M9 ([T6.475](../../backlog/tasks/M6/T6.475-load-deferral.md)).
 
-The focused `store_reset` trace passes at [`393f12d80f9d`](https://github.com/diegoami/angband-rs/commit/393f12d80f9d1b92046b4b32e772eff092b886de). It reaches 257 C functions with 252 claims, five declarations, and no unclaimed functions or Rust placeholders. The broad rerun at that commit still has 188 unclaimed C functions and 245 reachable Rust placeholders. [Stock-reset merge CI](https://github.com/diegoami/angband-rs/actions/runs/52394224440)
+The path audit follows names in the C. It shows that a function is claimed and is not a Rust placeholder. It does not show that the function behaves as the C does, or that the running game calls it.
 
-The normal command insertion and gameplay prompt merges reduced the focused level-entry path to one unclaimed call and one Rust placeholder, `spell_by_index`. On the verified prompt merge `4c756b9d`, the broad audit reports 127 unclaimed C calls and 178 reachable Rust placeholders. The focused spoiler trace still passes. The full stock and spoiler tests also passed locally again on verified spell-query main `6580f3ef`, including all 495 birth snapshots, all 990 terminal snapshots, and both CLI boundaries. [Prompt push CI](https://github.com/diegoami/angband-rs/actions/runs/52496185399) · [Command insertion push CI](https://github.com/diegoami/angband-rs/actions/runs/52493331185)
+## What was not checked, and known gaps
 
-The normal spell queries resolved the remaining level-entry call. On their verified merge, both level entry and the extended spoiler have zero unclaimed calls and zero reachable Rust placeholders. The broad M6 audit reports 123 unclaimed calls and 171 placeholders. It records 119 unclaimed calls and 171 placeholders after the verified target-hit merge `608e5a41`. [Spell query PR](https://github.com/diegoami/angband-rs/pull/1085) · [Spell query push CI](https://github.com/diegoami/angband-rs/actions/runs/52499475412) · [Target-hit push CI](https://github.com/diegoami/angband-rs/actions/runs/52500852919)
+- **Most effects do nothing.** `effect_do` in `rules/effects.rs` has handlers for 24 of the C's 113 effect codes and passes over the rest without an error. Potions, scrolls and spells that use another code have no effect. The audit cannot see this. It needs an issue against the milestone that owns the remaining handlers.
+- **Timed effect runner.** It does not resolve named dice bases, which `effect_do` now does.
+- **Code nothing calls yet.** Window settings from preferences, renderer appearances (the appearance names are not loaded from the game data, so every name is unknown) and `sanitize_player_loc`.
+- **Checked by reading the C only.** The handler registrations, the application of window settings, and the renderer preference directive were not run against the C.
+- **Choices in the port.** Seasonal monsters are never summoned. The trap hit treats every grid as on the panel.
+- **Packages of M8.** The projection and summoning code was brought into M6 by the owner's decision. The M8 package files do not yet say what is already done.
+- **Review depth.** The projection handlers were written by parallel agents and checked by their C comparisons and CI, not read line by line by the session that merged them.
+- **CI** checks the M5 path audit, not the M6 one.
 
-The ledger now assigns `object_learn_on_use` to P9.3, which owns its live `cmd-obj.c` consumers. The closed calculation task's test fixture sets awareness while preparing its inventory. The remaining object-use learning function stays visible as a placeholder in the M6 trace. [Object commands #111](https://github.com/diegoami/angband-rs/issues/111) · [Calculation task #703](https://github.com/diegoami/angband-rs/issues/703)
+## Open questions for the owner
 
-## Implementation merges
+| Question | Where |
+| --- | --- |
+| Removing a trap from the middle of a stack loops forever, as in C (defect 7) | [#1034](https://github.com/diegoami/angband-rs/issues/1034) |
+| The player relocation can loop forever, as in C (defect 8) | [#1204](https://github.com/diegoami/angband-rs/issues/1204) |
+| A narrow saved history record can set flags (defect 9) | [#1457](https://github.com/diegoami/angband-rs/issues/1457) |
+| A blocked randart data file crashes the C (defect 10) | [#1548](https://github.com/diegoami/angband-rs/issues/1548) |
+| Close the two M6 tracking issues now that the audit claims everything? | [#731](https://github.com/diegoami/angband-rs/issues/731) · [#737](https://github.com/diegoami/angband-rs/issues/737) |
 
-| Work | Pull request | Main push CI |
-| --- | --- | --- |
-| Birth | [#839](https://github.com/diegoami/angband-rs/pull/839) | [52343401944](https://github.com/diegoami/angband-rs/actions/runs/52343401944) |
-| Utilities and experience | [#840](https://github.com/diegoami/angband-rs/pull/840) | [52344849235](https://github.com/diegoami/angband-rs/actions/runs/52344849235) |
-| History | [#843](https://github.com/diegoami/angband-rs/pull/843) | [52349085380](https://github.com/diegoami/angband-rs/actions/runs/52349085380) |
-| Quests | [#844](https://github.com/diegoami/angband-rs/pull/844) | [52350483252](https://github.com/diegoami/angband-rs/actions/runs/52350483252) |
-| Pathfinding and cave replay | [#845](https://github.com/diegoami/angband-rs/pull/845) | [52351533414](https://github.com/diegoami/angband-rs/actions/runs/52351533414) |
-| Stock terminal replay | [#1027](https://github.com/diegoami/angband-rs/pull/1027) | [52471159703](https://github.com/diegoami/angband-rs/actions/runs/52471159703) |
-| Extended C monster spoiler manifest | [#958](https://github.com/diegoami/angband-rs/pull/958) | [52488769630](https://github.com/diegoami/angband-rs/actions/runs/52488769630) |
-| Ordinary extended monster spoiler | [#1069](https://github.com/diegoami/angband-rs/pull/1069) | [52490893142](https://github.com/diegoami/angband-rs/actions/runs/52490893142) |
+Randart file output and the object spoiler exports stay deferred in [#428](https://github.com/diegoami/angband-rs/issues/428) and [#431](https://github.com/diegoami/angband-rs/issues/431).
 
-## Milestone state
+## The tasks
 
-All eleven M7 tasks are already filed. M6 stays in progress while the broad call-path gate and milestone acceptance remain open. [M6 exit #712](https://github.com/diegoami/angband-rs/issues/712) · [M7 backlog](../../backlog/INDEX.md#m7-the-dungeon-generates)
+472 task files, including this one. Their titles, pull requests and recorded kind of evidence are in [M6-task-evidence.md](M6-task-evidence.md). By `verified_by`: 203 vector, 212 self-check, the rest data dumps, spoilers, upstream tests or combinations. A self-check is weaker evidence than a comparison with the C.
+
+## Estimate
+
+M6 was planned as 20 tasks and 42 lane-days. It took 472 tasks whose own estimates add up to 77 days and 680 hours. Most of the growth is signature, type and call-path tasks that the package breakdown did not see. Expect the same at M7: its 11 tasks and 32 lane-days count the ports, not the prerequisites. No new figure is given for M7, because nothing measures that growth in advance.
+
+## Changes to the plan and the architecture
+
+- M8's projection and summoning code moved into M6 (owner decision).
+- Savefile loading stays at M9 (owner decision).
+- A command implementation may stay a placeholder while its milestone is later; the path audit names each one.
+
