@@ -6,7 +6,9 @@
 )]
 
 use crate::game::event::event_add_handler;
+use crate::types::state::Terminals;
 use crate::ui::birth::ui_init_birthstate_handlers;
+use crate::ui::term::{term_activate, term_clear, term_fresh};
 use std::ffi::{CStr, CString};
 
 use crate::base::bitflag::flag_has;
@@ -358,6 +360,143 @@ fn display_lifecycle_registers_every_transition() {
     );
 }
 
+/// The flags `window_flag_desc` names: the C skips the rest
+/// (`src/ui-display.c:2148-2187`, without the Borg's two).
+const NAMED_WINDOW_FLAGS: u32 = 14;
+
+/// Set every live subwindow to its new flags, in window order.
+/// Rust ownership signature.
+/// Port of `src/ui-display.c:subwindows_set_flags:2382-2394`.
+pub fn subwindows_set_flags(
+    event_bus: &mut EventBus,
+    terminals: &mut Terminals,
+    new_flags: &[u32],
+    resolve_binding: &mut dyn FnMut(
+        TerminalId,
+        SubwindowRenderer,
+    ) -> (EventHandler, Option<HostDataId>),
+) {
+    for (window, &flags) in new_flags.iter().enumerate() {
+        // Dead window
+        if terminals.windows[window].is_none() {
+            continue;
+        }
+        // Ignore non-changes
+        if terminals.window_flags[window] != flags {
+            subwindow_set_flags(event_bus, terminals, window, flags, resolve_binding);
+        }
+    }
+}
+
+/// Subscribe and unsubscribe for the changed flags, then redraw the window.
+/// Port of `src/ui-display.c:subwindow_set_flags:2344-2376`.
+fn subwindow_set_flags(
+    event_bus: &mut EventBus,
+    terminals: &mut Terminals,
+    window: usize,
+    new_flags: u32,
+    resolve_binding: &mut dyn FnMut(
+        TerminalId,
+        SubwindowRenderer,
+    ) -> (EventHandler, Option<HostDataId>),
+) {
+    let old = terminals.active;
+
+    // Deal with the changed flags by seeing what's changed
+    for i in 0..NAMED_WINDOW_FLAGS {
+        let flag = 1 << i;
+        if new_flags & flag != terminals.window_flags[window] & flag {
+            subwindow_flag_changed(
+                event_bus,
+                TerminalId(window),
+                flag,
+                new_flags & flag != 0,
+                &mut *resolve_binding,
+            );
+        }
+    }
+
+    // Store the new flags
+    terminals.window_flags[window] = new_flags;
+
+    // Activate, erase, refresh and restore
+    term_activate(terminals, Some(TerminalId(window)));
+    term_clear(terminals);
+    term_fresh(terminals);
+    term_activate(terminals, old);
+}
+
+#[cfg(test)]
+#[test]
+fn window_flag_changes_follow_subscriptions_and_redraw() {
+    use crate::game::event::event_signal;
+    use crate::types::event::GameEventData;
+    use crate::ui::term::term_init;
+    use crate::ui::types::Term;
+    use std::sync::Mutex;
+    use GameEventType::*;
+
+    static SEEN: Mutex<Vec<(u8, usize)>> = Mutex::new(Vec::new());
+    fn record<const OUTPUT: u8>(
+        _: GameEventType,
+        _: Option<&mut GameEventData>,
+        user: Option<HostDataId>,
+    ) {
+        SEEN.lock()
+            .unwrap()
+            .push((OUTPUT, user.expect("the window").0));
+    }
+    let mut bind = |window: TerminalId, renderer: SubwindowRenderer| {
+        let handler: EventHandler = match renderer {
+            SubwindowRenderer::Inventory => record::<0>,
+            SubwindowRenderer::Messages => record::<1>,
+            _ => record::<9>,
+        };
+        (handler, Some(HostDataId(window.0)))
+    };
+
+    let state = GameState::default();
+    let mut terminals = Terminals::default();
+    for window in [0, 2] {
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(term_init(&state, Some(&mut terminal), 8, 2, 8), 0);
+        terminal.mapped_flag = true;
+        terminal.scr.as_mut().unwrap().c[0][0] = i32::from(b'x');
+        terminals.windows[window] = Some(terminal);
+    }
+    terminals.active = Some(TerminalId(0));
+
+    let mut bus = EventBus::default();
+    let signal = |bus: &mut EventBus| {
+        for event in [EVENT_INVENTORY, EVENT_STATE] {
+            event_signal(bus, event);
+        }
+        std::mem::take(&mut *SEEN.lock().unwrap())
+    };
+    let text = |terminals: &Terminals, window: usize| {
+        terminals.windows[window]
+            .as_ref()
+            .unwrap()
+            .scr
+            .as_ref()
+            .unwrap()
+            .c[0][0]
+    };
+
+    // Window 1 is dead, and bit 14 has no description.
+    let flags = [0, 0x0001, 0x0040 | 0x4000];
+    subwindows_set_flags(&mut bus, &mut terminals, &flags, &mut bind);
+    assert_eq!(terminals.window_flags[..3], [0, 0, 0x4040]);
+    assert_eq!(terminals.active, Some(TerminalId(0)));
+    assert_eq!(text(&terminals, 0), i32::from(b'x'), "an unchanged window");
+    assert_ne!(text(&terminals, 2), i32::from(b'x'), "a changed window");
+    assert_eq!(signal(&mut bus), [(1, 2)]);
+
+    // Only the difference is subscribed or removed.
+    subwindows_set_flags(&mut bus, &mut terminals, &[0, 0, 0x0001], &mut bind);
+    assert_eq!(signal(&mut bus), [(0, 2)]);
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Converts stat num into a six-char (right justified) string
@@ -404,21 +543,6 @@ pub fn toggle_inven_equip(
     rng: &mut crate::types::state::Rng,
     game_state: &mut crate::types::state::GameState,
     terminals: &mut crate::types::state::Terminals,
-) {
-    todo!()
-}
-/// Called with an array of the new flags for all the subwindows, in order
-/// to set them to the new values, with a chance to perform housekeeping.
-/// Rust ownership signature.
-/// Port of `src/ui-display.c:subwindows_set_flags:2382-2394`.
-pub fn subwindows_set_flags(
-    event_bus: &mut EventBus,
-    terminals: &mut crate::types::state::Terminals,
-    new_flags: &[u32],
-    resolve_binding: &mut dyn FnMut(
-        TerminalId,
-        SubwindowRenderer,
-    ) -> (EventHandler, Option<HostDataId>),
 ) {
     todo!()
 }
