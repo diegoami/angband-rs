@@ -107,6 +107,7 @@ fn stock_and_changed_glyph_exports_match_pinned_c() {
     let mut context = VisualPreferenceContext {
         paths: &paths,
         data: &mut data,
+        quarks: &mut Default::default(),
         visuals: &mut visuals,
         messages: &mut state.messages,
         events: &mut bus,
