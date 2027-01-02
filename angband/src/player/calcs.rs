@@ -1372,9 +1372,15 @@ fn calc_spells(
     if p.upkeep.new_spells != old_count {
         if p.upkeep.new_spells != 0 {
             let mut nouns = Vec::new();
-            for realm in class_magic_realms(game_data, class, None) {
-                if !nouns.is_empty() {
-                    nouns.extend_from_slice(b", ");
+            let realms = class_magic_realms(game_data, class, None);
+            for (index, realm) in realms.iter().enumerate() {
+                if index > 0 {
+                    let separator = if index + 1 == realms.len() {
+                        b" or ".as_slice()
+                    } else {
+                        b", "
+                    };
+                    nouns.extend_from_slice(separator);
                 }
                 let noun = game_data.realms[realm.0]
                     .spell_noun
@@ -2198,6 +2204,55 @@ mod upkeep_tests {
                 .collect();
             assert_eq!(actual, expected);
         }
+    }
+
+    #[test]
+    fn study_message_uses_or_before_the_final_realm() {
+        let mut data = GameData::default();
+        let mut class = PlayerClass::default();
+        class.magic.spell_first = 1;
+        class.magic.num_books = 3;
+        class.magic.total_spells = 3;
+        for (index, noun) in [c"spell", c"prayer", c"chant"].into_iter().enumerate() {
+            let realm = MagicRealmId(index);
+            data.realms.push(MagicRealm {
+                name: Some(noun.to_owned()),
+                spell_noun: Some(noun.to_owned()),
+                stat: STAT_INT,
+                ..MagicRealm::default()
+            });
+            class.magic.books.push(ClassBook {
+                realm: Some(realm),
+                num_spells: 1,
+                spells: vec![ClassSpell {
+                    realm: Some(realm),
+                    slevel: 1,
+                    ..ClassSpell::default()
+                }],
+                ..ClassBook::default()
+            });
+        }
+        let mut player = Player {
+            lev: 6,
+            spell_flags: vec![0; 3],
+            spell_order: vec![99; 3],
+            ..Player::default()
+        };
+        player.state.stat_ind[STAT_INT as usize] = 15;
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        calc_spells(
+            &data,
+            &mut messages,
+            &mut EventBus::default(),
+            &mut player,
+            &class,
+            true,
+        );
+        assert_eq!(
+            message_str(&messages, 0),
+            c"You can learn 3 more chants, prayers or spells."
+        );
     }
 
     #[test]
