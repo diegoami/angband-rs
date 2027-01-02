@@ -1,6 +1,6 @@
 # M6 exit report: monsters and the character
 
-The M6 exit criterion in [PLAN](../../PLAN.md) holds on `main` [`77c59b3f`](https://github.com/diegoami/angband-rs/commit/77c59b3fc522fd840e2df603a73c546f9db854c3), with one exception the owner approved: savefile loading waits for M9. The milestone is ready for review. Acceptance is the owner's.
+The M6 exit criterion in [PLAN](../../PLAN.md) holds on `main` [`77c59b3f`](https://github.com/diegoami/angband-rs/commit/77c59b3fc522fd840e2df603a73c546f9db854c3), with one exception the owner approved: savefile loading waits for M9. The independent review of `16563df0` is [recorded here](M6-REVIEW-MiniMax-M4.md). Promotion is pending.
 
 ## The gate
 
@@ -16,7 +16,7 @@ Run on `77c59b3f` in a cloud container, not the CI container. [CI on the same co
 | `python3 scripts/backlog.py check`, `cnames`, `coverage` (with `--engine-root engine/angband`), `pins` | pass |
 | `python3 scripts/backlog.py path --milestone M6 --engine-root engine/angband` | pass: 0 unclaimed, 1 deferred |
 
-The vectors were compared with the committed C references, not captured again.
+The vectors were compared with the committed C references. Four numeric character vectors carry the pinned GCC 13.3.0 build identity. The birth, terminal and lore captures cited below used GCC 14.2.0 and lack `REFERENCE` records. The projection and summoning captures lack an identified build. [Re-capture in the pinned CI image](https://github.com/diegoami/angband-rs/issues/1650).
 
 ## The exit criterion
 
@@ -25,7 +25,7 @@ The vectors were compared with the committed C references, not captured again.
 | Every race and class at five seeds is born identical (`dump-player`) | `stock_birth`: every birth dump and every terminal dump matches the pinned C bytes |
 | The lore spoiler is byte-identical | `extended_monster_spoiler` matches the committed C manifest |
 | Description, state, monster-making and path vectors are identical | `cargo test`: see *Vectors and suites* |
-| The named upstream suites are ported | 14 of 14: see *Vectors and suites* |
+| The named upstream suites are ported | 13 complete suites. The equipment-preview check covers part of `player/digging`; see *Vectors and suites*. |
 | The M7 tasks are filed | 11 open tasks, T7.0 to T7.10 |
 
 ## Character birth and monster lore
@@ -56,7 +56,7 @@ The earlier stock C rerun used the pinned test sources after normal initializati
 | `player/combine-pack` | 4/4 | `upstream_player_gear`. |
 | `player/inven-carry-num` | 10/10 | `upstream_player_gear`. |
 | `player/inven-wield` | 14/14 | `upstream_player_gear`. |
-| `player/digging` | 1/1 | Equipment preview and resource invariants in `upstream_player_calcs`. The live dig command and equipment restoration remain under [#111](https://github.com/diegoami/angband-rs/issues/111). |
+| `player/digging` | 1/1 | Equipment preview and resource invariants in `upstream_player_calcs`. Matching the `find_path` portion is tracked in [#1655](https://github.com/diegoami/angband-rs/issues/1655). The command-queue tunnel case remains under [#111](https://github.com/diegoami/angband-rs/issues/111). |
 | `player/history` | 1/1 | Seeded chart order, artifact ledger and note cases in `player_history`. |
 | `player/timed` | 14/14 | Upstream timer and resistance transitions, including live hook effects, in `upstream_player_timed`. |
 | `player/util` | 2/2 | The precise resource cases and turn transitions in `upstream_player_util`. |
@@ -66,7 +66,7 @@ The six-file cave directory matches the frozen oracle and includes all ten `vec-
 
 ## Call paths
 
-| Trace | Entries | Reachable | Claimed | Declared exclusions | Unclaimed | Reachable Rust placeholders |
+| Trace | Entries | Reachable | Claimed | Declared not ported | Unclaimed in scope | Reachable Rust placeholders |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Broad M6 audit | 3,622 | 3,627 | 3,603 | 23 | 0 | 1 (deferred) |
 | Seven vector entry points | 7 | 443 | 437 | 6 | 0 | 0 |
@@ -79,11 +79,11 @@ The [initial inventory](M6-path-inventory.md) and the earlier audit recorded 123
 
 The one deferral is `savefile.c:savefile_load`. On 2027-01-02 the owner deferred it to M9, whose package P9.8 ports the 13 block loaders it calls. The audit accepts this for M6 to M8 and fails on it again at M9 ([T6.475](../../backlog/tasks/M6/T6.475-load-deferral.md)).
 
-The path audit follows names in the C. It shows that a function is claimed and is not a Rust placeholder. It does not show that the function behaves as the C does, or that the running game calls it.
+The path audit follows names in the C. It excludes 42 named functions at M6, including `effect_do` and `handle_stuff` through M7. These skips are separate from the 23 declared not-ported functions in the broad trace. The graph does not traverse the `effects[]` dispatch table. The 24 claimed handlers are named entries and the other 88 handlers are outside the audit. The zero above applies to the traced functions. Behavioral parity requires the separate vector and replay checks.
 
 ## What was not checked, and known gaps
 
-- **Most effects do nothing.** `effect_do` in `rules/effects.rs` has handlers for 24 of the C's 113 effect codes and passes over the rest without an error. Potions, scrolls and spells that use another code have no effect. The audit cannot see this. It needs an issue against the milestone that owns the remaining handlers.
+- **Most effects do nothing.** `effect_do` in `rules/effects.rs` has handlers for 24 of the C's 112 handlers and passes over the rest without an error. Potions, scrolls and spells that use another code have no effect. The audit cannot see this. It needs an issue against the milestone that owns the remaining handlers.
 - **Timed effect runner.** It does not resolve named dice bases, which `effect_do` now does.
 - **Code nothing calls yet.** Window settings from preferences, renderer appearances (the appearance names are not loaded from the game data, so every name is unknown) and `sanitize_player_loc`.
 - **Checked by reading the C only.** The handler registrations, the application of window settings, and the renderer preference directive were not run against the C.
@@ -118,3 +118,20 @@ M6 was planned as 20 tasks and 42 lane-days. It took 472 tasks whose own estimat
 - Savefile loading stays at M9 (owner decision).
 - A command implementation may stay a placeholder while its milestone is later; the path audit names each one.
 
+
+## Independent review follow-ups
+
+The review prompt lists T6.358 among Claude's 40 tasks and omits T6.255.
+The implementation commit authors give Claude T6.255 and the owner T6.358.
+The corrected count for Claude remains 40.
+
+| Finding | Follow-up |
+| --- | --- |
+| Earthquake redraw | [#1651](https://github.com/diegoami/angband-rs/issues/1651) |
+| CI-build reference provenance | [#1650](https://github.com/diegoami/angband-rs/issues/1650) |
+| Digging path and live command coverage | [#1655](https://github.com/diegoami/angband-rs/issues/1655), [#111](https://github.com/diegoami/angband-rs/issues/111) |
+| Shape relocation before monster polymorph | [#1654](https://github.com/diegoami/angband-rs/issues/1654) |
+| Realm messages and history bytes | [#1653](https://github.com/diegoami/angband-rs/issues/1653) |
+| Nested effects and timed behavior | [#1658](https://github.com/diegoami/angband-rs/issues/1658) |
+| Target state and timed updates after monster deletion | [#1656](https://github.com/diegoami/angband-rs/issues/1656) |
+| Undefined C cases and other deferred differences | [#1657](https://github.com/diegoami/angband-rs/issues/1657), [#1659](https://github.com/diegoami/angband-rs/issues/1659) |
