@@ -32,6 +32,7 @@ use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
 use crate::types::misc::HostDataId;
 use crate::types::state::Terminals;
 use crate::types::state::VariadicArg;
+use crate::ui::display::subwindows_set_flags;
 use crate::ui::display::SubwindowRenderer;
 use crate::ui::entry::renderers::{ui_entry_renderer_customize, ui_entry_renderer_lookup};
 use crate::ui::event::keypress_from_text;
@@ -1215,6 +1216,89 @@ fn print_pref_error(path: &CStr, parser: &mut Parser<PrefParse<'_, '_>>, error: 
     event_signal(context.events, EVENT_MESSAGE_FLUSH);
 }
 
+/// Apply the window settings a preference file named to the live subwindows.
+/// Windows the file does not mention keep their flags.
+/// Port of `src/ui-prefs.c:finish_parse_prefs:1162-1183`.
+fn finish_parse_prefs(parser: &mut Parser<PrefParse<'_, '_>>) {
+    let PrefParse {
+        context, settings, ..
+    } = state(parser);
+    let Some(host) = context.windows.as_mut() else {
+        return;
+    };
+    for (window, flags) in settings.window_flags.iter_mut().enumerate() {
+        if !settings.loaded_window_flag[window] {
+            *flags = host.terminals.window_flags[window];
+        }
+    }
+    subwindows_set_flags(
+        context.events,
+        host.terminals,
+        &settings.window_flags,
+        host.resolve_binding,
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn a_preference_file_changes_only_the_windows_it_names() {
+    use crate::base::file::StdHost;
+    use crate::game::event::EventHandler;
+    use crate::types::event::GameEventData;
+    use crate::ui::term::term_init;
+    use crate::ui::types::Term;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    fn ignore(
+        _: crate::types::event::GameEventType,
+        _: Option<&mut GameEventData>,
+        _: Option<HostDataId>,
+    ) {
+    }
+
+    let file = std::env::temp_dir().join(format!("angband-window-prefs-{}", std::process::id()));
+    std::fs::write(&file, "window:1:0:1\n").unwrap();
+    let path = CString::new(file.as_os_str().as_encoded_bytes()).unwrap();
+
+    let game = crate::types::state::GameState::default();
+    let mut terminals = Terminals::default();
+    for window in [1, 2] {
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(term_init(&game, Some(&mut terminal), 8, 2, 8), 0);
+        terminals.windows[window] = Some(terminal);
+    }
+    terminals.active = Some(TerminalId(1));
+    terminals.window_flags[2] = 2;
+    let mut resolve = |_: TerminalId, _: SubwindowRenderer| (ignore as EventHandler, None);
+
+    let text = TextHooks::default();
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &text,
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 1,
+        windows: Some(SubwindowHost {
+            terminals: &mut terminals,
+            resolve_binding: &mut resolve,
+        }),
+    };
+    assert!(process_pref_file_named(&mut context, &path, true, false, &mut TestLog).unwrap());
+    assert_eq!(terminals.window_flags[..3], [0, 1, 2]);
+    std::fs::remove_file(file).unwrap();
+}
+
 // src/ui-prefs.c:process_pref_file_named:1212-1248.
 fn process_pref_file_named(
     context: &mut VisualPreferenceContext<'_>,
@@ -1254,6 +1338,7 @@ fn process_pref_file_named(
             }
         }
     }
+    finish_parse_prefs(&mut parser);
     file_close(file);
     parser_destroy(parser);
     Ok(success)
