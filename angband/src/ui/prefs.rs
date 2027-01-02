@@ -29,6 +29,7 @@ use crate::rules::project::proj_name_to_idx;
 use crate::types::cave::{LIGHTING_DARK, LIGHTING_LIT, LIGHTING_LOS, LIGHTING_TORCH};
 use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
 use crate::types::state::VariadicArg;
+use crate::ui::entry::renderers::{ui_entry_renderer_customize, ui_entry_renderer_lookup};
 use crate::ui::event::keypress_from_text;
 use crate::ui::keymap::{keymap_add, Keymaps, KEYMAP_MODE_COUNT};
 use crate::ui::types::{Keypress, PrefsData, UiEventType, ANGBAND_TERM_MAX};
@@ -876,6 +877,95 @@ fn parse_prefs_inscribe(
     Ok(ParserError::None)
 }
 
+/// Apply a renderer appearance from a preference line.
+/// Port of `src/ui-prefs.c:parse_prefs_entry_renderer:1094-1136`.
+fn parse_prefs_entry_renderer(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    let name = parser_getsym(parser, log, c"name")?.to_owned();
+    let index = ui_entry_renderer_lookup(&state(parser).context.visuals.renderers, Some(&name));
+    if index == 0 {
+        return Ok(ParserError::InvalidValue);
+    }
+    // A missing field, or `*` for a palette, leaves the setting as it is.
+    let mut field = |name: &CStr, keep_star: bool| -> Result<Option<CString>, Quit> {
+        if !parser_hasval(parser, name) {
+            return Ok(None);
+        }
+        let value = parser_getsym(parser, log, name)?.to_owned();
+        Ok((keep_star || value.as_c_str() != c"*").then_some(value))
+    };
+    let colors = field(c"colors", false)?;
+    let label_colors = field(c"labelcolors", false)?;
+    let symbols = field(c"symbols", true)?;
+    let context = &mut state(parser).context;
+    let visuals = &mut *context.visuals;
+    if ui_entry_renderer_customize(
+        &mut visuals.renderers,
+        &visuals.colors,
+        context.text,
+        index,
+        colors.as_deref(),
+        label_colors.as_deref(),
+        symbols.as_deref(),
+    ) != 0
+    {
+        return Ok(ParserError::InvalidValue);
+    }
+    Ok(ParserError::None)
+}
+
+#[cfg(test)]
+#[test]
+fn renderer_preferences_change_only_the_named_fields() {
+    use crate::base::file::StdHost;
+    use crate::data::parser::parser_parse;
+    use crate::ui::types::RendererAppearance;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut visuals = VisualPreferences {
+        renderers: vec![RendererAppearance {
+            name: c"FIRST".to_owned(),
+            colors: vec![90, 91],
+            label_colors: vec![80, 81],
+            symbols: "ab".chars().map(|c| c as _).collect(),
+        }],
+        ..VisualPreferences::default()
+    };
+    let text = TextHooks::default();
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut visuals,
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &text,
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 1,
+    };
+    let mut parser = init_parse_prefs(&mut context, false);
+    let mut read = |line: &CStr| parser_parse(&mut parser, line, &text, &mut TestLog).unwrap();
+    assert_eq!(read(c"entry-renderer:NOBODY:rr"), ParserError::InvalidValue);
+    assert_eq!(read(c"entry-renderer:FIRST"), ParserError::None);
+    assert_eq!(read(c"entry-renderer:FIRST:*:rg"), ParserError::None);
+    assert_eq!(read(c"entry-renderer:FIRST:r:*:*"), ParserError::None);
+    parser_destroy(parser);
+    let renderer = &visuals.renderers[0];
+    assert_eq!(renderer.colors, [4, 91]);
+    assert_eq!(renderer.label_colors, [4, 5]);
+    // A `*` in the symbols field is a symbol.
+    assert_eq!(renderer.symbols, ['*' as _, 'b' as _]);
+}
+
 /// Read one subwindow flag, retaining the window's participation in the file.
 /// Port of `src/ui-prefs.c:parse_prefs_window:1054-1083`.
 fn parse_prefs_window(
@@ -1061,6 +1151,11 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         c"window int window uint flag uint value",
         parse_prefs_window,
+    );
+    parser_reg(
+        &mut parser,
+        c"entry-renderer sym name ?sym colors ?sym labelcolors ?sym symbols",
+        parse_prefs_entry_renderer,
     );
     crate::sound::register_sound_pref_parser(&mut parser);
     parser
