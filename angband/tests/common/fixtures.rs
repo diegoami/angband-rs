@@ -577,7 +577,7 @@ pub fn test_player() -> Player {
         csp: 11,
         timed: test_timed().to_vec(),
         energy: 100,
-        history: text("no history"),
+        history: Some(c"no history".to_owned()),
         player_hp: std::array::from_fn(|index| ((index + 1) * 5) as i16),
         obj_k: Some(Box::new(test_player_knowledge())),
         upkeep: Box::new(test_player_upkeep()),

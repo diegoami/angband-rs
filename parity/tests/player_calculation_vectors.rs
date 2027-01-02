@@ -111,7 +111,7 @@ fn generation_and_calculations_match_the_pinned_profiles() {
         rng.rand_quick = false;
         let race_id = Some(PlayerRaceId(race_index as u32));
         let class_id = Some(PlayerClassId(class_index as u32));
-        player.history = Some("previous profile".to_owned());
+        player.history = Some(c"previous profile".to_owned());
         player_generate(&data, &mut rng, &mut player, race_id, class_id, true);
 
         let generation = case.get("generation").unwrap();
@@ -137,7 +137,7 @@ fn generation_and_calculations_match_the_pinned_profiles() {
             (player.lev, player.mhp)
         );
         assert_eq!((player.ht_birth, player.wt_birth), (player.ht, player.wt));
-        assert_eq!(player.history.as_deref(), Some("previous profile"));
+        assert_eq!(player.history.as_deref(), Some(c"previous profile"));
 
         let checkpoint = case.get("rng_after_generation").unwrap();
         for (field, actual) in [

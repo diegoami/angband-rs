@@ -63,7 +63,7 @@ fn the_pinned_history_suite_follows_ordered_branches() {
         .collect::<BTreeSet<_>>();
     let expected = ["A0B0C0", "A0B0C1", "A0B1", "A1C0", "A1C1"]
         .into_iter()
-        .map(str::to_owned)
+        .map(|text| std::ffi::CString::new(text).unwrap())
         .collect();
     assert_eq!(observed, expected);
 }

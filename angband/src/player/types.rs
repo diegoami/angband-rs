@@ -394,7 +394,7 @@ pub struct Player {
     pub spell_order: Vec<u8>,
     pub full_name: StrBuf<PLAYER_NAME_LEN>,
     pub died_from: StrBuf<80>,
-    pub history: Option<String>,
+    pub history: Option<CString>,
     /// Runtime quest records copied from the catalogue at birth.
     pub quests: Vec<Quest>,
     pub total_winner: u16,

@@ -5,7 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 
 use crate::base::bitflag::{flag_has, flag_on};
 use crate::base::color::Colors;
@@ -80,7 +80,7 @@ pub fn get_history(
     histories: &HistoryTable,
     rng: &mut Rng,
     mut chart: Option<HistoryChartId>,
-) -> Option<String> {
+) -> Option<CString> {
     let mut result = None;
     while let Some(id) = chart {
         let roll = rng.randint1(100);
@@ -96,10 +96,7 @@ pub fn get_history(
         result = string_append(result, selected.text.as_deref());
         chart = selected.succ;
     }
-    result.map(|text| {
-        text.into_string()
-            .unwrap_or_else(|error| error.into_cstring().to_string_lossy().into_owned())
-    })
+    result
 }
 
 /// Initialize the profile from the selected race and class.
@@ -187,11 +184,11 @@ fn history_follows_the_pinned_thresholds_and_successors() {
     // Pinned C history selection with synthetic charts, including the next draw.
     for (seed, chart, history, index, next) in [
         (1, None, None, 0, 634),
-        (1, Some(0), Some("alpha"), 31, 803),
-        (1, Some(2), Some(""), 31, 803),
-        (4, Some(0), Some("beta gamma"), 30, 762),
-        (17, Some(0), Some("alpha"), 31, 17),
-        (101, Some(0), Some("beta gamma"), 30, 278),
+        (1, Some(0), Some(c"alpha"), 31, 803),
+        (1, Some(2), Some(c""), 31, 803),
+        (4, Some(0), Some(c"beta gamma"), 30, 762),
+        (17, Some(0), Some(c"alpha"), 31, 17),
+        (101, Some(0), Some(c"beta gamma"), 30, 278),
     ] {
         let mut rng = Rng::default();
         rand_state_init(&mut rng, seed);
@@ -233,13 +230,13 @@ fn generation_reuses_current_selections_and_can_replace_history() {
     let mut player = Player {
         race,
         r#class: class_id,
-        history: Some("previous profile".to_owned()),
+        history: Some(c"previous profile".to_owned()),
         timed: vec![0; TMD_COUNT],
         ..Player::default()
     };
     player_generate(&data, &mut Rng::default(), &mut player, None, None, false);
     assert_eq!((player.race, player.r#class), (race, class_id));
-    assert_eq!(player.history.as_deref(), Some("new profile"));
+    assert_eq!(player.history.as_deref(), Some(c"new profile"));
 
     data.player_races[0].history = None;
     player_generate(&data, &mut Rng::default(), &mut player, None, None, false);
@@ -551,7 +548,7 @@ struct RolledPlayer {
     height: i16,
     gold: i32,
     stats: [i16; STAT_MAX],
-    history: Option<String>,
+    history: Option<CString>,
     name: StrBuf<PLAYER_NAME_LEN>,
 }
 
@@ -905,7 +902,7 @@ impl PlayerBirth {
 
     /// Port of `src/player-birth.c:do_cmd_choose_history:1219-1230`.
     pub fn choose_history(player: &mut Player, history: &CStr) {
-        player.history = Some(history.to_string_lossy().into_owned());
+        player.history = Some(history.to_owned());
     }
 
     /// Complete birth with an infallible store reset.
@@ -1154,7 +1151,7 @@ fn queued_birth_text_matches_pinned_c() {
     fn initial_player() -> Player {
         let mut player = Player {
             full_name: StrBuf([0xa5; PLAYER_NAME_LEN]),
-            history: Some("Previous history".to_owned()),
+            history: Some(c"Previous history".to_owned()),
             ..Player::default()
         };
         PlayerBirth::choose_name(&mut player, c"Original");
@@ -1195,7 +1192,7 @@ fn queued_birth_text_matches_pinned_c() {
         );
         let history = (*out_history != "-").then(|| decode_hex(out_history));
         assert_eq!(
-            player.history.as_deref().map(str::as_bytes),
+            player.history.as_deref().map(CStr::to_bytes),
             history.as_deref(),
             "{name}"
         );
