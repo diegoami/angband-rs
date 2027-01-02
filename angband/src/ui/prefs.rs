@@ -30,7 +30,7 @@ use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
 use crate::types::state::VariadicArg;
 use crate::ui::event::keypress_from_text;
 use crate::ui::keymap::{keymap_add, Keymaps, KEYMAP_MODE_COUNT};
-use crate::ui::types::{Keypress, UiEventType};
+use crate::ui::types::{Keypress, PrefsData, UiEventType, ANGBAND_TERM_MAX};
 use std::ffi::CString;
 
 use crate::base::quark::Quarks;
@@ -108,9 +108,7 @@ pub struct VisualPreferenceContext<'a> {
 
 struct PrefParse<'p, 'ctx> {
     context: &'p mut VisualPreferenceContext<'ctx>,
-    bypass: bool,
-    user: bool,
-    keymap_buffer: [Keypress; KEYMAP_ACTION_MAX],
+    settings: PrefsData,
 }
 
 fn state<'a, 'p, 'ctx>(parser: &'a mut Parser<PrefParse<'p, 'ctx>>) -> &'a mut PrefParse<'p, 'ctx> {
@@ -122,10 +120,10 @@ fn parse_prefs_load(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if !state(parser).bypass {
+    if !state(parser).settings.bypass {
         let file = parser_getstr(parser, log, c"file")?.to_owned();
         let state = state(parser);
-        process_pref_file(state.context, &file, true, state.user, log)?;
+        process_pref_file(state.context, &file, true, state.settings.user, log)?;
     }
     Ok(ParserError::None)
 }
@@ -224,7 +222,7 @@ fn parse_prefs_expr(
 ) -> Result<ParserError, Quit> {
     let expression = parser_getstr(parser, log, c"expr")?.to_owned();
     let state = state(parser);
-    state.bypass =
+    state.settings.bypass =
         process_pref_file_expr(&mut expression.to_bytes(), state.context.variables).0 == b"0";
     Ok(ParserError::None)
 }
@@ -241,7 +239,7 @@ fn parse_prefs_object(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let tval = parser_getsym(parser, log, c"tval")?.to_owned();
@@ -290,7 +288,7 @@ fn parse_prefs_monster(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let name = parser_getsym(parser, log, c"name")?.to_owned();
@@ -308,7 +306,7 @@ fn parse_prefs_monster_base(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let name = parser_getsym(parser, log, c"name")?.to_owned();
@@ -343,7 +341,7 @@ fn parse_prefs_trap(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let name = parser_getsym(parser, log, c"idx")?.to_owned();
@@ -374,7 +372,7 @@ fn parse_prefs_feat(
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
     let name = parser_getsym(parser, log, c"idx")?.to_owned();
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let mut index = lookup_feat_code(Some(&name));
@@ -399,7 +397,7 @@ fn parse_prefs_gf(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let names = parser_getsym(parser, log, c"type")?;
@@ -446,7 +444,7 @@ fn parse_prefs_flavor(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let index = parser_getuint(parser, log, c"idx")?;
@@ -473,7 +471,7 @@ fn parse_prefs_message(
     use crate::base::color::{color_char_to_attr, color_text_to_attr};
     use crate::game::message::{message_color_define, message_lookup_by_name};
 
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let kind = message_lookup_by_name(parser_getsym(parser, log, c"type")?);
@@ -499,7 +497,7 @@ fn parse_prefs_color(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let index = parser_getuint(parser, log, c"idx")? as usize;
@@ -527,7 +525,7 @@ fn parse_prefs_keymap_action(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let action = if parser_hasval(parser, c"act") {
@@ -537,7 +535,7 @@ fn parse_prefs_keymap_action(
     };
     let mut keys = [Keypress::default(); KEYMAP_ACTION_MAX];
     keypress_from_text(&mut keys, KEYMAP_ACTION_MAX, action);
-    state(parser).keymap_buffer = keys;
+    state(parser).settings.keymap_buffer = keys;
     Ok(ParserError::None)
 }
 
@@ -547,7 +545,7 @@ fn parse_prefs_keymap_input(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let mode = parser_getint(parser, log, c"mode")?;
@@ -565,8 +563,8 @@ fn parse_prefs_keymap_input(
         &mut state.context.visuals.keymaps,
         mode,
         trigger[0],
-        &state.keymap_buffer,
-        state.user,
+        &state.settings.keymap_buffer,
+        state.settings.user,
     );
     Ok(ParserError::None)
 }
@@ -839,6 +837,103 @@ fn keymap_preference_files_match_pinned_c_mappings() {
     }
 }
 
+/// Read one subwindow flag, retaining the window's participation in the file.
+/// Port of `src/ui-prefs.c:parse_prefs_window:1054-1083`.
+fn parse_prefs_window(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let window = parser_getint(parser, log, c"window")?;
+    if !(1..ANGBAND_TERM_MAX as i32).contains(&window) {
+        return Ok(ParserError::OutOfBounds);
+    }
+
+    let flag = parser_getuint(parser, log, c"flag")?;
+    if flag >= u32::BITS {
+        return Ok(ParserError::OutOfBounds);
+    }
+    let window = window as usize;
+    // The pinned frontend's described flags end at the player top bar.
+    const DESCRIBED_WINDOW_FLAGS: u32 = 14;
+    if flag < DESCRIBED_WINDOW_FLAGS {
+        let enabled = parser_getuint(parser, log, c"value")? != 0;
+        let mask = 1u32 << flag;
+        let flags = &mut state(parser).settings.window_flags[window];
+        if enabled {
+            *flags |= mask;
+        } else {
+            *flags &= !mask;
+        }
+    }
+    state(parser).settings.loaded_window_flag[window] = true;
+    Ok(ParserError::None)
+}
+
+#[test]
+fn window_preference_directives_match_pinned_c() {
+    use crate::base::file::StdHost;
+    use std::fmt::Write;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let text = TextHooks::default();
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Default::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &text,
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+    };
+    let expected = include_str!("../../../parity/tests/fixtures/window-preference-directive.tsv");
+    let mut actual =
+        String::from("bypass\tdirective\tresult\ttouched\twindow1\twindow4\twindow7\n");
+    let mut parser = init_parse_prefs(&mut context, true);
+    for row in expected.lines().skip(1) {
+        let mut fields = row.split('\t');
+        let bypass = fields.next().unwrap();
+        let directive = fields.next().unwrap();
+        state(&mut parser).settings.bypass = bypass == "1";
+        let line = CString::new(directive).unwrap();
+        let result = parser_parse(&mut parser, &line, &text, &mut TestLog).unwrap();
+        let settings = &state(&mut parser).settings;
+        let touched = settings
+            .loaded_window_flag
+            .iter()
+            .enumerate()
+            .fold(0u32, |mask, (index, loaded)| {
+                mask | (u32::from(*loaded) << index)
+            });
+        writeln!(
+            &mut actual,
+            "{bypass}\t{directive}\t{}\t{touched}\t{}\t{}\t{}",
+            result as i32,
+            settings.window_flags[1],
+            settings.window_flags[4],
+            settings.window_flags[7],
+        )
+        .unwrap();
+    }
+    parser_destroy(parser);
+    assert_eq!(actual, expected);
+    assert_eq!(
+        process_pref_file_command(&mut context, c"window:7:1:0", &mut TestLog).unwrap(),
+        ParserError::None
+    );
+}
+
 /// Accept a validated preference whose frontend has no handler.
 /// Port of `src/ui-prefs.c:parse_prefs_dummy:1124-1127`.
 pub fn parse_prefs_dummy(_parser: Option<&mut Parser>) -> ParserError {
@@ -855,9 +950,10 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         Some(PrefParse {
             context,
-            bypass: false,
-            user,
-            keymap_buffer: [Keypress::default(); KEYMAP_ACTION_MAX],
+            settings: PrefsData {
+                user,
+                ..PrefsData::default()
+            },
         }),
     );
     parser_reg(&mut parser, c"% str file", parse_prefs_load);
@@ -916,6 +1012,11 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         c"keymap-input int mode str key",
         parse_prefs_keymap_input,
+    );
+    parser_reg(
+        &mut parser,
+        c"window int window uint flag uint value",
+        parse_prefs_window,
     );
     crate::sound::register_sound_pref_parser(&mut parser);
     parser
