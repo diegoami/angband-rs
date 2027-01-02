@@ -9,6 +9,10 @@ use crate::base::bitflag::{flag_off, flag_on};
 use crate::base::types::loc;
 use crate::base::util::{quit, Log, Quit};
 use crate::cave::map::{cave_illuminate, cave_known, wiz_light};
+use crate::cave::square::square_in_bounds_fully;
+use crate::cave::square::square_isarrivable;
+use crate::cave::square::square_isempty;
+use crate::cave::square::square_isvault;
 use crate::cave::square::{square_allowsfeel, square_isfeel, square_isstairs, square_set_mon};
 use crate::cave::{cave_free, cave_monster_max, cave_new};
 use crate::data::datafile::{
@@ -358,6 +362,138 @@ fn saved_level_registration_matches_pinned_c() {
         write_chunk(&mut actual, "source", game.chunk(source).unwrap());
     }
     let expected = include_str!("../../../parity/tests/fixtures/saved-level-registration.tsv");
+    assert_eq!(actual, expected);
+}
+
+/// Move the player to a usable grid after a level change.
+///
+/// As in C, the scan after the random attempts never ends when its start lies on
+/// the last row or column and no floor outside a vault exists (defect 8 of
+/// docs/DEFECTS.md).
+/// Rust ownership signature.
+/// Port of `src/generate.c:sanitize_player_loc:1267-1341`.
+pub fn sanitize_player_loc(
+    game_data: &GameData,
+    c: &Chunk<Object, Monster>,
+    player: &mut Player,
+    rng: &mut Rng,
+) {
+    // Direct transfer if the target location is teleportable.
+    if square_in_bounds_fully(c, player.grid)
+        && square_isarrivable(game_data, c, player.grid)
+        && !square_isvault(c, player.grid)
+    {
+        return;
+    }
+
+    // A bunch of random locations.
+    for _ in 0..1000 {
+        let tx = rng.randint0(c.width - 1) + 1;
+        let ty = rng.randint0(c.height - 1) + 1;
+        if square_isempty(game_data, c, loc(tx, ty)) && !square_isvault(c, loc(tx, ty)) {
+            player.grid = loc(tx, ty);
+            return;
+        }
+    }
+
+    // Scan every grid from a random start, remembering a vault grid.
+    let (mut vx, mut vy) = (1, 1);
+    let ix = rng.randint0(c.width - 1) + 1;
+    let iy = rng.randint0(c.height - 1) + 1;
+    let next = |mut tx: i32, mut ty: i32| {
+        tx += 1;
+        if tx >= c.width - 1 {
+            tx = 1;
+            ty += 1;
+            if ty >= c.height - 1 {
+                ty = 1;
+            }
+        }
+        (tx, ty)
+    };
+    let (mut tx, mut ty) = next(ix, iy);
+    loop {
+        if square_isempty(game_data, c, loc(tx, ty)) {
+            if !square_isvault(c, loc(tx, ty)) {
+                player.grid = loc(tx, ty);
+                return;
+            }
+            (vx, vy) = (tx, ty);
+        }
+        if tx == ix && ty == iy {
+            break;
+        }
+        (tx, ty) = next(tx, ty);
+    }
+    player.grid = loc(vx, vy);
+}
+
+#[cfg(test)]
+#[test]
+fn relocation_fallback_matches_the_pinned_c_where_it_returns() {
+    use crate::base::bitflag::flag_on;
+    use crate::list::square_flags::SQUARE_VAULT;
+    use crate::list::terrain::FEAT_FLOOR;
+    use crate::list::terrain_flags::{TF_FLOOR, TF_PASSABLE};
+    use crate::types::cave::{Feature, TF_SIZE};
+    use crate::types::trap::TrapKind;
+
+    let mut game_data = GameData {
+        features: vec![Feature::default(); crate::list::terrain::FEAT_COUNT],
+        ..GameData::default()
+    };
+    let floor = &mut game_data.features[FEAT_FLOOR as usize];
+    for flag in [TF_FLOOR, TF_PASSABLE] {
+        flag_on(&mut floor.flags, TF_SIZE, flag);
+    }
+    game_data.constants.level_monster_max = 4;
+    game_data.traps.records = vec![
+        TrapKind::default(),
+        TrapKind {
+            name: Some(c"web".into()),
+            desc: Some(c"web".into()),
+            tidx: 1,
+            ..TrapKind::default()
+        },
+    ];
+    game_data.constants.trap_max = 2;
+
+    let mut actual = String::new();
+    for seed in [0, 1] {
+        // The probe's chunk: one floor grid in the middle, in a vault unless
+        // the seed is zero.
+        let mut game_state = GameState::default();
+        let ChunkId(id) = cave_new(&game_data, &mut game_state, 5, 5).expect("a chunk");
+        let chunk = game_state.chunk_mut(ChunkId(id)).expect("the new chunk");
+        chunk.squares[2][2].feat = FEAT_FLOOR as u8;
+        let mut player = Player::default();
+        let mut rng = Rng::default();
+        let (mut x, mut y) = (0, 0);
+        if seed == 0 {
+            player.grid = loc(2, 2);
+        } else {
+            flag_on(&mut chunk.squares[2][2].info, SQUARE_SIZE, SQUARE_VAULT);
+            rng.rand_quick = true;
+            rng.rand_value = seed;
+            for _ in 0..2000 {
+                rng.randint0(4);
+            }
+            x = rng.randint0(4) + 1;
+            y = rng.randint0(4) + 1;
+            rng.rand_value = seed;
+        }
+        sanitize_player_loc(&game_data, chunk, &mut player, &mut rng);
+        actual.push_str(&format!(
+            "{seed}\t{x}\t{y}\treturned\t{}\t{}\n",
+            player.grid.x, player.grid.y
+        ));
+    }
+    let expected: String =
+        include_str!("../../../parity/tests/fixtures/relocation-fallback-defect.tsv")
+            .lines()
+            .filter(|line| line.contains("returned"))
+            .map(|line| format!("{line}\n"))
+            .collect();
     assert_eq!(actual, expected);
 }
 
