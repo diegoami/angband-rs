@@ -3,6 +3,8 @@
 # The first two columns assign implementation ownership independent of the
 # whole-file claims used for source coverage. A reachable stub fails the path
 # audit unless the third column explicitly exempts that milestone. The owner
-# authorized the eight M5 randart and spoiler file exceptions for #714.
+# authorized the eight M5 randart and spoiler file exceptions for #714, and on
+# 2027-01-02 deferred savefile loading from M6 to M9 (T6.475).
 src/obj-curse.h:init_curse_knowledge         P9.4
 src/obj-util.h:item_test                     P10.5
+src/savefile.c:savefile_load                 P9.8         M6
