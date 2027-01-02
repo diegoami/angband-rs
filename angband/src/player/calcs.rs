@@ -6,6 +6,8 @@
 )]
 
 use crate::base::bitflag::{flag_has, flag_on, flag_union};
+use crate::cave::view::update_view;
+use crate::game::event::{event_signal, event_signal_point};
 use crate::game::message::msg;
 use crate::game::world::is_daytime;
 use crate::list::elements::{ELEM_DARK, ELEM_HOLY_ORB, ELEM_NETHER};
@@ -13,6 +15,7 @@ use crate::list::equip_slots::{EQUIP_AMULET, EQUIP_BOW, EQUIP_LIGHT, EQUIP_RING,
 use crate::list::kind_flags::{KF_SHOOTS_ARROWS, KF_SHOOTS_BOLTS, KF_SHOOTS_SHOTS};
 use crate::list::object_flags::{
     OF_AFRAID, OF_BLESSED, OF_DIG_1, OF_DIG_2, OF_DIG_3, OF_LIGHT_2, OF_LIGHT_3, OF_NO_FUEL,
+    OF_SEE_INVIS, OF_TELEPATHY,
 };
 use crate::list::object_modifiers::{
     OBJ_MOD_BLOWS, OBJ_MOD_DAM_RED, OBJ_MOD_INFRA, OBJ_MOD_LIGHT, OBJ_MOD_MIGHT, OBJ_MOD_MOVES,
@@ -21,16 +24,19 @@ use crate::list::object_modifiers::{
 use crate::list::options::OPT_BIRTH_PERCENT_DAMAGE;
 use crate::list::player_flags::{PF_BLESS_WEAPON, PF_EVIL, PF_FAST_SHOT, PF_NO_MANA, PF_UNLIGHT};
 use crate::list::player_timed::{
-    TMD_AMNESIA, TMD_ATT_VAMP, TMD_BLESSED, TMD_BLOODLUST, TMD_CONFUSED, TMD_COUNT, TMD_FAST,
-    TMD_FASTCAST, TMD_FOOD, TMD_HERO, TMD_IMAGE, TMD_INVULN, TMD_POISONED, TMD_SHERO, TMD_SHIELD,
-    TMD_SINFRA, TMD_SLOW, TMD_SPRINT, TMD_STEALTH, TMD_STONESKIN, TMD_STUN, TMD_TERROR,
+    TMD_AMNESIA, TMD_ATT_VAMP, TMD_BLESSED, TMD_BLIND, TMD_BLOODLUST, TMD_CONFUSED, TMD_COUNT,
+    TMD_FAST, TMD_FASTCAST, TMD_FOOD, TMD_HERO, TMD_IMAGE, TMD_INVULN, TMD_POISONED, TMD_SHERO,
+    TMD_SHIELD, TMD_SINFRA, TMD_SLOW, TMD_SPRINT, TMD_STEALTH, TMD_STONESKIN, TMD_STUN, TMD_TERROR,
 };
-use crate::list::stats::{STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
+use crate::list::stats::{STAT_CON, STAT_DEX, STAT_INT, STAT_STR, STAT_WIS};
 use crate::list::tvals::{TV_ARROW, TV_BOLT, TV_HAFTED, TV_SHOT};
+use crate::mon::msg::{show_monster_messages, PN_MON_MESSAGE};
+use crate::mon::util::update_monsters;
 use crate::obj::gear::{
-    equipped_item_by_slot_name, gear_insert_end, object_is_equipped, object_slot, pack_slots_used,
-    preferred_quiver_slot, slot_by_name, slot_object, slot_type_is,
+    combine_pack, equipped_item_by_slot_name, gear_insert_end, object_is_equipped, object_slot,
+    pack_slots_used, preferred_quiver_slot, slot_by_name, slot_object, slot_type_is,
 };
+use crate::obj::ignore::{ignore_drop, ConfirmDrop, PN_IGNORE};
 use crate::obj::knowledge::object_flavor_is_aware;
 use crate::obj::pile::object_split;
 use crate::obj::power::object_value;
@@ -40,15 +46,18 @@ use crate::obj::util::{obj_can_browse, object_flags, object_flags_known, object_
 use crate::player::spell::class_magic_realms;
 use crate::player::timed::player_timed_grade_eq;
 use crate::player::types::{
-    EquipSlot, Player, PlayerBody, PlayerClass, PlayerShape, PlayerState, PlayerUpkeep, PF_SIZE,
-    SKILL_DEVICE, SKILL_DIGGING, SKILL_DISARM_MAGIC, SKILL_DISARM_PHYS, SKILL_SAVE, SKILL_SEARCH,
-    SKILL_STEALTH, SKILL_TO_HIT_MELEE,
+    ClassSpell, EquipSlot, Player, PlayerBody, PlayerClass, PlayerShape, PlayerState, PlayerUpkeep,
+    PF_SIZE, SKILL_DEVICE, SKILL_DIGGING, SKILL_DISARM_MAGIC, SKILL_DISARM_PHYS, SKILL_SAVE,
+    SKILL_SEARCH, SKILL_STEALTH, SKILL_TO_HIT_MELEE,
 };
-use crate::player::util::modify_stat_value;
+use crate::player::util::{modify_stat_value, player_resting_count};
 use crate::player::{player_flags, player_flags_timed};
-use crate::types::misc::{ObjectId, ObjectRef};
+use crate::types::event::{GameEventType, EVENT_END, EVENT_MAP, EVENT_PLAYERMOVED};
+use crate::types::misc::{MonsterId, MonsterRaceId, ObjectId, ObjectKindId, ObjectRef};
 use crate::types::slots;
-use crate::types::state::{EventBus, GameData, GameState, Messages};
+use crate::types::state::{
+    CommandQueue, EventBus, GameData, GameState, Messages, Rng, VariadicArg,
+};
 
 /// Write the five digging chances out of 1600 in terrain order.
 /// Port of `src/player-calcs.c:calc_digging_chances:1651-1665`.
@@ -63,6 +72,56 @@ pub fn calc_digging_chances(state: &PlayerState, chances: &mut [i32]) {
         (skill * 4 - 119) / 3,
     ];
     chances[..values.len()].copy_from_slice(&values.map(|value| value.max(0)));
+}
+
+/// Calculate the unlocking chance before the caller rolls a percentage.
+/// Port of `src/player-calcs.c:calc_unlocking_chance:1676-1690`.
+pub fn calc_unlocking_chance(p: Option<&Player>, lock_power: i32, lock_unseen: bool) -> i32 {
+    let player = p.expect("unlocking requires a player");
+    let timed = |effect: i32| {
+        player
+            .timed
+            .get(effect as usize)
+            .is_some_and(|&duration| duration != 0)
+    };
+    let mut skill = i64::from(player.state.skills[SKILL_DISARM_PHYS]);
+    if lock_unseen || timed(TMD_BLIND) {
+        skill /= 10;
+    }
+    if timed(TMD_CONFUSED) || timed(TMD_IMAGE) {
+        skill /= 10;
+    }
+    (skill - 4 * i64::from(lock_power)).clamp(2, i64::from(i32::MAX)) as i32
+}
+
+#[test]
+fn unlocking_chance_matches_the_pinned_visibility_and_status_penalties() {
+    let mut player = Player::default();
+    player.timed.resize(TMD_COUNT, 0);
+
+    // From the pinned C routine. Each pair of conditions applies one penalty.
+    for (skill, power, unseen, blind, confused, image, expected) in [
+        (71, 7, false, false, false, false, 43),
+        (183, 1, true, false, false, false, 14),
+        (183, 1, true, true, false, false, 14),
+        (183, 1, false, false, true, true, 14),
+        (183, 1, false, false, true, false, 14),
+        (183, 1, false, false, false, true, 14),
+        (491, 0, false, true, true, false, 4),
+        (491, 1, true, false, false, true, 2),
+        (4, 9, false, false, false, false, 2),
+        (435, 0, false, false, false, false, 435),
+        (-15, 0, false, true, true, true, 2),
+    ] {
+        player.state.skills[SKILL_DISARM_PHYS] = skill;
+        player.timed[TMD_BLIND as usize] = i16::from(blind);
+        player.timed[TMD_CONFUSED as usize] = i16::from(confused);
+        player.timed[TMD_IMAGE as usize] = i16::from(image);
+        assert_eq!(
+            calc_unlocking_chance(Some(&player), power, unseen),
+            expected
+        );
+    }
 }
 
 // Strength and dexterity adjustments by stat index (player-calcs.c:548-634).
@@ -146,14 +205,37 @@ const ADJ_DEX_TA: [i32; 38] = [
     10, 11, 12, 13, 14, 15, 15, 15,
 ];
 
+// Dexterity protection from theft and falling (src/player-calcs.c:640-680).
+pub(crate) const ADJ_DEX_SAFE: [i32; 38] = [
+    0, 1, 2, 3, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 15, 15, 20, 25, 30, 35, 40, 45, 50, 60,
+    70, 80, 90, 100, 100, 100, 100, 100, 100, 100, 100,
+];
+
+#[test]
+fn dexterity_protection_matches_the_pinned_table() {
+    let rows = include_str!("../../../parity/tests/fixtures/dexterity-safety.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), ADJ_DEX_SAFE.len());
+    for (index, row) in rows.enumerate() {
+        let (expected_index, value) = row.split_once('\t').unwrap();
+        assert_eq!(index, expected_index.parse().unwrap());
+        assert_eq!(
+            ADJ_DEX_SAFE[index],
+            value.parse().unwrap(),
+            "dexterity index {index}"
+        );
+    }
+}
+
 // src/player-calcs.c:adj_str_td:272-312.
-const ADJ_STR_TD: [i32; 38] = [
+pub(super) const ADJ_STR_TD: [i32; 38] = [
     -2, -2, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 10,
     11, 12, 13, 14, 15, 16, 18, 20,
 ];
 
 // src/player-calcs.c:adj_dex_th:318-358.
-const ADJ_DEX_TH: [i32; 38] = [
+pub(crate) const ADJ_DEX_TH: [i32; 38] = [
     -3, -2, -2, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 5, 6, 7, 8, 9, 9,
     10, 11, 12, 13, 14, 15, 15, 15,
 ];
@@ -188,11 +270,59 @@ const ADJ_MAG_MANA: [i32; 38] = [
     225, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 800, 800, 800, 800,
 ];
 
-// Upkeep masks from src/player-calcs.h:41-42,58,73.
-const PU_UPDATE_VIEW: u32 = 0x20;
-const PU_MONSTERS: u32 = 0x40;
-const PR_MANA: u32 = 0x80;
-const PR_OBJECT: u32 = 0x0040_0000;
+// Pinned src/player-calcs.c:adj_con_mhp.
+const ADJ_CON_MHP: [i32; 38] = [
+    -250, -150, -100, -75, -50, -25, -10, -5, 0, 5, 10, 25, 50, 75, 100, 150, 175, 200, 225, 250,
+    275, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 900, 1000, 1100, 1250, 1250, 1250,
+];
+
+// Pinned src/player-calcs.c:adj_mag_study.
+const ADJ_MAG_STUDY: [i32; 38] = [
+    0, 0, 10, 20, 30, 40, 50, 60, 70, 80, 85, 90, 95, 100, 105, 110, 115, 120, 130, 140, 150, 160,
+    170, 180, 190, 200, 210, 220, 230, 240, 250, 250, 250, 250, 250, 250, 250, 250,
+];
+
+// Upkeep masks from src/player-calcs.h.
+pub(crate) const PN_COMBINE: u32 = 0x0000_0001;
+pub(crate) const PU_BONUS: u32 = 0x00000001;
+const PU_TORCH: u32 = 0x00000002;
+pub(crate) const PU_HP: u32 = 0x00000004;
+const PU_MANA: u32 = 0x00000008;
+pub(crate) const PU_SPELLS: u32 = 0x00000010;
+const PU_UPDATE_VIEW: u32 = 0x00000020;
+const PU_MONSTERS: u32 = 0x00000040;
+const PU_DISTANCE: u32 = 0x00000080;
+const PU_PANEL: u32 = 0x00000100;
+pub(crate) const PU_INVEN: u32 = 0x00000200;
+const PR_MISC: u32 = 0x00000001;
+const PR_TITLE: u32 = 0x00000002;
+const PR_LEV: u32 = 0x00000004;
+const PR_EXP: u32 = 0x00000008;
+const PR_STATS: u32 = 0x00000010;
+const PR_ARMOR: u32 = 0x00000020;
+const PR_HP: u32 = 0x00000040;
+const PR_MANA: u32 = 0x00000080;
+const PR_GOLD: u32 = 0x00000100;
+const PR_HEALTH: u32 = 0x00000200;
+const PR_SPEED: u32 = 0x00000400;
+const PR_STUDY: u32 = 0x00000800;
+const PR_DEPTH: u32 = 0x00001000;
+const PR_STATUS: u32 = 0x00002000;
+const PR_DTRAP: u32 = 0x00004000;
+pub const PR_STATE: u32 = 0x00008000;
+pub const PR_MAP: u32 = 0x00010000;
+/// A map update has queued changes for the frontend to refresh.
+pub const PR_REFRESH_MAP: u32 = 0x0002_0000;
+const PR_INVEN: u32 = 0x00040000;
+const PR_EQUIP: u32 = 0x00080000;
+const PR_MESSAGE: u32 = 0x00100000;
+const PR_MONSTER: u32 = 0x00200000;
+const PR_OBJECT: u32 = 0x00400000;
+pub const PR_MONLIST: u32 = 0x00800000;
+pub const PR_ITEMLIST: u32 = 0x01000000;
+const PR_FEELING: u32 = 0x02000000;
+const PR_LIGHT: u32 = 0x04000000;
+const PR_SUBWINDOW: u32 = PR_MONSTER | PR_OBJECT | PR_MONLIST | PR_ITEMLIST;
 
 type EquippedObject<'a> = (&'a Object, Option<&'a Object>);
 type WeaponAtSlot<'a> = (i32, EquippedObject<'a>);
@@ -1091,120 +1221,1058 @@ pub fn equipped_item_slot(slots: &[EquipSlot], body: &PlayerBody, item: Option<O
     item.map_or(i32::from(body.count), |id| object_slot(slots, body, id))
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Host display checks used by the C upkeep handlers.
+pub struct PlayerDisplay<'a> {
+    pub character_generated: bool,
+    pub map_is_visible: &'a dyn Fn() -> bool,
+}
 
-/// Return the chance, out of 100, for unlocking a locked door with the given
-/// lock power.
-///
-/// \param p is the player trying to unlock the door.
-/// \param lock_power is the power of the lock.
-/// \param lock_unseen, if true, assumes the player does not have sufficient
-/// light to work with the lock.
-/// Port of `src/player-calcs.c:calc_unlocking_chance:1676-1690`.
-pub fn calc_unlocking_chance(
-    p: Option<&crate::player::types::Player>,
-    lock_power: i32,
-    lock_unseen: bool,
-) -> i32 {
-    todo!()
+/// `src/player-calcs.c:calc_hitpoints:1562-1591` (static).
+fn calc_hitpoints(p: &mut Player) {
+    let level = i32::from(p.lev);
+    let Some(&base) = p.player_hp.get((level - 1) as usize) else {
+        return;
+    };
+    let bonus = ADJ_CON_MHP[p.state.stat_ind[STAT_CON as usize] as usize];
+    let maximum = (i32::from(base) + bonus * level / 100).max(level + 1);
+    if i32::from(p.mhp) != maximum {
+        p.mhp = maximum as i16;
+        if i32::from(p.chp) >= maximum {
+            p.chp = p.mhp;
+            p.chp_frac = 0;
+        }
+        p.upkeep.redraw |= PR_HP;
+    }
 }
+
+fn report_spell_change(
+    game_data: &GameData,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    format: &std::ffi::CStr,
+    spell: &ClassSpell,
+) {
+    let realm = spell.realm.expect("spell realm");
+    msg(
+        messages,
+        events,
+        Some(format),
+        &[
+            VariadicArg::Text(
+                game_data.realms[realm.0]
+                    .spell_noun
+                    .clone()
+                    .expect("spell noun"),
+            ),
+            VariadicArg::Text(spell.name.clone().expect("spell name")),
+        ],
+    );
+}
+
+/// `src/player-calcs.c:calc_spells:1268-1470` (static).
+fn calc_spells(
+    game_data: &GameData,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    p: &mut Player,
+    class: &PlayerClass,
+    character_generated: bool,
+) {
+    const LEARNED: u8 = 0x01;
+    const FORGOTTEN: u8 = 0x04;
+    const UNUSED: usize = 99;
+    if class.magic.total_spells == 0 || !character_generated || p.upkeep.only_partial {
+        return;
+    }
+
+    let total = class.magic.total_spells as usize;
+    let spells: Vec<_> = class
+        .magic
+        .books
+        .iter()
+        .take(class.magic.num_books as usize)
+        .flat_map(|book| book.spells.iter().take(book.num_spells as usize))
+        .take(total)
+        .collect();
+    let level = i32::from(p.lev);
+    let levels = (level - class.magic.spell_first + 1).max(0);
+    let percent = ADJ_MAG_STUDY[average_spell_stat(game_data, class, &p.state)];
+    let known = p
+        .spell_flags
+        .iter()
+        .take(total)
+        .filter(|&&flags| flags & LEARNED != 0)
+        .count();
+    let old_count = p.upkeep.new_spells;
+    p.upkeep.new_spells = (percent * levels + 50) / 100 - known as i32;
+
+    // Forget above-level spells first, then any excess in reverse learning order.
+    for above_level in [true, false] {
+        for &index in p.spell_order.iter().take(total).rev() {
+            if !above_level && p.upkeep.new_spells >= 0 {
+                break;
+            }
+            let index = usize::from(index);
+            if index >= UNUSED {
+                continue;
+            }
+            let Some(&spell) = spells.get(index) else {
+                continue;
+            };
+            let Some(flags) = p.spell_flags.get_mut(index) else {
+                continue;
+            };
+            if (above_level && spell.slevel <= level) || *flags & LEARNED == 0 {
+                continue;
+            }
+            *flags = (*flags | FORGOTTEN) & !LEARNED;
+            report_spell_change(
+                game_data,
+                messages,
+                events,
+                c"You have forgotten the %s of %s.",
+                spell,
+            );
+            p.upkeep.new_spells += 1;
+        }
+    }
+
+    for &index in p.spell_order.iter().take(total) {
+        let index = usize::from(index);
+        if p.upkeep.new_spells <= 0 || index >= UNUSED {
+            break;
+        }
+        let Some(&spell) = spells.get(index) else {
+            continue;
+        };
+        let Some(flags) = p.spell_flags.get_mut(index) else {
+            continue;
+        };
+        if spell.slevel <= level && *flags & FORGOTTEN != 0 {
+            *flags = (*flags | LEARNED) & !FORGOTTEN;
+            report_spell_change(
+                game_data,
+                messages,
+                events,
+                c"You have remembered the %s of %s.",
+                spell,
+            );
+            p.upkeep.new_spells -= 1;
+        }
+    }
+
+    let available = spells
+        .iter()
+        .zip(&p.spell_flags)
+        .filter(|(spell, flags)| {
+            spell.slevel != 0 && spell.slevel <= level && **flags & LEARNED == 0
+        })
+        .count();
+    p.upkeep.new_spells = p.upkeep.new_spells.min(available as i32);
+    if p.upkeep.new_spells != old_count {
+        if p.upkeep.new_spells != 0 {
+            let mut nouns = Vec::new();
+            let realms = class_magic_realms(game_data, class, None);
+            for (index, realm) in realms.iter().enumerate() {
+                if index > 0 {
+                    let separator = if index + 1 == realms.len() {
+                        b" or ".as_slice()
+                    } else {
+                        b", "
+                    };
+                    nouns.extend_from_slice(separator);
+                }
+                let noun = game_data.realms[realm.0]
+                    .spell_noun
+                    .as_ref()
+                    .expect("spell noun");
+                nouns.extend_from_slice(noun.to_bytes());
+                if p.upkeep.new_spells > 1 {
+                    nouns.push(b's');
+                }
+            }
+            nouns.truncate(119); // The pinned routine uses a 120-byte C string.
+            msg(
+                messages,
+                events,
+                Some(c"You can learn %d more %s."),
+                &[
+                    VariadicArg::Signed(i64::from(p.upkeep.new_spells)),
+                    VariadicArg::Text(std::ffi::CString::new(nouns).expect("spell nouns")),
+                ],
+            );
+        }
+        p.upkeep.redraw |= PR_STUDY | PR_OBJECT;
+    }
+}
+
+/// `src/player-calcs.c:update_bonuses:2336-2459` (static).
+fn update_bonuses(
+    game_data: &GameData,
+    game_state: &GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    p: &mut Player,
+) {
+    let mut state = p.state.clone();
+    let mut known = p.known_state.clone();
+    calc_bonuses(game_data, game_state, None, p, &mut state, false, true);
+    calc_bonuses(game_data, game_state, None, p, &mut known, true, true);
+
+    if state.stat_top != p.state.stat_top || state.stat_use != p.state.stat_use {
+        p.upkeep.redraw |= PR_STATS;
+    }
+    if state.stat_ind[STAT_CON as usize] != p.state.stat_ind[STAT_CON as usize] {
+        p.upkeep.update |= PU_HP;
+    }
+    if state.stat_ind != p.state.stat_ind {
+        p.upkeep.update |= PU_MANA | PU_SPELLS;
+    }
+    if [OF_TELEPATHY, OF_SEE_INVIS].into_iter().any(|flag| {
+        flag_has(&state.flags, OF_SIZE, flag) != flag_has(&p.state.flags, OF_SIZE, flag)
+    }) {
+        p.upkeep.update |= PU_MONSTERS;
+    }
+    if state.speed != p.state.speed {
+        p.upkeep.redraw |= PR_SPEED;
+    }
+    if (known.ac, known.to_a) != (p.known_state.ac, p.known_state.to_a) {
+        p.upkeep.redraw |= PR_ARMOR;
+    }
+    if state.cur_light != p.state.cur_light {
+        p.upkeep.update |= PU_UPDATE_VIEW | PU_MONSTERS;
+    }
+    if weight_limit(&p.state) != weight_limit(&state) {
+        p.upkeep.redraw |= PR_INVEN;
+    }
+
+    if !p.upkeep.only_partial {
+        let equipped =
+            |slot| equipped_item_by_slot_name(&game_data.bodies.slots, p, slot).is_some();
+        if p.state.heavy_shoot != state.heavy_shoot {
+            let message = if state.heavy_shoot {
+                c"You have trouble wielding such a heavy bow."
+            } else if equipped(c"shooting") {
+                c"You have no trouble wielding your bow."
+            } else {
+                c"You feel relieved to put down your heavy bow."
+            };
+            msg(messages, events, Some(message), &[]);
+        }
+        if p.state.heavy_wield != state.heavy_wield {
+            let message = if state.heavy_wield {
+                c"You have trouble wielding such a heavy weapon."
+            } else if equipped(c"weapon") {
+                c"You have no trouble wielding your weapon."
+            } else {
+                c"You feel relieved to put down your heavy weapon."
+            };
+            msg(messages, events, Some(message), &[]);
+        }
+        if p.state.bless_wield != state.bless_wield {
+            if state.bless_wield {
+                msg(
+                    messages,
+                    events,
+                    Some(c"You feel attuned to your weapon."),
+                    &[],
+                );
+            } else if equipped(c"weapon") {
+                msg(
+                    messages,
+                    events,
+                    Some(c"You feel less attuned to your weapon."),
+                    &[],
+                );
+            }
+        }
+        if p.state.cumber_armor != state.cumber_armor {
+            let message = if state.cumber_armor {
+                c"The weight of your armor reduces your maximum SP."
+            } else {
+                c"Your maximum SP is no longer reduced by armor weight."
+            };
+            msg(messages, events, Some(message), &[]);
+        }
+    }
+    p.state = state;
+    p.known_state = known;
+}
+
+const REDRAW_EVENTS: &[(u32, GameEventType)] = {
+    use GameEventType::*;
+    &[
+        (PR_MISC, EVENT_RACE_CLASS),
+        (PR_TITLE, EVENT_PLAYERTITLE),
+        (PR_LEV, EVENT_PLAYERLEVEL),
+        (PR_EXP, EVENT_EXPERIENCE),
+        (PR_STATS, EVENT_STATS),
+        (PR_ARMOR, EVENT_AC),
+        (PR_HP, EVENT_HP),
+        (PR_MANA, EVENT_MANA),
+        (PR_GOLD, EVENT_GOLD),
+        (PR_HEALTH, EVENT_MONSTERHEALTH),
+        (PR_DEPTH, EVENT_DUNGEONLEVEL),
+        (PR_SPEED, EVENT_PLAYERSPEED),
+        (PR_STATE, EVENT_STATE),
+        (PR_STATUS, EVENT_STATUS),
+        (PR_STUDY, EVENT_STUDYSTATUS),
+        (PR_DTRAP, EVENT_DETECTIONSTATUS),
+        (PR_FEELING, EVENT_FEELING),
+        (PR_LIGHT, EVENT_LIGHT),
+        (PR_INVEN, EVENT_INVENTORY),
+        (PR_EQUIP, EVENT_EQUIPMENT),
+        (PR_MONLIST, EVENT_MONSTERLIST),
+        (PR_ITEMLIST, EVENT_ITEMLIST),
+        (PR_MONSTER, EVENT_MONSTERTARGET),
+        (PR_OBJECT, EVENT_OBJECTTARGET),
+        (PR_MESSAGE, EVENT_MESSAGE),
+    ]
+};
+
 /// Computes weight remaining before burdened.
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:weight_remaining:1756-1766`.
-pub fn weight_remaining(p: Option<&mut crate::player::types::Player>) -> i32 {
-    todo!()
+pub fn weight_remaining(p: &Player) -> i32 {
+    60 * ADJ_STR_WGT[p.state.stat_ind[STAT_STR as usize] as usize] - p.upkeep.total_weight - 1
 }
+
 /// Track the given monster
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:health_track:2470-2474`.
-pub fn health_track(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    mon: Option<&mut crate::mon::types::Monster>,
-) {
-    todo!()
+pub fn health_track(upkeep: &mut PlayerUpkeep, monster: Option<MonsterId>) {
+    upkeep.health_who = monster;
+    upkeep.redraw |= PR_HEALTH;
 }
+
 /// Track the given monster race
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:monster_race_track:2479-2486`.
-pub fn monster_race_track(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    race: Option<&mut crate::mon::types::MonsterRace>,
-) {
-    todo!()
+pub fn monster_race_track(upkeep: &mut PlayerUpkeep, race: Option<MonsterRaceId>) {
+    upkeep.monster_race = race;
+    upkeep.redraw |= PR_MONSTER;
 }
+
 /// Track the given object kind
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:track_object_kind:2501-2506`.
-pub fn track_object_kind(
-    upkeep: Option<&mut crate::player::types::PlayerUpkeep>,
-    kind: Option<&mut crate::obj::types::ObjectKind>,
-) {
-    todo!()
+pub fn track_object_kind(upkeep: &mut PlayerUpkeep, kind: Option<ObjectKindId>) {
+    track_object(upkeep, None);
+    upkeep.object_kind = kind;
 }
+
 /// Cancel all object tracking
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:track_object_cancel:2511-2516`.
-pub fn track_object_cancel(upkeep: Option<&mut crate::player::types::PlayerUpkeep>) {
-    todo!()
+pub fn track_object_cancel(upkeep: &mut PlayerUpkeep) {
+    track_object(upkeep, None);
 }
-/// Handle "player->upkeep->notice"
+
+/// Process inventory, pack, and monster-message notices in order.
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:notice_stuff:2536-2560`.
 pub fn notice_stuff(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    confirm: &mut ConfirmDrop<'_>,
 ) {
-    todo!()
+    if p.upkeep.notice & PN_IGNORE != 0 {
+        p.upkeep.notice &= !PN_IGNORE;
+        ignore_drop(game_data, game_state, command_queue, p, confirm);
+    }
+    if p.upkeep.notice & PN_COMBINE != 0 {
+        p.upkeep.notice &= !PN_COMBINE;
+        combine_pack(game_data, game_state, messages, command_queue, event_bus, p);
+    }
+    if p.upkeep.notice & PN_MON_MESSAGE != 0 {
+        p.upkeep.notice &= !PN_MON_MESSAGE;
+        show_monster_messages(
+            game_data,
+            p,
+            messages,
+            event_bus,
+            &mut game_state.monster_messages,
+        );
+    }
 }
+
 /// Handle "player->upkeep->update"
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:update_stuff:2565-2630`.
 pub fn update_stuff(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    p: &mut Player,
 ) {
-    todo!()
+    if p.upkeep.update == 0 {
+        return;
+    }
+    if p.upkeep.update & PU_INVEN != 0 {
+        p.upkeep.update &= !PU_INVEN;
+        calc_inventory(game_data, game_state, messages, event_bus, p);
+    }
+    if p.upkeep.update & PU_BONUS != 0 {
+        p.upkeep.update &= !PU_BONUS;
+        update_bonuses(game_data, game_state, messages, event_bus, p);
+    }
+    if p.upkeep.update & PU_TORCH != 0 {
+        p.upkeep.update &= !PU_TORCH;
+        let mut state = std::mem::take(&mut p.state);
+        calc_light(game_data, game_state, p, &mut state, None, true);
+        p.state = state;
+    }
+    if p.upkeep.update & PU_HP != 0 {
+        p.upkeep.update &= !PU_HP;
+        calc_hitpoints(p);
+    }
+    if p.upkeep.update & PU_MANA != 0 {
+        p.upkeep.update &= !PU_MANA;
+        if let Some(class) = p
+            .r#class
+            .and_then(|id| game_data.classes.records.get(id.0 as usize))
+        {
+            let mut state = std::mem::take(&mut p.state);
+            calc_mana(game_data, p, class, &mut state, None, true);
+            p.state = state;
+        }
+    }
+    if p.upkeep.update & PU_SPELLS != 0 {
+        p.upkeep.update &= !PU_SPELLS;
+        if let Some(class) = p
+            .r#class
+            .and_then(|id| game_data.classes.records.get(id.0 as usize))
+        {
+            calc_spells(
+                game_data,
+                messages,
+                event_bus,
+                p,
+                class,
+                display.character_generated,
+            );
+        }
+    }
+
+    if !display.character_generated || !(display.map_is_visible)() {
+        return;
+    }
+    if p.upkeep.update & PU_UPDATE_VIEW != 0 {
+        if let Some(cave) = game_state.cave {
+            p.upkeep.update &= !PU_UPDATE_VIEW;
+            update_view(game_data, game_state, rng, messages, event_bus, cave, p);
+        }
+    }
+    if p.upkeep.update & PU_DISTANCE != 0 {
+        p.upkeep.update &= !(PU_DISTANCE | PU_MONSTERS);
+        update_monsters(game_data, p, command_queue, event_bus, game_state, true);
+    }
+    if p.upkeep.update & PU_MONSTERS != 0 {
+        p.upkeep.update &= !PU_MONSTERS;
+        update_monsters(game_data, p, command_queue, event_bus, game_state, false);
+    }
+    if p.upkeep.update & PU_PANEL != 0 {
+        p.upkeep.update &= !PU_PANEL;
+        event_signal(event_bus, EVENT_PLAYERMOVED);
+    }
 }
+
 /// Handle "player->upkeep->redraw"
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:redraw_stuff:2678-2723`.
-pub fn redraw_stuff(
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
+pub fn redraw_stuff(event_bus: &mut EventBus, display: &PlayerDisplay<'_>, p: &mut Player) {
+    redraw_stuff_with_map_update(event_bus, display, p, |_| {});
 }
+
+/// Run redraw upkeep with a host that can update a whole map for the live player.
+/// The callback runs during the map event, before the original redraw flags are cleared.
+pub fn redraw_stuff_with_map_update(
+    event_bus: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    p: &mut Player,
+    update_map: impl FnOnce(&mut Player),
+) {
+    let mut redraw = p.upkeep.redraw;
+    if redraw == 0 || !display.character_generated {
+        return;
+    }
+    if !(display.map_is_visible)() {
+        redraw &= PR_SUBWINDOW;
+    }
+    if (player_resting_count(Some(p)) % 100 != 0 || p.upkeep.running % 100 != 0)
+        && redraw & (PR_MESSAGE | PR_MAP) == 0
+    {
+        return;
+    }
+    for &(flag, event) in REDRAW_EVENTS {
+        if redraw & flag != 0 {
+            event_signal(event_bus, event);
+        }
+    }
+    if redraw & PR_MAP != 0 {
+        event_signal_point(event_bus, EVENT_MAP, -1, -1);
+        update_map(p);
+    }
+    p.upkeep.redraw &= !redraw;
+    if (display.map_is_visible)() {
+        event_signal(event_bus, EVENT_END);
+    }
+}
+
 /// Handle "player->upkeep->update" and "player->upkeep->redraw"
+/// Rust ownership signature.
 /// Port of `src/player-calcs.c:handle_stuff:2729-2733`.
 pub fn handle_stuff(
-    paths: &crate::types::state::Paths,
-    game_data: &mut crate::types::state::GameData,
-    chunk: &mut crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    lore: &mut crate::types::state::Lore,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    command_queue: &mut crate::types::state::CommandQueue,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    ui: &mut dyn crate::types::state::Ui,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    command_queue: &mut CommandQueue,
+    event_bus: &mut EventBus,
+    display: &PlayerDisplay<'_>,
+    p: &mut Player,
 ) {
-    todo!()
+    if p.upkeep.update != 0 {
+        update_stuff(
+            game_data,
+            game_state,
+            rng,
+            messages,
+            command_queue,
+            event_bus,
+            display,
+            p,
+        );
+    }
+    if p.upkeep.redraw != 0 {
+        redraw_stuff(event_bus, display, p);
+    }
 }
-// END GENERATED SIGNATURE STUBS
+
+#[cfg(test)]
+mod upkeep_tests {
+    use std::cell::{Cell, RefCell};
+    use std::ffi::CStr;
+
+    use super::*;
+    use crate::game::event::event_add_handler;
+    use crate::game::message::{message_str, messages_init, messages_num};
+    use crate::player::types::{ClassBook, ClassMagic, MagicRealm, MagicRealmId};
+    use crate::types::event::{
+        GameEventData, EVENT_HP, EVENT_MESSAGE, EVENT_MONSTERLIST, EVENT_OBJECTTARGET, EVENT_STATUS,
+    };
+    use crate::types::misc::{HostDataId, Loc};
+
+    thread_local! {
+        static EVENTS: RefCell<Vec<(GameEventType, Option<Loc>)>> =
+            const { RefCell::new(Vec::new()) };
+    }
+
+    fn record(event: GameEventType, data: Option<&mut GameEventData>, _: Option<HostDataId>) {
+        let grid = match data {
+            Some(GameEventData::Point(grid)) => Some(*grid),
+            _ => None,
+        };
+        EVENTS.with_borrow_mut(|events| events.push((event, grid)));
+    }
+
+    fn recording_bus() -> EventBus {
+        EVENTS.with_borrow_mut(Vec::clear);
+        let mut bus = EventBus::default();
+        for event in [
+            EVENT_HP,
+            EVENT_STATUS,
+            EVENT_MONSTERLIST,
+            EVENT_OBJECTTARGET,
+            EVENT_MESSAGE,
+            EVENT_MAP,
+            EVENT_END,
+            EVENT_PLAYERMOVED,
+        ] {
+            event_add_handler(&mut bus, event, record, None);
+        }
+        bus
+    }
+
+    #[test]
+    fn notice_dispatches_ignore_then_new_combine_then_monster_messages() {
+        use crate::base::quark::{quark_str, quarks_init};
+        use crate::game::cmd::core::cmdq_peek;
+        use crate::list::mon_message::MON_MSG_FLEE_IN_TERROR;
+        use crate::list::mon_temp_flags::MFLAG_VISIBLE;
+        use crate::mon::msg::add_monster_message;
+        use crate::mon::types::{Monster, MonsterRace, MFLAG_SIZE};
+        use crate::obj::types::{DetachedObject, OBJ_NOTICE_IGNORE};
+        use crate::player::types::{ChunkId, EquipSlotId};
+        use crate::types::cmd::CmdCode;
+        use crate::types::event::{EVENT_EQUIPMENT, EVENT_INVENTORY};
+
+        let mut bus = recording_bus();
+        for event in [EVENT_INVENTORY, EVENT_EQUIPMENT] {
+            event_add_handler(&mut bus, event, record, None);
+        }
+        let mut data = GameData::default();
+        data.monsters.records.push(MonsterRace {
+            name: Some(c"mole".into()),
+            ..MonsterRace::default()
+        });
+
+        const OTHER_NOTICE: u32 = 1 << 31;
+        let mut state = GameState::default();
+        quarks_init(&mut state.quarks);
+        let mut player = Player::default();
+        player.upkeep.notice = PN_IGNORE | OTHER_NOTICE;
+        let mut obj = Some(DetachedObject {
+            real: Object {
+                kind: Some(ObjectKindId(0)),
+                number: 1,
+                ..Object::default()
+            },
+            known: Some(Object {
+                kind: Some(ObjectKindId(0)),
+                number: 1,
+                notice: OBJ_NOTICE_IGNORE as _,
+                ..Object::default()
+            }),
+        });
+        let item = gear_insert_end(&mut player, &mut obj).unwrap();
+        player.body.count = 1;
+        player.body.slots = Some(EquipSlotId(0));
+        data.bodies.slots.push(EquipSlot {
+            obj: Some(item),
+            ..EquipSlot::default()
+        });
+
+        let mut monster = Monster {
+            race: Some(MonsterRaceId(0)),
+            midx: 1,
+            ..Monster::default()
+        };
+        flag_on(&mut monster.mflag, MFLAG_SIZE, MFLAG_VISIBLE);
+        assert!(add_monster_message(
+            &mut player.upkeep,
+            &mut state.monster_messages,
+            ChunkId(0),
+            &monster,
+            true,
+            MON_MSG_FLEE_IN_TERROR,
+            true,
+        ));
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        let mut queue = CommandQueue::default();
+        notice_stuff(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut queue,
+            &mut bus,
+            &mut player,
+            &mut |_, _, player, id, prompt| {
+                EVENTS.with_borrow(|events| assert!(events.is_empty()));
+                assert_eq!(player.upkeep.notice, PN_MON_MESSAGE | OTHER_NOTICE);
+                assert_eq!((id, prompt), (item, c"Really take off and drop"));
+                false
+            },
+        );
+        let object = player.gear_object(item).unwrap();
+        assert_eq!(quark_str(&state.quarks, object.note), Some(c"!d"));
+        assert_eq!(player.upkeep.notice, OTHER_NOTICE);
+        assert_eq!(player.upkeep.update, PU_INVEN);
+        assert_eq!(cmdq_peek(&mut queue).code, CmdCode::CMD_NULL);
+        assert_eq!(messages_num(&messages), 1);
+        assert_eq!(message_str(&messages, 0), c"The mole flees in terror!");
+        EVENTS.with_borrow_mut(|events| {
+            assert_eq!(
+                events.as_slice(),
+                &[
+                    (EVENT_INVENTORY, None),
+                    (EVENT_EQUIPMENT, None),
+                    (EVENT_MESSAGE, None)
+                ]
+            );
+            events.clear();
+        });
+
+        notice_stuff(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut queue,
+            &mut bus,
+            &mut player,
+            &mut |_, _, _, _, _| panic!("the ignore flag has been cleared"),
+        );
+        assert_eq!(messages_num(&messages), 1);
+        EVENTS.with_borrow(|events| assert!(events.is_empty()));
+    }
+
+    #[test]
+    fn redraw_matches_the_pinned_display_and_throttling_cases() {
+        let mut bus = recording_bus();
+        let base = PR_HP | PR_MONLIST | PR_OBJECT | PR_STATUS;
+        let subwindow = [EVENT_MONSTERLIST, EVENT_OBJECTTARGET];
+        let normal = [
+            EVENT_HP,
+            EVENT_STATUS,
+            EVENT_MONSTERLIST,
+            EVENT_OBJECTTARGET,
+            EVENT_END,
+        ];
+        let forced = [
+            EVENT_HP,
+            EVENT_STATUS,
+            EVENT_MONSTERLIST,
+            EVENT_OBJECTTARGET,
+            EVENT_MESSAGE,
+            EVENT_MAP,
+            EVENT_END,
+        ];
+        for (generated, visible, rest, run, extra, pending, queries, trace) in [
+            (false, true, 0, 0, 0, base, 0, [].as_slice()),
+            (
+                true,
+                false,
+                0,
+                0,
+                0,
+                PR_HP | PR_STATUS,
+                2,
+                subwindow.as_slice(),
+            ),
+            (true, true, 1, 0, 0, base, 1, [].as_slice()),
+            (true, true, 100, 0, 0, 0, 2, normal.as_slice()),
+            (
+                true,
+                true,
+                0,
+                1,
+                PR_MAP | PR_MESSAGE,
+                0,
+                2,
+                forced.as_slice(),
+            ),
+        ] {
+            let count = Cell::new(0);
+            let display = PlayerDisplay {
+                character_generated: generated,
+                map_is_visible: &|| {
+                    count.set(count.get() + 1);
+                    visible
+                },
+            };
+            let mut player = Player::default();
+            player.upkeep.redraw = base | extra;
+            player.upkeep.resting = rest;
+            player.upkeep.running = run;
+            redraw_stuff(&mut bus, &display, &mut player);
+            let expected: Vec<_> = trace
+                .iter()
+                .map(|&event| (event, (event == EVENT_MAP).then_some(Loc { x: -1, y: -1 })))
+                .collect();
+            assert_eq!(EVENTS.with_borrow_mut(std::mem::take), expected);
+            assert_eq!(player.upkeep.redraw, pending);
+            assert_eq!(count.get(), queries);
+        }
+    }
+
+    #[test]
+    fn upkeep_clamps_hit_points_and_defers_panel_and_redraw_until_visible() {
+        let mut bus = recording_bus();
+        let visible = Cell::new(false);
+        let display = PlayerDisplay {
+            character_generated: true,
+            map_is_visible: &|| visible.get(),
+        };
+        let mut state = GameState::default();
+        let mut data = GameData::default();
+        let mut messages = Messages::default();
+        let mut commands = CommandQueue::default();
+        let mut rng = Rng::default();
+        let mut player = Player {
+            lev: 5,
+            mhp: 100,
+            chp: 99,
+            chp_frac: 71,
+            ..Player::default()
+        };
+        player.player_hp[4] = 27;
+        player.state.stat_ind[STAT_CON as usize] = 15;
+        player.upkeep.update = PU_HP | PU_PANEL;
+        handle_stuff(
+            &mut data,
+            &mut state,
+            &mut rng,
+            &mut messages,
+            &mut commands,
+            &mut bus,
+            &display,
+            &mut player,
+        );
+        assert_eq!((player.chp, player.mhp, player.chp_frac), (34, 34, 0));
+        assert_eq!(player.upkeep.update, PU_PANEL);
+        assert_eq!(player.upkeep.redraw, PR_HP);
+        assert!(EVENTS.with_borrow_mut(std::mem::take).is_empty());
+
+        visible.set(true);
+        handle_stuff(
+            &mut data,
+            &mut state,
+            &mut rng,
+            &mut messages,
+            &mut commands,
+            &mut bus,
+            &display,
+            &mut player,
+        );
+        assert_eq!((player.upkeep.update, player.upkeep.redraw), (0, 0));
+        assert_eq!(
+            EVENTS.with_borrow_mut(std::mem::take),
+            [
+                (EVENT_PLAYERMOVED, None),
+                (EVENT_HP, None),
+                (EVENT_END, None)
+            ]
+        );
+    }
+
+    #[test]
+    fn distance_update_consumes_monster_refresh_and_uses_the_active_arena() {
+        use crate::cave::cave_new;
+        use crate::mon::types::{Monster, MonsterRace};
+
+        let mut data = GameData::default();
+        data.constants.level_monster_max = 2;
+        data.monsters.records.push(MonsterRace::default());
+        let mut state = GameState {
+            character_dungeon: true,
+            ..GameState::default()
+        };
+        let cave = cave_new(&data, &mut state, 7, 7).unwrap();
+        state.cave = Some(cave);
+        let arena = state.chunk_mut(cave).unwrap();
+        arena.mon_max = 2;
+        arena.monsters[1] = Some(Monster {
+            midx: 1,
+            race: Some(MonsterRaceId(0)),
+            grid: Loc { x: 4, y: 4 },
+            ..Monster::default()
+        });
+        let mut player = Player {
+            grid: Loc { x: 2, y: 2 },
+            ..Player::default()
+        };
+        let display = PlayerDisplay {
+            character_generated: true,
+            map_is_visible: &|| true,
+        };
+        player.upkeep.update = PU_DISTANCE | PU_MONSTERS;
+        update_stuff(
+            &mut data,
+            &mut state,
+            &mut Rng::default(),
+            &mut Messages::default(),
+            &mut CommandQueue::default(),
+            &mut EventBus::default(),
+            &display,
+            &mut player,
+        );
+        assert_eq!(player.upkeep.update, 0);
+        assert_eq!(
+            state.chunk(cave).unwrap().monsters[1]
+                .as_ref()
+                .unwrap()
+                .cdis,
+            3
+        );
+    }
+
+    #[test]
+    fn study_replays_the_pinned_forget_and_remember_order() {
+        let realm = MagicRealmId(0);
+        let mut data = GameData::default();
+        data.realms.push(MagicRealm {
+            name: Some(c"arcane".to_owned()),
+            spell_noun: Some(c"spell".to_owned()),
+            stat: STAT_INT,
+            ..MagicRealm::default()
+        });
+        let spells = [(c"First", 1), (c"Second", 2), (c"Third", 9), (c"Fourth", 4)]
+            .map(|(name, slevel)| ClassSpell {
+                name: Some(name.to_owned()),
+                realm: Some(realm),
+                slevel,
+                ..ClassSpell::default()
+            })
+            .into();
+        let class = PlayerClass {
+            magic: ClassMagic {
+                spell_first: 1,
+                num_books: 1,
+                total_spells: 4,
+                books: vec![ClassBook {
+                    realm: Some(realm),
+                    num_spells: 4,
+                    spells,
+                    ..ClassBook::default()
+                }],
+                ..ClassMagic::default()
+            },
+            ..PlayerClass::default()
+        };
+        let mut player = Player {
+            spell_flags: vec![1, 4, 1, 0],
+            spell_order: vec![0, 1, 2, 99],
+            ..Player::default()
+        };
+        let cases: [(bool, i16, i32, i32, u32, [u8; 4], &[&CStr]); 5] = [
+            (false, 3, 15, 0, 0, [1, 4, 1, 0], &[]),
+            (
+                true,
+                3,
+                15,
+                0,
+                0,
+                [1, 1, 4, 0],
+                &[
+                    c"You have forgotten the spell of Third.",
+                    c"You have remembered the spell of Second.",
+                ],
+            ),
+            (
+                true,
+                1,
+                15,
+                0,
+                0,
+                [1, 4, 4, 0],
+                &[c"You have forgotten the spell of Second."],
+            ),
+            (
+                true,
+                6,
+                15,
+                1,
+                PR_STUDY | PR_OBJECT,
+                [1, 1, 4, 0],
+                &[
+                    c"You have remembered the spell of Second.",
+                    c"You can learn 1 more spell.",
+                ],
+            ),
+            (
+                true,
+                2,
+                0,
+                0,
+                PR_STUDY | PR_OBJECT,
+                [4, 4, 4, 0],
+                &[
+                    c"You have forgotten the spell of Second.",
+                    c"You have forgotten the spell of First.",
+                ],
+            ),
+        ];
+        for (ready, level, stat, study, redraw, flags, expected) in cases {
+            let mut messages = Messages::default();
+            messages_init(&mut messages);
+            player.lev = level;
+            player.state.stat_ind[STAT_INT as usize] = stat;
+            player.upkeep.redraw = 0;
+            calc_spells(
+                &data,
+                &mut messages,
+                &mut EventBus::default(),
+                &mut player,
+                &class,
+                ready,
+            );
+            assert_eq!(player.upkeep.new_spells, study);
+            assert_eq!(player.upkeep.redraw, redraw);
+            assert_eq!(player.spell_flags, flags);
+            let actual: Vec<_> = (0..messages_num(&messages))
+                .rev()
+                .map(|age| message_str(&messages, age))
+                .collect();
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
+    fn study_message_uses_or_before_the_final_realm() {
+        let mut data = GameData::default();
+        let mut class = PlayerClass::default();
+        class.magic.spell_first = 1;
+        class.magic.num_books = 3;
+        class.magic.total_spells = 3;
+        for (index, noun) in [c"spell", c"prayer", c"chant"].into_iter().enumerate() {
+            let realm = MagicRealmId(index);
+            data.realms.push(MagicRealm {
+                name: Some(noun.to_owned()),
+                spell_noun: Some(noun.to_owned()),
+                stat: STAT_INT,
+                ..MagicRealm::default()
+            });
+            class.magic.books.push(ClassBook {
+                realm: Some(realm),
+                num_spells: 1,
+                spells: vec![ClassSpell {
+                    realm: Some(realm),
+                    slevel: 1,
+                    ..ClassSpell::default()
+                }],
+                ..ClassBook::default()
+            });
+        }
+        let mut player = Player {
+            lev: 6,
+            spell_flags: vec![0; 3],
+            spell_order: vec![99; 3],
+            ..Player::default()
+        };
+        player.state.stat_ind[STAT_INT as usize] = 15;
+        let mut messages = Messages::default();
+        messages_init(&mut messages);
+        calc_spells(
+            &data,
+            &mut messages,
+            &mut EventBus::default(),
+            &mut player,
+            &class,
+            true,
+        );
+        assert_eq!(
+            message_str(&messages, 0),
+            c"You can learn 3 more chants, prayers or spells."
+        );
+    }
+
+    #[test]
+    fn tracking_and_encumbrance_preserve_the_upkeep_masks_and_ids() {
+        let mut player = Player::default();
+        player.state.stat_ind[STAT_STR as usize] = 15;
+        player.upkeep.total_weight = 999;
+        assert_eq!(weight_remaining(&player), 200);
+
+        health_track(&mut player.upkeep, Some(MonsterId(5)));
+        monster_race_track(&mut player.upkeep, Some(MonsterRaceId(2)));
+        track_object_kind(&mut player.upkeep, Some(ObjectKindId(7)));
+        assert_eq!(player.upkeep.health_who, Some(MonsterId(5)));
+        assert_eq!(player.upkeep.monster_race, Some(MonsterRaceId(2)));
+        assert_eq!(player.upkeep.object_kind, Some(ObjectKindId(7)));
+        assert_eq!(player.upkeep.redraw, PR_HEALTH | PR_MONSTER | PR_OBJECT);
+        track_object_cancel(&mut player.upkeep);
+        assert_eq!(
+            (player.upkeep.object_kind, player.upkeep.object),
+            (None, None)
+        );
+    }
+}

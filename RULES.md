@@ -13,19 +13,22 @@ gate at each milestone.
 
 1. **Reviews happen at milestones.** A session works inside the milestone
    PLAN.md marks *in progress*: one task per branch and PR, merged into `main`
-   when CI is green and the owner says so (rule 1a). When the milestone's last
-   task is merged, its exit task opens the pinned review PR `main` →
+   when CI is green and the owner has authorized the merge (rule 1a). Merge
+   the implementation PRs in dependency order as they clear their checks.
+   Open the milestone review only after the implementation PRs are merged
+   and the milestone exit checks pass. The exit task opens the pinned review PR `main` →
    `reviewed` (rule 6). `reviewed` is a long-lived branch at the last reviewed
    state of `main`, so the review PR's diff is exactly the milestone's work.
    The owner merges it, or tells a session to, and an annotated tag `mN` is
    recorded on the merge. The findings become issues of the next milestone.
    The next milestone starts only after that merge. CI is a gate, not a
    review.
-1a. **No merge before the owner says so** (after borg-reborn-rs #496 was
-   merged while under review). Every PR waits for the owner to say "merge
-   it" (or that its review is done). Green CI, an earlier "set it in a PR"
-   or a choice of values are not that. When CI is green, the session says so
-   and asks; it does not merge. **Merging once the owner has said so:**
+1a. **The owner authorizes merges.** The owner may authorize one PR, a named
+   queue, or the implementation PRs for a milestone. When authorization covers
+   a queue or milestone, merge each ready implementation PR as it clears the
+   exact-head checks and continue through the authorized scope. Opening a PR
+   or passing CI alone does not grant authorization. The milestone review PR
+   requires its own owner authorization under rule 6. **Once authorized:**
    1. merge `main` into the PR branch (never a rebase or a force-push);
    2. run CI's checks on the result and **commit only the intended changes**;
    3. wait for every check on that head;
@@ -35,8 +38,10 @@ gate at each milestone.
       moved base is diagnosed, not retried;
    5. close the task issue with the PR, remove the worktree (rule 5a) and
       unsubscribe from the PR.
-   A base merge that conflicts is reported to the owner, not resolved by
-   guessing.
+   For simultaneous additions to the milestone exit task’s `needs` list,
+   preserve the verified additions from both branches and regenerate the
+   backlog index. Coordinate this shared file through one merge queue. Report
+   ambiguous conflicts to the owner.
 1b. **Nothing merges while a review is being written.** The review PR's head
    is `main`, so the pin holds only while nothing merges: from the moment the
    prompt is posted until the reviewer has posted, no task PR merges into

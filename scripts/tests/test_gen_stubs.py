@@ -386,8 +386,14 @@ class StateHomeTest(unittest.TestCase):
         self.assertIn("pub use crate::base::util::Log;", text)
         self.assertNotIn("pub trait Log", text)
         self.assertIn("pub use angband::base::util::Log;", GEN.state_file(set(), frontend=True))
-        # Ui has no home yet: still an empty marker
-        self.assertIn("pub trait Ui {}", text)
+
+    def test_engine_ui_frame_has_level_hooks(self):
+        text = GEN.state_file(set())
+        self.assertIn("pub trait Ui {", text)
+        self.assertIn("fn panel_contains(&mut self, _y: u32, _x: u32) -> bool", text)
+        self.assertIn("fn map_is_visible(&mut self) -> bool", text)
+        self.assertIn("fn check_break(&mut self, _user_event: bool, _messaging: i32) -> bool", text)
+        self.assertIn("pub trait Ui {}", GEN.state_file(set(), frontend=True))
 
     def test_a_trait_home_without_its_trait_is_an_error(self):
         import tempfile

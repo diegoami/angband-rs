@@ -1,0 +1,24 @@
+C	0
+R	1	8	0		end
+C	1
+R	1	8	0		end
+C	2
+Q	14	Which level do you wish to return to (0 to cancel)? 	0
+R	0	8	0		end
+C	3
+Q	14	Which level do you wish to return to (0 to cancel)? 	5
+R	1	5	0		end
+C	4
+Q	14	Which level do you wish to return to (0 to cancel)? 	8
+Q	14	Which level do you wish to return to (0 to cancel)? 	3
+Q	14	Which level do you wish to return to (0 to cancel)? 	0
+R	0	8	2	You must choose a level you have previously visited.	end
+C	5
+Q	14	Which level do you wish to return to (0 to cancel)? 	8
+Q	14	Which level do you wish to return to (0 to cancel)? 	2
+R	1	2	1	You must choose a level you have previously visited.	end
+C	6
+Q	14	Which level do you wish to return to (0 to cancel)? 	14
+R	1	14	0		end
+C	7
+R	1	8	0		end

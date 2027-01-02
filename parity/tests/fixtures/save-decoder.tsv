@@ -1,0 +1,10 @@
+case	input	max	start	initial_check	status	output	position	checksum
+byte-empty	-	0	0	0	broken	aaaaaaaaaaaa	0	0
+byte-zero	0058	0	0	17	ok	00aaaaaaaaaa	1	17
+byte-high-wrap	58ff59	0	1	4294967293	ok	ffaaaaaaaaaa	2	252
+byte-exhausted	58	0	1	88	broken	aaaaaaaaaaaa	1	88
+empty-string	005a	6	0	0	ok	00aaaaaaaa00	1	0
+one-byte-capacity	636174005a	1	0	0	ok	00aaaaaaaaaa	4	312
+fits	636174005a	4	0	0	ok	63617400aaaa	4	312
+clipped-binary	58ff8061005a	3	1	5	ok	ff8000aaaaaa	5	485
+no-terminator	41424344	3	0	0	broken	414243aaaaaa	4	266

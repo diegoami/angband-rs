@@ -232,7 +232,7 @@ RECORDS = {
         "hack_map": ("event.rs", "EventHackMap"),
     },
     "option.h": {"player_options": ("option.rs", "PlayerOptions")},
-    "target.h": {"target": ("target.rs", "Target")},
+    "target.h": {"target": ("target.rs", "TargetLocation")},
     # T2.29: the records the first audit found unchecked
     "z-rand.h": {"random": ("misc.rs", "RandomValue")},
     "z-util.h": {"my_rational": ("misc.rs", "MyRational")},
@@ -466,6 +466,7 @@ FN_POINTER_RECORDS = {
 # src/mon-init.c:102-196,289-386,769-928,1374-1381,1470-1485,1591-1621,1685-1718,1995-2004;
 # src/mon-summon.c:63-71,130-142).
 C_STRING_FIELDS = {
+    "Player": {"history"},
     "ClassSpell": {"name", "text"},
     "PlayerClass": {"name", "title"},
     "Activation": {"name", "message", "desc"},
@@ -566,6 +567,10 @@ def expected_type(record, field, base, pointers, array):
     overrides = {
         ("Chunk", "objects"): "Vec<Option<O>>",
         ("Chunk", "monsters"): "Vec<Option<M>>",
+        # T6.30: each chunk owns its groups at their original indices. The
+        # head-first member list owns the monster slot IDs of its C nodes.
+        ("Chunk", "monster_groups"): "Vec<Option<MonsterGroup>>",
+        ("MonsterGroup", "member_list"): "Vec<MonsterId>",
         ("Store", "owners"): "Option<Box<Owner>>",
         ("Store", "owner"): "Option<OwnerId>",
         ("Owner", "next"): "Option<Box<Owner>>",
@@ -587,6 +592,8 @@ def expected_type(record, field, base, pointers, array):
         ("ClassBook", "spells"): "Vec<ClassSpell>",
         ("ClassMagic", "books"): "Vec<ClassBook>",
         ("PlayerHistory", "entries"): "Vec<HistoryInfo>",
+        # T6.67: birth gives each player a private array copied from the catalogue.
+        ("Player", "quests"): "Vec<Quest>",
         # T2.24: one owned upkeep and one owned rune-knowledge object per player,
         # and an object reference that may point into any container
         ("Player", "upkeep"): "Box<PlayerUpkeep>",
@@ -1512,6 +1519,7 @@ def check_defaults(engine, rust, errors):
 # Every other `pub struct`/`enum` of the frame is a C record (RECORDS) or an enum
 # whose C-named variants are probed (check_enums).
 FRAME_EXCLUSIONS = {
+    "Target": "game-owned aggregate of the player targeting globals (target.c:36-51); TargetLocation is checked against the C record",
     "GameEventData": "safe stand-in for the game_event_data union (game-event.h:113-211): its variants are compared by check_event_enum",
     "UiEvent": "safe stand-in for the ui_event union (ui-event.h:224-228): Key/Mouse carry the compared Keypress/Mouseclick; its Default is checked by check_defaults and tests/types_ui.rs",
     "StrBuf": "the carrier of C `char name[N]` arrays: the capacity N of every use is compared as `StrBuf<N>` by the record checks",
@@ -1523,9 +1531,11 @@ FRAME_EXCLUSIONS = {
     "CaveBuilder": "identity of a list-dun-profiles.h builder replacing a C function pointer: the list's entries are compared by check_lists",
     "RoomBuilder": "identity of a list-rooms.h builder replacing a C function pointer: the list's entries are compared by check_lists",
     "SaveCodecState": "Rust-only per-operation state for savefile.c's statics (ARCHITECTURE section 7); no C record",
+    "ObjectMemoryWidths": "Rust-only reader state for load.c:74-79 file-provided object record widths (ARCHITECTURE section 7); no C record",
     "SaveReader": "Rust-only reader state for load.c's statics (ARCHITECTURE section 7); no C record",
     "SaveWriter": "Rust-only writer state for save.c's statics (ARCHITECTURE section 7); no C record",
     "PlayerId": "handle for the one GameState::player a melee context targets (mon/types.rs); no C record",
+    "RendererAppearance": "the preference-customizable fields (name, colors, label_colors, symbols) of struct renderer_info (ui-entry-renderers.c:162-178), a record private to that file",
 }
 
 

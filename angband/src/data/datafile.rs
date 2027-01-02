@@ -9,12 +9,15 @@ use super::parser::{
     c_space, parse_long, parser_error_message, parser_getstate, parser_parse, parser_setstate,
     Parser, ParserError, ParserState,
 };
-use crate::base::bitflag::{flag_off, flag_on, FLAG_END, FLAG_START};
+use crate::base::bitflag::{flag_next, flag_off, flag_on, FLAG_END, FLAG_START};
 use crate::base::dice::{dice_new, dice_parse_string, dice_random_value};
-use crate::base::file::{file_close, file_getl, file_open, path_build, FileMode, FileType, Host};
+use crate::base::file::{
+    file_close, file_getl, file_open, file_putf, path_build, AngFile, FileMode, FileType, Host,
+};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::util::{contains_only_space_bytes, plog, quit, Log, Quit, TextHooks};
 use crate::game::message::msg;
+use crate::obj::types::ElementInfo;
 use crate::types::misc::{Bitflag, Errr, RandomValue};
 use crate::types::state::{EventBus, Messages, VariadicArg};
 use std::ffi::{CStr, CString};
@@ -477,74 +480,485 @@ fn finish_uses_the_caller_context_before_the_driver_reports_its_error() {
     );
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
 /// Write the flag lines for a set of flags.
 /// Port of `src/datafile.c:write_flags:484-532`.
 pub fn write_flags(
-    fff: Option<&mut crate::base::file::AngFile>,
-    intro_text: Option<&std::ffi::CStr>,
-    flags: &[crate::types::misc::Bitflag],
+    fff: Option<&mut AngFile>,
+    intro_text: Option<&CStr>,
+    flags: &[Bitflag],
     flag_size: i32,
-    names: &mut [Option<&std::ffi::CStr>],
+    names: &mut [Option<&CStr>],
 ) {
-    todo!()
+    let count = usize::try_from(flag_size)
+        .unwrap_or_default()
+        .min(flags.len());
+    let mut next = FLAG_START;
+    let tokens = std::iter::from_fn(|| {
+        let flag = flag_next(flags, count, next);
+        if flag == FLAG_END {
+            return None;
+        }
+        next = flag + 1;
+        names.get(flag as usize)?.map(CStr::to_bytes)
+    });
+    write_data_entries(fff, intro_text.unwrap_or(c""), tokens);
 }
+
 /// Write value lines for a set of modifiers.
 /// Port of `src/datafile.c:write_mods:537-602`.
-pub fn write_mods(fff: Option<&mut crate::base::file::AngFile>, values: &[i32]) {
-    todo!()
+pub fn write_mods(fff: Option<&mut AngFile>, values: &[i32]) {
+    write_data_values(
+        fff,
+        &super::shape::MODIFIER_NAMES,
+        values.iter().copied(),
+        "",
+    );
 }
+
 /// Write value lines for a set of resistances.
 /// Port of `src/datafile.c:write_elements:607-672`.
-pub fn write_elements(
-    fff: Option<&mut crate::base::file::AngFile>,
-    el_info: &[crate::obj::types::ElementInfo],
-) {
-    todo!()
+pub fn write_elements(fff: Option<&mut AngFile>, el_info: &[ElementInfo]) {
+    write_data_values(
+        fff,
+        &super::p_race::ELEMENT_NAMES,
+        el_info.iter().map(|element| i32::from(element.res_level)),
+        "RES_",
+    );
 }
-/// Set the prefix to use for the current user when archiving files.
-/// \param pfx Is the new prefix to use.  May be NULL which is treated
-/// like an empty string.
+
+fn write_data_values(
+    fff: Option<&mut AngFile>,
+    names: &[Option<&CStr>],
+    values: impl Iterator<Item = i32>,
+    prefix: &str,
+) {
+    let tokens = names
+        .iter()
+        .map_while(|name| *name)
+        .zip(values)
+        .filter(|(_, value)| *value != 0)
+        .map(|(name, value)| format!("{prefix}{}[{value}]", name.to_string_lossy()));
+    write_data_entries(fff, c"values:", tokens);
+}
+
+/// Each list writer appends a complete token before deciding to start the next line.
+fn write_data_entries(
+    fff: Option<&mut AngFile>,
+    intro: &CStr,
+    tokens: impl Iterator<Item = impl AsRef<[u8]>>,
+) {
+    let Some(file) = fff else {
+        return;
+    };
+    let intro = intro.to_bytes();
+    let mut line = intro.to_vec();
+    let mut flush_line = |line: &mut Vec<u8>| {
+        let body = CString::new(line.as_slice()).expect("datafile entries contain no NUL");
+        file_putf(Some(file), c"%s\n", &[VariadicArg::Text(body)]);
+        line.truncate(intro.len());
+    };
+    for token in tokens {
+        if line.len() > intro.len() {
+            line.extend_from_slice(b" | ");
+        }
+        line.extend_from_slice(token.as_ref());
+        if line.len() - intro.len() >= 60 {
+            flush_line(&mut line);
+        }
+    }
+    if line.len() > intro.len() {
+        flush_line(&mut line);
+    }
+}
+
+#[test]
+fn datafile_value_writers_match_pinned_c_bytes() {
+    use crate::base::bitflag::flag_on;
+    use crate::base::file::{file_put, StdHost};
+    use crate::list::elements::ELEM_COUNT;
+    use crate::obj::types::OBJ_MOD_MAX;
+
+    let path = std::env::temp_dir().join(format!(
+        "angband-datafile-values-{}.txt",
+        std::process::id()
+    ));
+    let cpath = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let mut file = file_open(&mut StdHost, &cpath, FileMode::Write, FileType::Text).unwrap();
+    let mut flags = [0];
+    let twenty = CString::new(vec![b'a'; 20]).unwrap();
+    let thirty_seven = CString::new(vec![b'b'; 37]).unwrap();
+    let three_hundred = CString::new(vec![b'c'; 300]).unwrap();
+    let long_flag = CString::new(vec![b'd'; 1100]).unwrap();
+    let mut names = [
+        None,
+        Some(twenty.as_c_str()),
+        Some(thirty_seven.as_c_str()),
+        Some(c"end"),
+        Some(three_hundred.as_c_str()),
+        Some(c""),
+        Some(c"beyond"),
+        None,
+        Some(c"ignored"),
+    ];
+
+    file_put(Some(&mut file), c"# flags\n");
+    write_flags(Some(&mut file), Some(c"flags:"), &flags, 1, &mut names);
+    for flag in 1..=8 {
+        flag_on(&mut flags, 1, flag);
+    }
+    write_flags(Some(&mut file), Some(c"flags:"), &flags, 1, &mut names);
+    names[2] = Some(&three_hundred);
+    write_flags(Some(&mut file), Some(c"prefix:"), &flags, 1, &mut names);
+    names[1] = Some(&long_flag);
+    file_put(Some(&mut file), c"# long flag\n");
+    write_flags(Some(&mut file), Some(c"long:"), &flags, 1, &mut names);
+
+    file_put(Some(&mut file), c"\n# modifiers\n");
+    let mut mods = [0; OBJ_MOD_MAX];
+    write_mods(Some(&mut file), &mods);
+    mods[0] = -1;
+    mods[OBJ_MOD_MAX - 1] = 17;
+    write_mods(Some(&mut file), &mods);
+    mods = std::array::from_fn(|index| if index % 2 == 0 { i32::MIN } else { i32::MAX });
+    write_mods(Some(&mut file), &mods);
+
+    file_put(Some(&mut file), c"# resistances\n");
+    let mut elements = [ElementInfo::default(); ELEM_COUNT];
+    write_elements(Some(&mut file), &elements);
+    elements[1].res_level = -1;
+    elements[ELEM_COUNT - 1].res_level = 3;
+    write_elements(Some(&mut file), &elements);
+    for (index, element) in elements.iter_mut().enumerate() {
+        element.res_level = (index % 7) as i16 - 3;
+    }
+    write_elements(Some(&mut file), &elements);
+
+    assert!(file_close(file));
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let expected = include_bytes!("../../../parity/tests/fixtures/datafile-values.txt");
+    assert_eq!(bytes.as_slice(), expected);
+}
+
+/// Set the per-game prefix used when archiving user files.
 /// Port of `src/datafile.c:set_archive_user_prefix:679-683`.
 pub fn set_archive_user_prefix(
     game_state: &mut crate::types::state::GameState,
-    pfx: Option<&std::ffi::CStr>,
+    prefix: Option<&CStr>,
 ) {
-    todo!()
+    game_state.archive_user_prefix = prefix.map(CStr::to_owned);
 }
-/// Archive a data file from ANGBAND_DIR_USER into ANGBAND_DIR_ARCHIVE
+
+/// Move a user text file into the archive under its next available name.
 /// Port of `src/datafile.c:file_archive:688-715`.
 pub fn file_archive(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
-    fname: Option<&std::ffi::CStr>,
-    append: Option<&std::ffi::CStr>,
+    name: Option<&CStr>,
+    suffix: Option<&CStr>,
 ) {
-    todo!()
+    use crate::base::file::{file_exists, file_move, StdHost};
+
+    let Some(name) = name else {
+        return;
+    };
+    let prefix = game_state.archive_user_prefix.as_deref().unwrap_or(c"");
+    let mut buffer = FormatBuffer::default();
+    let mut archive_path = |format_string, suffix| {
+        let basename = format(
+            &mut buffer,
+            Some(format_string),
+            &[
+                VariadicArg::Text(prefix.to_owned()),
+                VariadicArg::Text(name.to_owned()),
+                suffix,
+            ],
+        );
+        let mut path = [0; 1024];
+        path_build(
+            &StdHost,
+            &mut path,
+            1024,
+            Some(&paths.archive),
+            Some(basename),
+        );
+        path
+    };
+    let target = if let Some(suffix) = suffix {
+        Some(archive_path(
+            c"%s%s_%s.txt",
+            VariadicArg::Text(suffix.to_owned()),
+        ))
+    } else {
+        (1..10000)
+            .map(|index| archive_path(c"%s%s_%d.txt", VariadicArg::Signed(index)))
+            .find(|path| !file_exists(CStr::from_bytes_until_nul(path).expect("a terminated path")))
+    };
+    let Some(target) = target else {
+        return;
+    };
+    let basename = format(
+        &mut buffer,
+        Some(c"%s.txt"),
+        &[VariadicArg::Text(name.to_owned())],
+    );
+    let mut source = [0; 1024];
+    path_build(
+        &StdHost,
+        &mut source,
+        1024,
+        Some(&paths.user),
+        Some(basename),
+    );
+    file_move(
+        CStr::from_bytes_until_nul(&source).expect("a terminated path"),
+        CStr::from_bytes_until_nul(&target).expect("a terminated path"),
+    );
 }
-/// Check if an archived randart file for the current seed exists
+
+#[cfg(test)]
+#[test]
+fn data_archive_matches_c_files() {
+    use crate::types::state::{GameState, Paths};
+    use std::fmt::Write as _;
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let user = std::env::temp_dir().join(format!(
+        "angband-data-archive-{}-{nonce}",
+        std::process::id()
+    ));
+    let archive = user.join("archive");
+    fs::create_dir(&user).unwrap();
+    fs::create_dir(&archive).unwrap();
+    let paths = Paths {
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        archive: CString::new(archive.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let cases = [
+        ("default", None, "record_1.txt", Some("first")),
+        ("next", None, "record_2.txt", Some("second")),
+        ("prefixed", None, "person-record_1.txt", Some("prefixed")),
+        (
+            "suffix",
+            Some(c"done"),
+            "person-record_done.txt",
+            Some("custom"),
+        ),
+        (
+            "replace",
+            Some(c"done"),
+            "person-record_done.txt",
+            Some("replacement"),
+        ),
+        ("skip-directory", None, "record_4.txt", Some("fourth")),
+        ("empty-suffix", Some(c""), "record_.txt", Some("empty")),
+        (
+            "missing-source",
+            Some(c"missing"),
+            "record_missing.txt",
+            None,
+        ),
+    ];
+    let mut actual = String::from("operation\tsource\ttarget\n");
+    let mut game = GameState::default();
+    let source = user.join("record.txt");
+    let read = |file| match fs::read_to_string(file) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => "-".to_owned(),
+        Err(error) => panic!("read archive fixture: {error}"),
+    };
+    for (name, suffix, target, payload) in cases {
+        match name {
+            "prefixed" => set_archive_user_prefix(&mut game, Some(c"person-")),
+            "skip-directory" => {
+                set_archive_user_prefix(&mut game, None);
+                fs::create_dir(archive.join("record_3.txt")).unwrap();
+            }
+            _ => {}
+        }
+        if let Some(payload) = payload {
+            fs::write(&source, payload).unwrap();
+        }
+        file_archive(&paths, &mut game, Some(c"record"), suffix);
+        writeln!(
+            actual,
+            "{name}\t{}\t{}",
+            read(source.clone()),
+            read(archive.join(target))
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        fs::read_to_string(archive.join("record_1.txt")).unwrap(),
+        "first"
+    );
+    assert_eq!(
+        fs::read_to_string(archive.join("record_2.txt")).unwrap(),
+        "second"
+    );
+    assert!(archive.join("record_3.txt").is_dir());
+    fs::remove_dir_all(&user).unwrap();
+
+    assert_eq!(
+        actual,
+        include_str!("../../../parity/tests/fixtures/data-archive.tsv")
+    );
+}
+
+/// Build the archive path selected by the current user's prefix and seed.
+fn randart_archive_path(
+    paths: &crate::types::state::Paths,
+    game_state: &crate::types::state::GameState,
+) -> CString {
+    let mut buffer = FormatBuffer::default();
+    let prefix = game_state.archive_user_prefix.as_deref().unwrap_or(c"");
+    let basename = format(
+        &mut buffer,
+        Some(c"%srandart_%08lx.txt"),
+        &[
+            VariadicArg::Text(prefix.to_owned()),
+            VariadicArg::Unsigned(u64::from(game_state.seed_randart)),
+        ],
+    );
+    let mut path = [0; 1024];
+    path_build(
+        &crate::base::file::StdHost,
+        &mut path,
+        1024,
+        Some(&paths.archive),
+        Some(basename),
+    );
+    CStr::from_bytes_until_nul(&path)
+        .expect("a terminated path")
+        .to_owned()
+}
+
+/// Check if an archived randart file for the current seed exists.
 /// Port of `src/datafile.c:randart_file_exists:720-730`.
 pub fn randart_file_exists(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
 ) -> bool {
-    todo!()
+    crate::base::file::file_exists(&randart_archive_path(paths, game_state))
 }
-/// Prepare the randart file for the current seed to be loaded
+
+/// Move the archived file for the current seed into the user directory.
 /// Port of `src/datafile.c:activate_randart_file:735-749`.
 pub fn activate_randart_file(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
 ) {
-    todo!()
+    let source = randart_archive_path(paths, game_state);
+    let mut active = [0; 1024];
+    path_build(
+        &crate::base::file::StdHost,
+        &mut active,
+        1024,
+        Some(&paths.user),
+        Some(c"randart.txt"),
+    );
+    crate::base::file::file_move(
+        &source,
+        CStr::from_bytes_until_nul(&active).expect("a terminated path"),
+    );
 }
-/// Move the randart file to the archive directory
+
+/// Move the active randart file back to the seed-specific archive path.
 /// Port of `src/datafile.c:deactivate_randart_file:754-759`.
 pub fn deactivate_randart_file(
     paths: &crate::types::state::Paths,
     game_state: &mut crate::types::state::GameState,
 ) {
-    todo!()
+    let seed = CString::new(format!("{:08x}", game_state.seed_randart)).expect("hexadecimal seed");
+    file_archive(paths, game_state, Some(c"randart"), Some(&seed));
 }
-// END GENERATED SIGNATURE STUBS
+
+#[test]
+fn randart_file_lifecycle_matches_pinned_c() {
+    use crate::types::state::{GameState, Paths};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let user = std::env::temp_dir().join(format!(
+        "angband-randart-files-{}-{nonce}",
+        std::process::id()
+    ));
+    let archive_root = user.join("archive");
+    fs::create_dir_all(&archive_root).unwrap();
+    let paths = Paths {
+        user: CString::new(user.as_os_str().as_encoded_bytes()).unwrap(),
+        archive: CString::new(archive_root.as_os_str().as_encoded_bytes()).unwrap(),
+        ..Paths::default()
+    };
+    let active = user.join("randart.txt");
+    let mut state = GameState::default();
+    let cases = include_str!("../../../parity/tests/fixtures/randart-file-lifecycle.tsv");
+    for row in cases.lines().skip(1) {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [name, seed, prefix, operation, archive_name, input_archive, input_active, before, after, final_archive, final_active] =
+            fields.as_slice()
+        else {
+            panic!("Invalid case {row}");
+        };
+        let archive = archive_root.join(archive_name);
+        for (file, contents) in [(&archive, *input_archive), (&active, *input_active)] {
+            match fs::remove_file(file) {
+                Ok(()) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => panic!("{name}: {error}"),
+            }
+            if contents != "-" {
+                fs::write(file, contents).unwrap();
+            }
+        }
+        state.seed_randart = seed.parse().unwrap();
+        set_archive_user_prefix(
+            &mut state,
+            (*prefix != "-")
+                .then(|| CString::new(*prefix).unwrap())
+                .as_deref(),
+        );
+
+        assert_eq!(
+            randart_file_exists(&paths, &mut state),
+            *before == "1",
+            "{name}"
+        );
+        match *operation {
+            "activate" => activate_randart_file(&paths, &mut state),
+            "deactivate" => deactivate_randart_file(&paths, &mut state),
+            "round-trip" => {
+                activate_randart_file(&paths, &mut state);
+                assert!(!randart_file_exists(&paths, &mut state));
+                assert_eq!(fs::read(&active).unwrap(), input_archive.as_bytes());
+                deactivate_randart_file(&paths, &mut state);
+            }
+            _ => panic!("Invalid operation {operation}"),
+        }
+        assert_eq!(
+            randart_file_exists(&paths, &mut state),
+            *after == "1",
+            "{name}"
+        );
+        for (file, contents) in [(&archive, *final_archive), (&active, *final_active)] {
+            match fs::read(file) {
+                Ok(bytes) => assert_eq!(bytes, contents.as_bytes(), "{name}"),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    assert_eq!(contents, "-", "{name}")
+                }
+                Err(error) => panic!("{name}: {error}"),
+            }
+        }
+    }
+    fs::remove_dir_all(user).unwrap();
+}

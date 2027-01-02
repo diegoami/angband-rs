@@ -8,13 +8,16 @@
 use crate::base::quark::{quark_add, quark_str, Quarks};
 use crate::base::rand::{randcalc, Rng};
 use crate::base::util::{my_strcat, my_strcpy};
-use crate::cave::square::square_object;
+use crate::cave::square::{square_isshop, square_object};
+use crate::game::cmd::core::{
+    cmd_set_arg_item, cmd_set_arg_number, cmdq_peek, cmdq_push_copy, QueuedCommand,
+};
 use crate::game::message::msg;
 use crate::list::ignore_types::*;
 use crate::list::tvals::*;
 use crate::mon::types::Monster;
 use crate::obj::desc::{object_desc, ODESC_FULL, ODESC_PREFIX};
-use crate::obj::gear::object_is_carried;
+use crate::obj::gear::{gear_last_item, object_is_carried, object_is_equipped};
 use crate::obj::knowledge::{object_fully_known, object_has_rune, player_knows_rune, rune_note};
 use crate::obj::tval::tval_is_jewelry;
 use crate::obj::types::{
@@ -22,11 +25,13 @@ use crate::obj::types::{
     OBJ_NOTICE_IGNORE,
 };
 use crate::obj::util::{check_for_inscrip, objkind_byid};
+use crate::player::calcs::{PN_COMBINE, PU_INVEN};
 use crate::player::types::Player;
 use crate::types::cave::Chunk;
+use crate::types::cmd::CmdCode;
 use crate::types::misc::{Aspect, Bitflag, ObjectContainer, ObjectId, ObjectRef, RandomValue};
 use crate::types::slots;
-use crate::types::state::{EventBus, GameData, GameState, Messages, VariadicArg};
+use crate::types::state::{CommandQueue, EventBus, GameData, GameState, Messages, VariadicArg};
 use std::ffi::CStr;
 
 /// An ignore category index from `list::ignore_types`, including `ITYPE_MAX`
@@ -254,13 +259,24 @@ pub fn add_autoinscription(
     inscription: Option<&CStr>,
     aware: bool,
 ) -> i32 {
+    set_kind_autoinscription(game_data, &mut game_state.quarks, kind, inscription, aware)
+}
+
+/// Apply a kind note using the caller's borrow of the game's quark table.
+pub(crate) fn set_kind_autoinscription(
+    game_data: &mut GameData,
+    quarks: &mut Quarks,
+    kind: i16,
+    inscription: Option<&CStr>,
+    aware: bool,
+) -> i32 {
     let Some(inscription) = inscription else {
         return remove_autoinscription(game_data, kind);
     };
     let Some(kind) = objkind_byid(game_data, i32::from(kind)) else {
         return 0;
     };
-    let note = quark_add(&mut game_state.quarks, inscription);
+    let note = quark_add(quarks, inscription);
     if aware {
         kind.note_aware = note;
     } else {
@@ -481,6 +497,83 @@ pub fn ignore_known_item_ok(
 ) -> bool {
     let base = obj.and_then(|known| chunk.object(ObjectId(known.oidx)));
     ignore_item_ok(game_data, game_state, p, base, obj)
+}
+
+/// Schedule drops for ignored gear, starting at the end of the gear list.
+/// Rust ownership signature.
+/// Port of `src/obj-ignore.c:ignore_drop:651-711`.
+pub fn ignore_drop(
+    game_data: &GameData,
+    game_state: &mut GameState,
+    command_queue: &mut CommandQueue,
+    p: &mut Player,
+    confirm: &mut ConfirmDrop<'_>,
+) {
+    let mut next = gear_last_item(p);
+    while let Some(id) = next {
+        let obj = p.gear_object(id).expect("a listed gear item");
+        debug_assert!(obj.kind.is_some());
+        next = obj.prev;
+        let known = obj
+            .known
+            .and_then(|id| slots::get(&p.known_gear_slots, usize::from(id.0)));
+        if !ignore_item_ok(game_data, game_state, Some(p), Some(obj), known)
+            || check_for_inscrip(game_state, Some(obj), Some(c"!d")) != 0
+            || check_for_inscrip(game_state, Some(obj), Some(c"!*")) != 0
+        {
+            continue;
+        }
+
+        if object_is_equipped(&game_data.bodies.slots, &p.body, id)
+            && !confirm(game_data, game_state, p, id, c"Really take off and drop")
+        {
+            let mut buffer = [0; 1024];
+            let inscription = if let Some(note) = quark_str(&game_state.quarks, obj.note) {
+                let size = buffer.len();
+                my_strcpy(&mut buffer, note, size);
+                my_strcat(&mut buffer, c"!d", size);
+                CStr::from_bytes_until_nul(&buffer).expect("a terminated inscription")
+            } else {
+                c"!d"
+            };
+            let note = quark_add(&mut game_state.quarks, inscription);
+            slots::get_mut(&mut p.gear_slots, usize::from(id.0))
+                .expect("a listed gear item")
+                .note = note;
+            continue;
+        }
+
+        if game_state
+            .cave
+            .and_then(|id| game_state.chunk(id))
+            .is_some_and(|chunk| !square_isshop(game_data, chunk, p.grid))
+        {
+            let quantity = i32::from(obj.number);
+            p.upkeep.dropping = true;
+            // The C still edits the most recent slot if the insertion fails.
+            cmdq_push_copy(
+                command_queue,
+                QueuedCommand {
+                    code: CmdCode::CMD_DROP,
+                    ..QueuedCommand::default()
+                },
+            );
+            let drop = cmdq_peek(command_queue);
+            cmd_set_arg_item(
+                drop,
+                c"item",
+                Some(ObjectRef {
+                    container: ObjectContainer::Gear,
+                    id,
+                }),
+            );
+            cmd_set_arg_number(drop, c"quantity", quantity);
+            drop.background_command = 2;
+        }
+    }
+
+    p.upkeep.update |= PU_INVEN;
+    p.upkeep.notice |= PN_COMBINE;
 }
 
 fn autoinscription_pair<'a>(
@@ -737,53 +830,124 @@ pub fn autoinscribe_pack(
     }
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Host confirmation for taking off and dropping an equipped ignored item.
+pub type ConfirmDrop<'a> = dyn FnMut(&GameData, &GameState, &Player, ObjectId, &CStr) -> bool + 'a;
 
-/// Put a rune autoinscription on all available objects
-/// Port of `src/obj-ignore.c:rune_autoinscribe:193-212`.
-pub fn rune_autoinscribe(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    i: i32,
-) {
-    todo!()
-}
 /// Ignore the flavor of an object
 /// Port of `src/obj-ignore.c:object_ignore_flavor_of:370-376`.
-pub fn object_ignore_flavor_of(obj: Option<&crate::obj::types::Object>) {
-    todo!()
+pub fn object_ignore_flavor_of(game_data: &mut GameData, obj: Option<&Object>) {
+    let Some(obj) = obj else {
+        return;
+    };
+    let Some(kind_id) = obj.kind else {
+        return;
+    };
+    let Some(kind) = game_data.object_kinds.records.get_mut(kind_id.0 as usize) else {
+        return;
+    };
+    if kind.aware {
+        kind.ignore |= IGNORE_IF_AWARE;
+    } else {
+        kind.ignore |= IGNORE_IF_UNAWARE;
+    }
 }
+
+/// Ignore an object's ego item in its ignore category.
 /// Port of `src/obj-ignore.c:ego_ignore:525-530`.
 pub fn ego_ignore(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &GameData,
+    player: &mut Player,
+    game_state: &mut GameState,
+    obj: Option<&Object>,
 ) {
-    todo!()
+    let Some(obj) = obj else {
+        return;
+    };
+    let e_idx = obj.ego.expect("object has an ego item").0 as usize;
+    let itype = ignore_type_of(game_data, Some(obj)).0 as usize;
+    if let Some(ignored) = game_state
+        .ignore_policy
+        .ego_ignores
+        .get_mut(e_idx)
+        .and_then(|row| row.get_mut(itype))
+    {
+        *ignored = true;
+    }
+    player.upkeep.notice |= PN_IGNORE;
 }
+
+/// Clear ignoring an object's ego item in its ignore category.
 /// Port of `src/obj-ignore.c:ego_ignore_clear:532-537`.
 pub fn ego_ignore_clear(
-    player: &mut crate::player::types::Player,
-    game_state: &mut crate::types::state::GameState,
-    obj: Option<&mut crate::obj::types::Object>,
+    game_data: &GameData,
+    player: &mut Player,
+    game_state: &mut GameState,
+    obj: Option<&Object>,
 ) {
-    todo!()
+    let Some(obj) = obj else {
+        return;
+    };
+    let e_idx = obj.ego.expect("object has an ego item").0 as usize;
+    let itype = ignore_type_of(game_data, Some(obj)).0 as usize;
+    if let Some(ignored) = game_state
+        .ignore_policy
+        .ego_ignores
+        .get_mut(e_idx)
+        .and_then(|row| row.get_mut(itype))
+    {
+        *ignored = false;
+    }
+    player.upkeep.notice |= PN_IGNORE;
 }
-/// Drop all {ignore}able items.
-/// Port of `src/obj-ignore.c:ignore_drop:651-711`.
-pub fn ignore_drop(
-    paths: &crate::types::state::Paths,
-    game_data: &crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    rng: &mut crate::types::state::Rng,
-    command_queue: &mut crate::types::state::CommandQueue,
-    game_state: &mut crate::types::state::GameState,
-    log: &mut dyn crate::types::state::Log,
-    p: Option<&mut crate::player::types::Player>,
-) {
-    todo!()
+
+/// Put a rune autoinscription on all available objects.
+/// Rust ownership signature.
+/// Port of `src/obj-ignore.c:rune_autoinscribe:193-212`.
+pub fn rune_autoinscribe(game_data: &GameData, game_state: &mut GameState, p: &mut Player, i: i32) {
+    // Check the player knows the rune
+    let Ok(rune) = usize::try_from(i) else {
+        return;
+    };
+    if !player_knows_rune(game_data, game_state, p, rune) {
+        return;
+    }
+    let inscription = rune_note(game_state, rune);
+
+    // Autoinscribe each object on the ground
+    if let Some(cave) = game_state.cave {
+        let mut next = game_state
+            .chunk(cave)
+            .and_then(|chunk| square_object(chunk, p.grid));
+        while let Some(id) = next {
+            let Some(obj) = game_state.chunk(cave).and_then(|chunk| chunk.object(id)) else {
+                break;
+            };
+            next = obj.next;
+            if object_has_rune(game_data, game_state, obj, i) {
+                let mut note = obj.note;
+                rune_add_autoinscription(&mut game_state.quarks, &mut note, inscription);
+                let chunk = game_state.chunk_mut(cave).expect("the active dungeon");
+                slots::get_mut(&mut chunk.objects, usize::from(id.0))
+                    .expect("the floor object")
+                    .note = note;
+            }
+        }
+    }
+
+    // Autoinscribe each object in the inventory
+    let mut next = p.gear;
+    while let Some(id) = next {
+        let Some(obj) = p.gear_object(id) else {
+            break;
+        };
+        next = obj.next;
+        if object_has_rune(game_data, game_state, obj, i) {
+            let mut note = obj.note;
+            rune_add_autoinscription(&mut game_state.quarks, &mut note, inscription);
+            p.gear_object_and_known_mut(id)
+                .expect("the carried item")
+                .0
+                .note = note;
+        }
+    }
 }
-// END GENERATED SIGNATURE STUBS

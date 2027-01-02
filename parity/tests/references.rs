@@ -102,8 +102,9 @@ fn every_committed_artifact_loads_and_structured_values_round_trip() {
     // T4.1 adds six cave vectors and their capture script. T5.1 adds six
     // object vectors, a spoiler digest vector, and their capture script. T5.31
     // adds the object-info statistical comparison tape. T5.119 adds damage
-    // inputs and T5.129 adds the complete query results.
-    assert_eq!(total, 911, "unexpected reference artifact inventory");
+    // inputs and T5.129 adds the complete query results. T6.1 adds four
+    // character and monster vectors, their capture script, and the fixture guide.
+    assert_eq!(total, 917, "unexpected reference artifact inventory");
 }
 
 #[test]
@@ -471,12 +472,145 @@ fn assert_numeric_snapshot(value: &JsonValue) {
                 "non-integer snapshot value {text}"
             );
         }
-        JsonValue::String(_) => panic!("damage input snapshots must contain numeric values only"),
+        JsonValue::String(_) => panic!("numeric snapshots must contain numeric values only"),
         JsonValue::Array(items) => items.iter().for_each(assert_numeric_snapshot),
         JsonValue::Object(fields) => fields
             .iter()
             .for_each(|(_, field)| assert_numeric_snapshot(field)),
     }
+}
+
+#[test]
+fn character_captures_keep_ordered_numeric_evidence() {
+    const SEEDS: [u64; 5] = [1, 17, 101, 314_159, 0x5a17];
+    let root = repository_root().join("parity/reference/character");
+    for (name, count) in [
+        ("vec-state", 495),
+        ("vec-monmake", 40),
+        ("vec-monutil", 32),
+        ("vec-mondesc", 20),
+    ] {
+        let vector = VectorFile::load(&root.join(format!("{name}.json.xz")))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(vector.name, name);
+        assert_eq!(vector.case_count, count, "{name}");
+        let cases = vector.value.get("cases").unwrap().as_array().unwrap();
+        for (index, case) in cases.iter().enumerate() {
+            assert_eq!(
+                case.get("name").unwrap().as_str().unwrap(),
+                format!("case-{index}"),
+                "{name}"
+            );
+            let JsonValue::Object(fields) = case else {
+                panic!("{name}: case {index} is not an object");
+            };
+            for (_, value) in fields.iter().filter(|(key, _)| key != "name") {
+                assert_numeric_snapshot(value);
+            }
+        }
+
+        match name {
+            "vec-state" => {
+                let profile = |case: &JsonValue| {
+                    (
+                        number(case.get("race_id").unwrap()),
+                        number(case.get("class_id").unwrap()),
+                    )
+                };
+                let profiles: Vec<_> = cases[..99].iter().map(profile).collect();
+                let mut sorted = profiles.clone();
+                sorted.sort_unstable();
+                let expected: Vec<_> = (0..11)
+                    .flat_map(|race| (0..9).map(move |class| (race, class)))
+                    .collect();
+                assert_eq!(sorted, expected);
+                let (groups, remainder) = cases.as_chunks::<99>();
+                assert!(remainder.is_empty());
+                for (seed, group) in SEEDS.into_iter().zip(groups) {
+                    assert!(group.iter().map(profile).eq(profiles.iter().copied()));
+                    for case in group {
+                        assert_eq!(number(case.get("seed").unwrap()), seed);
+                        let states = case.get("states").unwrap().as_array().unwrap();
+                        assert!(states
+                            .iter()
+                            .map(|state| {
+                                (
+                                    number(state.get("level").unwrap()),
+                                    number(state.get("weight").unwrap()),
+                                )
+                            })
+                            .eq([(1, 0), (5, 120)]));
+                        assert_character_rng(case.get("rng_after_generation").unwrap());
+                    }
+                }
+            }
+            "vec-monmake" => {
+                let requested = SEEDS.into_iter().flat_map(|seed| {
+                    [0, 5, 20, 45].into_iter().flat_map(move |depth| {
+                        [false, true]
+                            .into_iter()
+                            .map(move |sleep| (seed, depth, sleep))
+                    })
+                });
+                let mut group_seen = false;
+                for (case, (seed, depth, sleep)) in cases.iter().zip(requested) {
+                    assert_eq!(number(case.get("seed").unwrap()), seed);
+                    assert_eq!(number(case.get("depth").unwrap()), depth);
+                    assert_eq!(case.get("sleep_requested"), Some(&JsonValue::Bool(sleep)));
+                    let members = case.get("members").unwrap().as_array().unwrap();
+                    assert_eq!(
+                        case.get("placed"),
+                        Some(&JsonValue::Bool(!members.is_empty()))
+                    );
+                    group_seen |= members.len() > 1;
+                    for (slot, member) in members.iter().enumerate() {
+                        assert_eq!(number(member.get("slot").unwrap()), slot as u64 + 1);
+                        assert!(number(member.get("health").unwrap()) > 0);
+                        if !sleep {
+                            assert_eq!(number(member.get("sleep").unwrap()), 0);
+                        }
+                    }
+                    assert_character_rng(case.get("rng").unwrap());
+                }
+                assert!(group_seen);
+            }
+            "vec-monutil" => {
+                for (index, case) in cases.iter().enumerate() {
+                    assert_eq!(number(case.get("input_mask").unwrap()), index as u64);
+                    let predicates = case.get("predicates").unwrap().as_array().unwrap();
+                    assert_eq!(predicates.len(), 8);
+                    assert!(predicates.iter().all(|value| number(value) <= 1));
+                }
+            }
+            "vec-mondesc" => {
+                let (groups, remainder) = cases.as_chunks::<10>();
+                assert!(remainder.is_empty());
+                for (group, visible) in groups.iter().zip([false, true]) {
+                    for case in group {
+                        assert_eq!(case.get("visible"), Some(&JsonValue::Bool(visible)));
+                        assert_eq!(
+                            case.get("includes_fixture_lore"),
+                            Some(&JsonValue::Bool(true))
+                        );
+                        assert!(number(case.get("description_bytes").unwrap()) > 0);
+                    }
+                    assert_eq!(
+                        group[0].get("includes_fixture_name"),
+                        Some(&JsonValue::Bool(visible))
+                    );
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn assert_character_rng(value: &JsonValue) {
+    assert_eq!(value.get("quick"), Some(&JsonValue::Bool(false)));
+    assert!(number(value.get("index").unwrap()) < 32);
+    let words = value.get("state").unwrap().as_array().unwrap();
+    assert_eq!(words.len(), 32);
+    assert!(words.iter().all(|word| u32::try_from(number(word)).is_ok()));
 }
 
 #[test]

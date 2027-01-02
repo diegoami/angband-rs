@@ -34,6 +34,9 @@ use super::vault::Vaults;
 use super::world::WorldLevel;
 use crate::base::quark::Quarks;
 use crate::game::message::Messages;
+use crate::mon::list::MonsterList;
+use crate::mon::make::MonsterAllocationEntry;
+use crate::mon::msg::MonsterMessageQueue;
 use crate::mon::types::{BlowEffect, Monster, MonsterBase, MonsterPain};
 use crate::obj::ignore::IgnorePolicy;
 use crate::obj::knowledge::Rune;
@@ -41,11 +44,10 @@ use crate::obj::list::ObjectList;
 use crate::obj::make::{EgoAllocationEntry, KindAllocationRow};
 use crate::obj::types::{ArtifactUpkeep, Brand, Object, ObjectBase, Slay};
 use crate::player::types::{ChunkId, MagicRealm, PlayerRace, Quest};
-use crate::types::cave::{Chunk, Feature};
+use crate::types::cave::{Chunk, Connector, Feature};
 use crate::types::misc::{AngbandConstants, CaveProfile, PitProfile};
 use crate::types::projection::Projection;
 use crate::types::slots;
-use crate::types::state::OpaqueMonsterListT;
 use crate::types::store::Store;
 
 /// The tables read by the M3 initialization sequence.
@@ -99,8 +101,15 @@ pub struct GameState {
     pub quarks: Quarks,
     /// Rune records and their autoinscriptions (`obj-knowledge.c:64-65`).
     pub runes: Vec<Rune>,
+    /// Effect-chain value retained by `SET_VALUE` until `CLEAR_VALUE`.
+    pub effect_value_override: i32,
+    /// Days of store turnover not yet applied (`game-world.c:42`).
+    pub daycount: u16,
+    /// The base a summoning monster's kin must share (`mon-summon.c:31`).
+    pub kin_base: Option<crate::types::misc::MonsterBaseId>,
     pub ignore_policy: IgnorePolicy,
     pub messages: Messages,
+    pub monster_messages: MonsterMessageQueue,
     pub lore: LoreTable,
     pub artifact_upkeep: Vec<ArtifactUpkeep>,
     /// Kind allocation rows indexed by dungeon depth. Empty before allocation setup.
@@ -108,6 +117,9 @@ pub struct GameState {
     /// Ego allocation rows ordered by minimum depth, then loaded ego index.
     /// Empty before allocation setup (`src/obj-make.c:alloc_init_egos:127-180`).
     pub ego_allocations: Vec<EgoAllocationEntry>,
+    /// Race allocation rows in depth and loaded race index order.
+    /// Empty before allocation setup (`src/mon-make.c:init_race_allocs:59-137`).
+    pub monster_allocations: Vec<MonsterAllocationEntry>,
     pub stores: Vec<Store>,
     /// Every chunk of the game, each in the slot its `ChunkId` names: the level
     /// in play, what the player knows of it (`Player::cave`) and the persisted
@@ -115,6 +127,8 @@ pub struct GameState {
     /// §3). A freed chunk leaves an empty slot, so no other id moves
     /// (`cave.c:cave_free`).
     pub chunks: Vec<Option<Chunk<Object, Monster>>>,
+    /// Nodes of the level connection lists. A removed node leaves its ID vacant.
+    pub connectors: Vec<Option<Connector>>,
     /// `cave` (`cave.c:38`): the chunk of the level in play.
     pub cave: Option<ChunkId>,
     /// `turn` (`game-world.h:35`): the game's turn counter; `cave_new` stamps
@@ -124,10 +138,21 @@ pub struct GameState {
     /// `square_set_feat` maintains the character's map only then
     /// (`cave-square.c:1255`).
     pub character_dungeon: bool,
-    pub monster_list_subwindow: Option<OpaqueMonsterListT>,
+    /// Whether the current character has been saved.
+    pub character_saved: bool,
+    /// Turns in the current rest (`src/player-util.c:player_turns_rested`).
+    pub player_turns_rested: i32,
+    /// Whether the next rest request consumes an interruption
+    /// (`src/player-util.c:player_rest_disturb`).
+    pub player_rest_disturb: bool,
+    /// Count requested by the last rest command.
+    pub player_resting_repeat_count: i32,
+    pub monster_list_subwindow: Option<MonsterList>,
     pub object_list_subwindow: Option<ObjectList>,
     pub seed_flavor: u32,
     pub seed_randart: u32,
+    /// Per-game filename prefix for archived data (`src/datafile.c:archive_user_pfx`).
+    pub archive_user_prefix: Option<std::ffi::CString>,
 }
 
 impl GameState {

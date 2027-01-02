@@ -1,0 +1,9 @@
+operation	source	target
+default	-	first
+next	-	second
+prefixed	-	prefixed
+suffix	-	custom
+replace	-	replacement
+skip-directory	-	fourth
+empty-suffix	-	empty
+missing-source	-	-

@@ -1,0 +1,6 @@
+case	valid	changed	again	where12	where_win12	where_low	order	suffix
+0	1111	0	0	1	1	3	ABC-	---q
+1	11111	1	0	1	1	3	EDF--	----s
+2	01010	1	0	1	0	2	JH---	-----
+3	11111	1	0	2	2	4	NOLPM	-----
+4	1001	1	0	0	0	1	R---	t---

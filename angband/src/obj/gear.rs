@@ -11,6 +11,7 @@ use crate::cave::square::square_holds_object;
 use crate::game::cmd::core::cmd_disable_repeat;
 use crate::game::event::event_signal;
 use crate::game::message::{msg, msgt, sound};
+use crate::list::elements::ELEM_ACID;
 use crate::list::equip_slots::{
     EQUIP_AMULET, EQUIP_BODY_ARMOR, EQUIP_BOOTS, EQUIP_BOW, EQUIP_CLOAK, EQUIP_GLOVES, EQUIP_HAT,
     EQUIP_LIGHT, EQUIP_RING, EQUIP_SHIELD, EQUIP_WEAPON,
@@ -20,7 +21,9 @@ use crate::list::object_flags::OF_STICKY;
 use crate::list::options::OPT_ROGUE_LIKE_COMMANDS;
 use crate::list::player_flags::{PF_KNOW_MUSHROOM, PF_KNOW_ZAPPER};
 use crate::list::tvals::{TV_AMULET, TV_BOOTS, TV_BOW, TV_CLOAK, TV_GLOVES, TV_SHIELD};
-use crate::obj::desc::{object_desc, ODESC_ALTNUM, ODESC_FULL, ODESC_PREFIX, ODESC_SINGULAR};
+use crate::obj::desc::{
+    object_desc, ODESC_ALTNUM, ODESC_BASE, ODESC_FULL, ODESC_PREFIX, ODESC_SINGULAR,
+};
 use crate::obj::ignore::apply_autoinscription;
 use crate::obj::knowledge::{object_flavor_aware, object_flavor_is_aware, object_learn_on_wield};
 use crate::obj::pile::{
@@ -33,7 +36,7 @@ use crate::obj::tval::{
     tval_is_melee_weapon, tval_is_money, tval_is_mushroom, tval_is_ring, tval_is_rod,
     tval_is_zapper,
 };
-use crate::obj::types::{DetachedObject, Object, ObjectLocation, OF_SIZE};
+use crate::obj::types::{DetachedObject, Object, ObjectLocation, EL_INFO_IGNORE, OF_SIZE};
 use crate::obj::util::{lookup_kind, obj_is_throwing, object_weight_one};
 use crate::player::calcs::{calc_inventory, equipped_item_slot, track_object, tracked_object_is};
 use crate::player::types::{EquipSlot, Player, PlayerBody, PlayerUpkeep};
@@ -1699,46 +1702,229 @@ pub fn pack_overflow(
     rebuild_pending_inventory(game_data, game_state, messages, event_bus, player);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
+/// Try to damage a worn armour enchantment. Damage or resistance absorbs some acid.
+/// Port of `src/obj-gear.c:minus_ac:376-438`.
+pub fn minus_ac(
+    game_data: &mut GameData,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    game_state: &mut GameState,
+    p: Option<&mut Player>,
+) -> bool {
+    let Some(player) = p.filter(|player| player.gear.is_some()) else {
+        return false;
+    };
+    let Some(slots) = body_slots(&game_data.bodies.slots, &player.body) else {
+        return false;
+    };
+    // Empty armour slots participate in selection, with a possible draw at each slot.
+    let armour_slots = slots.iter().filter(|slot| {
+        !matches!(
+            i32::from(slot.r#type),
+            EQUIP_WEAPON | EQUIP_BOW | EQUIP_RING | EQUIP_AMULET | EQUIP_LIGHT
+        )
+    });
+    let mut remaining = armour_slots.clone().count() as i32;
+    let selected = armour_slots.rev().find(|_| {
+        let picked = rng.one_in_(remaining);
+        remaining -= 1;
+        picked
+    });
+    let Some(id) = selected.and_then(|slot| slot.obj) else {
+        return false;
+    };
+    let Some(item) = player
+        .gear_object(id)
+        .filter(|item| i32::from(item.ac) + i32::from(item.to_a) > 0)
+    else {
+        return false;
+    };
+    let known = item
+        .known
+        .and_then(|id| slots::get(&player.known_gear_slots, usize::from(id.0)));
+    let name = inventory_description(game_data, game_state, player, item, known, ODESC_BASE);
+    if i32::from(item.el_info[ELEM_ACID as usize].flags) & EL_INFO_IGNORE != 0 {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Your %s is unaffected!"),
+            &[VariadicArg::Text(name)],
+        );
+    } else {
+        msg(
+            messages,
+            event_bus,
+            Some(c"Your %s is damaged!"),
+            &[VariadicArg::Text(name)],
+        );
+        let enchantment_known = player.obj_k.as_deref().is_some_and(|known| known.to_a != 0);
+        let (item, known) = player
+            .gear_object_and_known_mut(id)
+            .expect("the equipped item has valid gear links");
+        item.to_a -= 1;
+        if let Some(known) = known.filter(|_| enchantment_known) {
+            known.to_a = item.to_a;
+        }
+        player.upkeep.update |= PU_BONUS;
+        player.upkeep.redraw |= PR_EQUIP;
+    }
+    true
+}
+
+/// Describe the charges on an item in the inventory.
+/// Port of `src/obj-gear.c:inven_item_charges:793-801`.
+pub fn inven_item_charges(
+    game_data: &GameData,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    obj: &Object,
+) {
+    use crate::game::message::msg;
+    use crate::obj::knowledge::object_flavor_is_aware;
+    use crate::obj::tval::tval_can_have_charges;
+    use crate::types::state::VariadicArg::{Signed, Text};
+
+    /* Require staff/wand */
+    if tval_can_have_charges(Some(obj)) && object_flavor_is_aware(game_data, obj) {
+        let plural = if obj.pval == 1 { c"" } else { c"s" };
+        msg(
+            messages,
+            event_bus,
+            Some(c"You have %d charge%s remaining."),
+            &[Signed(i64::from(obj.pval)), Text(plural.to_owned())],
+        );
+    }
+}
+
+struct SlotInfo {
+    name_in_desc: bool,
+    mention: &'static CStr,
+    heavy_describe: &'static CStr,
+    describe: &'static CStr,
+}
+
+const fn cstr(bytes: &'static [u8]) -> &'static CStr {
+    match CStr::from_bytes_with_nul(bytes) {
+        Ok(value) => value,
+        Err(_) => panic!("static slot string is NUL-terminated"),
+    }
+}
+
+const SLOT_TABLE: &[SlotInfo] = {
+    macro_rules! entry {
+        ($slot:ident, $acid_v:expr, $name:expr, $mention:expr, $heavy:expr, $desc:expr) => {
+            SlotInfo {
+                name_in_desc: $name,
+                mention: cstr(concat!($mention, "\0").as_bytes()),
+                heavy_describe: cstr(concat!($heavy, "\0").as_bytes()),
+                describe: cstr(concat!($desc, "\0").as_bytes()),
+            }
+        };
+    }
+    &[
+        entry!(NONE, false, false, "", "", ""),
+        entry!(
+            WEAPON,
+            false,
+            false,
+            "Wielding",
+            "just lifting",
+            "attacking monsters with"
+        ),
+        entry!(
+            BOW,
+            false,
+            false,
+            "Shooting",
+            "just holding",
+            "shooting missiles with"
+        ),
+        entry!(RING, false, true, "On %s", "", "wearing on your %s"),
+        entry!(
+            AMULET,
+            false,
+            true,
+            "Around %s",
+            "",
+            "wearing around your %s"
+        ),
+        entry!(
+            LIGHT,
+            false,
+            false,
+            "Light source",
+            "",
+            "using to light your way"
+        ),
+        entry!(BODY_ARMOR, true, true, "On %s", "", "wearing on your %s"),
+        entry!(CLOAK, true, true, "On %s", "", "wearing on your %s"),
+        entry!(SHIELD, true, true, "On %s", "", "wearing on your %s"),
+        entry!(HAT, true, true, "On %s", "", "wearing on your %s"),
+        entry!(GLOVES, true, true, "On %s", "", "wearing on your %s"),
+        entry!(BOOTS, true, true, "On %s", "", "wearing on your %s"),
+    ]
+};
 
 /// Return a string mentioning how a given item is carried
 /// Port of `src/obj-gear.c:equip_mention:301-313`.
 pub fn equip_mention<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    p: Option<&'a mut crate::player::types::Player>,
+    slots: &[EquipSlot],
+    format_buffer: &'a mut crate::base::form::FormatBuffer,
+    p: Option<&Player>,
     slot: i32,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
+) -> Option<&'a CStr> {
+    use crate::base::form::format as format_buf;
+    use crate::types::state::VariadicArg::Text;
+
+    let player = p?;
+    let slot_entry = &slots[player.body.slots?.0 + slot as usize];
+    let slot_type = slot_entry.r#type as usize;
+    let info = &SLOT_TABLE[slot_type];
+
+    /* Heavy (preserves exact C check against EQUIP_WEAPON for both flags) */
+    if (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_wield)
+        || (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_shoot)
+    {
+        Some(info.heavy_describe)
+    } else if info.name_in_desc {
+        let name = slot_entry.name.as_deref().unwrap_or(c"").to_owned();
+        Some(format_buf(format_buffer, Some(info.mention), &[Text(name)]))
+    } else {
+        Some(info.mention)
+    }
 }
+
 /// Return a string describing how a given item is being worn.
 /// Currently, only used for items in the equipment, not inventory.
 /// Port of `src/obj-gear.c:equip_describe:320-332`.
 pub fn equip_describe<'a>(
-    game_state: &'a mut crate::types::state::GameState,
-    p: Option<&'a mut crate::player::types::Player>,
+    slots: &[EquipSlot],
+    format_buffer: &'a mut crate::base::form::FormatBuffer,
+    p: Option<&Player>,
     slot: i32,
-) -> Option<&'a std::ffi::CStr> {
-    todo!()
+) -> Option<&'a CStr> {
+    use crate::base::form::format as format_buf;
+    use crate::types::state::VariadicArg::Text;
+
+    let player = p?;
+    let slot_entry = &slots[player.body.slots?.0 + slot as usize];
+    let slot_type = slot_entry.r#type as usize;
+    let info = &SLOT_TABLE[slot_type];
+
+    /* Heavy (preserves exact C check against EQUIP_WEAPON for both flags) */
+    if (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_wield)
+        || (slot_type as i32 == EQUIP_WEAPON && player.state.heavy_shoot)
+    {
+        Some(info.heavy_describe)
+    } else if info.name_in_desc {
+        let name = slot_entry.name.as_deref().unwrap_or(c"").to_owned();
+        Some(format_buf(
+            format_buffer,
+            Some(info.describe),
+            &[Text(name)],
+        ))
+    } else {
+        Some(info.describe)
+    }
 }
-/// Acid has hit the player, attempt to affect some armor.
-///
-/// Note that the "base armor" of an object never changes.
-/// If any armor is damaged (or resists), the player takes less damage.
-/// Port of `src/obj-gear.c:minus_ac:376-438`.
-pub fn minus_ac(
-    game_data: &crate::types::state::GameData,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-) -> bool {
-    todo!()
-}
-/// Describe the charges on an item in the inventory.
-/// Rust ownership signature.
-/// Port of `src/obj-gear.c:inven_item_charges:793-801`.
-pub fn inven_item_charges(messages: &mut Messages, event_bus: &mut EventBus, obj: &Object) {
-    todo!()
-}
-// END GENERATED SIGNATURE STUBS

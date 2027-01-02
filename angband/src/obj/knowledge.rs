@@ -5,7 +5,10 @@
     clippy::doc_lazy_continuation
 )]
 
-use crate::base::bitflag::{flag_has, flag_inter, flag_is_subset, flag_on};
+use crate::base::bitflag::{
+    flag_diff, flag_has, flag_inter, flag_is_empty, flag_is_subset, flag_negate, flag_on,
+    flag_union,
+};
 use crate::base::form::{format, FormatBuffer};
 use crate::base::quark::quark_add;
 use crate::base::rand::{randcalc_max, randcalc_min};
@@ -23,9 +26,9 @@ use crate::list::object_modifiers::OBJ_MOD_MAX;
 use crate::list::stats::STAT_MAX;
 use crate::list::terrain::FEAT_HOME;
 use crate::mon::types::Monster;
-use crate::obj::curse::curses_are_equal;
+use crate::obj::curse::{curses_are_equal, lookup_curse};
 use crate::obj::desc::{object_desc, ODESC_BASE, ODESC_FULL, ODESC_PREFIX};
-use crate::obj::gear::{gear_to_label, object_is_carried};
+use crate::obj::gear::{gear_to_label, object_is_carried, slot_by_name, slot_object};
 use crate::obj::ignore::{
     autoinscribe_ground, autoinscribe_pack, kind_ignore_when_aware, kind_is_ignored_unaware,
     PN_IGNORE,
@@ -42,11 +45,15 @@ use crate::obj::tval::{
 use crate::obj::types::{
     CurseData, DetachedObject, EgoItem, Object, ObjectKind, ObjectLocation, Quark, ELEM_HIGH_MAX,
     ELEM_MAX, KF_SIZE, OBJ_NOTICE_ASSESSED, OBJ_NOTICE_WORN, OBJ_PROPERTY_FLAG, OBJ_PROPERTY_MOD,
-    OFID_WIELD, OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_MAX, OFT_NONE, OFT_THROW, OF_SIZE,
+    OFID_TIMED, OFID_WIELD, OFT_CURSE_ONLY, OFT_DIG, OFT_LIGHT, OFT_MAX, OFT_NONE, OFT_THROW,
+    OF_SIZE,
 };
 use crate::obj::util::lookup_sval;
+use crate::obj::util::object_flags;
 use crate::player::history::history_find_artifact;
+use crate::player::player_exp_gain;
 use crate::player::types::{ChunkId, Player};
+use crate::player::util::lookup_player_shape;
 use crate::types::cave::Chunk;
 use crate::types::event::GameEventType::{EVENT_EQUIPMENT, EVENT_INVENTORY};
 use crate::types::misc::{Bitflag, Loc, ObjectContainer, ObjectId, ObjectRef};
@@ -183,6 +190,40 @@ pub fn rune_name(game_state: &GameState, i: usize) -> Option<CString> {
         _ => c"%s",
     };
     let args = [VariadicArg::Text(rune.name.clone().unwrap_or_default())];
+    Some(format(&mut FormatBuffer::default(), Some(template), &args).to_owned())
+}
+
+/// The description of a rune.
+/// Port of `src/obj-knowledge.c:rune_desc:346-401`.
+pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
+    let rune = game_state.runes.get(i)?;
+    let template = match rune.variety {
+        RuneVariety::Combat => {
+            let description = match rune.index {
+                COMBAT_RUNE_TO_A => c"Object magically increases the player's armor class",
+                COMBAT_RUNE_TO_H => c"Object magically increases the player's chance to hit",
+                COMBAT_RUNE_TO_D => c"Object magically increases the player's damage",
+                _ => return None,
+            };
+            return Some(description.to_owned());
+        }
+        RuneVariety::Modifier => c"Object gives the player a magical bonus to %s.",
+        RuneVariety::Resistance => c"Object affects the player's resistance to %s.",
+        RuneVariety::Brand => c"Object brands the player's attacks with %s.",
+        RuneVariety::Slay => c"Object makes the player's attacks against %s more powerful.",
+        RuneVariety::Curse => c"Object %s.",
+        RuneVariety::Flag => c"Object gives the player the property of %s.",
+    };
+    let name = match rune.variety {
+        RuneVariety::Curse => game_data
+            .curses
+            .records
+            .get(rune.index as usize)?
+            .desc
+            .as_ref(),
+        _ => rune.name.as_ref(),
+    };
+    let args = [VariadicArg::Text(name.cloned().unwrap_or_default())];
     Some(format(&mut FormatBuffer::default(), Some(template), &args).to_owned())
 }
 
@@ -1462,9 +1503,6 @@ fn player_learn_rune(
 /// Port of `src/obj-knowledge.c:player_learn_slay:1388-1406`.
 pub fn player_learn_slay(
     game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
@@ -1496,9 +1534,6 @@ pub fn player_learn_slay(
 /// Port of `src/obj-knowledge.c:player_learn_brand:1411-1429`.
 pub fn player_learn_brand(
     game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
     messages: &mut crate::types::state::Messages,
     event_bus: &mut crate::types::state::EventBus,
     game_state: &mut crate::types::state::GameState,
@@ -1559,11 +1594,9 @@ fn learn_combat_property(
 #[cfg(test)]
 #[test]
 fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
-    use crate::cave::cave_new;
     use crate::game::message::{message_str, message_type, messages_init, messages_num};
     use crate::obj::types::{Brand, Slay};
     use crate::types::misc::ObjectKindId;
-    use crate::types::state::Stores;
 
     let brand = Brand {
         name: Some(c"sample trait".to_owned()),
@@ -1603,8 +1636,6 @@ fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
         runes: init_rune(&data),
         ..GameState::default()
     };
-    let chunk_id = cave_new(&data, &mut state, 1, 1).unwrap();
-    let chunk = state.chunks[chunk_id.0].take().unwrap();
     let real_slot = ObjectId(0);
     let known_slot = ObjectId(0);
     let kind = Some(ObjectKindId(0));
@@ -1629,15 +1660,10 @@ fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
     let mut messages = Messages::default();
     messages_init(&mut messages);
     let mut events = EventBus::default();
-    let mut stores = Stores;
-    let mut rng = Rng::default();
 
     for index in [2, 1, -1, 4] {
         player_learn_brand(
             &mut data,
-            &chunk,
-            &mut stores,
-            &mut rng,
             &mut messages,
             &mut events,
             &mut state,
@@ -1646,9 +1672,6 @@ fn learning_combat_aliases_marks_the_whole_equivalence_class_once() {
         );
         player_learn_slay(
             &mut data,
-            &chunk,
-            &mut stores,
-            &mut rng,
             &mut messages,
             &mut events,
             &mut state,
@@ -1890,11 +1913,7 @@ pub fn object_learn_on_wield(
             );
             continue;
         };
-        let Some(rune) = game_state
-            .runes
-            .iter()
-            .position(|rune| rune.variety == variety && rune.index == index)
-        else {
+        let Some(rune) = rune_index(game_state, variety, index) else {
             continue;
         };
         if player_knows_rune(game_data, game_state, p, rune) {
@@ -2113,44 +2132,589 @@ fn wearing_an_item_learns_visible_properties_in_order_once() {
     assert!(data.object_kinds.records[0].everseen);
 }
 
-// BEGIN GENERATED SIGNATURE STUBS
-
-/// The description of a rune
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:rune_desc:346-401`.
-pub fn rune_desc(game_data: &GameData, game_state: &GameState, i: usize) -> Option<CString> {
-    todo!()
+/// Look up a rune by its variety and property index.
+/// `src/obj-knowledge.c:rune_index:198-209` (static).
+fn rune_index(game_state: &GameState, variety: RuneVariety, index: i32) -> Option<usize> {
+    game_state
+        .runes
+        .iter()
+        .position(|rune| rune.variety == variety && rune.index == index)
 }
-/// Learn a flag
+
+/// Learn the selected race's innate properties before equipping starting gear.
+/// Port of `src/obj-knowledge.c:player_learn_innate:1449-1467`.
+pub(crate) fn learn_innate_runes(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    player: &mut Player,
+) {
+    let race = &game_data.player_races[player.race.expect("selected race").0 as usize];
+    let elements = race.el_info;
+    let flags = race.flags;
+    for (element, info) in elements.iter().enumerate() {
+        if info.res_level != 0 {
+            if let Some(rune) = rune_index(game_state, RuneVariety::Resistance, element as i32) {
+                player_learn_rune(game_data, game_state, messages, events, player, rune, false);
+            }
+        }
+    }
+    for flag in 1..OF_MAX {
+        if flag_has(&flags, OF_SIZE, flag) {
+            if let Some(rune) = rune_index(game_state, RuneVariety::Flag, flag) {
+                player_learn_rune(game_data, game_state, messages, events, player, rune, false);
+            }
+        }
+    }
+    update_player_object_knowledge(game_data, game_state, messages, events, player);
+}
+
+/// Apply the birth option that reveals every rune, in catalogue order.
+/// Port of `src/obj-knowledge.c:player_learn_all_runes:1474-1480`.
+pub(crate) fn learn_all_runes(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    player: &mut Player,
+) {
+    for rune in 0..game_state.runes.len() {
+        player_learn_rune(game_data, game_state, messages, events, player, rune, false);
+    }
+}
+
+fn learn_observed_rune(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    variety: RuneVariety,
+    index: i32,
+) {
+    if let Some(rune) = rune_index(game_state, variety, index) {
+        player_learn_rune(game_data, game_state, messages, event_bus, p, rune, true);
+    }
+}
+
+/// Learn a flag rune and refresh object knowledge.
 /// Port of `src/obj-knowledge.c:player_learn_flag:1379-1383`.
 pub fn player_learn_flag(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
     flag: i32,
 ) {
-    todo!()
+    learn_observed_rune(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        p,
+        RuneVariety::Flag,
+        flag,
+    );
+    update_player_object_knowledge(game_data, game_state, messages, event_bus, p);
 }
-/// Learn a curse
-/// Port of `src/obj-knowledge.c:player_learn_curse:1435-1442`.
-pub fn player_learn_curse(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    curse: Option<&mut crate::obj::types::Curse>,
+
+/// Learn the assumed shape's unknown flags that are obvious on wielding.
+/// Port of `src/obj-knowledge.c:shape_learn_on_assume:1891-1911`.
+pub fn shape_learn_on_assume(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    name: Option<&CStr>,
 ) {
-    todo!()
+    let Some(shape) = lookup_player_shape(&game_data.shapes.records, messages, event_bus, name)
+    else {
+        return;
+    };
+    let Some(known) = p.obj_k.as_deref() else {
+        return;
+    };
+    let mut flags = shape.flags;
+    flag_diff(&mut flags, &known.flags, OF_SIZE);
+    let mut obvious = [0; OF_SIZE];
+    create_obj_flag_mask(
+        game_data,
+        &mut obvious,
+        true,
+        &[OFID_WIELD as i32, OFT_MAX as i32],
+    );
+    flag_inter(&mut flags, &obvious, OF_SIZE);
+    for flag in (1..OF_MAX).filter(|&flag| flag_has(&flags, OF_SIZE, flag)) {
+        learn_observed_rune(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            RuneVariety::Flag,
+            flag,
+        );
+    }
 }
+
+fn describe_equipment(
+    game_data: &mut GameData,
+    game_state: &GameState,
+    p: &Player,
+    target: &ObjectLocation<'_>,
+) -> [u8; 80] {
+    let (actual, remembered) = knowledge_pair(game_state, p, target).expect("equipped item pair");
+    let mut name = [0; 80];
+    let capacity = name.len();
+    object_desc(
+        game_data,
+        game_state,
+        &mut name,
+        capacity,
+        Some(actual),
+        Some(remembered),
+        ODESC_BASE,
+        Some(p),
+    );
+    name
+}
+
+fn equipment_curse<'a>(
+    game_data: &'a GameData,
+    p: &Player,
+    item: ObjectId,
+    index: usize,
+) -> Option<&'a Object> {
+    let curse = p.gear_object(item)?.curses.get(index)?;
+    if curse.power == 0 {
+        return None;
+    }
+    let template = game_data.curses.records[index].obj?;
+    game_data.curses.objects.get(usize::from(template.0))
+}
+
+fn equipment_glow(messages: &mut Messages, event_bus: &mut EventBus, name: &[u8]) {
+    let name = CStr::from_bytes_until_nul(name).expect("formatted item name");
+    msg(
+        messages,
+        event_bus,
+        Some(c"Your %s glows."),
+        &[VariadicArg::Text(name.to_owned())],
+    );
+}
+
+/// Observe a given object flag on equipped items, their curses, and the player's shape.
+/// Rust ownership signature.
+/// Port of `src/obj-knowledge.c:equip_learn_flag:2083-2123`.
+pub fn equip_learn_flag(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    flag: i32,
+) {
+    if flag == 0 || p.obj_k.is_none() {
+        return;
+    }
+    let knows = |p: &Player| {
+        flag_has(
+            &p.obj_k.as_ref().expect("player rune knowledge").flags,
+            OF_SIZE,
+            flag,
+        )
+    };
+    for slot in 0..i32::from(p.body.count) {
+        let Some(id) = slot_object(&game_data.bodies.slots, p, slot) else {
+            continue;
+        };
+        let target = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        let (actual, remembered) =
+            knowledge_pair(game_state, p, &target).expect("equipped item pair");
+        let curse_end = actual.curses.len().min(game_data.curses.records.len());
+        if flag_has(&actual.flags, OF_SIZE, flag) {
+            if !knows(p) {
+                let name = describe_equipment(game_data, game_state, p, &target);
+                let name = CStr::from_bytes_until_nul(&name).expect("formatted item name");
+                flag_message(game_data, messages, event_bus, flag, name);
+                learn_observed_rune(
+                    game_data,
+                    game_state,
+                    messages,
+                    event_bus,
+                    p,
+                    RuneVariety::Flag,
+                    flag,
+                );
+            }
+        } else if !object_fully_known(game_data, actual, Some(remembered)) {
+            let (_, remembered) = p.gear_object_and_known_mut(id).expect("equipped item pair");
+            flag_on(
+                &mut remembered.expect("remembered item").flags,
+                OF_SIZE,
+                flag,
+            );
+        }
+
+        // src/obj-knowledge.c:object_curses_find_flags:1638-1679.
+        let name = describe_equipment(game_data, game_state, p, &target);
+        for index in 1..curse_end {
+            if !equipment_curse(game_data, p, id, index)
+                .is_some_and(|curse| flag_has(&curse.flags, OF_SIZE, flag))
+            {
+                continue;
+            }
+            if !knows(p) {
+                learn_observed_rune(
+                    game_data,
+                    game_state,
+                    messages,
+                    event_bus,
+                    p,
+                    RuneVariety::Flag,
+                    flag,
+                );
+                if p.upkeep.playing {
+                    let name = CStr::from_bytes_until_nul(&name).expect("formatted item name");
+                    flag_message(game_data, messages, event_bus, flag, name);
+                }
+            }
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Curse,
+                index as i32,
+            );
+        }
+    }
+
+    if p.shape
+        .and_then(|shape| game_data.shapes.records.get(shape.0 as usize))
+        .is_some_and(|shape| flag_has(&shape.flags, OF_SIZE, flag))
+        && !knows(p)
+    {
+        learn_observed_rune(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            RuneVariety::Flag,
+            flag,
+        );
+    }
+}
+
+/// Observe a resistance on equipped items, their curses, and the player's shape.
+/// Rust ownership signature.
+/// Port of `src/obj-knowledge.c:equip_learn_element:2131-2172`.
+pub fn equip_learn_element(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    element: i32,
+) {
+    let index = element as usize;
+    let Some(known_element) = p.obj_k.as_ref().and_then(|known| known.el_info.get(index)) else {
+        return;
+    };
+    if known_element.res_level == 1 {
+        return;
+    }
+
+    for slot in 0..i32::from(p.body.count) {
+        let Some(id) = slot_object(&game_data.bodies.slots, p, slot) else {
+            continue;
+        };
+        let target = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        let (actual, remembered) =
+            knowledge_pair(game_state, p, &target).expect("equipped item pair");
+        let curse_end = actual.curses.len().min(game_data.curses.records.len());
+        let actual_element = actual.el_info[index];
+        if actual_element.res_level != 0 {
+            let name = describe_equipment(game_data, game_state, p, &target);
+            equipment_glow(messages, event_bus, &name);
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Resistance,
+                element,
+            );
+        } else if !object_fully_known(game_data, actual, Some(remembered)) {
+            let (_, remembered) = p.gear_object_and_known_mut(id).expect("equipped item pair");
+            let info = &mut remembered.expect("remembered item").el_info[index];
+            info.res_level = 1;
+            info.flags = actual_element.flags;
+        }
+
+        // src/obj-knowledge.c:object_curses_find_element:1727-1761.
+        let name = describe_equipment(game_data, game_state, p, &target);
+        for curse_index in 1..curse_end {
+            if !equipment_curse(game_data, p, id, curse_index)
+                .is_some_and(|curse| curse.el_info[index].res_level != 0)
+            {
+                continue;
+            }
+            if p.obj_k.as_ref().expect("player rune knowledge").el_info[index].res_level == 0 {
+                equipment_glow(messages, event_bus, &name);
+                learn_observed_rune(
+                    game_data,
+                    game_state,
+                    messages,
+                    event_bus,
+                    p,
+                    RuneVariety::Resistance,
+                    element,
+                );
+            }
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Curse,
+                curse_index as i32,
+            );
+        }
+    }
+
+    if p.shape
+        .and_then(|shape| game_data.shapes.records.get(shape.0 as usize))
+        .is_some_and(|shape| shape.el_info[index].res_level != 0)
+        && p.obj_k.as_ref().expect("player rune knowledge").el_info[index].res_level == 0
+    {
+        learn_observed_rune(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            RuneVariety::Resistance,
+            element,
+        );
+    }
+}
+
+#[test]
+fn equipment_observations_match_pinned_direct_curse_and_shape_cases() {
+    use crate::game::message::{message_type, messages_init, messages_num};
+    use crate::list::elements::{ELEM_COLD, ELEM_FIRE, ELEM_POIS};
+    use crate::list::message::MSG_GENERIC;
+    use crate::list::object_flags::{OF_FREE_ACT, OF_REGEN, OF_SUST_STR};
+    use crate::list::tvals::{TV_FLASK, TV_MAX};
+    use crate::obj::types::{Curse, ObjProperty, OFT_PROT};
+    use crate::player::types::{EquipSlot, EquipSlotId, PlayerBody, PlayerShape, PlayerShapeId};
+    use crate::types::misc::ObjectKindId;
+
+    let mut data = GameData::default();
+    let item = ObjectId(1);
+    let known = ObjectId(0);
+    data.object_kinds.records.push(ObjectKind {
+        tval: TV_FLASK,
+        aware: true,
+        name: Some(c"sample".to_owned()),
+        ..ObjectKind::default()
+    });
+    data.bodies.slots.push(EquipSlot {
+        obj: Some(item),
+        ..EquipSlot::default()
+    });
+    data.object_properties.records = [OF_FREE_ACT, OF_REGEN, OF_SUST_STR]
+        .into_iter()
+        .map(|index| ObjProperty {
+            next: None,
+            r#type: OBJ_PROPERTY_FLAG as i32,
+            subtype: OFT_PROT as i32,
+            id_type: OFID_WIELD as i32,
+            index,
+            power: 0,
+            mult: 0,
+            type_mult: [0; TV_MAX as usize],
+            name: Some(c"property".to_owned()),
+            adjective: None,
+            neg_adj: None,
+            msg: Some(c"Observed {name}.".to_owned()),
+            desc: None,
+        })
+        .collect();
+    let mut curse_template = Object::default();
+    flag_on(&mut curse_template.flags, OF_SIZE, OF_REGEN);
+    curse_template.el_info[ELEM_COLD as usize].res_level = -1;
+    data.curses.objects.push(curse_template);
+    data.curses.records.extend([
+        Curse::default(),
+        Curse {
+            obj: Some(ObjectId(0)),
+            name: Some(c"sample".to_owned()),
+            ..Curse::default()
+        },
+    ]);
+
+    let mut p = Player {
+        obj_k: Some(Box::default()),
+        body: PlayerBody {
+            count: 1,
+            slots: Some(EquipSlotId(0)),
+            ..PlayerBody::default()
+        },
+        gear_slots: vec![
+            None,
+            Some(Object {
+                kind: Some(ObjectKindId(0)),
+                known: Some(known),
+                tval: TV_FLASK as u8,
+                number: 1,
+                to_h: 1,
+                ..Object::default()
+            }),
+        ],
+        known_gear_slots: vec![Some(Object {
+            kind: Some(ObjectKindId(0)),
+            tval: TV_FLASK as u8,
+            number: 1,
+            ..Object::default()
+        })],
+        ..Player::default()
+    };
+    let mut state = GameState {
+        runes: init_rune(&data),
+        ..GameState::default()
+    };
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut events = EventBus::default();
+
+    for expected in [(true, 1, false, 0), (true, 1, true, 1)] {
+        equip_learn_flag(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut events,
+            &mut p,
+            OF_FREE_ACT,
+        );
+        equip_learn_element(
+            &mut data,
+            &mut state,
+            &mut messages,
+            &mut events,
+            &mut p,
+            ELEM_POIS,
+        );
+        let remembered = p.known_gear_slots[0].as_ref().unwrap();
+        let learned = p.obj_k.as_ref().unwrap();
+        assert_eq!(
+            (
+                flag_has(&remembered.flags, OF_SIZE, OF_FREE_ACT),
+                remembered.el_info[ELEM_POIS as usize].res_level,
+                flag_has(&learned.flags, OF_SIZE, OF_FREE_ACT),
+                learned.el_info[ELEM_POIS as usize].res_level,
+            ),
+            expected,
+        );
+
+        let actual = p.gear_slots[usize::from(item.0)].as_mut().unwrap();
+        flag_on(&mut actual.flags, OF_SIZE, OF_FREE_ACT);
+        actual.el_info[ELEM_POIS as usize].res_level = 1;
+    }
+
+    p.gear_slots[usize::from(item.0)].as_mut().unwrap().curses = vec![
+        CurseData::default(),
+        CurseData {
+            power: 7,
+            timeout: 0,
+        },
+    ];
+    p.upkeep.playing = true;
+    let before = messages_num(&messages);
+    equip_learn_flag(
+        &mut data,
+        &mut state,
+        &mut messages,
+        &mut events,
+        &mut p,
+        OF_REGEN,
+    );
+    equip_learn_element(
+        &mut data,
+        &mut state,
+        &mut messages,
+        &mut events,
+        &mut p,
+        ELEM_COLD,
+    );
+    let learned = p.obj_k.as_ref().unwrap();
+    let known = p.known_gear_slots[0].as_ref().unwrap();
+    assert_eq!(
+        (
+            flag_has(&learned.flags, OF_SIZE, OF_REGEN),
+            learned.el_info[ELEM_COLD as usize].res_level,
+            learned.curses[1].power,
+            known.el_info[ELEM_COLD as usize].res_level,
+            messages_num(&messages) - before,
+        ),
+        (true, 1, 1, 1, 5),
+    );
+    let observed: Vec<_> = (0..5)
+        .rev()
+        .map(|age| message_type(&messages, age))
+        .collect();
+    assert_eq!(
+        observed,
+        [MSG_RUNE, MSG_GENERIC, MSG_RUNE, MSG_GENERIC, MSG_RUNE].map(|kind| kind as u16)
+    );
+
+    let mut shape = PlayerShape::default();
+    flag_on(&mut shape.flags, OF_SIZE, OF_SUST_STR);
+    shape.el_info[ELEM_FIRE as usize].res_level = 1;
+    data.shapes.records.push(shape);
+    p.shape = Some(PlayerShapeId(0));
+    let before = messages_num(&messages);
+    equip_learn_flag(
+        &mut data,
+        &mut state,
+        &mut messages,
+        &mut events,
+        &mut p,
+        OF_SUST_STR,
+    );
+    equip_learn_element(
+        &mut data,
+        &mut state,
+        &mut messages,
+        &mut events,
+        &mut p,
+        ELEM_FIRE,
+    );
+    let learned = p.obj_k.as_ref().unwrap();
+    assert_eq!(
+        (
+            flag_has(&learned.flags, OF_SIZE, OF_SUST_STR),
+            learned.el_info[ELEM_FIRE as usize].res_level,
+            messages_num(&messages) - before,
+        ),
+        (true, 1, 2),
+    );
+}
+
 /// Learn all innate runes
 ///
 /// \param p is the player
@@ -2165,8 +2729,11 @@ pub fn player_learn_innate(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
+    if let Some(player) = p {
+        learn_innate_runes(game_data, game_state, messages, event_bus, player);
+    }
 }
+
 /// Learn absolutely everything
 ///
 /// \param p is the player
@@ -2181,63 +2748,39 @@ pub fn player_learn_all_runes(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
+    if let Some(player) = p {
+        learn_all_runes(game_data, game_state, messages, event_bus, player);
+    }
 }
-/// Learn object properties that become obvious on making a shapechange
-///
-/// \param p is the player
-/// \param name is the name of the assumed shape
-/// Port of `src/obj-knowledge.c:shape_learn_on_assume:1891-1911`.
-pub fn shape_learn_on_assume(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    name: Option<&std::ffi::CStr>,
-) {
-    todo!()
-}
-/// Learn object properties that become obvious on use, mark it as
-/// aware and reward the player with some experience.
-///
-/// \param p is the player
-/// \param obj is the used object
-/// Rust ownership signature.
-/// Port of `src/obj-knowledge.c:object_learn_on_use:1920-1931`.
-pub fn object_learn_on_use(
-    game_data: &mut GameData,
-    game_state: &mut GameState,
-    rng: &mut Rng,
+
+/// Observe armor enchantment and curses which change it.
+/// Port of `src/obj-knowledge.c:object_curses_find_to_a:1561-1582`.
+fn object_curses_find_to_a(
+    data: &mut GameData,
+    state: &mut GameState,
     messages: &mut Messages,
-    event_bus: &mut EventBus,
+    events: &mut EventBus,
     p: &mut Player,
-    obj: ObjectLocation<'_>,
+    id: ObjectId,
 ) {
-    todo!()
+    let item = p.gear_object(id).expect("equipped gear");
+    let curse_end = item.curses.len().min(data.curses.records.len());
+    let mut rune = rune_index(state, RuneVariety::Combat, COMBAT_RUNE_TO_A);
+    for index in 1..curse_end {
+        if !equipment_curse(data, p, id, index).is_some_and(|curse| curse.to_a != 0) {
+            continue;
+        }
+        if let Some(rune) = rune {
+            player_learn_rune(data, state, messages, events, p, rune, true);
+        }
+        // The C retains the curse rune index for the next observed curse.
+        rune = rune_index(state, RuneVariety::Curse, index as i32);
+        if let Some(rune) = rune {
+            player_learn_rune(data, state, messages, events, p, rune, true);
+        }
+    }
 }
-/// Learn attack bonus on making a ranged attack.
-/// Can be applied to the missile or the missile launcher
-///
-/// \param p is the player
-/// \param obj is the missile or launcher
-/// Port of `src/obj-knowledge.c:missile_learn_on_ranged_attack:1940-1956`.
-pub fn missile_learn_on_ranged_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    obj: Option<&mut crate::obj::types::Object>,
-) {
-    todo!()
-}
+
 /// Learn things which happen on defending.
 ///
 /// \param p is the player
@@ -2252,92 +2795,524 @@ pub fn equip_learn_on_defend(
     game_state: &mut crate::types::state::GameState,
     p: Option<&mut crate::player::types::Player>,
 ) {
-    todo!()
+    let Some(p) = p else {
+        return;
+    };
+    let knows_armor = |p: &Player| p.obj_k.as_ref().is_some_and(|known| known.to_a != 0);
+    if p.obj_k.is_none() || knows_armor(p) {
+        return;
+    }
+
+    for slot in 0..i32::from(p.body.count) {
+        let Some(id) = slot_object(&game_data.bodies.slots, p, slot) else {
+            continue;
+        };
+        let armor_bonus = p.gear_object(id).expect("equipped gear").to_a;
+        if armor_bonus != 0 {
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Combat,
+                COMBAT_RUNE_TO_A,
+            );
+        }
+        object_curses_find_to_a(game_data, game_state, messages, event_bus, p, id);
+        if knows_armor(p) {
+            return;
+        }
+    }
+    if p.shape
+        .and_then(|shape| game_data.shapes.records.get(shape.0 as usize))
+        .is_some_and(|shape| shape.to_a != 0)
+    {
+        learn_observed_rune(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            RuneVariety::Combat,
+            COMBAT_RUNE_TO_A,
+        );
+    }
 }
-/// Learn to-hit bonus on making a ranged attack.
-/// Does not apply to weapon or bow
-///
-/// \param p is the player
+
+/// Observe a combat bonus and the curses on an attacking item that affect it.
+/// Ports of `src/obj-knowledge.c:object_curses_find_to_h:1584-1605`
+/// and `src/obj-knowledge.c:object_curses_find_to_d:1607-1628`.
+fn observe_attack_curses(
+    data: &mut GameData,
+    state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    p: &mut Player,
+    item: &ObjectLocation<'_>,
+    combat_rune: i32,
+    bonus: fn(&Object) -> i16,
+) {
+    let (actual, _) = knowledge_pair(state, p, item).expect("attack item and its known record");
+    let curse_end = actual.curses.len().min(data.curses.records.len());
+    let mut rune = rune_index(state, RuneVariety::Combat, combat_rune);
+    for index in 1..curse_end {
+        let (actual, _) = knowledge_pair(state, p, item).expect("attack item and its known record");
+        let template = data.curses.records[index]
+            .obj
+            .and_then(|id| data.curses.objects.get(usize::from(id.0)));
+        if actual.curses[index].power == 0 || !template.is_some_and(|curse| bonus(curse) != 0) {
+            continue;
+        }
+        if let Some(rune) = rune {
+            player_learn_rune(data, state, messages, events, p, rune, true);
+        }
+        // The C retains the last curse rune index within this bonus's loop.
+        rune = rune_index(state, RuneVariety::Curse, index as i32);
+        if let Some(rune) = rune {
+            player_learn_rune(data, state, messages, events, p, rune, true);
+        }
+    }
+}
+
+fn observe_item_attack_runes(
+    data: &mut GameData,
+    state: &mut GameState,
+    messages: &mut Messages,
+    events: &mut EventBus,
+    p: &mut Player,
+    item: &ObjectLocation<'_>,
+    include_damage: bool,
+) {
+    let (actual, _) = knowledge_pair(state, p, item).expect("attack item and its known record");
+    let has_hit_bonus = !object_has_standard_to_h(data, actual);
+    let has_damage_bonus = actual.to_d != 0;
+    if has_hit_bonus {
+        learn_observed_rune(
+            data,
+            state,
+            messages,
+            events,
+            p,
+            RuneVariety::Combat,
+            COMBAT_RUNE_TO_H,
+        );
+    }
+    if include_damage && has_damage_bonus {
+        learn_observed_rune(
+            data,
+            state,
+            messages,
+            events,
+            p,
+            RuneVariety::Combat,
+            COMBAT_RUNE_TO_D,
+        );
+    }
+    observe_attack_curses(
+        data,
+        state,
+        messages,
+        events,
+        p,
+        item,
+        COMBAT_RUNE_TO_H,
+        |curse| curse.to_h,
+    );
+    if include_damage {
+        observe_attack_curses(
+            data,
+            state,
+            messages,
+            events,
+            p,
+            item,
+            COMBAT_RUNE_TO_D,
+            |curse| curse.to_d,
+        );
+    }
+}
+
+/// Learn combat runes from a missile or launcher used in a ranged attack.
+/// Port of `src/obj-knowledge.c:missile_learn_on_ranged_attack:1940-1956`.
+pub fn missile_learn_on_ranged_attack(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    obj: ObjectLocation<'_>,
+) {
+    if p.obj_k
+        .as_ref()
+        .is_none_or(|known| known.to_h != 0 && known.to_d != 0)
+    {
+        return;
+    }
+    observe_item_attack_runes(game_data, game_state, messages, event_bus, p, &obj, true);
+}
+
+/// Learn to-hit from non-weapon, non-launcher equipment or the active shape.
 /// Port of `src/obj-knowledge.c:equip_learn_on_ranged_attack:2002-2029`.
 pub fn equip_learn_on_ranged_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
-    todo!()
+    let knows_hit = |p: &Player| p.obj_k.as_ref().is_none_or(|known| known.to_h != 0);
+    if knows_hit(p) {
+        return;
+    }
+
+    for slot in 0..i32::from(p.body.count) {
+        let slots = &game_data.bodies.slots;
+        if slot == slot_by_name(slots, p, c"weapon") || slot == slot_by_name(slots, p, c"shooting")
+        {
+            continue;
+        }
+        let Some(id) = slot_object(slots, p, slot) else {
+            continue;
+        };
+        let item = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        observe_item_attack_runes(game_data, game_state, messages, event_bus, p, &item, false);
+        if knows_hit(p) {
+            return;
+        }
+    }
+    if p.shape
+        .and_then(|shape| game_data.shapes.records.get(shape.0 as usize))
+        .is_some_and(|shape| shape.to_h != 0)
+    {
+        learn_observed_rune(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            RuneVariety::Combat,
+            COMBAT_RUNE_TO_H,
+        );
+    }
 }
-/// Learn things which happen on making a melee attack.
-/// Does not apply to bow
-///
-/// \param p is the player
+
+/// Learn melee bonuses from equipment other than the launcher, then the active shape.
 /// Port of `src/obj-knowledge.c:equip_learn_on_melee_attack:2038-2074`.
 pub fn equip_learn_on_melee_attack(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
-    todo!()
+    let knows_attack = |p: &Player| {
+        p.obj_k
+            .as_ref()
+            .is_none_or(|known| known.to_h != 0 && known.to_d != 0)
+    };
+    if knows_attack(p) {
+        return;
+    }
+
+    for slot in 0..i32::from(p.body.count) {
+        let slots = &game_data.bodies.slots;
+        if slot == slot_by_name(slots, p, c"shooting") {
+            continue;
+        }
+        let Some(id) = slot_object(slots, p, slot) else {
+            continue;
+        };
+        let item = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        observe_item_attack_runes(game_data, game_state, messages, event_bus, p, &item, true);
+        if knows_attack(p) {
+            return;
+        }
+    }
+    if let Some(shape) = p
+        .shape
+        .and_then(|shape| game_data.shapes.records.get(shape.0 as usize))
+    {
+        for (bonus, rune) in [
+            (shape.to_h, COMBAT_RUNE_TO_H),
+            (shape.to_d, COMBAT_RUNE_TO_D),
+        ] {
+            if bonus != 0 {
+                learn_observed_rune(
+                    game_data,
+                    game_state,
+                    messages,
+                    event_bus,
+                    p,
+                    RuneVariety::Combat,
+                    rune,
+                );
+            }
+        }
+    }
 }
-/// Learn a given object flag of wielded items or shape.
-///
-/// \param p is the player
-/// \param flag is the flag to notice
-/// Port of `src/obj-knowledge.c:equip_learn_flag:2083-2123`.
-pub fn equip_learn_flag(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    flag: i32,
+
+/// Learn a curse, named by its catalogue index.
+/// Rust ownership signature.
+/// Port of `src/obj-knowledge.c:player_learn_curse:1435-1442`.
+pub fn player_learn_curse(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    curse_index: usize,
 ) {
-    todo!()
+    let index = lookup_curse(
+        game_data,
+        game_data.curses.records[curse_index].name.as_deref(),
+    );
+    learn_observed_rune(
+        game_data,
+        game_state,
+        messages,
+        event_bus,
+        p,
+        RuneVariety::Curse,
+        index,
+    );
+    update_player_object_knowledge(game_data, game_state, messages, event_bus, p);
 }
-/// Learn the elemental resistance properties of wielded items or shape.
-///
-/// \param p is the player
-/// \param element is the element to notice
-/// Port of `src/obj-knowledge.c:equip_learn_element:2131-2172`.
-pub fn equip_learn_element(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
-    element: i32,
+
+/// Learn object properties that become obvious on use, mark it as aware and
+/// reward the player with some experience.
+/// Rust ownership signature.
+/// Port of `src/obj-knowledge.c:object_learn_on_use:1920-1931`.
+pub fn object_learn_on_use(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    rng: &mut Rng,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    commands: &mut crate::types::state::CommandQueue,
+    display: &crate::player::calcs::PlayerDisplay<'_>,
+    p: &mut Player,
+    mut obj: ObjectLocation<'_>,
 ) {
-    todo!()
+    let (actual, _) = knowledge_pair(game_state, p, &obj).expect("the used item pair");
+    let kind = actual.kind.expect("a loaded object kind");
+    let effect = actual.effect;
+    // Object level
+    let level = game_data.object_kinds.records[kind.0 as usize].level;
+
+    let target = match &mut obj {
+        ObjectLocation::Listed(target) => ObjectLocation::Listed(*target),
+        ObjectLocation::Stock { store, id } => ObjectLocation::Stock {
+            store: *store,
+            id: *id,
+        },
+        ObjectLocation::Detached(detached) => ObjectLocation::Detached(detached),
+    };
+    object_flavor_aware(game_data, game_state, event_bus, p, target);
+    let (_, known) = knowledge_pair_mut(
+        game_state,
+        p.cave,
+        &p.gear_slots,
+        &mut p.known_gear_slots,
+        &mut obj,
+    )
+    .expect("the used item pair");
+    known.effect = effect;
+    update_player_object_knowledge(game_data, game_state, messages, event_bus, p);
+    let player_level = i32::from(p.lev);
+    player_exp_gain(
+        game_data,
+        game_state,
+        rng,
+        messages,
+        commands,
+        event_bus,
+        display,
+        p,
+        (level + (player_level / 2)) / player_level,
+    );
+
+    p.upkeep.notice |= PN_IGNORE;
 }
+
+/// Learn the flags which an item's curses show over time.
+/// Port of `src/obj-knowledge.c:object_curses_find_flags:1638-1679`.
+fn object_curses_find_flags(
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
+    id: ObjectId,
+    test_flags: &[Bitflag],
+) {
+    let target = ObjectLocation::Listed(ObjectRef {
+        container: ObjectContainer::Gear,
+        id,
+    });
+    let name = describe_equipment(game_data, game_state, p, &target);
+    let name = CStr::from_bytes_until_nul(&name).expect("formatted item name");
+    let curse_end = p
+        .gear_object(id)
+        .expect("equipped gear")
+        .curses
+        .len()
+        .min(game_data.curses.records.len());
+    for index in 1..curse_end {
+        let Some(curse) = equipment_curse(game_data, p, id, index) else {
+            continue;
+        };
+        let mut flags = [0; OF_SIZE];
+        object_flags(Some(curse), &mut flags);
+        flag_inter(&mut flags, test_flags, OF_SIZE);
+        for flag in (1..OF_MAX).filter(|&flag| flag_has(&flags, OF_SIZE, flag)) {
+            // Learn any new flags
+            if !knows_flag(p, flag) {
+                learn_observed_rune(
+                    game_data,
+                    game_state,
+                    messages,
+                    event_bus,
+                    p,
+                    RuneVariety::Flag,
+                    flag,
+                );
+                if p.upkeep.playing {
+                    flag_message(game_data, messages, event_bus, flag, name);
+                }
+            }
+
+            // Learn the curse
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Curse,
+                index as i32,
+            );
+        }
+    }
+}
+
+fn knows_flag(p: &Player, flag: i32) -> bool {
+    p.obj_k
+        .as_ref()
+        .is_some_and(|known| flag_has(&known.flags, OF_SIZE, flag))
+}
+
 /// Learn things that would be noticed in time.
-///
-/// \param p is the player
+/// Rust ownership signature.
 /// Port of `src/obj-knowledge.c:equip_learn_after_time:2179-2234`.
 pub fn equip_learn_after_time(
-    game_data: &mut crate::types::state::GameData,
-    chunk: &crate::types::cave::Chunk<crate::obj::types::Object, crate::mon::types::Monster>,
-    stores: &mut crate::types::state::Stores,
-    rng: &mut crate::types::state::Rng,
-    messages: &mut crate::types::state::Messages,
-    event_bus: &mut crate::types::state::EventBus,
-    game_state: &mut crate::types::state::GameState,
-    p: Option<&mut crate::player::types::Player>,
+    game_data: &mut GameData,
+    game_state: &mut GameState,
+    messages: &mut Messages,
+    event_bus: &mut EventBus,
+    p: &mut Player,
 ) {
-    todo!()
+    // Get the timed flags
+    let mut timed_mask = [0; OF_SIZE];
+    create_obj_flag_mask(
+        game_data,
+        &mut timed_mask,
+        true,
+        &[OFID_TIMED as i32, OFT_MAX as i32],
+    );
+
+    // Get the unknown timed flags, and return if there are none
+    let mut unknown = [0; OF_SIZE];
+    let Some(learned) = p.obj_k.as_deref() else {
+        return;
+    };
+    object_flags(Some(learned), &mut unknown);
+    flag_negate(&mut unknown, OF_SIZE);
+    flag_inter(&mut timed_mask, &unknown, OF_SIZE);
+    if flag_is_empty(&timed_mask, OF_SIZE) {
+        return;
+    }
+
+    // All wielded items eligible
+    for slot in 0..i32::from(p.body.count) {
+        let Some(id) = slot_object(&game_data.bodies.slots, p, slot) else {
+            continue;
+        };
+        let target = ObjectLocation::Listed(ObjectRef {
+            container: ObjectContainer::Gear,
+            id,
+        });
+        let name = describe_equipment(game_data, game_state, p, &target);
+        let name = CStr::from_bytes_until_nul(&name).expect("formatted item name");
+
+        // Get the unknown timed flags for this object
+        let mut flags = [0; OF_SIZE];
+        object_flags(p.gear_object(id), &mut flags);
+        flag_inter(&mut flags, &timed_mask, OF_SIZE);
+
+        // Attempt to learn every flag
+        for flag in (1..OF_MAX).filter(|&flag| flag_has(&flags, OF_SIZE, flag)) {
+            if !knows_flag(p, flag) {
+                flag_message(game_data, messages, event_bus, flag, name);
+            }
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Flag,
+                flag,
+            );
+        }
+
+        // Learn curses
+        object_curses_find_flags(
+            game_data,
+            game_state,
+            messages,
+            event_bus,
+            p,
+            id,
+            &timed_mask,
+        );
+
+        let (actual, remembered) =
+            knowledge_pair(game_state, p, &target).expect("equipped item pair");
+        if !object_fully_known(game_data, actual, Some(remembered)) {
+            // Objects not fully known yet get marked as having had a chance
+            // to display all the timed flags
+            let (_, remembered) = p.gear_object_and_known_mut(id).expect("equipped item pair");
+            flag_union(
+                &mut remembered.expect("remembered item").flags,
+                &timed_mask,
+                OF_SIZE,
+            );
+        }
+    }
+
+    // May learn from the shape
+    if let Some(shape) = p
+        .shape
+        .and_then(|shape| game_data.shapes.records.get(shape.0 as usize))
+    {
+        flag_inter(&mut timed_mask, &shape.flags, OF_SIZE);
+        for flag in (1..OF_MAX).filter(|&flag| flag_has(&timed_mask, OF_SIZE, flag)) {
+            learn_observed_rune(
+                game_data,
+                game_state,
+                messages,
+                event_bus,
+                p,
+                RuneVariety::Flag,
+                flag,
+            );
+        }
+    }
 }
-// END GENERATED SIGNATURE STUBS

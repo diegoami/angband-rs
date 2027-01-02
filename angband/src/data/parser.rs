@@ -253,7 +253,7 @@ fn magnitude(input: &[u8], radix: u32) -> Option<(Option<u64>, bool, &[u8])> {
     (consumed != 0).then_some((value, negative, &remaining[consumed..]))
 }
 
-pub(super) fn parse_long(input: &[u8], radix: u32) -> Option<(i64, &[u8])> {
+pub(crate) fn parse_long(input: &[u8], radix: u32) -> Option<(i64, &[u8])> {
     let (value, negative, rest) = magnitude(input, radix)?;
     let limit = i64::MAX as u64 + u64::from(negative);
     let value = value.unwrap_or(u64::MAX).min(limit) as i64;

@@ -1,0 +1,41 @@
+mode	hit_score	armor	hit	learned_armor	weapon_known_armor	body_known_armor	vulnerability	enveloping	update	redraw	notice	next_rng	messages
+0	0	0	1	0	0	0	0	0	0	0	0	95874	0
+0	12	72	0	0	0	0	0	0	0	0	0	95874	0
+0	80	5	1	0	0	0	0	0	0	0	0	95874	0
+0	230	101	0	0	0	0	0	0	0	0	0	95874	0
+1	0	0	1	1	0	0	0	0	0	0	0	95874	0
+1	12	72	0	1	0	0	0	0	0	0	0	95874	0
+1	80	5	1	1	0	0	0	0	0	0	0	95874	0
+1	230	101	0	1	0	0	0	0	0	0	0	95874	0
+2	0	0	1	1	8	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+2	12	72	0	1	8	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+2	80	5	1	1	8	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+2	230	101	0	1	8	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+3	0	0	1	1	-7	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+3	12	72	0	1	-7	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+3	80	5	1	1	-7	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+3	230	101	0	1	-7	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+4	0	0	1	1	0	0	1	0	0	0	0	95874	2	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enchantment to armor.
+4	12	72	0	1	0	0	1	0	0	0	0	95874	2	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enchantment to armor.
+4	80	5	1	1	0	0	1	0	0	0	0	95874	2	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enchantment to armor.
+4	230	101	0	1	0	0	1	0	0	0	0	95874	2	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enchantment to armor.
+5	0	0	1	1	0	0	1	1	0	0	0	95874	3	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enveloping curse.	128:1:You have learned the rune of enchantment to armor.
+5	12	72	0	1	0	0	1	1	0	0	0	95874	3	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enveloping curse.	128:1:You have learned the rune of enchantment to armor.
+5	80	5	1	1	0	0	1	1	0	0	0	95874	3	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enveloping curse.	128:1:You have learned the rune of enchantment to armor.
+5	230	101	0	1	0	0	1	1	0	0	0	95874	3	128:1:You have learned the rune of vulnerability curse.	128:1:You have learned the rune of enveloping curse.	128:1:You have learned the rune of enchantment to armor.
+6	0	0	1	1	0	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+6	12	72	0	1	0	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+6	80	5	1	1	0	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+6	230	101	0	1	0	0	0	0	0	0	0	95874	1	128:1:You have learned the rune of enchantment to armor.
+7	0	0	0	0	0	0	0	0	0	0	0	95874	0
+7	12	72	0	0	0	0	0	0	0	0	0	95874	0
+7	80	5	1	0	0	0	0	0	0	0	0	95874	0
+7	230	101	0	0	0	0	0	0	0	0	0	95874	0
+8	0	0	0	0	0	0	0	0	0	0	0	95874	0
+8	12	72	0	0	0	0	0	0	0	0	0	95874	0
+8	80	5	1	0	0	0	0	0	0	0	0	95874	0
+8	230	101	0	0	0	0	0	0	0	0	0	95874	0
+9	0	0	0	0	0	0	0	0	0	0	0	95874	0
+9	12	72	0	0	0	0	0	0	0	0	0	95874	0
+9	80	5	1	0	0	0	0	0	0	0	0	95874	0
+9	230	101	0	0	0	0	0	0	0	0	0	95874	0

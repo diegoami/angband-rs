@@ -2,13 +2,12 @@
 
 use std::ffi::CString;
 
-use super::misc::{
-    Bitflag, ConnectorId, FeatureId, Loc, MonsterGroupId, MonsterId, ObjectId, ObjectKindId, Wchar,
-};
+use super::misc::{Bitflag, ConnectorId, FeatureId, Loc, MonsterId, ObjectId, ObjectKindId, Wchar};
 use super::slots;
 use crate::list::square_flags::SQUARE_COUNT;
 use crate::list::terrain::FEAT_COUNT;
 use crate::list::terrain_flags::TF_COUNT;
+use crate::mon::types::MonsterGroup;
 use crate::types::trap::Trap;
 
 pub const DIR_UNKNOWN: i32 = 0;
@@ -140,7 +139,9 @@ pub struct Chunk<O = ObjectId, M = MonsterId> {
     pub mon_cnt: u16,
     pub mon_current: i32,
     pub num_repro: i32,
-    pub monster_groups: Vec<Option<MonsterGroupId>>,
+    /// Owned group records in chunk-local index order. Slot zero is reserved
+    /// for the missing-group sentinel (`src/mon-group.c:monster_group_index_new:209-219`).
+    pub monster_groups: Vec<Option<MonsterGroup>>,
     pub join: Option<ConnectorId>,
 }
 

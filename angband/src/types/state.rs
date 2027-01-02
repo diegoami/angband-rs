@@ -4,12 +4,82 @@
 //! process globals. The real fields arrive with their owning modules; a part
 //! that has a home module is re-exported from it (STATE_HOMES, T2.37).
 
-pub trait Ui {}
+pub trait Ui {
+    /// Whether a grid lies in the displayed map panel.
+    fn panel_contains(&mut self, _y: u32, _x: u32) -> bool {
+        true
+    }
+
+    /// Whether the map is visible to the player.
+    fn map_is_visible(&mut self) -> bool {
+        true
+    }
+
+    /// Poll the host during an extended calculation.
+    fn check_break(&mut self, _user_event: bool, _messaging: i32) -> bool {
+        false
+    }
+
+    /// Edit a buffer containing the frontend prompt's default value.
+    fn get_string(
+        &mut self,
+        _prompt: Option<&std::ffi::CStr>,
+        _buf: &mut [u8],
+        _len: usize,
+    ) -> bool {
+        false
+    }
+
+    /// Ask for a quantity in the frontend.
+    fn get_quantity(&mut self, _prompt: Option<&std::ffi::CStr>, _max: i32) -> i32 {
+        0
+    }
+
+    /// Ask for yes or no in the frontend.
+    fn get_check(&mut self, _prompt: Option<&std::ffi::CStr>) -> bool {
+        false
+    }
+
+    /// Ask for a movement direction in the frontend.
+    fn get_rep_dir(&mut self, _dir: Option<&mut i32>, _allow_none: bool) -> bool {
+        false
+    }
+
+    /// Ask for an aiming direction in the frontend.
+    fn get_aim_dir(&mut self, _dir: Option<&mut i32>) -> bool {
+        false
+    }
+
+    /// Choose an effect from the supplied list, or return `None` when no chooser is available.
+    fn get_effect_from_list(
+        &mut self,
+        _prompt: Option<&std::ffi::CStr>,
+        _effects: &crate::rules::effects::EffectStore,
+        _first: Option<crate::types::misc::EffectId>,
+        _count: i32,
+        _allow_random: bool,
+    ) -> Option<i32> {
+        None
+    }
+
+    /// Return a frontend-specific debug response, or let the engine ask.
+    fn confirm_debug(&mut self) -> Option<bool> {
+        None
+    }
+
+    /// Browse the supplied ability list in the frontend.
+    fn view_abilities(
+        &mut self,
+        _abilities: &mut [crate::player::types::PlayerAbility],
+        _num_abilities: i32,
+    ) {
+    }
+}
 pub use crate::base::util::Log;
 
 pub use crate::data::gamedata::GameData;
 pub use crate::game::paths::Paths;
-pub struct ChunkList;
+pub use crate::gen::ChunkList;
 pub struct Dun;
 pub struct Stores;
 pub struct Lore;
@@ -19,7 +89,7 @@ pub use crate::data::gamedata::GameState;
 pub use crate::game::cmd::core::CommandQueue;
 pub use crate::game::event::EventBus;
 pub use crate::game::message::Messages;
-pub struct Terminals;
+pub use crate::ui::terminals::Terminals;
 pub struct VaList;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -57,10 +127,6 @@ pub struct OpaqueGridCounts;
 pub struct OpaqueLevel;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueMonMessages;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueMonsterListEntryT;
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OpaqueMonsterListT;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OpaqueNeighborCounterPred;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

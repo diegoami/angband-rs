@@ -1,0 +1,14 @@
+scenario	result
+missing	absent
+copied	1:97:1,1:98:0,0:31:4
+other_type	1:97:1,1:98:0,0:31:4
+modified	1:100:0,0:0:0
+empty	0:0:0
+mode_isolated	absent
+replaced	1:100:0,0:0:0
+other_key	1:100:0,0:0:0
+removed	1
+removed_lookup	absent
+removed_again	0
+modified_remaining	1:100:0,0:0:0
+other_mode_remaining	0:0:0

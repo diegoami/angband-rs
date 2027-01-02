@@ -62,6 +62,7 @@ use crate::game::message::{messages_free, messages_init};
 use crate::gen::generate::{cleanup_template_parser, run_template_parser, TemplateTables};
 use crate::list::effects::EF_COUNT;
 use crate::mon::list::monster_list_init;
+use crate::mon::make::{cleanup_race_allocations, init_race_allocations};
 use crate::obj::ignore::{cleanup_ignore, init_ignore};
 use crate::obj::knowledge::init_rune;
 use crate::obj::list::object_list_init;
@@ -706,6 +707,7 @@ pub fn init_angband(
     init_kind_allocations(&loaded, &mut state);
     init_ego_allocations(&loaded, &mut state);
     init_ignore(&loaded, &mut state);
+    init_race_allocations(&loaded, &mut state, context.log).map_err(FileParseError::Quit)?;
     state.stores = store_init(
         &loaded.constants,
         StoreLookups {
@@ -763,6 +765,7 @@ pub fn cleanup_angband(
     cleanup_ego_allocations(game_state);
     cleanup_kind_allocations(game_state);
     cleanup_ignore(game_state);
+    cleanup_race_allocations(game_state);
     game_state.stores.clear();
     clean_options(&mut game_data.option_pages);
     event_remove_all_handlers(event_bus);

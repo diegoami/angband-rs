@@ -1,0 +1,11 @@
+kind	input	result	message
+lookup	7	normal	-
+lookup	9	Normal	-
+lookup	-4	Quartz	-
+lookup	0	-	Could not find shape 0!
+lookup	-1	-	Could not find shape -1!
+lookup	200	-	Could not find shape 200!
+changed	0	0	-
+changed	1	1	-
+changed	2	1	-
+changed	3	1	-

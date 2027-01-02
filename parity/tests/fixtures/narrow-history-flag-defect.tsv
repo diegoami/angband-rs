@@ -1,0 +1,7 @@
+initialization	flag_bytes	consumed	checksum	flags	turn	depth	level	artifact	text
+zero	0	21	656	0000	18	19	20	0	Oracle
+zero	1	22	658	0100	18	19	20	0	Oracle
+zero	2	23	661	0102	18	19	20	0	Oracle
+pattern	0	21	656	fefe	18	19	20	0	Oracle
+pattern	1	22	658	01fe	18	19	20	0	Oracle
+pattern	2	23	661	0102	18	19	20	0	Oracle

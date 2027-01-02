@@ -192,6 +192,10 @@ path = "tests/upstream/player_gear.rs"
 harness = false
 
 [[test]]
+name = "upstream_player_playerstat"
+path = "tests/upstream/player_playerstat.rs"
+
+[[test]]
 name = "upstream_object_alloc"
 path = "tests/upstream/object_alloc.rs"
 harness = false
@@ -200,3 +204,27 @@ harness = false
 name = "upstream_artifact_name"
 path = "tests/upstream/artifact_name.rs"
 harness = false
+
+[[test]]
+name = "upstream_monster_monster"
+path = "tests/upstream/monster_monster.rs"
+
+[[test]]
+name = "upstream_player_calcs"
+path = "tests/upstream/player_calcs.rs"
+
+[[test]]
+name = "upstream_player_timed"
+path = "tests/upstream/player_timed.rs"
+
+[[test]]
+name = "upstream_game_status"
+path = "tests/upstream/game_status.rs"
+
+[[test]]
+name = "upstream_player_util"
+path = "tests/upstream/player_util.rs"
+
+[[test]]
+name = "upstream_player_pathfind"
+path = "tests/upstream/player_pathfind.rs"

@@ -12,7 +12,7 @@ use crate::types::misc::{
     Bitflag, EffectId, Loc, MonsterBaseId, MonsterId, MonsterRaceId, ObjectId, ObjectKindId,
     RandomValue, Wchar,
 };
-use crate::types::target::Target;
+use crate::types::target::TargetLocation;
 use std::ffi::CString;
 
 /// Byte length of `MFLAG` sets (`monster.h:35-43`; `z-bitflag.h:27,42-44`).
@@ -490,7 +490,7 @@ pub struct Monster {
     /// Known player state
     pub known_pstate: MonsterLearnedPlayer,
     /// Monster target
-    pub target: Target,
+    pub target: TargetLocation,
     /// Monster group details
     pub group_info: [MonsterGroupInfo; GROUP_MAX],
     /// Monster location heatmap. This is running state, not a saved field:
@@ -659,8 +659,9 @@ pub struct MonsterLore {
     pub innate_freq_known: bool,
 }
 
-/// One entry in the member list of a monster group
-/// (`mon-group.h:mon_group_list_entry:23-26`).
+/// C frame for one node of the upstream group member list
+/// (`mon-group.h:mon_group_list_entry:23-26`). Runtime membership is owned by
+/// [`MonsterGroup`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MonGroupListEntry {
     /// C-visible monster index; compaction can change it
@@ -676,5 +677,7 @@ pub struct MonGroupListEntry {
 pub struct MonsterGroup {
     pub index: i32,
     pub leader: i32,
-    pub member_list: Option<MonGroupListEntryId>,
+    /// Monster slot IDs in the C list's head-first traversal order
+    /// (`src/mon-group.c:monster_add_to_group:224-237`).
+    pub member_list: Vec<MonsterId>,
 }

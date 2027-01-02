@@ -1,0 +1,7 @@
+seed	case	status	quick	quick_state	complex_index	log_type	log_lines	log_bytes	log_sha256	data_type	data_lines	data_bytes	data_sha256	message
+1	both	0	0	3090475512	0	file	69477	2752341	0f9223da64c9141e7db16d7f6fd0e972fdf997eaadb852c146633adb859734af	file	2211	43957	45de7d789307cd96f5c7f7228b696154d0c7eb0ce540e9813ab186a7d93c9787	!
+23063	both	0	0	1714057919	0	file	66967	2664116	1df419eac8268ed1c8aadf71eb9281def742ebdd5de586241fac452466251628	file	2214	44470	0a5ff75d4d4555193a7521d494524551c85a2344c032a930d6d00e2146c63114	!
+1	no-data	0	0	3090475512	0	file	69477	2752341	0f9223da64c9141e7db16d7f6fd0e972fdf997eaadb852c146633adb859734af	absent	0	0	!	!
+1	blocked-data-disabled	0	0	3090475512	0	file	69477	2752341	0f9223da64c9141e7db16d7f6fd0e972fdf997eaadb852c146633adb859734af	directory	0	0	!	!
+1	blocked-log	1	!	!	!	directory	0	0	!	absent	0	0	!	Error - can't open randart.log for writing.
+1	blocked-data	-11	!	!	!	file	69477	2752341	0f9223da64c9141e7db16d7f6fd0e972fdf997eaadb852c146633adb859734af	directory	0	0	!	!

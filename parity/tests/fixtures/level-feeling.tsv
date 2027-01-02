@@ -1,0 +1,135 @@
+mode	feeling	running	update	message
+0	25	3	0	-
+1	25	3	0	Looks like a typical town.
+2	0	3	0	You are still uncertain about this place.
+2	1	3	0	Omens of death haunt this place.
+2	2	3	0	This place seems murderous.
+2	3	3	0	This place seems terribly dangerous.
+2	4	3	0	You feel anxious about this place.
+2	5	3	0	You feel nervous about this place.
+2	6	3	0	This place does not seem too risky.
+2	7	3	0	This place seems reasonably safe.
+2	8	3	0	This seems a tame, sheltered place.
+2	9	3	0	This seems a quiet, peaceful place.
+3	0	3	0	You are still uncertain about this place, and Looks like any other level.
+3	1	3	0	Omens of death haunt this place, and Looks like any other level.
+3	2	3	0	This place seems murderous, and Looks like any other level.
+3	3	3	0	This place seems terribly dangerous, and Looks like any other level.
+3	4	3	0	You feel anxious about this place, and Looks like any other level.
+3	5	3	0	You feel nervous about this place, and Looks like any other level.
+3	6	3	0	This place does not seem too risky, yet Looks like any other level.
+3	7	3	0	This place seems reasonably safe, yet Looks like any other level.
+3	8	3	0	This seems a tame, sheltered place, yet Looks like any other level.
+3	9	3	0	This seems a quiet, peaceful place, yet Looks like any other level.
+3	10	3	0	You are still uncertain about this place, and you sense an item of wondrous power!
+3	11	3	0	Omens of death haunt this place, and you sense an item of wondrous power!
+3	12	3	0	This place seems murderous, and you sense an item of wondrous power!
+3	13	3	0	This place seems terribly dangerous, and you sense an item of wondrous power!
+3	14	3	0	You feel anxious about this place, and you sense an item of wondrous power!
+3	15	3	0	You feel nervous about this place, and you sense an item of wondrous power!
+3	16	3	0	This place does not seem too risky, yet you sense an item of wondrous power!
+3	17	3	0	This place seems reasonably safe, yet you sense an item of wondrous power!
+3	18	3	0	This seems a tame, sheltered place, yet you sense an item of wondrous power!
+3	19	3	0	This seems a quiet, peaceful place, yet you sense an item of wondrous power!
+3	20	3	0	You are still uncertain about this place, and there are superb treasures here.
+3	21	3	0	Omens of death haunt this place, and there are superb treasures here.
+3	22	3	0	This place seems murderous, and there are superb treasures here.
+3	23	3	0	This place seems terribly dangerous, and there are superb treasures here.
+3	24	3	0	You feel anxious about this place, and there are superb treasures here.
+3	25	3	0	You feel nervous about this place, and there are superb treasures here.
+3	26	3	0	This place does not seem too risky, yet there are superb treasures here.
+3	27	3	0	This place seems reasonably safe, yet there are superb treasures here.
+3	28	3	0	This seems a tame, sheltered place, yet there are superb treasures here.
+3	29	3	0	This seems a quiet, peaceful place, yet there are superb treasures here.
+3	30	3	0	You are still uncertain about this place, and there are excellent treasures here.
+3	31	3	0	Omens of death haunt this place, and there are excellent treasures here.
+3	32	3	0	This place seems murderous, and there are excellent treasures here.
+3	33	3	0	This place seems terribly dangerous, and there are excellent treasures here.
+3	34	3	0	You feel anxious about this place, and there are excellent treasures here.
+3	35	3	0	You feel nervous about this place, and there are excellent treasures here.
+3	36	3	0	This place does not seem too risky, yet there are excellent treasures here.
+3	37	3	0	This place seems reasonably safe, yet there are excellent treasures here.
+3	38	3	0	This seems a tame, sheltered place, yet there are excellent treasures here.
+3	39	3	0	This seems a quiet, peaceful place, yet there are excellent treasures here.
+3	40	3	0	You are still uncertain about this place, and there are very good treasures here.
+3	41	3	0	Omens of death haunt this place, and there are very good treasures here.
+3	42	3	0	This place seems murderous, and there are very good treasures here.
+3	43	3	0	This place seems terribly dangerous, and there are very good treasures here.
+3	44	3	0	You feel anxious about this place, and there are very good treasures here.
+3	45	3	0	You feel nervous about this place, and there are very good treasures here.
+3	46	3	0	This place does not seem too risky, yet there are very good treasures here.
+3	47	3	0	This place seems reasonably safe, yet there are very good treasures here.
+3	48	3	0	This seems a tame, sheltered place, yet there are very good treasures here.
+3	49	3	0	This seems a quiet, peaceful place, yet there are very good treasures here.
+3	50	3	0	You are still uncertain about this place, and there are good treasures here.
+3	51	3	0	Omens of death haunt this place, and there are good treasures here.
+3	52	3	0	This place seems murderous, and there are good treasures here.
+3	53	3	0	This place seems terribly dangerous, and there are good treasures here.
+3	54	3	0	You feel anxious about this place, and there are good treasures here.
+3	55	3	0	You feel nervous about this place, and there are good treasures here.
+3	56	3	0	This place does not seem too risky, yet there are good treasures here.
+3	57	3	0	This place seems reasonably safe, yet there are good treasures here.
+3	58	3	0	This seems a tame, sheltered place, yet there are good treasures here.
+3	59	3	0	This seems a quiet, peaceful place, yet there are good treasures here.
+3	60	3	0	You are still uncertain about this place, and there may be something worthwhile here.
+3	61	3	0	Omens of death haunt this place, and there may be something worthwhile here.
+3	62	3	0	This place seems murderous, and there may be something worthwhile here.
+3	63	3	0	This place seems terribly dangerous, and there may be something worthwhile here.
+3	64	3	0	You feel anxious about this place, and there may be something worthwhile here.
+3	65	3	0	You feel nervous about this place, and there may be something worthwhile here.
+3	66	3	0	This place does not seem too risky, yet there may be something worthwhile here.
+3	67	3	0	This place seems reasonably safe, yet there may be something worthwhile here.
+3	68	3	0	This seems a tame, sheltered place, yet there may be something worthwhile here.
+3	69	3	0	This seems a quiet, peaceful place, yet there may be something worthwhile here.
+3	70	3	0	You are still uncertain about this place, yet there may not be much interesting here.
+3	71	3	0	Omens of death haunt this place, yet there may not be much interesting here.
+3	72	3	0	This place seems murderous, yet there may not be much interesting here.
+3	73	3	0	This place seems terribly dangerous, yet there may not be much interesting here.
+3	74	3	0	You feel anxious about this place, yet there may not be much interesting here.
+3	75	3	0	You feel nervous about this place, yet there may not be much interesting here.
+3	76	3	0	This place does not seem too risky, and there may not be much interesting here.
+3	77	3	0	This place seems reasonably safe, and there may not be much interesting here.
+3	78	3	0	This seems a tame, sheltered place, and there may not be much interesting here.
+3	79	3	0	This seems a quiet, peaceful place, and there may not be much interesting here.
+3	80	3	0	You are still uncertain about this place, yet there aren't many treasures here.
+3	81	3	0	Omens of death haunt this place, yet there aren't many treasures here.
+3	82	3	0	This place seems murderous, yet there aren't many treasures here.
+3	83	3	0	This place seems terribly dangerous, yet there aren't many treasures here.
+3	84	3	0	You feel anxious about this place, yet there aren't many treasures here.
+3	85	3	0	You feel nervous about this place, yet there aren't many treasures here.
+3	86	3	0	This place does not seem too risky, and there aren't many treasures here.
+3	87	3	0	This place seems reasonably safe, and there aren't many treasures here.
+3	88	3	0	This seems a tame, sheltered place, and there aren't many treasures here.
+3	89	3	0	This seems a quiet, peaceful place, and there aren't many treasures here.
+3	90	3	0	You are still uncertain about this place, yet there are only scraps of junk here.
+3	91	3	0	Omens of death haunt this place, yet there are only scraps of junk here.
+3	92	3	0	This place seems murderous, yet there are only scraps of junk here.
+3	93	3	0	This place seems terribly dangerous, yet there are only scraps of junk here.
+3	94	3	0	You feel anxious about this place, yet there are only scraps of junk here.
+3	95	3	0	You feel nervous about this place, yet there are only scraps of junk here.
+3	96	3	0	This place does not seem too risky, and there are only scraps of junk here.
+3	97	3	0	This place seems reasonably safe, and there are only scraps of junk here.
+3	98	3	0	This seems a tame, sheltered place, and there are only scraps of junk here.
+3	99	3	0	This seems a quiet, peaceful place, and there are only scraps of junk here.
+3	100	3	0	You are still uncertain about this place, yet there is naught but cobwebs here.
+3	101	3	0	Omens of death haunt this place, yet there is naught but cobwebs here.
+3	102	3	0	This place seems murderous, yet there is naught but cobwebs here.
+3	103	3	0	This place seems terribly dangerous, yet there is naught but cobwebs here.
+3	104	3	0	You feel anxious about this place, yet there is naught but cobwebs here.
+3	105	3	0	You feel nervous about this place, yet there is naught but cobwebs here.
+3	106	3	0	This place does not seem too risky, and there is naught but cobwebs here.
+3	107	3	0	This place seems reasonably safe, and there is naught but cobwebs here.
+3	108	3	0	This seems a tame, sheltered place, and there is naught but cobwebs here.
+3	109	3	0	This seems a quiet, peaceful place, and there is naught but cobwebs here.
+3	255	3	0	You feel nervous about this place, yet there is naught but cobwebs here.
+4	0	0	2	You feel that Looks like any other level.
+4	10	0	2	You feel that you sense an item of wondrous power!
+4	20	0	2	You feel that there are superb treasures here.
+4	30	0	2	You feel that there are excellent treasures here.
+4	40	0	2	You feel that there are very good treasures here.
+4	50	0	2	You feel that there are good treasures here.
+4	60	0	2	You feel that there may be something worthwhile here.
+4	70	0	2	You feel that there may not be much interesting here.
+4	80	0	2	You feel that there aren't many treasures here.
+4	90	0	2	You feel that there are only scraps of junk here.
+4	100	0	2	You feel that there is naught but cobwebs here.

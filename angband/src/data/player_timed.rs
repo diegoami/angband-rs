@@ -78,10 +78,10 @@ const PR_ITEMLIST: u32 = 0x01000000;
 pub(crate) const TMD_FAIL_FLAG_OBJECT: i32 = 1;
 pub(crate) const TMD_FAIL_FLAG_RESIST: i32 = 2;
 pub(crate) const TMD_FAIL_FLAG_VULN: i32 = 3;
-const TMD_FAIL_FLAG_PLAYER: i32 = 4;
-const TMD_FAIL_FLAG_TIMED_EFFECT: i32 = 5;
-const TMD_FLAG_COMPLETE_REST: Bitflag = 0x01;
-const TMD_FLAG_NONSTACKING: Bitflag = 0x02;
+pub(crate) const TMD_FAIL_FLAG_PLAYER: i32 = 4;
+pub(crate) const TMD_FAIL_FLAG_TIMED_EFFECT: i32 = 5;
+pub(crate) const TMD_FLAG_COMPLETE_REST: Bitflag = 0x01;
+pub(crate) const TMD_FLAG_NONSTACKING: Bitflag = 0x02;
 
 // src/player-timed.c:83-88. The final code is part of the name lookup array.
 const TIMED_NAMES: [&CStr; TMD_COUNT + 1] = {

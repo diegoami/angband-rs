@@ -44,6 +44,7 @@
 #include "ui-prefs.h"
 #include "ui-term.h"
 #include "vec_cave.h"
+#include "vec_character.h"
 #include "vec_data.h"
 #include "vec_obj.h"
 #include "vec_z.h"
@@ -93,7 +94,7 @@ static const char *opt_output;
 static const char *opt_case;
 static const char *opt_script;
 static const char *opt_keys;
-static const char *object_capture_command;
+static const char *init_capture_command;
 static const char *opt_race_name;
 static const char *opt_class_name;
 static const char *opt_start_build;
@@ -1186,13 +1187,16 @@ static void oracle_init_status(game_event_type type, game_event_data *data, void
 	(void)user;
 	if (!data || !data->message.msg || !streq(data->message.msg, ORACLE_TEXTUI_FIRST_STATUS))
 		return;
-	if (object_capture_command) {
-		if (!oracle_vec_obj(object_capture_command, opt_output))
-			oracle_fail("object capture failed for '%s'", object_capture_command);
+	if (init_capture_command) {
+		bool object_capture = oracle_vec_obj_supported(init_capture_command);
+		bool okay = object_capture
+			? oracle_vec_obj(init_capture_command, opt_output)
+			: oracle_vec_character(init_capture_command, opt_output);
+		if (!okay) oracle_fail("after-init capture failed for '%s'", init_capture_command);
 		accepted_commands++;
 		if (commands_fp) fprintf(commands_fp, "%d %s\n", script_lines[0].line,
-			object_capture_command);
-		oracle_finish("object-capture", 0);
+			init_capture_command);
+		oracle_finish(object_capture ? "object-capture" : "character-capture", 0);
 	}
 	if (dump_init_requested && !dump_init_done) {
 		dump_data_command("after-init");
@@ -1784,14 +1788,15 @@ static void scan_init_boundary_requests(void)
 			dump_store_requested = true;
 		if (argc == 2 && streq(argv[0], "dump-data") && streq(argv[1], "after-init"))
 			dump_init_requested = true;
-		if (argc > 0 && oracle_vec_obj_supported(argv[0])) {
+		if (argc > 0 && (oracle_vec_obj_supported(argv[0])
+			|| oracle_vec_character_supported(argv[0]))) {
 			if (argc != 1 || script_count != 1 || opt_keys)
 				oracle_fail("%s must be the sole command in a fresh capture", argv[0]);
-			object_capture_command = string_make(argv[0]);
+			init_capture_command = string_make(argv[0]);
 		}
 		string_free(copy);
 	}
-	if (dump_init_requested || object_capture_command)
+	if (dump_init_requested || init_capture_command)
 		event_add_handler(EVENT_INITSTATUS, oracle_init_status, NULL);
 }
 

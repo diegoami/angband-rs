@@ -1,13 +1,13 @@
 use angband::base::util::{Log, Quit};
 use angband::cave::lookup_feat;
-use angband::mon::list::monster_list_init;
+use angband::mon::list::{monster_list_init, MonsterList};
 use angband::mon::types::MonsterRace;
 use angband::obj::list::{object_list_init, ObjectList};
 use angband::obj::pile::{object_free, object_new};
 use angband::obj::types::Object;
 use angband::player::types::PlayerAbility;
 use angband::types::cave::Feature;
-use angband::types::state::{GameState, OpaqueMonsterListT};
+use angband::types::state::GameState;
 use angband::ui::entry::{
     bind_object_property_to_ui_entry_by_name, bind_player_ability_to_ui_entry_by_name,
 };
@@ -59,7 +59,7 @@ fn object_allocation_and_free_keep_other_objects_independent() {
 #[test]
 fn list_initializers_reset_their_own_subwindow_state() {
     let mut state = GameState {
-        monster_list_subwindow: Some(OpaqueMonsterListT),
+        monster_list_subwindow: Some(MonsterList::default()),
         object_list_subwindow: Some(ObjectList::default()),
         ..GameState::default()
     };

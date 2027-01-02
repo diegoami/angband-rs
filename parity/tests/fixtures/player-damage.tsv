@@ -1,0 +1,118 @@
+C	zero
+R	20	13	1	59	0	1	0	0	4	3	17	old cause
+C	negative
+R	20	13	1	59	0	1	0	0	0	0	17	old cause
+C	already-dead
+R	20	13	1	59	1	1	0	0	4	3	17	old cause
+C	exact-zero
+E	35
+E	30
+E	36
+R	0	13	1	59	0	1	64	0	0	0	17	old cause
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	equal-warning
+E	35
+R	50	13	1	59	0	1	64	0	0	0	17	old cause
+C	new-warning
+E	35
+E	32
+E	31
+E	30
+E	36
+R	49	13	1	59	0	1	64	0	0	0	17	old cause
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	below-warning
+E	35
+E	30
+E	36
+R	48	13	1	59	0	1	64	0	0	0	17	old cause
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	old-equals-warning
+E	35
+E	30
+E	36
+R	49	13	1	59	0	1	64	0	0	0	17	old cause
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	regen
+E	35
+R	79	13	1	47243	0	1	64	0	0	0	17	old cause
+C	regen-minimum
+E	35
+R	79	13	1	39377	0	1	64	0	0	0	17	old cause
+C	regen-clamp
+E	35
+R	65	13	2	0	0	1	192	0	0	0	17	old cause
+C	poison
+E	35
+R	76	13	1	59	0	1	64	0	0	0	17	old cause
+C	wound
+E	35
+R	76	13	1	59	0	1	64	0	0	0	17	old cause
+C	starvation
+E	35
+R	76	13	1	59	0	1	64	0	0	0	17	old cause
+C	ordinary-death
+E	35
+E	31
+E	30
+E	36
+R	-1	13	1	59	1	0	64	0	0	0	17	lava
+M	8	You die.	!
+C	wizard-accept
+E	35
+P	Die? 	!
+E	30
+E	36
+R	-1	13	1	59	1	0	64	0	0	0	17	lava
+M	8	You die.	!
+C	wizard-decline
+E	35
+P	Die? 	!
+E	42
+E	30
+E	36
+R	-1	13	1	59	0	1	64	0	0	0	17	lava
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	cheat-decline
+E	35
+P	Die? 	!
+E	42
+E	30
+E	36
+R	-1	13	1	59	0	1	64	0	0	0	17	lava
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	bloodlust
+E	35
+E	30
+E	30
+E	36
+R	-2	13	1	59	0	1	64	0	0	0	1579902326	old cause
+M	0	Your lust for blood keeps you alive!	!
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	bloodlust-quoted
+E	35
+E	30
+E	30
+E	30
+E	36
+R	-2	13	1	59	0	1	64	0	0	0	12345	old cause
+M	0	So great was his prowess and skill in warfare, the Elves said: 	!
+M	0	'The Mormegil cannot be slain, save by mischance.'	!
+M	30	*** LOW HITPOINT WARNING! ***	!
+C	bloodlust-overkill
+E	35
+E	30
+E	36
+R	-12	13	1	59	1	0	64	0	0	0	17	lava
+M	8	You die.	!
+C	long-cause
+E	35
+E	30
+E	36
+R	-1	13	1	59	1	0	64	0	0	0	17	xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+M	8	You die.	!
+C	interrupt-running
+E	19
+E	0
+E	35
+R	75	13	1	59	0	1	32832	2	0	0	17	old cause

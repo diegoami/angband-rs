@@ -5,6 +5,7 @@
     clippy::doc_lazy_continuation
 )]
 
+use crate::base::color::{Colors, MAX_COLORS};
 use crate::base::file::Host;
 use crate::base::file::{
     file_close, file_exists, file_getl, file_open, path_build, FileMode, FileType,
@@ -14,21 +15,33 @@ use crate::cave::{lookup_feat, lookup_feat_code};
 use crate::data::grafmode::get_graphics_mode;
 use crate::data::parser::{
     parser_destroy, parser_error_message, parser_getint, parser_getstate, parser_getstr,
-    parser_getsym, parser_getuint, parser_new, parser_parse, parser_priv, parser_reg,
-    parser_setpriv, Parser, ParserState,
+    parser_getsym, parser_getuint, parser_hasval, parser_new, parser_parse, parser_priv,
+    parser_reg, parser_setpriv, Parser, ParserState,
 };
 use crate::game::event::event_signal;
+use crate::game::event::EventHandler;
 use crate::game::message::msg;
 use crate::list::terrain::FEAT_COUNT;
 use crate::mon::util::{lookup_monster, lookup_monster_base};
+use crate::obj::ignore::set_kind_autoinscription;
 use crate::obj::tval::tval_find_idx;
 use crate::obj::util::{lookup_kind, lookup_sval};
 use crate::rules::project::proj_name_to_idx;
 use crate::types::cave::{LIGHTING_DARK, LIGHTING_LIT, LIGHTING_LOS, LIGHTING_TORCH};
 use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
+use crate::types::misc::HostDataId;
+use crate::types::state::Terminals;
 use crate::types::state::VariadicArg;
+use crate::ui::display::subwindows_set_flags;
+use crate::ui::display::SubwindowRenderer;
+use crate::ui::entry::renderers::{ui_entry_renderer_customize, ui_entry_renderer_lookup};
+use crate::ui::event::keypress_from_text;
+use crate::ui::keymap::{keymap_add, Keymaps, KEYMAP_MODE_COUNT};
+use crate::ui::terminals::TerminalId;
+use crate::ui::types::{Keypress, PrefsData, UiEventType, ANGBAND_TERM_MAX};
 use std::ffi::CString;
 
+use crate::base::quark::Quarks;
 use crate::base::util::{Log, Quit, TextHooks};
 use crate::data::parser::ParserError;
 use crate::list::projections::PROJ_MAX;
@@ -40,6 +53,8 @@ use std::ffi::CStr;
 const LIGHTING_COUNT: usize = LIGHTING_MAX as usize;
 // The five directions in src/project.h:53-60.
 const BOLT_DIRECTIONS: usize = 5;
+// `KEYMAP_ACTION_MAX` in src/ui-keymap.h.
+const KEYMAP_ACTION_MAX: usize = 20;
 
 /// The paired attribute and wide character of a configured glyph.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,8 +63,11 @@ pub struct VisualGlyph {
     pub ch: Wchar,
 }
 
-/// The visual tables configured by the graphics preference reader.
+/// Persistent visual and input settings configured by the preference reader.
 pub struct VisualPreferences {
+    pub colors: Colors,
+    pub keymaps: Keymaps,
+    pub renderers: Vec<crate::ui::types::RendererAppearance>,
     pub monsters: Vec<VisualGlyph>,
     pub objects: Vec<VisualGlyph>,
     pub features: [Vec<VisualGlyph>; LIGHTING_COUNT],
@@ -61,6 +79,9 @@ pub struct VisualPreferences {
 impl Default for VisualPreferences {
     fn default() -> Self {
         Self {
+            colors: Colors::default(),
+            keymaps: Keymaps::default(),
+            renderers: Vec::new(),
             monsters: Vec::new(),
             objects: Vec::new(),
             features: Default::default(),
@@ -79,10 +100,18 @@ pub struct PreferenceVariables<'a> {
     pub class: Option<&'a CStr>,
 }
 
+/// The live subwindows a preference file's window directives apply to.
+pub struct SubwindowHost<'a> {
+    pub terminals: &'a mut Terminals,
+    pub resolve_binding:
+        &'a mut dyn FnMut(TerminalId, SubwindowRenderer) -> (EventHandler, Option<HostDataId>),
+}
+
 /// Inputs and mutable state used to read visual preferences.
 pub struct VisualPreferenceContext<'a> {
     pub paths: &'a Paths,
     pub data: &'a mut GameData,
+    pub quarks: &'a mut Quarks,
     pub visuals: &'a mut VisualPreferences,
     pub messages: &'a mut Messages,
     pub events: &'a mut EventBus,
@@ -90,12 +119,13 @@ pub struct VisualPreferenceContext<'a> {
     pub text: &'a TextHooks,
     pub variables: PreferenceVariables<'a>,
     pub error_limit: i32,
+    /// `None` for a frontend without subwindows.
+    pub windows: Option<SubwindowHost<'a>>,
 }
 
 struct PrefParse<'p, 'ctx> {
     context: &'p mut VisualPreferenceContext<'ctx>,
-    bypass: bool,
-    user: bool,
+    settings: PrefsData,
 }
 
 fn state<'a, 'p, 'ctx>(parser: &'a mut Parser<PrefParse<'p, 'ctx>>) -> &'a mut PrefParse<'p, 'ctx> {
@@ -107,10 +137,10 @@ fn parse_prefs_load(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if !state(parser).bypass {
+    if !state(parser).settings.bypass {
         let file = parser_getstr(parser, log, c"file")?.to_owned();
         let state = state(parser);
-        process_pref_file(state.context, &file, true, state.user, log)?;
+        process_pref_file(state.context, &file, true, state.settings.user, log)?;
     }
     Ok(ParserError::None)
 }
@@ -209,7 +239,7 @@ fn parse_prefs_expr(
 ) -> Result<ParserError, Quit> {
     let expression = parser_getstr(parser, log, c"expr")?.to_owned();
     let state = state(parser);
-    state.bypass =
+    state.settings.bypass =
         process_pref_file_expr(&mut expression.to_bytes(), state.context.variables).0 == b"0";
     Ok(ParserError::None)
 }
@@ -226,7 +256,7 @@ fn parse_prefs_object(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let tval = parser_getsym(parser, log, c"tval")?.to_owned();
@@ -275,7 +305,7 @@ fn parse_prefs_monster(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let name = parser_getsym(parser, log, c"name")?.to_owned();
@@ -293,7 +323,7 @@ fn parse_prefs_monster_base(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let name = parser_getsym(parser, log, c"name")?.to_owned();
@@ -328,7 +358,7 @@ fn parse_prefs_trap(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let name = parser_getsym(parser, log, c"idx")?.to_owned();
@@ -359,7 +389,7 @@ fn parse_prefs_feat(
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
     let name = parser_getsym(parser, log, c"idx")?.to_owned();
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let mut index = lookup_feat_code(Some(&name));
@@ -384,7 +414,7 @@ fn parse_prefs_gf(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let names = parser_getsym(parser, log, c"type")?;
@@ -431,7 +461,7 @@ fn parse_prefs_flavor(
     parser: &mut Parser<PrefParse<'_, '_>>,
     log: &mut dyn Log,
 ) -> Result<ParserError, Quit> {
-    if state(parser).bypass {
+    if state(parser).settings.bypass {
         return Ok(ParserError::None);
     }
     let index = parser_getuint(parser, log, c"idx")?;
@@ -449,6 +479,617 @@ fn parse_prefs_flavor(
     Ok(ParserError::None)
 }
 
+/// Parse a message-type colour override.
+/// Port of `src/ui-prefs.c:parse_prefs_message:994-1023`.
+fn parse_prefs_message(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    use crate::base::color::{color_char_to_attr, color_text_to_attr};
+    use crate::game::message::{message_color_define, message_lookup_by_name};
+
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let kind = message_lookup_by_name(parser_getsym(parser, log, c"type")?);
+    if kind < 0 {
+        return Ok(ParserError::InvalidMessage);
+    }
+    let attr = parser_getsym(parser, log, c"attr")?.to_owned();
+    let colors = &state(parser).context.visuals.colors;
+    let color = match attr.to_bytes() {
+        [_, _, ..] => color_text_to_attr(colors, &attr),
+        bytes => color_char_to_attr(colors, bytes.first().copied().unwrap_or(0) as i8),
+    };
+    if color < 0 {
+        return Ok(ParserError::InvalidColor);
+    }
+    message_color_define(state(parser).context.messages, kind as u16, color as u8);
+    Ok(ParserError::None)
+}
+
+/// Apply a color directive to the frontend's palette.
+/// Port of `src/ui-prefs.c:parse_prefs_color:1025-1052`.
+fn parse_prefs_color(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let index = parser_getuint(parser, log, c"idx")? as usize;
+    if index >= MAX_COLORS {
+        // Earlier preference files addressed a 256-entry palette.
+        return Ok(if index < 256 {
+            ParserError::None
+        } else {
+            ParserError::OutOfBounds
+        });
+    }
+    let color = [
+        parser_getint(parser, log, c"k")? as u8,
+        parser_getint(parser, log, c"r")? as u8,
+        parser_getint(parser, log, c"g")? as u8,
+        parser_getint(parser, log, c"b")? as u8,
+    ];
+    state(parser).context.visuals.colors.angband_color_table[index] = color;
+    Ok(ParserError::None)
+}
+
+/// Stage an action sequence for the next keymap input directive.
+/// Port of `src/ui-prefs.c:parse_prefs_keymap_action:956-970`.
+fn parse_prefs_keymap_action(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let action = if parser_hasval(parser, c"act") {
+        Some(parser_getstr(parser, log, c"act")?)
+    } else {
+        None
+    };
+    let mut keys = [Keypress::default(); KEYMAP_ACTION_MAX];
+    keypress_from_text(&mut keys, KEYMAP_ACTION_MAX, action);
+    state(parser).settings.keymap_buffer = keys;
+    Ok(ParserError::None)
+}
+
+/// Install the staged action for the parsed trigger and mode.
+/// Port of `src/ui-prefs.c:parse_prefs_keymap_input:972-992`.
+fn parse_prefs_keymap_input(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let mode = parser_getint(parser, log, c"mode")?;
+    if !(0..KEYMAP_MODE_COUNT as i32).contains(&mode) {
+        return Ok(ParserError::OutOfBounds);
+    }
+    let key = parser_getstr(parser, log, c"key")?;
+    let mut trigger = [Keypress::default(); 2];
+    keypress_from_text(&mut trigger, 2, Some(key));
+    if trigger[0].r#type != UiEventType::EVT_KBRD || trigger[1].r#type != UiEventType::EVT_NONE {
+        return Ok(ParserError::FieldTooLong);
+    }
+    let state = state(parser);
+    keymap_add(
+        &mut state.context.visuals.keymaps,
+        mode,
+        trigger[0],
+        &state.settings.keymap_buffer,
+        state.settings.user,
+    );
+    Ok(ParserError::None)
+}
+
+#[test]
+fn message_preference_commands_match_pinned_c_colors() {
+    use crate::base::file::StdHost;
+    use crate::game::message::{message_type_color, messages_init};
+    use crate::list::message::{MSG_HIT, MSG_MISS};
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut messages = Messages::default();
+    messages_init(&mut messages);
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut messages,
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+        windows: None,
+    };
+    let fixture = include_str!("../../../parity/tests/fixtures/message-color-prefs.tsv");
+    let mut count = 0;
+    for line in fixture.lines().skip(1) {
+        let fields: Vec<_> = line.split('\t').collect();
+        let data = fields[0];
+        let bytes: Vec<_> = (0..data.len() / 2)
+            .map(|index| u8::from_str_radix(&data[2 * index..2 * index + 2], 16).unwrap())
+            .collect();
+        let command = CString::new(bytes).unwrap();
+        let result = process_pref_file_command(&mut context, &command, &mut TestLog).unwrap();
+        assert_eq!(
+            result as i32,
+            fields[1].parse::<i32>().unwrap(),
+            "{command:?}"
+        );
+        for (kind, column) in [MSG_HIT, MSG_MISS, 0, 7].into_iter().zip(&fields[2..]) {
+            assert_eq!(
+                message_type_color(context.messages, kind as u16),
+                column.parse::<u8>().unwrap(),
+                "{command:?}, message kind {kind}",
+            );
+        }
+        count += 1;
+    }
+    assert_eq!(count, 23);
+}
+
+#[test]
+fn headless_sound_preference_syntax_matches_pinned_c() {
+    use crate::base::file::StdHost;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+        windows: None,
+    };
+    let mut rows = include_str!("../../../parity/tests/fixtures/headless-sound-prefs.tsv").lines();
+    assert_eq!(rows.next(), Some("command\tstatus"));
+    let mut count = 0;
+    for row in rows {
+        let (command, expected) = row.split_once('\t').unwrap();
+        let command = CString::new(command).unwrap();
+        let result = process_pref_file_command(&mut context, &command, &mut TestLog).unwrap();
+        assert_eq!(
+            result as i32,
+            expected.parse::<i32>().unwrap(),
+            "{command:?}"
+        );
+        count += 1;
+    }
+    assert_eq!(count, 11);
+}
+
+#[test]
+fn rgb_preferences_match_pinned_c_palette() {
+    use crate::base::file::StdHost;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+        windows: None,
+    };
+    let rows = include_str!("../../../parity/tests/fixtures/rgb-preference.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), 13);
+    for row in rows {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [command, result, palette] = fields.as_slice() else {
+            panic!("invalid RGB preference vector row");
+        };
+        let command = CString::new(*command).unwrap();
+        assert_eq!(
+            process_pref_file_command(&mut context, &command, &mut TestLog).unwrap() as i32,
+            result.parse::<i32>().unwrap(),
+            "{command:?}"
+        );
+        let (pairs, rest) = palette.as_bytes().as_chunks::<2>();
+        assert!(rest.is_empty());
+        let expected = pairs
+            .iter()
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap());
+        assert!(
+            context
+                .visuals
+                .colors
+                .angband_color_table
+                .iter()
+                .flatten()
+                .copied()
+                .eq(expected),
+            "{command:?}"
+        );
+    }
+
+    let before = context.visuals.colors.angband_color_table;
+    assert_eq!(
+        process_pref_file_command(&mut context, c"color:4294967295:1:2:3:4", &mut TestLog).unwrap(),
+        ParserError::OutOfBounds
+    );
+    let text = context.text;
+    let mut parser = init_parse_prefs(&mut context, true);
+    assert_eq!(
+        parser_parse(&mut parser, c"?:0", text, &mut TestLog).unwrap(),
+        ParserError::None
+    );
+    assert_eq!(
+        parser_parse(&mut parser, c"color:1:7:8:9:10", text, &mut TestLog).unwrap(),
+        ParserError::None
+    );
+    parser_destroy(parser);
+    assert_eq!(context.visuals.colors.angband_color_table, before);
+}
+
+#[test]
+fn keymap_preference_files_match_pinned_c_mappings() {
+    use std::{fmt::Write, fs, path::PathBuf};
+
+    use crate::base::file::StdHost;
+    use crate::ui::keymap::keymap_find;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    struct Scratch(PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let directory =
+        Scratch(std::env::temp_dir().join(format!("angband-keymap-prefs-{}", std::process::id())));
+    fs::create_dir(&directory.0).unwrap();
+    let path_text = |path: PathBuf| CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let paths = Paths {
+        customize: path_text(directory.0.join("missing")),
+        user: path_text(directory.0.clone()),
+        ..Paths::default()
+    };
+    let filename = c"m6-keymap-directives-fixture.prf";
+    let target = directory.0.join(filename.to_str().unwrap());
+    let mut context = VisualPreferenceContext {
+        paths: &paths,
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &TextHooks::default(),
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+        windows: None,
+    };
+    let rows = include_str!("../../../parity/tests/fixtures/keymap-directives.tsv")
+        .lines()
+        .skip(1);
+    assert_eq!(rows.clone().count(), 3);
+    for (index, row) in rows.enumerate() {
+        let fields: Vec<_> = row.split('\t').collect();
+        let [result, input, expected @ ..] = fields.as_slice() else {
+            panic!("invalid keymap preference row");
+        };
+        let (pairs, remainder) = input.as_bytes().as_chunks::<2>();
+        assert!(remainder.is_empty());
+        let input: Vec<_> = pairs
+            .iter()
+            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect();
+        fs::write(&target, input).unwrap();
+        assert_eq!(
+            process_pref_file(&mut context, filename, true, true, &mut TestLog).unwrap(),
+            *result == "1",
+            "file {index}"
+        );
+        let lookups = [
+            (0, c"x"),
+            (1, c"{S}x"),
+            (0, c"a"),
+            (0, c"y"),
+            (0, c"[Tab]"),
+            (1, c"w"),
+            (1, c"x"),
+        ];
+        assert_eq!(expected.len(), lookups.len());
+        for ((mode, trigger), expected) in lookups.into_iter().zip(expected) {
+            let mut keys = [Keypress::default(); 2];
+            keypress_from_text(&mut keys, 2, Some(trigger));
+            let Some(actions) = keymap_find(&context.visuals.keymaps, mode, keys[0]) else {
+                assert_eq!(*expected, "-", "file {index}, trigger {trigger:?}");
+                continue;
+            };
+            let mut observed = String::new();
+            for (position, action) in actions.iter().enumerate() {
+                if position != 0 {
+                    observed.push(',');
+                }
+                write!(
+                    observed,
+                    "{}:{}:{}",
+                    action.r#type as i32, action.code, action.mods
+                )
+                .unwrap();
+            }
+            assert_eq!(observed, *expected, "file {index}, trigger {trigger:?}");
+        }
+    }
+}
+
+/// Record a kind's autoinscription from a preference line.
+/// Port of `src/ui-prefs.c:parse_prefs_inscribe:930-952`.
+fn parse_prefs_inscribe(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let tval = tval_find_idx(Some(parser_getsym(parser, log, c"tval")?));
+    if tval < 0 {
+        return Ok(ParserError::UnrecognisedTval);
+    }
+    let sval_name = parser_getsym(parser, log, c"sval")?.to_owned();
+    let sval = lookup_sval(
+        &state(parser).context.data.object_kinds.records,
+        tval,
+        Some(&sval_name),
+    );
+    if sval < 0 {
+        return Ok(ParserError::UnrecognisedSval);
+    }
+    let text = parser_getstr(parser, log, c"text")?.to_owned();
+    let context = &mut state(parser).context;
+    let Some(kidx) = lookup_kind(
+        &context.data.object_kinds.records,
+        context.messages,
+        context.events,
+        tval,
+        sval,
+    )
+    .map(|kind| kind.kidx) else {
+        return Ok(ParserError::UnrecognisedSval);
+    };
+    set_kind_autoinscription(context.data, context.quarks, kidx as i16, Some(&text), true);
+    Ok(ParserError::None)
+}
+
+/// Apply a renderer appearance from a preference line.
+/// Port of `src/ui-prefs.c:parse_prefs_entry_renderer:1094-1136`.
+fn parse_prefs_entry_renderer(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    let name = parser_getsym(parser, log, c"name")?.to_owned();
+    let index = ui_entry_renderer_lookup(&state(parser).context.visuals.renderers, Some(&name));
+    if index == 0 {
+        return Ok(ParserError::InvalidValue);
+    }
+    // A missing field, or `*` for a palette, leaves the setting as it is.
+    let mut field = |name: &CStr, keep_star: bool| -> Result<Option<CString>, Quit> {
+        if !parser_hasval(parser, name) {
+            return Ok(None);
+        }
+        let value = parser_getsym(parser, log, name)?.to_owned();
+        Ok((keep_star || value.as_c_str() != c"*").then_some(value))
+    };
+    let colors = field(c"colors", false)?;
+    let label_colors = field(c"labelcolors", false)?;
+    let symbols = field(c"symbols", true)?;
+    let context = &mut state(parser).context;
+    let visuals = &mut *context.visuals;
+    if ui_entry_renderer_customize(
+        &mut visuals.renderers,
+        &visuals.colors,
+        context.text,
+        index,
+        colors.as_deref(),
+        label_colors.as_deref(),
+        symbols.as_deref(),
+    ) != 0
+    {
+        return Ok(ParserError::InvalidValue);
+    }
+    Ok(ParserError::None)
+}
+
+#[cfg(test)]
+#[test]
+fn renderer_preferences_change_only_the_named_fields() {
+    use crate::base::file::StdHost;
+    use crate::data::parser::parser_parse;
+    use crate::ui::types::RendererAppearance;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let mut visuals = VisualPreferences {
+        renderers: vec![RendererAppearance {
+            name: c"FIRST".to_owned(),
+            colors: vec![90, 91],
+            label_colors: vec![80, 81],
+            symbols: "ab".chars().map(|c| c as _).collect(),
+        }],
+        ..VisualPreferences::default()
+    };
+    let text = TextHooks::default();
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut visuals,
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &text,
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 1,
+        windows: None,
+    };
+    let mut parser = init_parse_prefs(&mut context, false);
+    let mut read = |line: &CStr| parser_parse(&mut parser, line, &text, &mut TestLog).unwrap();
+    assert_eq!(read(c"entry-renderer:NOBODY:rr"), ParserError::InvalidValue);
+    assert_eq!(read(c"entry-renderer:FIRST"), ParserError::None);
+    assert_eq!(read(c"entry-renderer:FIRST:*:rg"), ParserError::None);
+    assert_eq!(read(c"entry-renderer:FIRST:r:*:*"), ParserError::None);
+    parser_destroy(parser);
+    let renderer = &visuals.renderers[0];
+    assert_eq!(renderer.colors, [4, 91]);
+    assert_eq!(renderer.label_colors, [4, 5]);
+    // A `*` in the symbols field is a symbol.
+    assert_eq!(renderer.symbols, ['*' as _, 'b' as _]);
+}
+
+/// Read one subwindow flag, retaining the window's participation in the file.
+/// Port of `src/ui-prefs.c:parse_prefs_window:1054-1083`.
+fn parse_prefs_window(
+    parser: &mut Parser<PrefParse<'_, '_>>,
+    log: &mut dyn Log,
+) -> Result<ParserError, Quit> {
+    if state(parser).settings.bypass {
+        return Ok(ParserError::None);
+    }
+    let window = parser_getint(parser, log, c"window")?;
+    if !(1..ANGBAND_TERM_MAX as i32).contains(&window) {
+        return Ok(ParserError::OutOfBounds);
+    }
+
+    let flag = parser_getuint(parser, log, c"flag")?;
+    if flag >= u32::BITS {
+        return Ok(ParserError::OutOfBounds);
+    }
+    let window = window as usize;
+    // The pinned frontend's described flags end at the player top bar.
+    const DESCRIBED_WINDOW_FLAGS: u32 = 14;
+    if flag < DESCRIBED_WINDOW_FLAGS {
+        let enabled = parser_getuint(parser, log, c"value")? != 0;
+        let mask = 1u32 << flag;
+        let flags = &mut state(parser).settings.window_flags[window];
+        if enabled {
+            *flags |= mask;
+        } else {
+            *flags &= !mask;
+        }
+    }
+    state(parser).settings.loaded_window_flag[window] = true;
+    Ok(ParserError::None)
+}
+
+#[test]
+fn window_preference_directives_match_pinned_c() {
+    use crate::base::file::StdHost;
+    use std::fmt::Write;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let text = TextHooks::default();
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Default::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &text,
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 10,
+        windows: None,
+    };
+    let expected = include_str!("../../../parity/tests/fixtures/window-preference-directive.tsv");
+    let mut actual =
+        String::from("bypass\tdirective\tresult\ttouched\twindow1\twindow4\twindow7\n");
+    let mut parser = init_parse_prefs(&mut context, true);
+    for row in expected.lines().skip(1) {
+        let mut fields = row.split('\t');
+        let bypass = fields.next().unwrap();
+        let directive = fields.next().unwrap();
+        state(&mut parser).settings.bypass = bypass == "1";
+        let line = CString::new(directive).unwrap();
+        let result = parser_parse(&mut parser, &line, &text, &mut TestLog).unwrap();
+        let settings = &state(&mut parser).settings;
+        let touched = settings
+            .loaded_window_flag
+            .iter()
+            .enumerate()
+            .fold(0u32, |mask, (index, loaded)| {
+                mask | (u32::from(*loaded) << index)
+            });
+        writeln!(
+            &mut actual,
+            "{bypass}\t{directive}\t{}\t{touched}\t{}\t{}\t{}",
+            result as i32,
+            settings.window_flags[1],
+            settings.window_flags[4],
+            settings.window_flags[7],
+        )
+        .unwrap();
+    }
+    parser_destroy(parser);
+    assert_eq!(actual, expected);
+    assert_eq!(
+        process_pref_file_command(&mut context, c"window:7:1:0", &mut TestLog).unwrap(),
+        ParserError::None
+    );
+}
+
+/// Accept a validated preference whose frontend has no handler.
+/// Port of `src/ui-prefs.c:parse_prefs_dummy:1124-1127`.
+pub fn parse_prefs_dummy(_parser: Option<&mut Parser>) -> ParserError {
+    ParserError::None
+}
+
 // The visual directives of src/ui-prefs.c:init_parse_prefs:1129-1160.
 fn init_parse_prefs<'p, 'ctx>(
     context: &'p mut VisualPreferenceContext<'ctx>,
@@ -459,8 +1100,10 @@ fn init_parse_prefs<'p, 'ctx>(
         &mut parser,
         Some(PrefParse {
             context,
-            bypass: false,
-            user,
+            settings: PrefsData {
+                user,
+                ..PrefsData::default()
+            },
         }),
     );
     parser_reg(&mut parser, c"% str file", parse_prefs_load);
@@ -500,6 +1143,42 @@ fn init_parse_prefs<'p, 'ctx>(
         c"flavor uint idx int attr int char",
         parse_prefs_flavor,
     );
+    parser_reg(
+        &mut parser,
+        c"message sym type sym attr",
+        parse_prefs_message,
+    );
+    parser_reg(
+        &mut parser,
+        c"color uint idx int k int r int g int b",
+        parse_prefs_color,
+    );
+    parser_reg(
+        &mut parser,
+        c"keymap-act ?str act",
+        parse_prefs_keymap_action,
+    );
+    parser_reg(
+        &mut parser,
+        c"keymap-input int mode str key",
+        parse_prefs_keymap_input,
+    );
+    parser_reg(
+        &mut parser,
+        c"inscribe sym tval sym sval str text",
+        parse_prefs_inscribe,
+    );
+    parser_reg(
+        &mut parser,
+        c"window int window uint flag uint value",
+        parse_prefs_window,
+    );
+    parser_reg(
+        &mut parser,
+        c"entry-renderer sym name ?sym colors ?sym labelcolors ?sym symbols",
+        parse_prefs_entry_renderer,
+    );
+    crate::sound::register_sound_pref_parser(&mut parser);
     parser
 }
 
@@ -535,6 +1214,89 @@ fn print_pref_error(path: &CStr, parser: &mut Parser<PrefParse<'_, '_>>, error: 
         ],
     );
     event_signal(context.events, EVENT_MESSAGE_FLUSH);
+}
+
+/// Apply the window settings a preference file named to the live subwindows.
+/// Windows the file does not mention keep their flags.
+/// Port of `src/ui-prefs.c:finish_parse_prefs:1162-1183`.
+fn finish_parse_prefs(parser: &mut Parser<PrefParse<'_, '_>>) {
+    let PrefParse {
+        context, settings, ..
+    } = state(parser);
+    let Some(host) = context.windows.as_mut() else {
+        return;
+    };
+    for (window, flags) in settings.window_flags.iter_mut().enumerate() {
+        if !settings.loaded_window_flag[window] {
+            *flags = host.terminals.window_flags[window];
+        }
+    }
+    subwindows_set_flags(
+        context.events,
+        host.terminals,
+        &settings.window_flags,
+        host.resolve_binding,
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn a_preference_file_changes_only_the_windows_it_names() {
+    use crate::base::file::StdHost;
+    use crate::game::event::EventHandler;
+    use crate::types::event::GameEventData;
+    use crate::ui::term::term_init;
+    use crate::ui::types::Term;
+
+    struct TestLog;
+    impl Log for TestLog {}
+
+    fn ignore(
+        _: crate::types::event::GameEventType,
+        _: Option<&mut GameEventData>,
+        _: Option<HostDataId>,
+    ) {
+    }
+
+    let file = std::env::temp_dir().join(format!("angband-window-prefs-{}", std::process::id()));
+    std::fs::write(&file, "window:1:0:1\n").unwrap();
+    let path = CString::new(file.as_os_str().as_encoded_bytes()).unwrap();
+
+    let game = crate::types::state::GameState::default();
+    let mut terminals = Terminals::default();
+    for window in [1, 2] {
+        let mut terminal = Box::<Term>::default();
+        assert_eq!(term_init(&game, Some(&mut terminal), 8, 2, 8), 0);
+        terminals.windows[window] = Some(terminal);
+    }
+    terminals.active = Some(TerminalId(1));
+    terminals.window_flags[2] = 2;
+    let mut resolve = |_: TerminalId, _: SubwindowRenderer| (ignore as EventHandler, None);
+
+    let text = TextHooks::default();
+    let mut context = VisualPreferenceContext {
+        paths: &Paths::default(),
+        data: &mut GameData::default(),
+        quarks: &mut Quarks::default(),
+        visuals: &mut VisualPreferences::default(),
+        messages: &mut Messages::default(),
+        events: &mut EventBus::default(),
+        host: &mut StdHost,
+        text: &text,
+        variables: PreferenceVariables {
+            system: c"test",
+            race: None,
+            class: None,
+        },
+        error_limit: 1,
+        windows: Some(SubwindowHost {
+            terminals: &mut terminals,
+            resolve_binding: &mut resolve,
+        }),
+    };
+    assert!(process_pref_file_named(&mut context, &path, true, false, &mut TestLog).unwrap());
+    assert_eq!(terminals.window_flags[..3], [0, 1, 2]);
+    std::fs::remove_file(file).unwrap();
 }
 
 // src/ui-prefs.c:process_pref_file_named:1212-1248.
@@ -576,6 +1338,7 @@ fn process_pref_file_named(
             }
         }
     }
+    finish_parse_prefs(&mut parser);
     file_close(file);
     parser_destroy(parser);
     Ok(success)
@@ -717,6 +1480,107 @@ pub fn textui_prefs_free(visuals: &mut VisualPreferences) {
     visuals.flavors = Vec::new();
 }
 
+/// Write the current glyphs for terrain features.
+/// Port of `src/ui-prefs.c:dump_features:239-274`.
+pub fn dump_features(
+    game_data: &GameData,
+    visuals: &VisualPreferences,
+    fff: Option<&mut crate::base::file::AngFile>,
+) {
+    use crate::base::file::file_putf;
+    use crate::cave::get_feat_code_name;
+    use VariadicArg::{Signed, Text};
+
+    let Some(file) = fff else {
+        return;
+    };
+    // Lighting planes are indexed in the order of src/cave.h:137-144.
+    let lighting_names = [c"los", c"torch", c"lit", c"dark"];
+    for (index, feature) in game_data.features.iter().take(FEAT_COUNT).enumerate() {
+        let Some(name) = feature.name.as_deref() else {
+            continue;
+        };
+        if feature.mimic.is_some() {
+            continue;
+        }
+        file_putf(Some(file), c"# Terrain: %s\n", &[Text(name.to_owned())]);
+        let code = get_feat_code_name(index as i32).expect("terrain feature code");
+        for (lighting, glyphs) in lighting_names.into_iter().zip(&visuals.features) {
+            let glyph = glyphs[index];
+            file_putf(
+                Some(file),
+                c"feat:%s:%s:%d:%d\n",
+                &[
+                    Text(code.to_owned()),
+                    Text(lighting.to_owned()),
+                    Signed(i64::from(glyph.attr)),
+                    Signed(i64::from(glyph.ch)),
+                ],
+            );
+        }
+    }
+}
+
+/// Write the current glyphs in the loaded flavor list's order.
+/// Port of `src/ui-prefs.c:dump_flavors:279-290`.
+pub fn dump_flavors(
+    game_data: &GameData,
+    visuals: &VisualPreferences,
+    fff: Option<&mut crate::base::file::AngFile>,
+) {
+    use crate::base::file::file_putf;
+    use VariadicArg::{Pointer, Signed, Text};
+
+    let Some(file) = fff else {
+        return;
+    };
+    let mut next = game_data.flavors.head;
+    while let Some(id) = next {
+        let flavor = &game_data.flavors.records[id.0 as usize];
+        let glyph = visuals.flavors[flavor.fidx as usize];
+        let description = flavor.text.clone().map_or(Pointer(0), Text);
+        file_putf(Some(file), c"# Item flavor: %s\n", &[description]);
+        file_putf(
+            Some(file),
+            c"flavor:%d:%d:%d\n\n",
+            &[
+                Signed(i64::from(flavor.fidx)),
+                Signed(i64::from(glyph.attr)),
+                Signed(i64::from(glyph.ch)),
+            ],
+        );
+        next = flavor.next;
+    }
+}
+
+#[test]
+fn glyph_cleanup_preserves_configured_keymaps() {
+    use crate::ui::keymap::{keymap_add, keymap_find};
+    use crate::ui::types::{Keypress, UiEventType};
+
+    let mut visuals = VisualPreferences::default();
+    visuals.monsters.push(VisualGlyph::default());
+    let trigger = Keypress {
+        r#type: UiEventType::EVT_KBRD,
+        code: u32::from(b'x'),
+        mods: 0,
+    };
+    let action = Keypress {
+        code: u32::from(b'y'),
+        ..trigger
+    };
+    let mapping = [action, Keypress::default()];
+    keymap_add(&mut visuals.keymaps, 0, trigger, &mapping, true);
+
+    textui_prefs_free(&mut visuals);
+
+    assert!(visuals.monsters.is_empty());
+    assert_eq!(
+        keymap_find(&visuals.keymaps, 0, trigger),
+        Some(mapping.as_slice())
+    );
+}
+
 // BEGIN GENERATED SIGNATURE STUBS
 
 /// Dump monsters
@@ -743,23 +1607,6 @@ pub fn dump_autoinscriptions(
     game_data: &mut crate::types::state::GameData,
     game_state: &crate::types::state::GameState,
     f: Option<&mut crate::base::file::AngFile>,
-) {
-    todo!()
-}
-/// Dump features
-/// Port of `src/ui-prefs.c:dump_features:239-274`.
-pub fn dump_features(
-    game_data: &mut crate::types::state::GameData,
-    game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::base::file::AngFile>,
-) {
-    todo!()
-}
-/// Dump flavors
-/// Port of `src/ui-prefs.c:dump_flavors:279-290`.
-pub fn dump_flavors(
-    game_state: &crate::types::state::GameState,
-    fff: Option<&mut crate::base::file::AngFile>,
 ) {
     todo!()
 }
@@ -805,12 +1652,6 @@ pub fn prefs_save(
     dump: Option<&dyn Fn(Option<&mut crate::base::file::AngFile>)>,
     title: Option<&std::ffi::CStr>,
 ) -> bool {
-    todo!()
-}
-/// Port of `src/ui-prefs.c:parse_prefs_dummy:1124-1127`.
-pub fn parse_prefs_dummy(
-    p: Option<&mut crate::data::parser::Parser>,
-) -> crate::data::parser::ParserError {
     todo!()
 }
 /// Ask for a "user pref line" and process it
