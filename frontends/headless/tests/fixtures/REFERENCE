@@ -1,0 +1,22 @@
+format=angband-rs/reference-fixtures@1
+capture_run=https://github.com/diegoami/angband-rs/actions/runs/53298278607
+apt_snapshot=20261201T000000Z
+repeat_count=2
+repeat_agreement=byte-identical
+oracle_fixture_object_target=oracle-test-player-calc-inventory
+oracle_fixture_object_target_sha256=dc4330dd4207238f0af091284c0bc85d8f5a4643cf8aece08751e3eb9103e189
+git_rev=16563df0d3945d5b258fbc0267a60b53f5a0c304
+engine_upstream=c14fa18b0c94c29904ce834f243a5d2af1152935
+source_sha256=d21fb50e8e90ef11fb4191a45d08314f4a6e38ad23a6da448620ad054478a118
+binary_sha256=0cf80b725ca3559bfe3537cdc389a7030f8c7eb7e306b34ef97f185ea3876298
+platform=Linux-x86_64
+libc=ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+arg_order=rtl
+build_type=Release
+c_flags=-DUSE_SPOIL
+cmake=cmake version 3.28.3
+
+# SHA-256 of each captured TSV before any storage compression.
+fixture_sha256.stock-birth-dumps.tsv=b9aa898a2846d669b9dcb73539f80e0d0a85def95ee8418c44ddffc983584c5b
+fixture_sha256.stock-player-dumps.tsv=d9a71ede5ec806bda2f4322e5e9ea8396bd77cd7b61b2d9a47e6e4307e8b898c

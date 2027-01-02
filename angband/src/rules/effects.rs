@@ -1050,6 +1050,9 @@ pub fn effect_do(
                 value,
             )),
             EF_CLEAR_VALUE => Some(effect_handler_clear_value(runtime.context.state)),
+            // A chosen sub-effect that is itself a choice reaches its own handler,
+            // which only reports success (`effect-handler-general.c:493-496, 3614-3617`).
+            EF_RANDOM | EF_SELECT => Some(true),
             _ => None,
         };
         if let Some(ok) = handled {
