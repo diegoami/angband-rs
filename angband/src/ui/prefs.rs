@@ -19,6 +19,7 @@ use crate::data::parser::{
     parser_reg, parser_setpriv, Parser, ParserState,
 };
 use crate::game::event::event_signal;
+use crate::game::event::EventHandler;
 use crate::game::message::msg;
 use crate::list::terrain::FEAT_COUNT;
 use crate::mon::util::{lookup_monster, lookup_monster_base};
@@ -28,10 +29,14 @@ use crate::obj::util::{lookup_kind, lookup_sval};
 use crate::rules::project::proj_name_to_idx;
 use crate::types::cave::{LIGHTING_DARK, LIGHTING_LIT, LIGHTING_LOS, LIGHTING_TORCH};
 use crate::types::event::GameEventType::EVENT_MESSAGE_FLUSH;
+use crate::types::misc::HostDataId;
+use crate::types::state::Terminals;
 use crate::types::state::VariadicArg;
+use crate::ui::display::SubwindowRenderer;
 use crate::ui::entry::renderers::{ui_entry_renderer_customize, ui_entry_renderer_lookup};
 use crate::ui::event::keypress_from_text;
 use crate::ui::keymap::{keymap_add, Keymaps, KEYMAP_MODE_COUNT};
+use crate::ui::terminals::TerminalId;
 use crate::ui::types::{Keypress, PrefsData, UiEventType, ANGBAND_TERM_MAX};
 use std::ffi::CString;
 
@@ -94,6 +99,13 @@ pub struct PreferenceVariables<'a> {
     pub class: Option<&'a CStr>,
 }
 
+/// The live subwindows a preference file's window directives apply to.
+pub struct SubwindowHost<'a> {
+    pub terminals: &'a mut Terminals,
+    pub resolve_binding:
+        &'a mut dyn FnMut(TerminalId, SubwindowRenderer) -> (EventHandler, Option<HostDataId>),
+}
+
 /// Inputs and mutable state used to read visual preferences.
 pub struct VisualPreferenceContext<'a> {
     pub paths: &'a Paths,
@@ -106,6 +118,8 @@ pub struct VisualPreferenceContext<'a> {
     pub text: &'a TextHooks,
     pub variables: PreferenceVariables<'a>,
     pub error_limit: i32,
+    /// `None` for a frontend without subwindows.
+    pub windows: Option<SubwindowHost<'a>>,
 }
 
 struct PrefParse<'p, 'ctx> {
@@ -597,6 +611,7 @@ fn message_preference_commands_match_pinned_c_colors() {
             class: None,
         },
         error_limit: 10,
+        windows: None,
     };
     let fixture = include_str!("../../../parity/tests/fixtures/message-color-prefs.tsv");
     let mut count = 0;
@@ -647,6 +662,7 @@ fn headless_sound_preference_syntax_matches_pinned_c() {
             class: None,
         },
         error_limit: 10,
+        windows: None,
     };
     let mut rows = include_str!("../../../parity/tests/fixtures/headless-sound-prefs.tsv").lines();
     assert_eq!(rows.next(), Some("command\tstatus"));
@@ -687,6 +703,7 @@ fn rgb_preferences_match_pinned_c_palette() {
             class: None,
         },
         error_limit: 10,
+        windows: None,
     };
     let rows = include_str!("../../../parity/tests/fixtures/rgb-preference.tsv")
         .lines()
@@ -783,6 +800,7 @@ fn keymap_preference_files_match_pinned_c_mappings() {
             class: None,
         },
         error_limit: 10,
+        windows: None,
     };
     let rows = include_str!("../../../parity/tests/fixtures/keymap-directives.tsv")
         .lines()
@@ -951,6 +969,7 @@ fn renderer_preferences_change_only_the_named_fields() {
             class: None,
         },
         error_limit: 1,
+        windows: None,
     };
     let mut parser = init_parse_prefs(&mut context, false);
     let mut read = |line: &CStr| parser_parse(&mut parser, line, &text, &mut TestLog).unwrap();
@@ -1025,6 +1044,7 @@ fn window_preference_directives_match_pinned_c() {
             class: None,
         },
         error_limit: 10,
+        windows: None,
     };
     let expected = include_str!("../../../parity/tests/fixtures/window-preference-directive.tsv");
     let mut actual =
