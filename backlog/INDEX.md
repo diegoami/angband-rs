@@ -797,7 +797,7 @@ Open: 3 items, about 9 lane-days.
 | T6.262 | task | 34 | world | 2h | T6.133, T6.148, T6.171 | merged | [#1199](https://github.com/diegoami/angband-rs/issues/1199) Reuse saved stair connectors on the M6 path |
 | T6.263 | task | 34 | world | 2h | T6.133, T6.171 | merged | [#1201](https://github.com/diegoami/angband-rs/issues/1201) Store saved levels on the M6 path |
 | T6.373 | task | 34 | game | 2h | T6.371 | merged | [#1383](https://github.com/diegoami/angband-rs/issues/1383) Dispatch the normal effect selection prompt |
-| T6.480 | task | 34 | player | 1h | T6.13, T6.478 | in progress | [#1655](https://github.com/diegoami/angband-rs/issues/1655) Verify digging equipment preview through find_path |
+| T6.480 | task | 34 | player | 1h | T6.13, T6.478 | merged | [#1655](https://github.com/diegoami/angband-rs/issues/1655) Verify digging equipment preview through find_path |
 | T6.181 | task | 35 | monster | 3h | T6.176, T6.175, T6.106 | merged | [#1058](https://github.com/diegoami/angband-rs/issues/1058) Render ordinary monster melee lore |
 | T6.200 | task | 35 | process | 1h | T6.199 | merged | [#1097](https://github.com/diegoami/angband-rs/issues/1097) Clarify implementation merges and milestone review |
 | T6.342 | task | 35 | types | 2h | T6.14, T6.184, T6.199, T6.291 | merged | [#1322](https://github.com/diegoami/angband-rs/issues/1322) Type live player terrain damage inputs |
@@ -842,7 +842,7 @@ Open: 3 items, about 9 lane-days.
 | P6.12 | package | 2 | player | 4d | T4.6, T5.17, P6.9 | broken | [#145](https://github.com/diegoami/angband-rs/issues/145) Port player-path.c: the path finder |
 | P6.6 | package | 2 | monster | 4d | T5.15, P6.2, P6.3, P6.4, T3.12, P6.1 | broken | [#84](https://github.com/diegoami/angband-rs/issues/84) Port mon-make.c: how monsters are made |
 
-Open: 3 items, about 0 lane-days.
+Open: 2 items, about 0 lane-days.
 
 ## M7. The dungeon generates
 
