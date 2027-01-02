@@ -884,6 +884,7 @@ fn window_preference_directives_match_pinned_c() {
     let mut context = VisualPreferenceContext {
         paths: &Paths::default(),
         data: &mut GameData::default(),
+        quarks: &mut Default::default(),
         visuals: &mut VisualPreferences::default(),
         messages: &mut Messages::default(),
         events: &mut EventBus::default(),
