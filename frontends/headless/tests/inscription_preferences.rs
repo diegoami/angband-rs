@@ -83,6 +83,7 @@ fn autoinscription_preferences_match_the_pinned_c() {
                 class: None,
             },
             error_limit: 100,
+            windows: None,
         },
         c"inscribe.prf",
         false,

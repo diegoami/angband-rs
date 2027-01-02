@@ -61,6 +61,7 @@ impl Fixture {
                 class: Some(&self.class),
             },
             error_limit: self.error_limit,
+            windows: None,
         }
     }
 }

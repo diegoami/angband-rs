@@ -119,6 +119,7 @@ fn stock_and_changed_glyph_exports_match_pinned_c() {
             class: Some(&class),
         },
         error_limit: 1,
+        windows: None,
     };
     textui_prefs_init(&mut context, &mut log).unwrap();
 
