@@ -1,0 +1,29 @@
+format=angband-rs/reference-fixtures@1
+capture_run=https://github.com/diegoami/angband-rs/actions/runs/53298278607
+apt_snapshot=20261201T000000Z
+repeat_count=2
+repeat_agreement=byte-identical
+oracle_fixture_object_target=oracle-test-player-calc-inventory
+oracle_fixture_object_target_sha256=dc4330dd4207238f0af091284c0bc85d8f5a4643cf8aece08751e3eb9103e189
+git_rev=16563df0d3945d5b258fbc0267a60b53f5a0c304
+engine_upstream=c14fa18b0c94c29904ce834f243a5d2af1152935
+source_sha256=d21fb50e8e90ef11fb4191a45d08314f4a6e38ad23a6da448620ad054478a118
+binary_sha256=0cf80b725ca3559bfe3537cdc389a7030f8c7eb7e306b34ef97f185ea3876298
+platform=Linux-x86_64
+libc=ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
+cc=cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+arg_order=rtl
+build_type=Release
+c_flags=-DUSE_SPOIL
+cmake=cmake version 3.28.3
+
+# SHA-256 of each captured TSV before any storage compression.
+fixture_sha256.extended-monster-spoiler.tsv=aab97ed9bc168da04cbc6cb06538983d0d8294c4193d8df7f6cb0e4f58001de7
+fixture_sha256.player-birth-controlled-store.tsv.xz=a0fb48a77744a0fb770c8e26f2a1b26001a4fd056f52c8a9af1f99c18c288bf5
+fixture_sha256.project-feat.tsv=c65940a82537288d94f360f2ba5ad836d273fcbcc0953d99f6d4718c31e0d68d
+fixture_sha256.project-monster.tsv=acde1a30fde790f7974cef061c35e0c96850d21a991558b3e9ccecc3753b894f
+fixture_sha256.project-objects.tsv=aec98c8a91e4ec0df1285906f45b802031c973a5f8d4a55589b2f59a3b865fab
+fixture_sha256.project-player.tsv=17fc58acc6d52fada93e680541077923a6e773c88a06e927f5f915780d45faa0
+fixture_sha256.project-root.tsv=4d94193c2612c6d3a7d1bbefe86e5adbf84104760e5492b4cfb39d1fc4c63fc7
+fixture_sha256.projection-damage-adjustment.tsv=59853848e47bcb97d255d6cb37deeaaf447ddc96cc7e81da0592214bc4fc6670
+fixture_sha256.summoning.tsv=8d1377bd7ac75d246bde618356e254353a2ed8ad757f0c4e59691b2dc48f068d
