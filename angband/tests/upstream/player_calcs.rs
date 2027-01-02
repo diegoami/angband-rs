@@ -4,16 +4,21 @@ use std::{ffi::CString, path::PathBuf};
 
 use angband::base::bitflag::flag_on;
 use angband::base::quark::quark_add;
+use angband::base::util::Log;
+use angband::cave::cave_new;
 use angband::data::gamedata::GameSeeds;
 use angband::list::object_flags::OF_THROWING;
 use angband::list::object_modifiers::OBJ_MOD_TUNNEL;
+use angband::list::terrain::{FEAT_FLOOR, FEAT_PERM, FEAT_RUBBLE};
 use angband::list::tvals::{TV_DIGGING, TV_SWORD};
 use angband::obj::gear::{gear_insert_end, pack_slots_used, slot_by_name, wield_slot};
 use angband::obj::types::{DetachedObject, Object, OF_SIZE};
 use angband::player::calcs::{calc_bonuses, calc_digging_chances, calc_inventory};
+use angband::player::path::find_path;
 use angband::player::types::{EquipSlotId, Player, PlayerClassId, PlayerRaceId, PlayerState};
 use angband::player::util::player_best_digger;
-use angband::types::misc::{ObjectId, ObjectKindId};
+use angband::types::cave::DIR_E;
+use angband::types::misc::{Loc, ObjectId, ObjectKindId};
 use angband::types::state::{EventBus, GameData, GameState, Messages, Paths};
 
 #[derive(Debug)]
@@ -184,9 +189,13 @@ fn inventory_calculations_match_the_nine_pinned_cases() {
     }
 }
 
+/// Pathfinding half of `src/tests/player/digging.c:test_autoswap_side_effects`.
 #[test]
 fn digging_preview_preserves_hit_points_mana_and_equipment() {
-    let (mut data, game) = load_data();
+    struct TestLog;
+    impl Log for TestLog {}
+
+    let (mut data, mut game) = load_data();
     let mut player = Player {
         race: Some(PlayerRaceId(0)),
         r#class: Some(PlayerClassId(0)),
@@ -269,6 +278,38 @@ fn digging_preview_preserves_hit_points_mana_and_equipment() {
     let mut chances = [0; 5];
     calc_digging_chances(&candidate, &mut chances);
     assert!(chances[3] > initial_chances[3]);
+    assert!(chances[0] > initial_chances[0]);
+
+    // The only route goes through the rubble whose cost uses the digger.
+    let known = cave_new(&data, &mut game, 9, 9).unwrap();
+    player.cave = Some(known);
+    let known = game.chunk_mut(known).unwrap();
+    for row in &mut known.squares {
+        for square in row {
+            square.feat = FEAT_PERM as u8;
+        }
+    }
+    for square in &mut known.squares[4][3..=6] {
+        square.feat = FEAT_FLOOR as u8;
+    }
+    known.squares[4][4].feat = FEAT_RUBBLE as u8;
+    let start = Loc { x: 3, y: 4 };
+    let end = Loc { x: 6, y: 4 };
+    player.grid = start;
+    let mut steps = Vec::new();
+    assert_eq!(
+        find_path(
+            &data,
+            &game,
+            &mut TestLog,
+            &mut player,
+            start,
+            end,
+            Some(&mut steps)
+        ),
+        3
+    );
+    assert_eq!(steps, [DIR_E as i16; 3]);
     assert_eq!(
         (player.chp, player.chp_frac, player.csp, player.csp_frac),
         (48, 0, 15, 0)

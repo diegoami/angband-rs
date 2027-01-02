@@ -120,7 +120,7 @@ fn observed(runtime: &EffectRuntime<'_, '_>, c: ChunkId, grid: Loc) -> bool {
 }
 
 /// Light up the grid.
-/// Port of `src/project-feat.c:project_feature_handler_LIGHT_WEAK:54-72`.
+/// Port of `src/project-feat.c:project_feature_handler_LIGHT_WEAK:50-67`.
 fn light_weak(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious: &mut bool) {
     // Turn on the light
     let info = &mut level_mut(runtime, c).squares[grid.y as usize][grid.x as usize].info;
@@ -136,7 +136,7 @@ fn light_weak(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obviou
 }
 
 /// Darken the grid.
-/// Port of `src/project-feat.c:project_feature_handler_DARK_WEAK:75-92`.
+/// Port of `src/project-feat.c:project_feature_handler_DARK_WEAK:70-87`.
 fn dark_weak(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious: &mut bool) {
     if (runtime.context.player.depth != 0
         || !is_daytime(runtime.context.data, runtime.context.state))
@@ -160,7 +160,7 @@ fn dark_weak(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious
 }
 
 /// Destroy walls (and doors).
-/// Port of `src/project-feat.c:project_feature_handler_KILL_WALL:95-186`.
+/// Port of `src/project-feat.c:project_feature_handler_KILL_WALL:90-186`.
 fn kill_wall(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious: &mut bool) {
     let data = &*runtime.context.data;
     let chunk = level(runtime, c);
@@ -337,7 +337,7 @@ fn destroy_wall(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc) {
 }
 
 /// Destroy doors.
-/// Port of `src/project-feat.c:project_feature_handler_KILL_DOOR:189-212`.
+/// Port of `src/project-feat.c:project_feature_handler_KILL_DOOR:189-214`.
 fn kill_door(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious: &mut bool) {
     if !square_isdoor(runtime.context.data, level(runtime, c), grid) {
         return;
@@ -362,7 +362,7 @@ fn kill_door(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious
 }
 
 /// Disable traps, unlock doors.
-/// Port of `src/project-feat.c:project_feature_handler_KILL_TRAP:215-248`.
+/// Port of `src/project-feat.c:project_feature_handler_KILL_TRAP:217-250`.
 fn kill_trap(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious: &mut bool) {
     // Reveal secret doors
     if square_issecretdoor(runtime.context.data, level(runtime, c), grid) {
@@ -425,7 +425,7 @@ fn kill_trap(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious
 }
 
 /// Make doors.
-/// Port of `src/project-feat.c:project_feature_handler_MAKE_DOOR:251-274`.
+/// Port of `src/project-feat.c:project_feature_handler_MAKE_DOOR:253-276`.
 fn make_door(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious: &mut bool) {
     let chunk = level(runtime, c);
     // Require a grid without monsters
@@ -466,7 +466,7 @@ fn make_door(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious
 }
 
 /// Make traps.
-/// Port of `src/project-feat.c:project_feature_handler_MAKE_TRAP:277-291`.
+/// Port of `src/project-feat.c:project_feature_handler_MAKE_TRAP:279-293`.
 fn make_trap(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, obvious: &mut bool) {
     // Require an "empty" floor grid with no existing traps or glyphs
     if !square_isempty(runtime.context.data, level(runtime, c), grid)
@@ -521,7 +521,7 @@ fn remove_webs(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc) {
 }
 
 /// An extremely powerful blast can turn floor into lava.
-/// Port of `src/project-feat.c:project_feature_handler_FIRE:310-343` (lava).
+/// Port of `src/project-feat.c:project_feature_handler_FIRE:313-341` (lava).
 fn make_lava(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, dam: i32) {
     if dam > runtime.context.rng.randint1(1800) + 600
         && square_isfloor(runtime.context.data, level(runtime, c), grid)
@@ -537,7 +537,7 @@ fn make_lava(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, dam: i3
 }
 
 /// Sufficiently intense cold can solidify lava.
-/// Port of `src/project-feat.c:project_feature_handler_COLD:345-372` (lava).
+/// Port of `src/project-feat.c:project_feature_handler_COLD:343-367` (lava).
 fn freeze_lava(runtime: &mut EffectRuntime<'_, '_>, c: ChunkId, grid: Loc, dam: i32) {
     if dam > runtime.context.rng.randint1(900) + 300
         && square_isfiery(runtime.context.data, level(runtime, c), grid)

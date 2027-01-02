@@ -778,7 +778,7 @@ pub fn effect_handler_earthquake(
 
     const PU_UPDATE_VIEW: u32 = 0x0000_0020;
     const PU_MONSTERS: u32 = 0x0000_0040;
-    const PR_HEALTH: u32 = 0x0000_0080;
+    const PR_HEALTH: u32 = 0x0000_0200;
     const PR_MONLIST: u32 = 0x0080_0000;
     const PR_ITEMLIST: u32 = 0x0100_0000;
 
